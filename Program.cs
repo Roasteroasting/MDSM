@@ -5,6 +5,20 @@ if(args.Length>0 && args[0] is "--finite-world-generation-test" or "--dungeon-ge
     System.Console.Error.WriteLine("Finite-world suites are retired. Use --self-test for Infinite regressions, --infinite-graphics-test for live Infinite profiling, or --legacy-smoke-test to triage Legacy (1024x1024).");
     System.Environment.ExitCode=2;
 }
+else if(args.Length==1 && args[0]=="--registered-order-test")
+{ MDSM.Testing.RegisteredOverhaulChecks.DifferentOrder(); }
+else if(args.Length==1 && args[0]=="--registered-benchmark-graphics-test")
+{ System.Environment.ExitCode=MDSM.Testing.RegisteredBenchmarkChecks.Run(); }
+else if(args.Length==1 && args[0]=="--registered-compatibility-test")
+{
+    MDSM.Testing.InventoryChecks.Persistence();MDSM.Testing.WorldRuleChecks.Migration();MDSM.Testing.OvernightGameplayChecks.Persistence();
+    foreach(var check in MDSM.Testing.CompressionChecks.All){check.Check();System.Console.WriteLine("PASS: "+check.Name);}
+    System.Console.WriteLine("PASS: Registered/legacy save compatibility fixtures.");
+}
+else if(args.Length==1 && args[0]=="--registered-overhaul-graphics-test")
+{ System.Environment.ExitCode=MDSM.Testing.RegisteredGraphicsChecks.Run(); }
+else if(args.Length==1 && args[0]=="--registered-overhaul-test")
+{ MDSM.Testing.RegisteredOverhaulChecks.Run(); }
 else if(args.Length==2 && args[0]=="--registered-save-copy-test")
 { MDSM.Testing.RegisteredSaveCopyChecks.Run(args[1]); }
 else if(args.Length==1 && args[0]=="--content-registration-test")

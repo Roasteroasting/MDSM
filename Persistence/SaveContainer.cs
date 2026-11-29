@@ -14,10 +14,10 @@ public static partial class WorldSerializer
     internal const ushort RequiredRecord=1;
     private const long MaximumContainerSize=MaximumFileSize+4*1024*1024;
 
-    public static void Write(Stream destination,WorldSave save)=>WriteCompressed(destination,save,SaveCodec.Zstandard);
+    public static void Write(Stream destination,WorldSave save)=>WriteRegistered(destination,save);
     internal static void WriteCompressed(Stream destination,WorldSave save,SaveCodec codec)
     {
-        byte[] header=ContainerHeader(save,FormatVersion);
+        byte[] header=ContainerHeader(save,15);
         Span<byte> options=stackalloc byte[ContainerOptionsBytes];
         BinaryPrimitives.WriteInt32LittleEndian(options,ContainerSchema);
         BinaryPrimitives.WriteInt32LittleEndian(options[4..],ChunksPerGroup);
@@ -46,6 +46,7 @@ public static partial class WorldSerializer
         try
         {
             using var replay=Replay(source,out int version);
+            if(version==16)return ReadRegistered(replay);
             if(version<11)return ReadLegacy(replay);
             if(replay.CanSeek && replay.Length-replay.Position>MaximumContainerSize)throw new InvalidDataException("Compressed save exceeds the size limit.");
             using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -69,7 +70,7 @@ public static partial class WorldSerializer
         try
         {
             using var replay=Replay(source,out int version);
-            return version>=11?ReadContainerHeader(replay).Metadata:ReadLegacyMetadata(replay);
+            return version==16?ReadRegisteredHeader(replay).Metadata:version>=11?ReadContainerHeader(replay).Metadata:ReadLegacyMetadata(replay);
         }
         catch(EndOfStreamException e){throw new InvalidDataException("Save header is truncated.",e);}
     }

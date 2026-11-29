@@ -13,6 +13,7 @@ internal sealed class ChunkMesh : IDisposable
     private DynamicVertexBuffer _vertices,_text;
     private int _revision = -1;
     private int _vertexCount,_textCount;
+    private TextureBatch[] _batches=Array.Empty<TextureBatch>();
     public Microsoft.Xna.Framework.BoundingBox Bounds => _chunk.Bounds;
     public bool HasGeometry => _vertexCount > 0 || _textCount>0;
     internal bool HasText=>_textCount>0;
@@ -44,7 +45,8 @@ internal sealed class ChunkMesh : IDisposable
         SmoothLighting=builder.SmoothLighting;
         _vertexCount = builder.VertexCount;
         _textCount=builder.TextVertexCount;
-        Upload(ref _vertices,builder.Vertices,_vertexCount,1024);
+        var prepared=TextureBatches.Prepare(builder.Vertices,_vertexCount,builder.TexturePages);_batches=prepared.Batches;
+        Upload(ref _vertices,prepared.Vertices,_vertexCount,1024);
         Upload(ref _text,builder.TextVertices,_textCount,96);
         _revision = revision;
     }
@@ -67,11 +69,11 @@ internal sealed class ChunkMesh : IDisposable
         else ReleaseBuffer(ref buffer);
     }
 
-    public void Draw()
+    public void Draw(Action<int> bindPage=null)
     {
         if(_vertexCount==0)return;
         _device.SetVertexBuffer(_vertices);
-        _device.DrawPrimitives(PrimitiveType.TriangleList, 0, _vertexCount / 3);
+        foreach(var batch in _batches){bindPage?.Invoke(batch.Page);_device.DrawPrimitives(PrimitiveType.TriangleList,batch.Start,batch.Count/3);}
     }
 
     internal void DrawText()

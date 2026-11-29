@@ -18,7 +18,8 @@ internal static class GraphicsTestSuite
         ("doors", DoorChecks.RunGraphics),
         ("pigs", PigGraphicsChecks.Run),
         ("water", WaterGraphicsChecks.Run),
-        ("mobs", MobGraphicsChecks.Run)
+        ("mobs", MobGraphicsChecks.Run),
+        ("registered content", RegisteredGraphicsChecks.Run)
     };
 
     internal static int Run(params string[] names)

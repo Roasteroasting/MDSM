@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
 using MDSM.Inventories;
 using MDSM.Worlds;
+using MDSM.ContentModel;
 
 namespace MDSM.Rendering;
 
@@ -14,6 +15,10 @@ public sealed class TextureAtlas : IDisposable
     public const int TileCount = TilesPerRow * TilesPerRow;
     public const int AtlasSize = TileSize * TilesPerRow;
 
+    internal static int TerrainWidth=256,TerrainHeight=256,ItemsWidth=256,ItemsHeight=256;
+    private Texture2D[] _terrainPages,_itemPages;
+    internal Texture2D TerrainPage(int page,Season season=Season.Summer)=>page==0?Terrain(season):_terrainPages[page];
+    internal Texture2D ItemPage(int page)=>_itemPages[page];
     // Owned by the ContentManager supplied to the constructor, not by this wrapper.
     public Texture2D Texture { get; }
     public Texture2D Water { get; }
@@ -29,8 +34,8 @@ public sealed class TextureAtlas : IDisposable
     internal Texture2D Terrain(Season season)=>season==Season.Summer?Texture:
         _seasonalTerrain[(int)season]??=SeasonalArtwork.Variant(Texture,season);
 
-    public Texture2D ItemTexture(ItemId item) => Items.IsSprite(item)?ItemAtlas:Texture;
-    public Rectangle ItemSource(ItemId item) => Items.IsSprite(item)?Source(Items.Get(item).Sprite)
+    public Texture2D ItemTexture(ItemId item) => Items.IsSprite(item)?ItemPage(TextureRegistries.Items.Region(Items.Get(item).Sprite).Page):Items.TryGetBlock(item,out var block)?TerrainPage(TextureRegistries.Terrain.Region(Blocks.Get(block).FrontTile>=0?Blocks.Get(block).FrontTile:Blocks.Tile(block,Vector3.Up)).Page):Texture;
+    public Rectangle ItemSource(ItemId item) => Items.IsSprite(item)?TextureRegistries.Items.Region(Items.Get(item).Sprite).Pixels
         : Items.TryGetBlock(item, out BlockType block) ? Source(Blocks.Get(block).FrontTile>=0?Blocks.Get(block).FrontTile:Blocks.Tile(block, Vector3.Up)) : Rectangle.Empty;
 
     public TextureAtlas(ContentManager content)
@@ -45,11 +50,15 @@ public sealed class TextureAtlas : IDisposable
         if(CreativeTabs.Width!=32||CreativeTabs.Height!=16)throw new ContentLoadException("creative-tabs.png must contain two 16x16 UI icons.");
         LightingEffect=content.Load<Effect>("Effects/BlockLighting");
         CrackEffect=content.Load<Effect>("Effects/MiningCracks");
-        if(ItemAtlas.Width!=AtlasSize || ItemAtlas.Height!=AtlasSize)throw new ContentLoadException("items.png must be 256x256.");
+
         if(Text.Width!=AtlasSize || Text.Height!=AtlasSize)throw new ContentLoadException("text.png must be 256x256.");
         if (Water.Width != 16 || Water.Height != 16) throw new ContentLoadException("water.png must be 16x16.");
-        if (Texture.Width != AtlasSize || Texture.Height != AtlasSize)
-            throw new ContentLoadException($"terrain.png must be {AtlasSize}x{AtlasSize} pixels with {TileSize}x{TileSize} tiles.");
+        _terrainPages=LoadPages(TextureRegistries.Terrain);_itemPages=LoadPages(TextureRegistries.Items);
+        TerrainWidth=Texture.Width;TerrainHeight=Texture.Height;ItemsWidth=ItemAtlas.Width;ItemsHeight=ItemAtlas.Height;
+        Texture2D[] LoadPages(TextureRegistry registry)
+        {
+            var pages=new Texture2D[registry.PageCount];for(int i=0;i<pages.Length;i++){pages[i]=content.Load<Texture2D>(registry.GetPage(i).Asset);registry.ActualDimensions(i,pages[i].Width,pages[i].Height);}return pages;
+        }
         Icons=new InventoryIconAtlas(this);
         Texture.Disposing+=DisposeIcons;
     }
@@ -58,17 +67,20 @@ public sealed class TextureAtlas : IDisposable
 
     public static Rectangle Source(int tile)
     {
-        if ((uint)tile >= TileCount)
-            throw new ArgumentOutOfRangeException(nameof(tile), tile, $"Tile index must be between 0 and {TileCount - 1}.");
-
-        return new Rectangle(tile % TilesPerRow * TileSize, tile / TilesPerRow * TileSize, TileSize, TileSize);
+        if((uint)tile<256)return new Rectangle(tile%16*16,tile/16*16,16,16);
+        return TextureRegistries.Terrain.Region(tile).Pixels;
     }
 
     public static Vector2 Uv(int tile, float u, float v)
     {
-        Rectangle source = Source(tile);
-        // Sample inside texel centers to keep adjacent atlas tiles from bleeding.
-        return new Vector2((source.X + 0.5f + u * (TileSize - 1)) / AtlasSize,
-            (source.Y + 0.5f + v * (TileSize - 1)) / AtlasSize);
+        if((uint)tile<256)return new Vector2((tile%16*16+.5f+u*15)/TerrainWidth,(tile/16*16+.5f+v*15)/TerrainHeight);
+        return TextureRegistries.Terrain.Uv(tile,u,v);
     }
+    internal static Vector2 CroppedUv(int tile,Rectangle crop,float u,float v,bool text=false)
+    {
+        var source=Source(tile);int width=text?256:TerrainWidth,height=text?256:TerrainHeight;
+        if(!text&&tile>=256){var region=TextureRegistries.Terrain.Region(tile);width=region.Width;height=region.Height;}
+        return new((source.X+crop.X+.5f+u*(crop.Width-1))/width,(source.Y+crop.Y+.5f+v*(crop.Height-1))/height);
+    }
+    internal static Vector2 ItemUv(int tile,float u,float v)=>TextureRegistries.Items.Uv(tile,u,v);
 }

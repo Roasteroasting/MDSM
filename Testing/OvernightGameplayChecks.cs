@@ -187,7 +187,7 @@ internal static class OvernightGameplayChecks
         C(save.Mobs[0].EggSeconds==47&&save.World.Fire.Count==1&&save.World.Weather.Remaining==123&&save.World.Climate.VariedGeneration,"Environment/timers lost.");
         C(loaded.Player.Burning.Capture()==new BurningState(7.5,.25)&&loaded.Projectiles.Arrows.Count==1&&loaded.Projectiles.Arrows[0].Kind==ProjectileKind.Snowball,"Burn/projectile state lost.");
         var oldWorld=PigChecks.Flat();oldWorld.SavedGameMode=GameMode.Creative;oldWorld.SavedDifficulty=Difficulty.Hard;var oldInventory=new Inventory();oldInventory.SetSlot(4,new(Items.Leather,23));
-        using var legacy=new MemoryStream();WorldSerializer.Write(legacy,new(oldWorld,"V13",new(40,1,40),0,0,oldInventory));
+        using var legacy=new MemoryStream();WorldSerializer.WriteCompressed(legacy,new(oldWorld,"V13",new(40,1,40),0,0,oldInventory),SaveCodec.Zstandard);
         byte[] v13=OvernightChecks.WithoutFeatures(legacy.ToArray());BitConverter.GetBytes(13).CopyTo(v13,4);v13=OvernightChecks.WithoutFeatures(v13);
         var prior=WorldSerializer.Read(new MemoryStream(v13));C(prior.Inventory[4]==oldInventory[4] && prior.World.SavedGameMode==GameMode.Creative && prior.World.SavedDifficulty==Difficulty.Hard && !prior.World.Climate.VariedGeneration && prior.World.Fire.Count==0,"V13 compatibility reset state or regenerated biomes.");
     }

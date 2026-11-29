@@ -758,3 +758,95 @@ Earlier redundant CPU runs were stopped after a repeated legacy-view allocation
 issue was diagnosed and fixed. Two attempts to rebuild into a running test
 directory failed on file locks; isolated builds and the final ordinary build
 succeeded. No commits, publishing, pushes or README changes.
+
+
+## 2026-11-29 ? Registered-content overhaul integrated
+
+Completed the remaining registration/state/texture/persistence integrations from
+REGISTERED-CONTENT-MIGRATION.md. RuntimeContent is the authoritative live block/item
+registry, with independent namespaced identities, 32-bit handles and explicit
+placement links. Built-in aliases and frozen legacy names preserve existing rules
+and terrain. Item catalogs, Creative categories, picking, crafting, mining/drops,
+lighting and rendering no longer depend on byte block IDs, ushort item IDs or a
+512-entry icon table. Unmapped technical blocks do not invent inventory items.
+
+Chunk palettes now contain interned static states. BlockStates resolves canonical
+properties into existing geometry/material views; StructureStateMap is a sparse
+projection backed by chunk state storage. Wool color is separate from orientation.
+Axes, facing, halves, hinges, open/support state and glass color are named
+properties. Declared BlockStateSchema domains add defaults without expanding all
+combinations. Dynamic inventories/fuel/progress/electrical allocation remain
+separate. Nested geometry scopes preserve prior state through recursive mutations,
+including lava reactions and paired Bed removal. Paired vegetation validation
+handles mixed chunks with high-ID content without byte expansion.
+
+TextureRegistries supplies named, shared PNG rectangles with independent page
+dimensions. Terrain/item atlases may grow or add pages. Chunk construction carries
+an integer page sidecar, preserving exact UV precision; prepared geometry batches
+by page while retaining the existing vertex layout. World, inventory, held,
+extruded sprite, dropped-item and particle paths select source pages. Seasonal and
+wool UV paths use actual dimensions. Dense icon slots allocate extra render-target
+pages. Both original terrain.png and items.png are byte-for-byte unchanged.
+
+Finite saves now write v16 registered records; Infinite manifests write v2, chunk
+snapshots schema 3 and gameplay JSON v2. All block/item identities, including nested
+machine work items, drops, inventories/equipment and active falling blocks, are
+named. Legacy numeric/object encodings remain readable. Unknown names/properties,
+container extension JSON and unknown equipment durability/GUIDs are retained.
+Missing content stays inactive; no obtainable placeholder content is registered.
+Named generator factories accept palette snapshots, and generator/dimension keys
+are persisted for future dimensions without adding dimension gameplay.
+
+Legacy world conversion uses a complete sibling copy, semantic verification and
+original-file fingerprints before a durable journal and directory switch. Original
+directories are retained as <id>.pre-registry-<token>; incomplete stages are never
+activated. Infinite conversion processes unloaded region records one at a time,
+reopens and compares each canonical record, and compacts only the converted copy.
+Finite conversion compares registered serialization fingerprints. World selection
+recovers switches interrupted between renames. Active-world conversion is rejected.
+Existing registered worlds do not convert again. No installed originals were opened
+for writing during this task.
+
+Regression additions include actual high-ID placement/meshing and finite/Infinite
+save/load beyond 255 blocks and 65,535 items, shape/property domains, seams and
+retirement, unknown entity/equipment data, failed conversion, exact original backups
+and interrupted-switch recovery. A separate process reorders registrations and
+loads the same data with block/item handles 242/394 instead of the original large
+handles. CPU overhaul tests run in isolated children from --self-test so synthetic
+registrations cannot pollute other registry checks. The graphics aggregate now
+includes an eleventh registered-content case: multiple world/item/held/drop pages,
+more than 512 item handles, dense icon pagination and shared original PNG uploads.
+
+Fresh copies of both installed saves passed conversion, streaming, saving and
+reloading. SHA-256 checks confirmed all 12 installed source files unchanged.
+Diagnostic copies and retained backups are under ignored bin/registered-fresh-copies-*
+(the earlier bin/registry-world-copies fixtures were also checked).
+
+Matched Release/Mesa profiling against the prior palette-groundwork checkout used
+49 loaded/9 rendered Infinite chunks, 960x540 and 240 measured frames after warmup.
+Geometry was identical: 97,410 vertices / 2,433,024 GPU buffer bytes. Median frame
+interval was 5.052 ms before and 4.490 ms after; p95 5.779/5.139 ms. Managed heap was
+27,462,864/28,110,944 bytes (about 0.65 MB additional registry/state infrastructure).
+This sample shows no rendering regression, not a universal speedup guarantee. Logs:
+bin/registered-matched-before.log and bin/registered-matched-after.log. The baseline
+already contained the previous palette-memory savings.
+
+Updated AGENTS.md and Persistence/SAVE-FORMAT.md; rewrote the technical migration
+notes around the integrated architecture and recovery behavior. README.md is
+unchanged. Historical corruption fixtures explicitly use legacy writers; they no
+longer assume the default writer emits the old environment/byte layout. Build and
+final aggregate verification results are recorded below. No publishing, commits,
+pushes, tags or releases were performed.
+
+
+Final verification: ordinary and Release `dotnet build` completed with zero
+warnings/errors. All **290/290** Infinite/shared CPU regressions passed, including
+the isolated high-ID/reordered-handle/migration cases; all **11** aggregate graphics
+suites passed, including registered content. Both aggregates exited 0. Logs are
+`bin/registered-release-final-self-test.log` and
+`bin/registered-release-final-graphics.log`. Final focused runs additionally passed
+active-world conversion rejection, high-ID content mixed with paired vegetation,
+no invented drops for unmapped blocks, seam retirement and restored dimension/item
+identities. `git diff --check` passed. Source atlas bytes and README.md are unchanged.
+No outstanding test failures or planned overhaul stages remain. Original installed
+world files were only read/copied; all conversion/write tests used ignored bin.

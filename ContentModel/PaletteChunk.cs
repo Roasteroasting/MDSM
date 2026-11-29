@@ -9,6 +9,7 @@ public sealed class PaletteChunk
     public const int Height=128,CellCount=16*Height*16;
     private readonly PaletteSection[] _sections=new PaletteSection[Height/16];
     private WeakReference<byte[]> _legacyView;
+    public int Revision {get;private set;}
     public PaletteChunk(){for(int i=0;i<_sections.Length;i++)_sections[i]=new();}
     public int PackedBytes {get{int total=0;foreach(var s in _sections)total+=s.PackedBytes;return total;}}
     public bool ContainsAnyInRange(int minimum,int maximum)
@@ -16,11 +17,15 @@ public sealed class PaletteChunk
         foreach(var section in _sections)if(section.ContainsAnyInRange(minimum,maximum))return true;
         return false;
     }
+    internal bool ContainsTypeRange(int minimum,int maximum)
+    {
+        foreach(var section in _sections)if(section.ContainsTypeRange(minimum,maximum))return true;return false;
+    }
     public int this[int cell]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get {Validate(cell);return _sections[cell/PaletteSection.CellCount][cell%PaletteSection.CellCount];}
-        set {Validate(cell);_sections[cell/PaletteSection.CellCount][cell%PaletteSection.CellCount]=value;_legacyView=null;}
+        set {Validate(cell);_sections[cell/PaletteSection.CellCount][cell%PaletteSection.CellCount]=value;_legacyView=null;Revision++;}
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Validate(int cell){if((uint)cell>=CellCount)throw new ArgumentOutOfRangeException(nameof(cell));}
@@ -46,6 +51,12 @@ public sealed class PaletteChunk
         }
     }
     public void Compact(){foreach(var section in _sections)section.Compact();}
+    internal PaletteSection Section(int index)=>_sections[index];
+    internal static PaletteChunk FromSections(PaletteSection[] sections)
+    {
+        if(sections.Length!=Height/16)throw new ArgumentException("Incorrect section count.");
+        var result=new PaletteChunk();Array.Copy(sections,result._sections,sections.Length);return result;
+    }
     public PaletteChunk Clone()
     {
         var result=new PaletteChunk();for(int i=0;i<_sections.Length;i++)result._sections[i]=_sections[i].Clone();return result;

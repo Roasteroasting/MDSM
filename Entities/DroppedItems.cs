@@ -262,6 +262,7 @@ public sealed partial class DroppedItems
     public static void Validate(DroppedItemState state, WorldSize size)
     {
         Vector3 p = state.Position;
+        if(MDSM.ContentModel.RuntimeContent.IsMissing(state.Item)){_=state.Stack;return;}
         int maximum=Items.Get(state.Item).Durability;
         if(maximum>0 ? state.Durability<1 || state.Durability>maximum || state.InstanceId==Guid.Empty : state.Durability!=0 || state.InstanceId!=Guid.Empty)
             throw new InvalidDataException("Invalid dropped-item durability/identity.");

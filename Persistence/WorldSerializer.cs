@@ -15,7 +15,7 @@ namespace MDSM.Persistence;
 
 public static partial class WorldSerializer
 {
-    public const int FormatVersion = 15;
+    public const int FormatVersion = 16;
     internal const int LegacyFormatVersion = 10;
     public const int MaxNameLength = 48;
     private const uint Magic = 0x4d53444d; // ASCII MDSM in little-endian order.
@@ -88,14 +88,14 @@ public static partial class WorldSerializer
             for (int slot = 0; slot < Inventory.SlotCount; slot++)
             {
                 ItemStack stack = inventory[slot];
-                writer.Write(stack.Item.Value);
+                writer.Write(checked((ushort)(stack.Item.Value)));
                 writer.Write((byte)stack.Count);
             }
             writer.Write(drops.Length);
             foreach (DroppedItemState drop in drops)
             {
                 DroppedItems.Validate(drop, save.World.Size);
-                writer.Write(drop.Item.Value); writer.Write((byte)drop.Count);
+                writer.Write(checked((ushort)(drop.Item.Value))); writer.Write((byte)drop.Count);
                 writer.Write(drop.Position.X); writer.Write(drop.Position.Y); writer.Write(drop.Position.Z);
                 writer.Write(drop.VerticalVelocity); writer.Write(drop.PickupDelay);
             }
@@ -344,7 +344,7 @@ public static partial class WorldSerializer
             if (reader.ReadUInt32() != Magic)
                 throw new InvalidDataException("This is not an MDSM world save.");
             int version = reader.ReadInt32();
-            if (version < 1 || version > FormatVersion)
+            if (version < 1 || version > 16)
                 throw new InvalidDataException($"Save version {version} is unsupported; expected 1-{FormatVersion}.");
             int width = reader.ReadInt32(), storedHeight = reader.ReadInt32(), depth = reader.ReadInt32();
             WorldSize size = WorldSizes.FromDimensions(width, storedHeight, depth);
@@ -382,7 +382,7 @@ public static partial class WorldSerializer
 
     private static void ValidateBlocks(ReadOnlySpan<byte> blocks)
     {
-        int invalid=blocks.IndexOfAnyExceptInRange((byte)0,Blocks.MaximumId);
+        int invalid=blocks.IndexOfAnyExceptInRange((byte)0,(byte)241);
         if(invalid>=0)throw new InvalidDataException($"Save contains unknown block ID {blocks[invalid]}.");
     }
 

@@ -14,6 +14,8 @@ internal sealed partial class ChunkMeshBuilder
 {
     private VertexPositionColorTexture[] _vertices = new VertexPositionColorTexture[4096];
     public VertexPositionColorTexture[] Vertices => _vertices;
+    private int[] _texturePages=new int[4096];
+    internal int[] TexturePages=>_texturePages;
     public int VertexCount { get; private set; }
     private VertexPositionColorTexture[] _textVertices=new VertexPositionColorTexture[256];
     public VertexPositionColorTexture[] TextVertices=>_textVertices;
@@ -345,8 +347,8 @@ internal sealed partial class ChunkMeshBuilder
         {
             int firstRow = face.Normal.Y < 0 ? 14 : 6;
             int rows = face.Normal.Y == 0 ? 10 : 2;
-            float left = (tile.X+7.5f)/TextureAtlas.AtlasSize, right = (tile.X+8.5f)/TextureAtlas.AtlasSize;
-            float top = (tile.Y+firstRow+.5f)/TextureAtlas.AtlasSize, bottom = (tile.Y+firstRow+rows-.5f)/TextureAtlas.AtlasSize;
+            float left = (tile.X+7.5f)/TextureAtlas.TerrainWidth, right = (tile.X+8.5f)/TextureAtlas.TerrainWidth;
+            float top = (tile.Y+firstRow+.5f)/TextureAtlas.TerrainHeight, bottom = (tile.Y+firstRow+rows-.5f)/TextureAtlas.TerrainHeight;
             Color color = Lit(new Color(new Vector3(face.Shade)),new(cell.X+.5f,cell.Y+.5f,cell.Z+.5f));
             Vector3 At(Vector3 corner) => Vector3.Transform(min+corner*size,transform);
             var a = new VertexPositionColorTexture(At(face.A),color,new(left,bottom));
@@ -354,6 +356,8 @@ internal sealed partial class ChunkMeshBuilder
             var c = new VertexPositionColorTexture(At(face.C),color,new(right,top));
             var d = new VertexPositionColorTexture(At(face.D),color,new(left,top));
             if (VertexCount+6>_vertices.Length) Array.Resize(ref _vertices,_vertices.Length*2);
+            if(_texturePages.Length<VertexCount+6)Array.Resize(ref _texturePages,_vertices.Length);
+            Array.Fill(_texturePages,0,VertexCount,6);
             _vertices[VertexCount++]=a;_vertices[VertexCount++]=c;_vertices[VertexCount++]=b;
             _vertices[VertexCount++]=a;_vertices[VertexCount++]=d;_vertices[VertexCount++]=c;
         }
@@ -528,10 +532,10 @@ internal sealed partial class ChunkMeshBuilder
         }
         Vector2 Uv(float u,float v)
         {
-            if(region is not Rectangle r)return TextureAtlas.Uv(tile,u,v)+tintOffset;
+            if(region is not Rectangle r)return (text?TextureAtlas.CroppedUv(tile,new(0,0,16,16),u,v,true):TextureAtlas.Uv(tile,u,v))+tintOffset;
             if(transpose)(u,v)=(v,u);if(flipU)u=1-u;
             Rectangle source=TextureAtlas.Source(tile);
-            return new Vector2((source.X+r.X+.5f+u*(r.Width-1))/TextureAtlas.AtlasSize,(source.Y+r.Y+.5f+v*(r.Height-1))/TextureAtlas.AtlasSize)+tintOffset;
+            return TextureAtlas.CroppedUv(tile,r,u,v,text)+tintOffset;
         }
         var a = new VertexPositionColorTexture(aPosition, ca, Uv(0,1));
         var b = new VertexPositionColorTexture(bPosition, cb, Uv(1,1));
@@ -545,6 +549,12 @@ internal sealed partial class ChunkMeshBuilder
         {
             vertices[at++] = a; vertices[at++] = b; vertices[at++] = c;
             vertices[at++] = a; vertices[at++] = c; vertices[at++] = d;
+        }
+        if(!text)
+        {
+            if(_texturePages.Length<at)Array.Resize(ref _texturePages,_vertices.Length);
+            int page=tile<256?0:MDSM.ContentModel.TextureRegistries.Terrain.Region(tile).Page;
+            Array.Fill(_texturePages,page,VertexCount,at-VertexCount);
         }
         if(text)TextVertexCount=at;else VertexCount=at;
     }

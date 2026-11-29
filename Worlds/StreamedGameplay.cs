@@ -36,7 +36,7 @@ public sealed partial class World
             Vegetation=new(frozen.Vegetation.Leaves.Concat(state.Vegetation.Leaves).Distinct().ToArray(),frozen.Vegetation.Decay.Concat(state.Vegetation.Decay).DistinctBy(p=>p.Cell).ToArray(),frozen.Vegetation.Saplings.Concat(state.Vegetation.Saplings).DistinctBy(p=>p.Cell).ToArray()),
             Crops=frozen.Crops.Concat(state.Crops).DistinctBy(p=>p.Cell).ToArray(),Hydration=frozen.Hydration.Concat(state.Hydration).Distinct().ToArray(),Fire=frozen.Fire.Concat(state.Fire).DistinctBy(p=>p.Cell).ToArray()
         };
-        return state with{Structures=Structures.Values.Where(s=>ChunkGameplay.Owns(a,s.Cell)).ToArray(),Signs=Signs.Where(s=>ChunkGameplay.Owns(a,s.Key)).Select(s=>new SignState(s.Key,s.Value)).ToArray(),Containers=Containers.Entries.Values.Where(c=>ChunkGameplay.Owns(a,c.Cell)).Select(c=>c.Capture()).ToArray()};
+        return state with{Structures=Array.Empty<StructureState>(),Signs=Signs.Where(s=>ChunkGameplay.Owns(a,s.Key)).Select(s=>new SignState(s.Key,s.Value)).ToArray(),Containers=Containers.Entries.Values.Where(c=>ChunkGameplay.Owns(a,c.Cell)).Select(c=>c.Capture()).Concat(Containers.Unknown.Values.Where(c=>ChunkGameplay.Owns(a,c.Cell)&&GetBlock(c.Cell.X,c.Cell.Y,c.Cell.Z)==c.Block)).ToArray()};
     }
     internal void RestoreGameplay(ChunkAddress a,ChunkGameplay state,bool statics)
     {
@@ -56,10 +56,10 @@ public sealed partial class World
             foreach(var s in state.Signs){if(!ValidSignText(s.Text))throw new System.IO.InvalidDataException("Invalid sign.");Signs.Add(s.Cell,s.Text);}
             Containers.Restore(state.Containers);
         }
-        if(LiveMobs==null || !IsSimulated(new(a.BlockX,0,a.BlockZ))){_sleeping[a]=state;return;}
+        if(IsInfinite && (LiveMobs==null || !IsSimulated(new(a.BlockX,0,a.BlockZ)))){_sleeping[a]=state;return;}
         Vegetation.RestoreChunk(state.Vegetation);Farming.Restore(state.Crops);Farming.RestoreHydration(state.Hydration);Fire.Restore(state.Fire);
         Fluids.RestoreChunk(state.Water);LavaFlow.RestoreChunk(state.Lava);Gravity.RestoreChunk(state.Gravity,state.Falling);
-        LiveMobs.AttachChunk(state.Passive,state.Respawns);LiveHostiles.AttachChunk(state.Hostile);LiveDrops.AttachChunk(state.Drops);LiveProjectiles.AttachChunk(state.Arrows);
+        LiveMobs?.AttachChunk(state.Passive,state.Respawns);LiveHostiles?.AttachChunk(state.Hostile);LiveDrops?.AttachChunk(state.Drops);LiveProjectiles?.AttachChunk(state.Arrows);
     }
     internal void ClearDormantHostiles()
     {foreach(var a in _sleeping.Keys.ToArray())if(_sleeping[a].Hostile.Length>0)_sleeping[a]=_sleeping[a] with{Hostile=Array.Empty<LocatedMob>()};}
@@ -81,9 +81,10 @@ public sealed partial class World
         if(statics)
         {
             Electricity.Detach(a);
-            foreach(var p in Structures.Keys.Where(p=>ChunkGameplay.Owns(a,p)).ToArray()){Torches.Remove(p);Structures.Remove(p);}
+            foreach(var p in Structures.Keys.Where(p=>ChunkGameplay.Owns(a,p)).ToArray()){Torches.Remove(p);Structures.Detach(p);}
             foreach(var p in Signs.Keys.Where(p=>ChunkGameplay.Owns(a,p)).ToArray())Signs.Remove(p);
             foreach(var p in Containers.Entries.Keys.Where(p=>ChunkGameplay.Owns(a,p)).ToArray())Containers.Detach(p);
+            foreach(var p in Containers.Unknown.Keys.Where(p=>ChunkGameplay.Owns(a,p)).ToArray())Containers.Unknown.Remove(p);
             _sleeping.Remove(a);
         }
     }

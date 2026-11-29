@@ -4,7 +4,7 @@ using MDSM.Inventories;
 
 namespace MDSM.Worlds;
 
-// Colors are ordinary saved placement metadata, leaving the byte block palette intact.
+// Color is an explicit static block-state property, independent of orientation.
 public static class WoolMaterials
 {
     public const int CarpetItemStart=378;
@@ -15,7 +15,7 @@ public static class WoolMaterials
     public static ItemId Wool(int c)=>c==0?new(23):new((ushort)(362+c));
     public static ItemId Rug(int c)=>new((ushort)(378+c));
     public static int Tile(int c)=>c==0?15:119+c;
-    public static ItemId Drop(World w,Point3 p)=>w.GetBlock(p.X,p.Y,p.Z)==BlockType.Carpet?Rug(w.Structure(p).Facing):Wool(w.Structure(p).Facing);
+    public static ItemId Drop(World w,Point3 p)=>w.GetBlock(p.X,p.Y,p.Z)==BlockType.Carpet?Rug(w.WoolColor(p)):Wool(w.WoolColor(p));
     public static ShapedRecipe DyeRecipe(CraftingGrid grid)
     {
         if(grid.Station!=CraftingStation.Standard)return null;

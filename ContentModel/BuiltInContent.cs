@@ -36,7 +36,7 @@ public static class BuiltInContent
     public static RegisteredBlockState Migrate(BlockType legacy,StructureState metadata)
     {
         var values=new List<KeyValuePair<string,string>>();
-        ContentKey key=BlockKey(legacy);
+        ContentKey key=RuntimeContent.Key(legacy);
         if(WoolMaterials.Block(legacy))
         {
             key=new(legacy==BlockType.Carpet?"mdsm:carpet":"mdsm:wool");

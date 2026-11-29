@@ -124,7 +124,7 @@ internal static class IndustrialChecks
         using var writer = new BinaryWriter(data);
         WorldSerializer.WriteStack(writer, oldStack);
         data.Position = 0;
-        writer.Write(retired.Value);
+        writer.Write(checked((ushort)retired.Value));
         data.Position = 0;
         using var reader = new BinaryReader(data);
         Check(WorldSerializer.ReadStack(reader) == oldStack, "Binary saves did not recover the iron from retired parts.");

@@ -14,7 +14,7 @@ public sealed class Inventory
     public ItemStack Equipped(int slot)=>_equipment[slot];
     public int ArmorPoints { get {int points=0;foreach(var item in _equipment)points+=item.IsEmpty?0:Items.Get(item.Item).ArmorPoints;return points;} }
     public void SetEquipment(int slot,ItemStack stack)
-    {if(slot<0||slot>=4 || !stack.IsEmpty && Items.Get(stack.Item).Armor!=(ArmorSlot)slot)throw new ArgumentException("Armor does not fit this slot.");_equipment[slot]=stack;}
+    {if(slot<0||slot>=4 || !stack.IsEmpty && !MDSM.ContentModel.RuntimeContent.IsMissing(stack.Item) && Items.Get(stack.Item).Armor!=(ArmorSlot)slot)throw new ArgumentException("Armor does not fit this slot.");_equipment[slot]=stack;}
     public void ClickEquipment(int slot,InventoryInteraction interaction,bool right)
     {if(!interaction.Cursor.IsEmpty && Items.Get(interaction.Cursor.Item).Armor!=(ArmorSlot)slot)return;SetEquipment(slot,interaction.ClickStack(_equipment[slot],right));}
     internal bool TryEquipSelectedArmor()

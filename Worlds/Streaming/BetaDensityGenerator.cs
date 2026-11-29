@@ -5,8 +5,11 @@ namespace MDSM.Worlds.Streaming;
 
 // Stateless after construction, safe for concurrent chunk requests. This is the
 // terrain stage only; decoration/structure passes must own deterministic halos.
-internal sealed class BetaDensityGenerator
+internal sealed class BetaDensityGenerator : IChunkGenerator
 {
+    MDSM.ContentModel.ContentKey IChunkGenerator.Key=>WorldGeneratorRegistry.Beta;
+    int IChunkGenerator.GenerationVersion=>GenerationVersion;
+    ChunkSnapshot IChunkGenerator.GenerateComplete(ChunkAddress address,CancellationToken token,Season? season)=>GenerateComplete(address,token,season);
     private readonly int _seed;
     private readonly object _cacheGate=new();
     private readonly System.Collections.Generic.Dictionary<ChunkAddress,byte[]> _featureTerrain=new();

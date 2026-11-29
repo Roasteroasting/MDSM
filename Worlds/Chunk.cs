@@ -3,7 +3,7 @@ using Microsoft.Xna.Framework;
 
 namespace MDSM.Worlds;
 
-public sealed class Chunk
+public sealed partial class Chunk
 {
     internal int Slot {get;set;}
     public const int Size = 16;
@@ -27,9 +27,9 @@ public sealed class Chunk
     private static bool Special(BlockType block)=>block is BlockType.FenceGate or BlockType.Door or BlockType.DoorUpper or BlockType.Torch or BlockType.Bed or BlockType.BedHead || World.OrientedBuilding(block);
     public BoundingBox Bounds { get; }
     // Legacy serialization/testing adapter; simulation uses GetLinear without allocation.
-    internal System.ReadOnlySpan<byte> Blocks => Storage.LegacyView;
+    internal System.ReadOnlySpan<byte> Blocks => LegacyBlockView();
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal BlockType GetLinear(int index)=>(BlockType)Storage[index];
+    internal BlockType GetLinear(int index)=>MDSM.ContentModel.BlockStates.Get(Storage[index]).Type;
 
     internal Chunk(long x, long z,byte[] ownedBlocks=null)
     {
@@ -55,7 +55,7 @@ public sealed class Chunk
         if(previous==BlockType.Fire)FireCount--;
         if(Special(previous))StructureCount--;
         if(MDSM.Worlds.Blocks.Crop(previous))CropCount--;
-        Storage[index] = (int)block;
+        Storage[index] = MDSM.ContentModel.BlockStates.Default(block);
         BlockRevision++;
         if (Water.IsWater(block)) WaterCount++;
         if (Lava.IsLava(block)) LavaCount++;

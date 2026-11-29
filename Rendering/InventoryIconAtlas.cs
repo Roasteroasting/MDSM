@@ -29,14 +29,16 @@ internal sealed class InventoryIconAtlas : IDisposable
         var device=atlas.Texture.GraphicsDevice;
         // Read each existing atlas once, only at content load. Preserve artwork;
         // alpha bounds center sprites at their original texel scale.
-        var terrain=new Color[256*256];var items=new Color[256*256];atlas.Texture.GetData(terrain);atlas.ItemAtlas.GetData(items);
+        var terrain=new Color[atlas.Texture.Width*atlas.Texture.Height];var items=new Color[atlas.ItemAtlas.Width*atlas.ItemAtlas.Height];atlas.Texture.GetData(terrain);atlas.ItemAtlas.GetData(items);
         foreach(var item in Items.Obtainable)
         {
             if(!Items.IsSprite(item)&&Items.TryGetBlock(item,out var block)&&Blocks.Get(block).Shape is not (BlockShape.Cross or BlockShape.Crop or BlockShape.Fire))
             {_models.Add(item,_models.Count);continue;}
-            Rectangle tile=atlas.ItemSource(item);var pixels=Items.IsSprite(item)?items:terrain;
+            Rectangle tile=atlas.ItemSource(item);var sourceTexture=atlas.ItemTexture(item);
+            var pixels=ReferenceEquals(sourceTexture,atlas.ItemAtlas)?items:ReferenceEquals(sourceTexture,atlas.Texture)?terrain:new Color[sourceTexture.Width*sourceTexture.Height];
+            if(!ReferenceEquals(pixels,items)&&!ReferenceEquals(pixels,terrain))sourceTexture.GetData(pixels);
             int left=16,top=16,right=-1,bottom=-1;
-            for(int y=0;y<16;y++)for(int x=0;x<16;x++)if(pixels[(tile.Y+y)*256+tile.X+x].A>0)
+            for(int y=0;y<16;y++)for(int x=0;x<16;x++)if(pixels[(tile.Y+y)*sourceTexture.Width+tile.X+x].A>0)
             {left=Math.Min(left,x);top=Math.Min(top,y);right=Math.Max(right,x);bottom=Math.Max(bottom,y);}
             if(right>=left)_spriteBounds[item]=new(tile.X+left,tile.Y+top,right-left+1,bottom-top+1);
         }
@@ -74,7 +76,8 @@ internal sealed class InventoryIconAtlas : IDisposable
                 effect.Projection=Matrix.CreateOrthographic(span,span,-10,10);
                 var region=ModelSource(item);device.Viewport=new(region.X,region.Y,region.Width,region.Height);
                 effect.CurrentTechnique.Passes[0].Apply();
-                device.DrawUserPrimitives(PrimitiveType.TriangleList,builder.Vertices,0,builder.VertexCount/3);
+                var prepared=TextureBatches.Prepare(builder.Vertices,builder.VertexCount,builder.TexturePages);
+                foreach(var batch in prepared.Batches){effect.Texture=atlas.TerrainPage(batch.Page);effect.CurrentTechnique.Passes[0].Apply();device.DrawUserPrimitives(PrimitiveType.TriangleList,prepared.Vertices,batch.Start,batch.Count/3);}
             }
         }
         catch{Dispose();throw;}

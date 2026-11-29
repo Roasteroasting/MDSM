@@ -53,6 +53,7 @@ internal sealed class ViewModelGeometry
     private bool _isSprite;
     private readonly CuboidModelBuilder _arm=new(4,12);
     private bool _isArm;
+    internal int[] TexturePages=>_isArm||_isSprite?null:_builder.TexturePages;
     public VertexPositionColorTexture[] Vertices => _isArm?_arm.Vertices:_isSprite ? _sprite : _builder.Vertices;
     public int VertexCount => _isArm?_arm.Count:_isSprite ? _sprite.Length : _builder.VertexCount;
     public void Build(ViewModelSelection selection)
@@ -104,13 +105,14 @@ internal sealed class FirstPersonRenderer : IDisposable
     private readonly ViewModelGeometry _geometry = new();
     private readonly HeldSpriteMeshes _sprites;
     private int _drawCount;
+    private TextureBatch[] _batches=System.Array.Empty<TextureBatch>();
     private Matrix? _itemFacing;
     private ViewModelSelection _previous = new(ViewModelKind.Hidden, default);
 
     public FirstPersonRenderer(GraphicsDevice device, TextureAtlas atlas)
     {
         _device = device; _atlas = atlas;
-        _sprites=new HeldSpriteMeshes(device,atlas.ItemAtlas);
+        _sprites=new HeldSpriteMeshes(device,atlas);
         _armTexture=new Texture2D(device,4,12);
         var skin=new Color[48];for(int i=0;i<skin.Length;i++){uint hash=unchecked((uint)i*747796405u+2891336453u);hash=(hash^(hash>>16))*2246822519u;byte tone=(byte)(245+hash%11);skin[i]=new Color(tone,tone,tone);}_armTexture.SetData(skin);
         _effect = new AlphaTestEffect(device)
@@ -140,7 +142,8 @@ internal sealed class FirstPersonRenderer : IDisposable
                 _buffer.Dispose();
                 _buffer = replacement;
             }
-            _buffer.SetData(vertices, 0, _drawCount, SetDataOptions.Discard);
+            var prepared=TextureBatches.Prepare(vertices,_drawCount,selection.Kind==ViewModelKind.Sprite?null:_geometry.TexturePages);_batches=prepared.Batches;
+            _buffer.SetData(prepared.Vertices, 0, _drawCount, SetDataOptions.Discard);
             _previous = selection;
         }
         Viewport original = _device.Viewport;
@@ -173,9 +176,12 @@ internal sealed class FirstPersonRenderer : IDisposable
             _device.SetVertexBuffer(_buffer);
             foreach (EffectPass pass in _effect.CurrentTechnique.Passes)
             {
-                pass.Apply();
-                _device.Textures[0]=_effect.Texture;
-                _device.DrawPrimitives(PrimitiveType.TriangleList, 0, _drawCount / 3);
+                foreach(var batch in _batches)
+                {
+                    if(selection.Kind is ViewModelKind.Cube or ViewModelKind.Plant)_effect.Texture=_atlas.TerrainPage(batch.Page);
+                    pass.Apply();_device.Textures[0]=_effect.Texture;
+                    _device.DrawPrimitives(PrimitiveType.TriangleList,batch.Start,batch.Count/3);
+                }
             }
         }
         finally

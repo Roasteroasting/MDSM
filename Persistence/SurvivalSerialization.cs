@@ -18,7 +18,7 @@ public static partial class WorldSerializer
     private static void WriteGuid(BinaryWriter writer,Guid id){Span<byte> bytes=stackalloc byte[16];id.TryWriteBytes(bytes);writer.Write(bytes);}
     private static Guid ReadGuid(BinaryReader reader){Span<byte> bytes=stackalloc byte[16];reader.BaseStream.ReadExactly(bytes);return new Guid(bytes);}
     internal static void WriteStack(BinaryWriter writer,ItemStack stack)
-    {writer.Write(stack.Item.Value);writer.Write((byte)stack.Count);writer.Write(stack.Durability);WriteGuid(writer,stack.InstanceId);}
+    {writer.Write(checked((ushort)(stack.Item.Value)));writer.Write((byte)stack.Count);writer.Write(stack.Durability);WriteGuid(writer,stack.InstanceId);}
     internal static ItemStack ReadStack(BinaryReader reader,bool legacyFood=false)
     {
         ItemId item=MigrateSavedItem(new(reader.ReadUInt16()));int count=reader.ReadByte(),durability=reader.ReadInt32();Guid id=ReadGuid(reader);
@@ -54,7 +54,7 @@ public static partial class WorldSerializer
             writer.Write(checked((int)state.Cell.X));writer.Write(state.Cell.Y);writer.Write(checked((int)state.Cell.Z));writer.Write((byte)state.Block);writer.Write(state.Slots.Length);
             foreach(var stack in state.Slots)WriteStack(writer,stack);
             writer.Write(state.Progress);writer.Write(state.Burn);writer.Write(state.BurnTotal);
-            if(AdvancedProcessing.Machine(state.Block)){writer.Write(state.Recipe);writer.Write(state.WorkItem.Value);}
+            if(AdvancedProcessing.Machine(state.Block)){writer.Write(state.Recipe);writer.Write(checked((ushort)(state.WorkItem.Value)));}
         }
         ArrowState[] arrows=save.Arrows??Array.Empty<ArrowState>();if(arrows.Length>Projectiles.Maximum)throw new InvalidDataException("Too many arrows.");
         writer.Write(arrows.Length);

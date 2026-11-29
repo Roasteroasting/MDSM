@@ -14,17 +14,18 @@ internal sealed partial class ChunkMeshBuilder
     {
         if(!WoolMaterials.Item(item))return;
         int tile=WoolMaterials.Tile(WoolMaterials.Color(item));
-        Vector2 offset=new((tile%16-15)/16f,tile/16/16f);
+        var from=TextureAtlas.Source(15);var to=TextureAtlas.Source(tile);
+        Vector2 offset=new((to.X-from.X)/(float)TextureAtlas.TerrainWidth,(to.Y-from.Y)/(float)TextureAtlas.TerrainHeight);
         for(int i=0;i<VertexCount;i++)Vertices[i].TextureCoordinate+=offset;
         if(WoolMaterials.Carpet(item))for(int i=0;i<VertexCount;i+=6){
             float min=Vertices[i].Position.Y,max=min;for(int j=1;j<6;j++){min=System.Math.Min(min,Vertices[i+j].Position.Y);max=System.Math.Max(max,Vertices[i+j].Position.Y);}
-            if(max>min)for(int j=0;j<6;j++)Vertices[i+j].TextureCoordinate.Y=(tile/16*16+15.5f)/256;
+            if(max>min)for(int j=0;j<6;j++)Vertices[i+j].TextureCoordinate.Y=(to.Y+15.5f)/TextureAtlas.TerrainHeight;
         }
     }
     private void AppendWool(World world,Point3 cell,BlockType block)
     {
         Vector3 origin=GeometryOrigin(cell),size=new(1,block==BlockType.Carpet?1f/16:1,1);
-        int tile=WoolMaterials.Tile(world.Structure(cell).Facing);
+        int tile=WoolMaterials.Tile(world.WoolColor(cell));
         foreach(var face in Faces)
         {
             var n=world.GetBlock(cell.X+face.Offset.X,cell.Y+face.Offset.Y,cell.Z+face.Offset.Z);

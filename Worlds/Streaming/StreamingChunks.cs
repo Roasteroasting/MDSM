@@ -8,24 +8,36 @@ using MDSM.Persistence;
 
 namespace MDSM.Worlds.Streaming;
 
-internal sealed record ChunkSnapshot(ChunkAddress Address,int GeneratorVersion,byte[] Blocks,bool FromDisk=false,byte[] Metadata=null)
+internal sealed record ChunkSnapshot(ChunkAddress Address,int GeneratorVersion,byte[] Blocks,bool FromDisk=false,byte[] Metadata=null,MDSM.ContentModel.PaletteChunk StateData=null)
 {
     internal byte[] Encode()
     {
-        if(Blocks.Length!=32768)throw new InvalidDataException("Incorrect chunk length.");
+        var states=StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(Blocks);
         using var data=new MemoryStream();using var writer=new BinaryWriter(data);
-        writer.Write(2);writer.Write(GeneratorVersion);writer.Write(Address.X);writer.Write(Address.Z);writer.Write(Blocks.Length);writer.Write(Blocks);writer.Write(Metadata?.Length??0);if(Metadata!=null)writer.Write(Metadata);return data.ToArray();
+        writer.Write(3);writer.Write(GeneratorVersion);writer.Write(Address.X);writer.Write(Address.Z);writer.Write(32768);
+        for(int i=0;i<8;i++)MDSM.ContentModel.RegisteredPaletteCodec.Write(data,states.Section(i),id=>MDSM.ContentModel.BlockStates.Get(id).State);
+        writer.Write(Metadata?.Length??0);if(Metadata!=null)writer.Write(Metadata);return data.ToArray();
     }
     internal static ChunkSnapshot Decode(ChunkAddress expected,byte[] bytes)
     {
         using var reader=new BinaryReader(new MemoryStream(bytes,false));
-        int schema=reader.ReadInt32();if(schema is <1 or >2)throw new InvalidDataException("Unsupported chunk snapshot schema.");
+        int schema=reader.ReadInt32();if(schema is <1 or >3)throw new InvalidDataException("Unsupported chunk snapshot schema.");
         int generator=reader.ReadInt32();var address=new ChunkAddress(reader.ReadInt64(),reader.ReadInt64());int length=reader.ReadInt32();
-        if(generator is <1 or >BetaDensityGenerator.Version || address!=expected || length!=32768 || bytes.Length<28+length)throw new InvalidDataException("Invalid chunk identity/generator/length.");
-        byte[] blocks=reader.ReadBytes(length);foreach(byte block in blocks)if(!Worlds.Blocks.IsDefined((BlockType)block))throw new InvalidDataException("Invalid chunk block ID.");
-        byte[] metadata=null;if(schema==2){int count=reader.ReadInt32();if(count<0 || count>ChunkRegionStore.MaximumPayload-32768 || reader.BaseStream.Length-reader.BaseStream.Position!=count)throw new InvalidDataException("Invalid chunk metadata length.");if(count>0)metadata=reader.ReadBytes(count);}
+        if(generator<1 || address!=expected || length!=32768)throw new InvalidDataException("Invalid chunk identity/generator/length.");
+        byte[] blocks=null;MDSM.ContentModel.PaletteChunk states=null;
+        if(schema<3){blocks=reader.ReadBytes(length);if(blocks.Length!=length)throw new InvalidDataException("Truncated chunk.");foreach(byte block in blocks)if(block>241)throw new InvalidDataException("Invalid legacy chunk block ID.");}
+        else
+        {
+            var sections=new MDSM.ContentModel.PaletteSection[8];
+            for(int i=0;i<8;i++)sections[i]=MDSM.ContentModel.RegisteredPaletteCodec.Read(reader.BaseStream,MDSM.ContentModel.BlockStates.Intern);
+            states=MDSM.ContentModel.PaletteChunk.FromSections(sections);
+            var legacy=new byte[32768];bool narrow=true;
+            for(int i=0;i<legacy.Length;i++){var type=MDSM.ContentModel.BlockStates.Get(states[i]).Type;if((uint)type>255){narrow=false;break;}legacy[i]=(byte)type;}
+            if(narrow)blocks=legacy;
+        }
+        byte[] metadata=null;if(schema>=2){int count=reader.ReadInt32();if(count<0 || count>ChunkRegionStore.MaximumPayload || reader.BaseStream.Length-reader.BaseStream.Position!=count)throw new InvalidDataException("Invalid chunk metadata length.");if(count>0)metadata=reader.ReadBytes(count);}
         if(reader.BaseStream.Position!=reader.BaseStream.Length)throw new InvalidDataException("Unexpected chunk snapshot tail.");
-        return new(address,generator,blocks,true,metadata);
+        return new(address,generator,blocks,true,metadata,states);
     }
 }
 
@@ -36,8 +48,8 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal sealed class Resident(ChunkSnapshot snapshot)
     {
         internal readonly ChunkAddress Address=snapshot.Address;
-        internal readonly MDSM.ContentModel.PaletteChunk Storage=MDSM.ContentModel.PaletteChunk.FromLegacy(snapshot.Blocks);
-        internal byte[] Blocks=>Storage.ToLegacy();
+        internal readonly MDSM.ContentModel.PaletteChunk Storage=snapshot.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(snapshot.Blocks);
+        internal byte[] Blocks {get{var bytes=new byte[32768];for(int i=0;i<bytes.Length;i++)bytes[i]=checked((byte)MDSM.ContentModel.BlockStates.Get(Storage[i]).Type);return bytes;}}
         internal readonly byte[] Metadata=snapshot.Metadata;
         internal byte[] FrozenMetadata;
         internal long Revision,SavedRevision=snapshot.FromDisk?0:-1;
@@ -51,7 +63,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private readonly HashSet<ChunkAddress> _failed=new();
     private readonly List<ChunkAddress> _evictions=new();
     private readonly ChunkRegionStore _store;
-    private readonly BetaDensityGenerator _generator;
+    private readonly IChunkGenerator _generator;
     private int _owner=Environment.CurrentManagedThreadId;
     internal void AdoptOwner(){if(_disposed)throw new ObjectDisposedException(nameof(StreamingChunks));_owner=Environment.CurrentManagedThreadId;}
     private ChunkAddress? _center;
@@ -78,11 +90,12 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal ChunkAddress? Center=>_center;
     internal void Dirty(ChunkAddress address){Owner();if(_loaded.TryGetValue(address,out var chunk))chunk.Revision++;}
     internal int GeneratorVersion=>_generator.GenerationVersion;
-    internal StreamingChunks(int seed,string directory,int loaded=12,int render=10,int simulation=6,int generatorVersion=BetaDensityGenerator.Version)
+    internal MDSM.ContentModel.ContentKey GeneratorKey=>_generator.Key;
+    internal StreamingChunks(int seed,string directory,int loaded=12,int render=10,int simulation=6,int generatorVersion=BetaDensityGenerator.Version,MDSM.ContentModel.ContentKey? generatorKey=null)
     {
         if(loaded is <2 or >32 || render<0 || simulation<0 || render>loaded-2 || simulation>loaded-2)throw new ArgumentOutOfRangeException(nameof(loaded));
         LoadedDistance=loaded;RenderDistance=render;SimulationDistance=simulation;
-        _store=new(directory);_generator=new(seed,generatorVersion);
+        _store=new(directory);_generator=WorldGeneratorRegistry.Create(generatorKey??WorldGeneratorRegistry.Beta,seed,generatorVersion);
     }
     private void Owner(){if(Environment.CurrentManagedThreadId!=_owner)throw new InvalidOperationException("Chunk lifecycle must run on its owner thread.");ObjectDisposedException.ThrowIf(_disposed,this);}
     internal bool TryGet(ChunkAddress address,out Resident resident){Owner();return _loaded.TryGetValue(address,out resident);}
@@ -92,13 +105,13 @@ internal sealed class StreamingChunks : IAsyncDisposable
     {
         Owner();if(y<0)return true;if(y>=128)return false;
         if(!_loaded.TryGetValue(ChunkAddress.At(x,z),out var chunk))return true;
-        return Worlds.Blocks.IsSolid((BlockType)chunk.Storage[Coordinates.Index(Coordinates.Mod(x,16),y,Coordinates.Mod(z,16))]);
+        return Worlds.Blocks.IsSolid(MDSM.ContentModel.BlockStates.Get(chunk.Storage[Coordinates.Index(Coordinates.Mod(x,16),y,Coordinates.Mod(z,16))]).Type);
     }
     internal bool Set(long x,int y,long z,BlockType block)
     {
         Owner();if((uint)y>=128 || !Worlds.Blocks.IsDefined(block)||!_loaded.TryGetValue(ChunkAddress.At(x,z),out var chunk))return false;
-        int index=Coordinates.Index(Coordinates.Mod(x,16),y,Coordinates.Mod(z,16));if(chunk.Storage[index]==(int)block)return false;
-        chunk.Storage[index]=(int)block;chunk.Revision++;return true;
+        int index=Coordinates.Index(Coordinates.Mod(x,16),y,Coordinates.Mod(z,16));if(MDSM.ContentModel.BlockStates.Get(chunk.Storage[index]).Type==block)return false;
+        chunk.Storage[index]=MDSM.ContentModel.BlockStates.Default(block);chunk.Revision++;return true;
     }
     internal void RetryFailures(){Owner();_failed.Clear();Error=null;}
     internal void Update(ChunkAddress center)
@@ -178,12 +191,12 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private bool IsSaving(Resident chunk){foreach(var job in _saving)if(job.Chunk==chunk)return true;return false;}
     private bool IsLoading(ChunkAddress address){foreach(var job in _loading)if(job.Address==address)return true;return false;}
     private void Save(Resident chunk)
-    {byte[] blocks=chunk.Blocks;byte[] metadata=chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata;long revision=chunk.Revision;_saving.Add(new(chunk,revision,_store.WriteAsync(chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,blocks,Metadata:metadata).Encode())));}
+    {var states=chunk.Storage.Clone();byte[] metadata=chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata;long revision=chunk.Revision;_saving.Add(new(chunk,revision,_store.WriteAsync(chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:metadata,StateData:states).Encode())));}
     internal List<ChunkSnapshot> CaptureCheckpoint()
     {
         Owner();_checkpointBusy=true;
         var snapshots=new List<ChunkSnapshot>(_loaded.Count);
-        foreach(var r in _loaded.Values)snapshots.Add(new(r.Address,GeneratorVersion,r.Blocks,Metadata:r.FrozenMetadata??Capturing?.Invoke(r)??r.Metadata));
+        foreach(var r in _loaded.Values)snapshots.Add(new(r.Address,GeneratorVersion,null,Metadata:r.FrozenMetadata??Capturing?.Invoke(r)??r.Metadata,StateData:r.Storage.Clone()));
         return snapshots;
     }
     internal async Task WriteCheckpointAsync(List<ChunkSnapshot> snapshots)
@@ -205,7 +218,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         var pending=new List<(ChunkAddress Address,byte[] Bytes)>();
         foreach(var chunk in _loaded.Values)if(!checkpointIsCurrent&&(chunk.Dirty || Capturing!=null))
         {
-            try{pending.Add((chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,chunk.Blocks,Metadata:chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata).Encode()));}catch(Exception e){errors.Add(e);}
+            try{pending.Add((chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata,StateData:chunk.Storage.Clone()).Encode()));}catch(Exception e){errors.Add(e);}
         }
         try
         {

@@ -27,6 +27,8 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 
 - Preserve compatibility with existing worlds and saves wherever possible. Respect gameplay settings and world-specific rules.
 - Give new items, blocks, and mechanics complete, meaningful behavior. Integrate them with crafting, inventory, Creative mode, drops, rendering, lighting, collision, and persistence as applicable.
+- Register blocks and items with stable namespaced keys through `RuntimeContent`, with explicit item placement links. Treat numeric handles as process-local; do not add byte/ushort capacities or infer item identities from block numbers. Store static properties in registered block states and dynamic inventories/timers in block entities.
+- Preserve the registered save formats and legacy migration readers. Convert old worlds only through verified copies with retained original backups and recoverable directory switching; never narrow registered state/item handles into historical payloads.
 - Check progression for circular dependencies. Players must be able to obtain a required component before using machinery that depends on it.
 
 ## Graphics and UI
@@ -34,6 +36,7 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 - Maintain the retro voxel aesthetic and match existing menus, inventory interfaces, fonts, controls, and visual conventions.
 - Use the existing rendering paths for world blocks, item sprites, 3D inventory models, and held items. Check lighting, transparency, texture atlases, and seasonal coloration where applicable.
 - Use the imagegen skill to create new block and item textures. Add block artwork to `Content/Blocks/terrain.png` and item artwork to `Content/Items/items.png`.
+- Additional named PNG atlas pages may be registered under `Content/Blocks/terrain-*.png` or `Content/Items/items-*.png` when needed. Register source rectangles through `TextureRegistries` before graphics loading, add the assets to `Content.mgcb`, and use page-aware rendering. Preserve existing atlas pixels and share aliases instead of duplicating artwork.
 - Store generated source sheets, reference images, and other supporting artwork in `Content/Artwork/`. Keep them out of runtime texture directories such as `Content/Blocks/` and `Content/Items/`; update import scripts and documentation when moving artwork sources.
 - Never draw or synthesize block/item texture artwork procedurally in code; load it from the editable PNG atlases. When migrating existing generated artwork, copy its exact pixels instead of redesigning it.
 - UI remains drawn in code using the existing UI rendering paths.

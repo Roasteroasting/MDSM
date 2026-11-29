@@ -6,6 +6,7 @@ namespace MDSM.Worlds;
 
 public sealed partial class World
 {
+    public MDSM.ContentModel.ContentKey Dimension {get;internal set;}=new("mdsm:overworld");
     public const int Height = 128;
     public WorldSize Size { get; }
     public bool IsInfinite=>Size==WorldSize.Infinite;
@@ -183,6 +184,7 @@ public sealed partial class World
         int localX = Streaming.Coordinates.Mod(x,Chunk.Size), localZ = Streaming.Coordinates.Mod(z,Chunk.Size);
         Chunk chunk = GetChunk(chunkX, chunkZ);
         BlockType previous = chunk.GetBlock(localX, y, localZ);
+        using var oldGeometry=PreserveGeometry(new(x,y,z));
         chunk.SetBlock(localX, y, localZ, block);
         if(previous==BlockType.Fence)LiveMobs?.FenceRemoved(new(x,y,z));
         if(Seasons.Mode!=SeasonsMode.Off && ShelterCache.AffectsEnclosure(previous,block))Shelters.Invalidate(new(chunkX,chunkZ));

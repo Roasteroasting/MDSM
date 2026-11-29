@@ -11,7 +11,7 @@ internal static class ItemSpriteGeometry
     {
         right *= 0.125f; up *= 0.125f;
         int tile=Items.IsSprite(item)?Items.Get(item).Sprite:0;
-        Vector2 low=TextureAtlas.Uv(tile,0,0),high=TextureAtlas.Uv(tile,1,1);
+        Vector2 low=TextureAtlas.ItemUv(tile,0,0),high=TextureAtlas.ItemUv(tile,1,1);
         float left=low.X,rightUv=high.X,top=low.Y,bottom=high.Y;
         var a = new VertexPositionColorTexture(center - right - up, Color.White, new(left, bottom));
         var b = new VertexPositionColorTexture(center + right - up, Color.White, new(rightUv, bottom));

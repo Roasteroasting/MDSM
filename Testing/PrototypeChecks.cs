@@ -162,6 +162,7 @@ internal static class PrototypeChecks
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,RefinementChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,CompletionChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,GameplayRefinementChecks.All));
+        checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Wide registered content, reordered mappings and recoverable migration",RegisteredOverhaulChecks.Isolated)));
         foreach (var check in checks)
         {
             try

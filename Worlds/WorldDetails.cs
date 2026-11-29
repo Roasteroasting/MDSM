@@ -10,7 +10,8 @@ public readonly record struct StructureState(Point3 Cell,byte Facing,bool Open,P
 public sealed partial class World
 {
     public FarmingSimulation Farming { get; private set; }
-    public Dictionary<Point3,StructureState> Structures { get; }=new();
+    private StructureStateMap _structures;
+    public StructureStateMap Structures=>_structures??=new(this);
     public TorchIndex Torches { get; }=new();
     internal DroppedItems LiveDrops { get; set; }
     internal PassiveMobPopulation LiveMobs { get; set; }
@@ -52,7 +53,7 @@ public sealed partial class World
     public StructureState Structure(Point3 cell)
     {
         if(GetBlock(cell.X,cell.Y,cell.Z)==BlockType.DoorUpper)cell+=new Point3(0,-1,0);
-        return Structures.TryGetValue(cell,out var state)?state:new(cell,0,false,new(0,-1,0));
+        var state=StructureGeometry(cell);return new(cell,state.Facing,state.Open,state.Support);
     }
     internal static bool ValidPlacementOrientation(BlockType block,StructureState state)
         => (!state.Open || block==BlockType.PowerSwitch) && state.Support==new Point3(0,-1,0) && state.Facing<=(WoolMaterials.Block(block)?15:block==BlockType.WoodLog?2:3);

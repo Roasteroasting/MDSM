@@ -17,9 +17,10 @@ internal sealed class DroppedItemRenderer : IDisposable
     private readonly Texture2D _shadow;
     private readonly BoundingFrustum _frustum = new(Matrix.Identity);
     private readonly ChunkMeshBuilder _builder = new();
-    private readonly Dictionary<ItemId,(VertexPositionColorTexture[] Vertices,float Lift)> _models=new();
+    private readonly Dictionary<ItemId,(VertexPositionColorTexture[] Vertices,int[] Pages,float Lift)> _models=new();
     private readonly TextureAtlas _atlas;
     private VertexPositionColorTexture[] _blocks=new VertexPositionColorTexture[256],_sprites=new VertexPositionColorTexture[256],_shadows=new VertexPositionColorTexture[256];
+    private int[] _blockPages=new int[256],_spritePages=new int[256];
     private DynamicVertexBuffer _buffer;
     internal long BufferBytes => (long)(_buffer?.VertexCount ?? 0) * VertexPositionColorTexture.VertexDeclaration.VertexStride + 16*16*4;
     internal int BlockVertices {get;private set;}
@@ -37,7 +38,7 @@ internal sealed class DroppedItemRenderer : IDisposable
         _shadow.SetData(pixels);
         _shadowEffect=new BasicEffect(device){World=Matrix.Identity,VertexColorEnabled=true,TextureEnabled=true,Texture=_shadow};
     }
-    private (VertexPositionColorTexture[] Vertices,float Lift) Model(ItemId block)
+    private (VertexPositionColorTexture[] Vertices,int[] Pages,float Lift) Model(ItemId block)
     {
         if(_models.TryGetValue(block,out var cached))return cached;
         _builder.AppendInventoryItem(block);
@@ -47,7 +48,8 @@ internal sealed class DroppedItemRenderer : IDisposable
         Vector3 center=(min+max)*.5f;
         for(int i=0;i<model.Length;i++){model[i]=_builder.Vertices[i];model[i].Position=(model[i].Position-center)*.25f;}
         // Tall items (notably two-block doors) need their visual foot lifted too.
-        var result=(model,Math.Max(0,(max.Y-min.Y)*.125f-DroppedItem.Radius));
+        var pages=new int[model.Length];Array.Copy(_builder.TexturePages,pages,pages.Length);
+        var result=(model,pages,Math.Max(0,(max.Y-min.Y)*.125f-DroppedItem.Radius));
         _models.Add(block,result);return result;
     }
     private static void Reserve(ref VertexPositionColorTexture[] vertices,int count)
@@ -70,12 +72,15 @@ internal sealed class DroppedItemRenderer : IDisposable
                 if(!Items.IsSprite(item.Item) && Items.TryGetBlock(item.Item,out var block))
                 {
                     var model=Model(item.Item);Reserve(ref _blocks,BlockVertices+model.Vertices.Length);center.Y+=model.Lift;
-                    foreach(var v in model.Vertices)_blocks[BlockVertices++]=new(Vector3.Transform(v.Position,turn)+center,new Color(v.Color.ToVector3()*light),v.TextureCoordinate);
+                    if(_blockPages.Length<_blocks.Length)Array.Resize(ref _blockPages,_blocks.Length);
+                    for(int i=0;i<model.Vertices.Length;i++){var v=model.Vertices[i];_blockPages[BlockVertices]=model.Pages[i];_blocks[BlockVertices++]=new(Vector3.Transform(v.Position,turn)+center,new Color(v.Color.ToVector3()*light),v.TextureCoordinate);}
                 }
                 else if(Items.IsSprite(item.Item))
                 {
                     Reserve(ref _sprites,SpriteVertices+ItemSpriteGeometry.VertexCount);
                     ItemSpriteGeometry.Fill(_sprites,SpriteVertices,center,Vector3.TransformNormal(Vector3.Right,turn),Vector3.Up,item.Item);
+                    if(_spritePages.Length<_sprites.Length)Array.Resize(ref _spritePages,_sprites.Length);
+                    Array.Fill(_spritePages,MDSM.ContentModel.TextureRegistries.Items.Region(Items.Get(item.Item).Sprite).Page,SpriteVertices,ItemSpriteGeometry.VertexCount);
                     for(int v=SpriteVertices;v<SpriteVertices+ItemSpriteGeometry.VertexCount;v++)_sprites[v].Color=new Color(new Vector3(light));
                     SpriteVertices+=ItemSpriteGeometry.VertexCount;
                 }
@@ -84,7 +89,8 @@ internal sealed class DroppedItemRenderer : IDisposable
             _effect.View=camera.View;_effect.Projection=camera.Projection(_device.Viewport.AspectRatio);
             if(world!=null)UnderwaterView.Fog(_effect,camera,world.Time.Sky);
             _device.BlendState=BlendState.Opaque;_device.DepthStencilState=DepthStencilState.Default;_device.RasterizerState=RasterizerState.CullNone;_device.SamplerStates[0]=SamplerState.PointClamp;
-            Batch(_blocks,BlockVertices,_atlas.Texture,_effect);Batch(_sprites,SpriteVertices,_atlas.ItemAtlas,_effect);
+            TextureBatches.Draw(_blocks,_blockPages,BlockVertices,(page,start,count)=>PagedBatch(_blocks,start,count,_atlas.TerrainPage(page)));
+            TextureBatches.Draw(_sprites,_spritePages,SpriteVertices,(page,start,count)=>PagedBatch(_sprites,start,count,_atlas.ItemPage(page)));
             _shadowEffect.View=camera.View;_shadowEffect.Projection=_effect.Projection;
             if(world!=null)UnderwaterView.Fog(_shadowEffect,camera,world.Time.Sky);
             _device.BlendState=BlendState.NonPremultiplied;_device.DepthStencilState=DepthStencilState.DepthRead;
@@ -92,6 +98,11 @@ internal sealed class DroppedItemRenderer : IDisposable
         }
         finally
         {_device.BlendState=blend;_device.DepthStencilState=depth;_device.RasterizerState=raster;_device.SamplerStates[0]=sampler;_device.Textures[0]=null;_device.Textures[0]=texture;}
+    }
+    private void PagedBatch(VertexPositionColorTexture[] vertices,int start,int count,Texture2D texture)
+    {
+        if(count==0)return;_effect.Texture=texture;
+        foreach(var pass in _effect.CurrentTechnique.Passes){pass.Apply();_device.DrawUserPrimitives(PrimitiveType.TriangleList,vertices,start,count/3);}
     }
     // Project onto real top faces, clipping at edges/steps. The physical pose,
     // rather than the bobbed render pose, controls ground distance and opacity.

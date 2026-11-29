@@ -234,9 +234,9 @@ internal static class MobChecks
             writer.Write(save.PlayerPosition.X); writer.Write(save.PlayerPosition.Y); writer.Write(save.PlayerPosition.Z); writer.Write(save.Yaw); writer.Write(save.Pitch);
             writer.Write(save.World.BlockCount); foreach (Chunk chunk in save.World.Chunks) writer.Write(chunk.Blocks);
             Inventory inv = save.Inventory ?? Inventory.CreateStarter(); writer.Write(inv.SelectedSlot); writer.Write(36);
-            for (int i = 0; i < 36; i++) { writer.Write(inv[i].Item.Value); writer.Write((byte)inv[i].Count); }
+            for (int i = 0; i < 36; i++) { writer.Write(checked((ushort)(inv[i].Item.Value))); writer.Write((byte)inv[i].Count); }
             DroppedItemState[] drops = save.DroppedItems ?? Array.Empty<DroppedItemState>(); writer.Write(drops.Length);
-            foreach (DroppedItemState drop in drops) { writer.Write(drop.Item.Value); writer.Write((byte)drop.Count); writer.Write(drop.Position.X); writer.Write(drop.Position.Y); writer.Write(drop.Position.Z); writer.Write(drop.VerticalVelocity); writer.Write(drop.PickupDelay); }
+            foreach (DroppedItemState drop in drops) { writer.Write(checked((ushort)(drop.Item.Value))); writer.Write((byte)drop.Count); writer.Write(drop.Position.X); writer.Write(drop.Position.Y); writer.Write(drop.Position.Z); writer.Write(drop.VerticalVelocity); writer.Write(drop.PickupDelay); }
             writer.Write(save.Health); PigState[] pigs = save.Pigs ?? Array.Empty<PigState>(); writer.Write(pigs.Length);
             foreach (PigState pig in pigs) { writer.Write(pig.Position.X); writer.Write(pig.Position.Y); writer.Write(pig.Position.Z); writer.Write(pig.Yaw); writer.Write(pig.Health); }
         }

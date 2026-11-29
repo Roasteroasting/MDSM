@@ -10,14 +10,14 @@ internal static class SeasonalArtwork
 {
     internal static Texture2D Variant(Texture2D source,Season season)
     {
-        var pixels=new Color[TextureAtlas.AtlasSize*TextureAtlas.AtlasSize];
+        var pixels=new Color[source.Width*source.Height];
         source.GetData(pixels);
         foreach(int tile in new[]{0,1,6,12,51,52})
         {
             Rectangle region=TextureAtlas.Source(tile);
             for(int y=region.Top;y<region.Bottom;y++)for(int x=region.Left;x<region.Right;x++)
             {
-                int index=y*TextureAtlas.AtlasSize+x;
+                int index=y*source.Width+x;
                 pixels[index]=Tint(pixels[index],season,tile==6);
             }
         }

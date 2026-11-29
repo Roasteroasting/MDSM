@@ -17,8 +17,9 @@ internal static class RegisteredSaveCopyChecks
         var manager=new WorldSaveManager(root);int count=0;
         foreach(string directory in Directory.GetDirectories(root))
         {
-            string id=Path.GetFileName(directory);if(!File.Exists(Path.Combine(directory,WorldSaveManager.FileName)))continue;
+            string id=Path.GetFileName(directory);if(!Guid.TryParseExact(id,"N",out _))continue;if(!File.Exists(Path.Combine(directory,WorldSaveManager.FileName)))continue;
             var save=manager.Load(id);var world=save.World;
+            MDSM.ContentModel.RegisteredBlockState[] before=null;ChunkAddress sampled=default;
             try
             {
                 if(world.IsInfinite)
@@ -30,8 +31,7 @@ internal static class RegisteredSaveCopyChecks
                         world.UpdateStreaming(focus);if(world.ChunkLifecycle.Error is Exception e)throw e;
                         if(timer.Elapsed.TotalSeconds>60)throw new TimeoutException("Save copy did not stream.");Thread.Sleep(1);
                     }
-                    var chunk=world.GetChunk(focus.X,focus.Z);byte[] before=chunk.Blocks.ToArray();
-                    if(!chunk.Storage.ToLegacy().AsSpan().SequenceEqual(before))throw new Exception("Copied chunk palette changed cells.");
+                    sampled=focus;var chunk=world.GetChunk(focus.X,focus.Z);before=Enumerable.Range(0,Chunk.BlockCount).Select(i=>MDSM.ContentModel.BlockStates.Get(chunk.Storage[i]).State).ToArray();
                 }
                 manager.Save(id,save);
             }
@@ -39,6 +39,11 @@ internal static class RegisteredSaveCopyChecks
             var reloaded=manager.Load(id);
             try
             {
+                if(before!=null)
+                {
+                    var timer=Stopwatch.StartNew();while(!reloaded.World.IsLoaded(new(sampled.BlockX,64,sampled.BlockZ))){reloaded.World.UpdateStreaming(sampled);if(reloaded.World.ChunkLifecycle.Error is Exception e)throw e;if(timer.Elapsed.TotalSeconds>60)throw new TimeoutException();Thread.Sleep(1);}
+                    var chunk=reloaded.World.GetChunk(sampled.X,sampled.Z);for(int i=0;i<before.Length;i++)if(!before[i].Equals(MDSM.ContentModel.BlockStates.Get(chunk.Storage[i]).State))throw new Exception("Copied chunk lost a registered state.");
+                }
                 if(reloaded.Name!=save.Name||reloaded.World.Seed!=world.Seed||Enumerable.Range(0,36).Any(i=>save.Inventory[i]!=reloaded.Inventory[i]))throw new Exception("Copied save roundtrip changed player content.");
             }
             finally {if(reloaded.World.IsInfinite)reloaded.World.ChunkLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();}

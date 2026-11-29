@@ -19,6 +19,10 @@ public sealed class PaletteSection
         foreach(int state in _palette)if(state>=minimum&&state<=maximum)return true;
         return false;
     }
+    internal bool ContainsTypeRange(int minimum,int maximum)
+    {
+        foreach(int state in _palette){int type=(int)BlockStates.Get(state).Type;if(type>=minimum&&type<=maximum)return true;}return false;
+    }
     public PaletteSection(int initialState=0){Add(initialState);}
     internal static PaletteSection FromLegacy(ReadOnlySpan<byte> bytes)
     {

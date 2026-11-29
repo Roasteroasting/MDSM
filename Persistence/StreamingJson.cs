@@ -13,7 +13,7 @@ internal static class StreamingJson
     private static JsonSerializerOptions Create()
     {
         var options=new JsonSerializerOptions{IncludeFields=true,IgnoreReadOnlyProperties=true,MaxDepth=32};
-        options.Converters.Add(new StackConverter());return options;
+        options.Converters.Add(new BlockConverter());options.Converters.Add(new ItemConverter());options.Converters.Add(new StackConverter());return options;
     }
     internal static byte[] Encode<T>(T value)=>JsonSerializer.SerializeToUtf8Bytes(value,Options);
     internal static T Decode<T>(byte[] bytes)
@@ -32,15 +32,27 @@ internal static class StreamingJson
         }
         catch(Exception e)when(e is JsonException or ArgumentException or OverflowException){throw new InvalidDataException("Invalid streamed state.",e);}
     }
+    private static ItemId ReadItem(JsonElement value)=>value.ValueKind==JsonValueKind.Null?default:WorldSerializer.MigrateSavedItem(value.ValueKind==JsonValueKind.Object?new(value.GetProperty("Value").GetInt32()):value.ValueKind==JsonValueKind.Number?new(value.GetInt32()):MDSM.ContentModel.RuntimeContent.ResolveItem(new(value.GetString())));
+    private static void WriteItem(Utf8JsonWriter writer,ItemId value){if(value.Value==0)writer.WriteNullValue();else writer.WriteStringValue(MDSM.ContentModel.RuntimeContent.Key(value).Value);}
+    private sealed class ItemConverter:JsonConverter<ItemId>
+    {
+        public override ItemId Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options){using var doc=JsonDocument.ParseValue(ref reader);return ReadItem(doc.RootElement);}
+        public override void Write(Utf8JsonWriter writer,ItemId value,JsonSerializerOptions options)=>WriteItem(writer,value);
+    }
+    private sealed class BlockConverter:JsonConverter<MDSM.Worlds.BlockType>
+    {
+        public override MDSM.Worlds.BlockType Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)=>reader.TokenType==JsonTokenType.Number?(MDSM.Worlds.BlockType)reader.GetInt32():MDSM.ContentModel.RuntimeContent.ResolveBlock(new(reader.GetString()));
+        public override void Write(Utf8JsonWriter writer,MDSM.Worlds.BlockType value,JsonSerializerOptions options)=>writer.WriteStringValue(MDSM.ContentModel.RuntimeContent.Key(value).Value);
+    }
     private sealed class StackConverter:JsonConverter<ItemStack>
     {
         public override ItemStack Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)
         {
             using var doc=JsonDocument.ParseValue(ref reader);var p=doc.RootElement;
             int count=p.GetProperty("count").GetInt32();if(count==0)return default;
-            return new(WorldSerializer.MigrateSavedItem(new(p.GetProperty("item").GetUInt16())),count,p.GetProperty("durability").GetInt32(),p.GetProperty("instance").GetGuid());
+            return new(WorldSerializer.MigrateSavedItem(ReadItem(p.GetProperty("item"))),count,p.GetProperty("durability").GetInt32(),p.GetProperty("instance").GetGuid());
         }
         public override void Write(Utf8JsonWriter writer,ItemStack value,JsonSerializerOptions options)
-        {writer.WriteStartObject();writer.WriteNumber("item",value.Item.Value);writer.WriteNumber("count",value.Count);writer.WriteNumber("durability",value.Durability);writer.WriteString("instance",value.InstanceId);writer.WriteEndObject();}
+        {writer.WriteStartObject();writer.WritePropertyName("item");WriteItem(writer,value.Item);writer.WriteNumber("count",value.Count);writer.WriteNumber("durability",value.Durability);writer.WriteString("instance",value.InstanceId);writer.WriteEndObject();}
     }
 }

@@ -52,6 +52,7 @@ public sealed class WorldSaveManager
     public void Save(string id, WorldSave save)
     {
         string directory = WorldDirectory(id);
+        RegisteredSaveMigration.EnsureCurrent(directory,id==ActiveWorldId);
         if(save.World.IsInfinite){InfiniteWorldPersistence.Save(directory,save);return;}
         Directory.CreateDirectory(directory);
         string destination = Path.Combine(directory, FileName);
@@ -77,11 +78,12 @@ public sealed class WorldSaveManager
         }
     }
     internal System.Threading.Tasks.Task BeginInfiniteSave(string id,WorldSave save)
-    {if(!save.World.IsInfinite)throw new ArgumentException("A streamed checkpoint requires an Infinite world.");return InfiniteWorldPersistence.BeginSave(WorldDirectory(id),save);}
+    {if(!save.World.IsInfinite)throw new ArgumentException("A streamed checkpoint requires an Infinite world.");RegisteredSaveMigration.EnsureCurrent(WorldDirectory(id),id==ActiveWorldId);return InfiniteWorldPersistence.BeginSave(WorldDirectory(id),save);}
 
     public WorldSave Load(string id)
     {
         string directory=WorldDirectory(id);
+        RegisteredSaveMigration.EnsureCurrent(directory,id==ActiveWorldId);
         using(var stream=File.OpenRead(Path.Combine(directory,FileName)))if(!InfiniteWorldPersistence.IsInfinite(stream))return WorldSerializer.Read(stream);
         return InfiniteWorldPersistence.Load(directory);
     }
@@ -175,11 +177,21 @@ public sealed class WorldSaveManager
         var entries = new List<WorldEntry>();
         if (!Directory.Exists(RootDirectory))
             return entries;
+        RejectLink(RootDirectory);
+        var failedRecovery=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(string journal in Directory.EnumerateFiles(RootDirectory,"*.migration.json"))
+        {
+            string id=Path.GetFileName(journal)[..^".migration.json".Length];if(!Guid.TryParseExact(id,"N",out _))continue;
+            try{SaveMigrationWorkspace.Recover(WorldDirectory(id));}
+            catch(Exception e)when(e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {failedRecovery.Add(id);entries.Add(new(id,"RECOVERABLE WORLD "+id[..8],null,File.GetLastWriteTimeUtc(journal),e.Message));}
+        }
         foreach (string directory in Directory.EnumerateDirectories(RootDirectory))
         {
             string id = Path.GetFileName(directory);
             if (!Guid.TryParseExact(id, "N", out _))
                 continue;
+            if(failedRecovery.Contains(id))continue;
             string path = Path.Combine(directory, FileName);
             try
             {

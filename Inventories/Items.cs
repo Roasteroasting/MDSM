@@ -6,7 +6,7 @@ namespace MDSM.Inventories;
 
 // Inventory deals in item IDs. Only the current item registry maps them to blocks;
 // future non-block items can extend this registry without changing stack operations.
-public readonly record struct ItemId(ushort Value);
+public readonly record struct ItemId(int Value);
 public enum ToolKind { None, Pickaxe, Axe, Sword, Shovel, Bow, Shears, Hoe, FlintAndSteel }
 public enum ToolTier { None, Wood, Stone, Iron, Diamond, Obsidian }
 public enum ArmorSlot { None=-1, Helmet, Chestplate, Leggings, Boots }
@@ -38,12 +38,13 @@ public static class Items
     private static readonly ItemDefinition[] Definitions = CreateDefinitions();
     private static readonly ItemId[] SpriteItems = CreateSprites();
     private static readonly ItemId[] Catalog = CreateCatalog();
-    public static ReadOnlySpan<ItemId> Obtainable => Catalog;
+    public static ReadOnlySpan<ItemId> Obtainable => MDSM.ContentModel.RuntimeContent.Catalog;
+    internal static ItemId[] LegacyCatalog => Catalog;
     private static ItemId[] CreateCatalog()
     {
         var all = new System.Collections.Generic.List<ItemId>();
         for (int id = 1; id < 256 + Definitions.Length; id++)
-        { var item = new ItemId((ushort)id); if (IsDefined(item)) all.Add(item); }
+        { var item = new ItemId((ushort)id); if (LegacyIsDefined(item)) all.Add(item); }
         return all.ToArray();
     }
     private static ItemDefinition[] CreateDefinitions()
@@ -93,7 +94,7 @@ public static class Items
         {
             if(i==72){all.Add(Sapling);all.Add(new((byte)BlockType.Bed));}
             var item=new ItemId((ushort)(256+i));
-            if(IsSprite(item))all.Add(item);
+            if(LegacyGet(item).Sprite>=0&&LegacyGet(item).Name!=null)all.Add(item);
         }
         return all.ToArray();
     }
@@ -105,25 +106,30 @@ public static class Items
         :tier==ToolTier.Obsidian && kind is >=ToolKind.Pickaxe and <=ToolKind.Shovel?new((ushort)(298+(int)kind))
         :tier is >= ToolTier.Wood and <= ToolTier.Diamond && kind is >= ToolKind.Pickaxe and <= ToolKind.Shovel
         ? new ItemId((ushort)(267+((int)tier-1)*4+(int)kind-1)) : throw new ArgumentException("Invalid tiered tool.");
-    public static ItemDefinition Get(ItemId item) => item.Value >=256 && item.Value <256+Definitions.Length ? Definitions[item.Value-256]
-        : TryGetBlock(item,out BlockType block) ? new(Blocks.Get(block).Name,StackLimit:block==BlockType.Bed?1:64,Sprite:block==BlockType.Sapling?28:block==BlockType.Bed?73:-1) : default;
+    internal static ItemDefinition LegacyGet(ItemId item) => item.Value >=256 && item.Value <256+Definitions.Length ? Definitions[item.Value-256]
+        : LegacyTryGetBlock(item,out BlockType block) ? new(Blocks.Get(block).Name,StackLimit:block==BlockType.Bed?1:64,Sprite:block==BlockType.Sapling?28:block==BlockType.Bed?73:-1) : default;
     public static int StackLimit(ItemId item) => Get(item).StackLimit;
-    public static ReadOnlySpan<ItemId> Sprites => SpriteItems;
+    public static ReadOnlySpan<ItemId> Sprites => MDSM.ContentModel.RuntimeContent.Sprites;
     public static bool IsSprite(ItemId item)
     {
         var definition=Get(item);
         return definition.Name!=null && definition.Sprite>=0;
     }
-    public static bool IsDefined(ItemId item) => IsSprite(item) || TryGetBlock(item, out _);
-    public static ItemId FromBlock(BlockType block) => block==BlockType.Carpet?WoolMaterials.Rug(0):Blocks.IsPlaceable(block)
+    internal static bool LegacyIsDefined(ItemId item) => LegacyGet(item).Name!=null;
+    public static ItemDefinition Get(ItemId item)=>MDSM.ContentModel.RuntimeContent.ItemDefinition(item);
+    public static bool IsDefined(ItemId item)=>item.Value>0&&Get(item).Name!=null;
+    internal static ItemId LegacyFromBlock(BlockType block) => block==BlockType.Carpet?WoolMaterials.Rug(0):Blocks.IsPlaceable(block)
         ? block==BlockType.CopperWire ? CopperWire : new ItemId((byte)block) : throw new ArgumentException("This block has no item.", nameof(block));
-    public static bool TryGetBlock(ItemId item, out BlockType block)
+    internal static bool LegacyTryGetBlock(ItemId item, out BlockType block)
     {
         block = WoolMaterials.Item(item)?WoolMaterials.Carpet(item)?BlockType.Carpet:BlockType.WhiteWool:item==CopperWire ? BlockType.CopperWire : item.Value <= byte.MaxValue ? (BlockType)item.Value : BlockType.Air;
         // The existing wire item (339) is canonical; its world block ID has no
         // second inventory identity or duplicate Creative/catalog entry.
         return item.Value != 0 && item.Value!=(byte)BlockType.CopperWire && item.Value!=(byte)BlockType.Carpet && Blocks.IsPlaceable(block);
     }
+    public static ItemId FromBlock(BlockType block)=>MDSM.ContentModel.RuntimeContent.FromBlock(block);
+    public static bool TryFromBlock(BlockType block,out ItemId item)=>MDSM.ContentModel.RuntimeContent.TryFromBlock(block,out item);
+    public static bool TryGetBlock(ItemId item,out BlockType block)=>MDSM.ContentModel.RuntimeContent.TryGetBlock(item,out block);
     public static string Name(ItemId item) => IsDefined(item) ? Get(item).Name : "";
 }
 
@@ -134,13 +140,19 @@ public readonly record struct ItemStack
     public int Count { get; }
     public int Durability { get; }
     public Guid InstanceId { get; }
-    public int Limit => IsEmpty ? Maximum : Items.StackLimit(Item);
+    public int Limit => IsEmpty ? Maximum : Durability>0?1:Items.StackLimit(Item);
     public bool IsEmpty => Count == 0;
     public ItemStack(ItemId item, int count, int durability = -1, Guid instanceId = default)
     {
         if (!Items.IsDefined(item) || count < 1 || count > Items.StackLimit(item))
             throw new ArgumentException("Invalid item stack quantity.");
         int maximumDurability = Items.Get(item).Durability;
+        if(MDSM.ContentModel.RuntimeContent.IsMissing(item))
+        {
+            durability=Math.Max(0,durability);
+            if(durability>0&&(count!=1||instanceId==Guid.Empty)||durability==0&&instanceId!=Guid.Empty)throw new ArgumentException("Invalid unknown equipment metadata.");
+            Item=item;Count=count;Durability=durability;InstanceId=instanceId;return;
+        }
         if (maximumDurability > 0)
         {
             if(durability == -1)durability=maximumDurability;
@@ -157,8 +169,8 @@ public readonly record struct ItemStack
         Durability=durability;
     }
     public ItemStack WithCount(int count) => count == 0 ? default : new ItemStack(Item, count, Durability, InstanceId);
-    public ItemStack Wear() => Durability <= 0 ? this : Durability == 1 ? default : new(Item,1,Durability-1,InstanceId);
-    public ItemStack Fresh() => Durability>0 ? new(Item,1) : this;
+    public ItemStack Wear() => MDSM.ContentModel.RuntimeContent.IsMissing(Item)||Durability <= 0 ? this : Durability == 1 ? default : new(Item,1,Durability-1,InstanceId);
+    public ItemStack Fresh() => MDSM.ContentModel.RuntimeContent.IsMissing(Item)?this:Durability>0 ? new(Item,1) : this;
     public bool Compatible(ItemStack other) => !IsEmpty && !other.IsEmpty && Item==other.Item && Limit>1;
 
     // Only binary compatibility readers may temporarily hold pre-v9 stacked food.

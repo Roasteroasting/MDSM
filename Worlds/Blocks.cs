@@ -3,8 +3,8 @@ using Microsoft.Xna.Framework;
 
 namespace MDSM.Worlds;
 
-// Explicit values are persistent on-disk IDs. Never reorder or reuse them.
-public enum BlockType : byte
+// Built-in compatibility aliases. Registered persistence uses names, never these runtime numbers.
+public enum BlockType : int
 {
     Air = 0,
     Grass = 1,
@@ -213,9 +213,9 @@ public static class Blocks
         BlockType.WoodenSlab,BlockType.CobblestoneSlab,BlockType.WoodenStairs,BlockType.CobblestoneStairs,BlockType.Sign,BlockType.MossyCobblestone,BlockType.Cactus,BlockType.DeadBush,BlockType.Sandstone,BlockType.Peony,BlockType.Violet
     };
     public static ReadOnlySpan<BlockType> Selection => Palette;
-    public static byte MaximumId=>(byte)(Definitions.Length-1);
-    public static bool IsDefined(BlockType block) => (int)block < Definitions.Length;
-    public static BlockDefinition Get(BlockType block) => IsDefined(block) ? Definitions[(int)block] : Definitions[0];
+    public static int MaximumId=>MDSM.ContentModel.RuntimeContent.MaximumBlockHandle;
+    public static bool IsDefined(BlockType block) => (uint)block < Definitions.Length || MDSM.ContentModel.RuntimeContent.HasBlock(block);
+    public static BlockDefinition Get(BlockType block) => (uint)block < Definitions.Length ? Definitions[(int)block] : MDSM.ContentModel.RuntimeContent.BlockDefinition(block);
     public static bool IsSolid(BlockType block) => Get(block).Solid;
     public static bool IsOpaque(BlockType block) => Get(block).Opaque;
     public static bool IsRenderable(BlockType block) => Get(block).Renderable;

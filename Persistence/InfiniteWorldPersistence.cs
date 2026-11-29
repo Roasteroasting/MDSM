@@ -16,8 +16,10 @@ namespace MDSM.Persistence;
 
 internal sealed record InfiniteManifest
 {
-    public int Version {get;init;}=1;
+    public int Version {get;init;}=2;
+    public string Dimension {get;init;}="mdsm:overworld";
     public int Generator {get;init;}=BetaDensityGenerator.Version;
+    public string GeneratorKey {get;init;}="mdsm:beta";
     public string Name {get;init;}
     public int Seed {get;init;}
     public long OriginX {get;init;}
@@ -45,6 +47,43 @@ internal sealed record InfiniteManifest
 // before opening the world, so a partial multi-record save is recoverable.
 internal static class InfiniteWorldPersistence
 {
+    internal static bool Registered(string directory)=>Read(Path.Combine(directory,WorldSaveManager.FileName)).Version==2;
+    internal static void ConvertRegisteredCopy(string directory)
+    {
+        Recover(directory);var manifest=Read(Path.Combine(directory,WorldSaveManager.FileName));
+        using var store=new ChunkRegionStore(Path.Combine(directory,"regions"));
+        var regions=new HashSet<ChunkAddress>();
+        // Stream one owned snapshot at a time from the captured address indexes.
+        // Only the disposable migration copy is written.
+        foreach(var snapshot in store.ReadSnapshots())
+        {
+            regions.Add(snapshot.Address.Region);
+            var states=snapshot.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(snapshot.Blocks);
+            var metadata=snapshot.Metadata==null?new ChunkGameplay():StreamingJson.Decode<ChunkGameplay>(snapshot.Metadata);
+            ChunkGameplay.Validate(snapshot.Address,metadata);
+            foreach(var placement in metadata.Structures)
+            {
+                int i=Coordinates.Index(Coordinates.Mod(placement.Cell.X,16),placement.Cell.Y,Coordinates.Mod(placement.Cell.Z,16));
+                states[i]=MDSM.ContentModel.BlockStates.WithGeometry(states[i],placement);
+            }
+            var converted=snapshot with{StateData=states,Metadata=StreamingJson.Encode(metadata with{Version=2,Structures=Array.Empty<StructureState>()})};
+            byte[] bytes=converted.Encode();store.WriteAsync(snapshot.Address,bytes).GetAwaiter().GetResult();
+            var checkedCopy=ChunkSnapshot.Decode(snapshot.Address,store.ReadAsync(snapshot.Address).GetAwaiter().GetResult());
+            if(!CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes),SHA256.HashData(checkedCopy.Encode())))throw new InvalidDataException("Converted chunk differs from its canonical source.");
+        }
+        foreach(var region in regions)store.CompactAsync(region).GetAwaiter().GetResult();
+        AtomicManifest(directory,Envelope(manifest with{Version=2}));
+    }
+    internal static void VerifyRegisteredCopy(string directory)
+    {
+        if(!Registered(directory))throw new InvalidDataException("Converted Infinite manifest is not registered.");
+        using var store=new ChunkRegionStore(Path.Combine(directory,"regions"));
+        foreach(var snapshot in store.ReadSnapshots())
+        {
+            if(snapshot.StateData==null)throw new InvalidDataException("Unconverted chunk remains.");
+            if(snapshot.Metadata!=null)ChunkGameplay.Validate(snapshot.Address,StreamingJson.Decode<ChunkGameplay>(snapshot.Metadata));
+        }
+    }
     // Offset=-1 reads the original per-chunk recovery journals too.
     private sealed record PreparedChunk(string File,byte[] Hash,long Offset=-1,int Length=0);
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("MDSM-INF");
@@ -57,7 +96,7 @@ internal static class InfiniteWorldPersistence
         byte[] bytes=File.ReadAllBytes(path);if(bytes.Length<41||bytes.Length>1048576||!bytes.AsSpan(0,8).SequenceEqual(Magic)||!CryptographicOperations.FixedTimeEquals(bytes.AsSpan(8,32),SHA256.HashData(bytes.AsSpan(40))))throw new InvalidDataException("Invalid Infinite world manifest/checksum.");
         var s=StreamingJson.Decode<InfiniteManifest>(bytes[40..]);
         try{WorldSerializer.ValidateName(s.Name);}catch(ArgumentException e){throw new InvalidDataException("Invalid Infinite world name.",e);}
-        if(s.Version!=1||s.Generator is <1 or >BetaDensityGenerator.Version||!s.Position.Valid||!s.Spawn.Valid||s.Position.X>=Coordinates.MaximumBlock||s.Position.Z>=Coordinates.MaximumBlock||s.Spawn.X>=Coordinates.MaximumBlock||s.Spawn.Z>=Coordinates.MaximumBlock||s.Spawn.Y<0||s.Spawn.Y>144
+        if(s.Version is not (1 or 2)||s.Generator<1||!s.Position.Valid||!s.Spawn.Valid||s.Position.X>=Coordinates.MaximumBlock||s.Position.Z>=Coordinates.MaximumBlock||s.Spawn.X>=Coordinates.MaximumBlock||s.Spawn.Z>=Coordinates.MaximumBlock||s.Spawn.Y<0||s.Spawn.Y>144
             ||!double.IsFinite(s.Position.X)||!double.IsFinite(s.Position.Y)||!double.IsFinite(s.Position.Z)||s.Position.Y< -16||s.Position.Y>256
             ||!double.IsFinite(s.Health)||s.Health<0||s.Health>20||!float.IsFinite(s.Yaw)||!float.IsFinite(s.Pitch)||s.Inventory?.Length!=36||s.Armor?.Length!=4||s.Selected is <0 or >8
             ||!Enum.IsDefined(s.Mode)||!Enum.IsDefined(s.Difficulty)||!Enum.IsDefined(s.Seasons)||s.OriginX%16!=0||s.OriginZ%16!=0||!Coordinates.Valid(s.OriginX,s.OriginZ))throw new InvalidDataException("Invalid Infinite world/player data.");
@@ -67,8 +106,8 @@ internal static class InfiniteWorldPersistence
     {var s=Read(Path.Combine(directory,WorldSaveManager.FileName));return new(s.Name,s.Seed,Vector3.Zero,s.Yaw,s.Pitch,WorldSize.Infinite);}
     internal static WorldSave Load(string directory)
     {
-        Recover(directory);var s=Read(Path.Combine(directory,WorldSaveManager.FileName));var world=World.OpenStreamed(s.Seed,Path.Combine(directory,"regions"),generatorVersion:s.Generator,seasons:s.Seasons);
-        var focus=s.Health==0?s.Spawn:s.Position;world.SetOrigin(focus.Chunk.BlockX,focus.Chunk.BlockZ);world.InfiniteSpawn=s.Spawn;world.AllowCheats=s.Cheats;world.SavedDifficulty=s.Difficulty;world.SavedGameMode=s.Mode;world.Climate.VariedGeneration=true;
+        Recover(directory);var s=Read(Path.Combine(directory,WorldSaveManager.FileName));var world=World.OpenStreamed(s.Seed,Path.Combine(directory,"regions"),generatorVersion:s.Generator,seasons:s.Seasons,generatorKey:new MDSM.ContentModel.ContentKey(s.GeneratorKey));
+        var focus=s.Health==0?s.Spawn:s.Position;world.SetOrigin(focus.Chunk.BlockX,focus.Chunk.BlockZ);world.InfiniteSpawn=s.Spawn;world.AllowCheats=s.Cheats;world.SavedDifficulty=s.Difficulty;world.SavedGameMode=s.Mode;world.Dimension=new(s.Dimension);world.Climate.VariedGeneration=true;
         world.Time.Restore(s.Time);world.Weather.Restore(s.Weather);world.Weather.RestoreCenter(s.WeatherCenter);
         var inventory=new Inventory{SelectedSlot=s.Selected};for(int i=0;i<36;i++)inventory.SetSlot(i,s.Inventory[i]);for(int i=0;i<4;i++)inventory.SetEquipment(i,s.Armor[i]);
         return new(world,s.Name,world.LocalPosition(s.Position),s.Yaw,s.Pitch,inventory,Health:(int)Math.Ceiling(s.Health),ExactHealth:s.Health,PlayerFire:s.Burning,ExactPosition:s.Position);
@@ -78,7 +117,7 @@ internal static class InfiniteWorldPersistence
     internal static System.Threading.Tasks.Task BeginSave(string directory,WorldSave save)
     {
         WorldSerializer.ValidateName(save.Name);
-        var w=save.World;var inventory=save.Inventory??new Inventory();var s=new InfiniteManifest{Generator=w.ChunkLifecycle.GeneratorVersion,Name=save.Name,Seed=w.Seed,OriginX=w.OriginX,OriginZ=w.OriginZ,
+        var w=save.World;var inventory=save.Inventory??new Inventory();var s=new InfiniteManifest{Dimension=w.Dimension.Value,GeneratorKey=w.ChunkLifecycle.GeneratorKey.Value,Generator=w.ChunkLifecycle.GeneratorVersion,Name=save.Name,Seed=w.Seed,OriginX=w.OriginX,OriginZ=w.OriginZ,
             Position=save.ExactPosition??w.AbsolutePosition(save.PlayerPosition),Spawn=w.InfiniteSpawn,Yaw=save.Yaw,Pitch=save.Pitch,Health=save.ExactHealth<0?save.Health:save.ExactHealth,Burning=save.PlayerFire,
             Inventory=Enumerable.Range(0,36).Select(i=>inventory[i]).ToArray(),Armor=Enumerable.Range(0,4).Select(i=>inventory.Equipped(i)).ToArray(),Selected=inventory.SelectedSlot,
             Cheats=w.AllowCheats,Mode=w.SavedGameMode??GameMode.Survival,Difficulty=w.SavedDifficulty,Seasons=w.Seasons.Mode,Time=w.Time.Seconds,Weather=w.Weather.Capture(),WeatherCenter=w.Weather.Center};

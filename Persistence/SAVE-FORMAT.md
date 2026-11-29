@@ -1,189 +1,112 @@
-# World save container, version 14
+# Registered world formats
 
-The game writes `world.dat` in each existing GUID-based world directory. All
-integers and floats are little-endian. Versions 11-14 use **Zstandard level 3** through
-[ZstdSharp.Port 0.8.8](https://github.com/oleg-st/ZstdSharp). Brotli quality 3 and
-uncompressed records are supported by the same container reader and benchmark
-writer. Normal gameplay always selects Zstandard; individual records fall back to
-stored bytes if compression would increase their size.
+Current writers use finite container **v16**, Infinite manifest **v2**, chunk
+snapshot **schema 3**, and gameplay JSON **v2**. Historical v1-v15 finite worlds,
+Infinite manifest v1 and chunk schemas 1/2 remain readable. The owner-facing
+recovery workflow and registration APIs are documented in
+[REGISTERED-CONTENT-MIGRATION.md](../Summaries/REGISTERED-CONTENT-MIGRATION.md).
 
-CPU worlds remain fully loaded byte-per-block arrays. This format does not add
-chunk streaming, change terrain generation, or reduce the 512 MiB raw block RAM
-required by a Massive world.
+## Finite v16 metadata
 
-## Metadata header
+Integers/floats are little-endian. The metadata header retains the historical
+shape so listing remains bounded and independent of bulk decompression:
 
-The initial metadata layout matches versions 1-10: MDSM magic, version, dimensions,
-seed, UTF-8 world name, player position/orientation and block count. The version is
-14. This is followed by four Int32 values:
+- UInt32 magic 0x4d53444d; Int32 version 16.
+- Int32 width, height, depth, seed, UTF-8 name byte count; name bytes.
+- Float32 player X/Y/Z, yaw/pitch; Int32 logical cell count.
+- Four Int32 options: container schema 2, chunks per record 1, maximum decoded
+  record bytes 16,777,216, default codec 2 (Zstandard).
+- SHA-256 of the header and options.
 
-1. Container layout schema: 1.
-2. Chunks per block-data group: 32.
-3. Maximum decoded record payload: 1,048,576 bytes.
-4. Default codec hint: 2 (Zstandard).
+Dimensions and legacy world-size identities remain unchanged. Metadata readers
+validate dimensions, pose, names, options and checksum before allocating world
+data. This is not a byte-per-cell payload; cell count describes logical volume.
 
-A 32-byte SHA-256 covers the metadata and these options. World selection reads
-only this bounded header and validates it, without decompressing block arrays.
-Seekable inputs also receive a minimum-file-size check; full integrity is checked
-when loading.
+## Checksummed records
 
-## Independently compressed records
-
-Each record has a 56-byte header, followed by its encoded payload:
+Each record starts with the existing 56-byte header:
 
 | Offset | Type | Meaning |
 | --- | --- | --- |
-| 0 | UInt32 | Section type |
-| 4 | UInt16 | Section schema version, currently 1 |
-| 6 | UInt16 | Flags: bit 0 means required; other bits currently rejected |
-| 8 | Byte | Codec: 0 stored, 1 Brotli, 2 Zstandard |
-| 9 | 3 bytes | Reserved, must be zero |
-| 12 | Int32 | Sequence / first chunk index |
-| 16 | Int32 | Decoded length, at most 1 MiB |
-| 20 | Int32 | Encoded length, separately bounded |
-| 24 | 32 bytes | SHA-256 of decoded payload |
+| 0 | UInt32 | Tag |
+| 4 | UInt16 | Record schema 1 |
+| 6 | UInt16 | Required flag 1 |
+| 8 | Byte | Codec: 0 stored, 2 Zstandard |
+| 9 | 3 bytes | Reserved zero |
+| 12 | Int32 | Sequence |
+| 16 | Int32 | Decoded byte count |
+| 20 | Int32 | Encoded byte count |
+| 24 | 32 bytes | SHA-256 of decoded bytes |
 
-The current required sections are:
+Records are ordered: tag 1 / sequence 0 holds player/environment JSON; tag 2
+holds each registered chunk in canonical finite chunk order, with sequence equal
+to its chunk index; tag 0 / sequence 0 is the empty end record. A final SHA-256
+covers all preceding file bytes, including compressed payloads and headers.
+Truncation, missing/reordered records, bad padding, invalid lengths, corruption
+and trailing bytes are rejected. Stored payloads are used when compression would
+not save space. Only one chunk record needs decoding at a time. The 16 MiB record
+budget bounds hostile allocations and is not a content-count limit.
 
-| Type | Contents |
-| --- | --- |
-| 1 | Canonical version-10 core header; must match outer metadata, except for version |
-| 2 | 32 complete 16x128x16 chunks (1 MiB), in existing chunk order; sequence identifies the first chunk |
-| 3 | Sequential bounded frames containing the existing version-10 gameplay/state tail and its checksum |
-| 4 | Version-13 environment (12 bytes): Float64 seconds since sunrise (0 inclusive, 1200 exclusive), Byte game mode (0 Survival, 1 Creative), Byte lighting rules version (1), Byte allow-cheats (0 off, 1 on), Byte difficulty (0 Peaceful, 1 Easy, 2 Normal, 3 Hard) |
-| 5 | Version-14 authoritative world features, section schema 1 / payload schema 2 (also reads payload 1), sequential independently compressed frames (at most 16 MiB decoded in total): signs, egg timers, climate/weather, snowballs, entity burning and fire deadlines/attachments |
-| 0 | End marker: zero lengths/sequence, stored codec, SHA-256 of empty data |
+Player/environment data includes inventory and armor, selected slot, health and
+fractional health, burning, drops, passive/hostile mobs, population scheduling,
+projectiles, world rules/time, climate/weather, seasons and named dimension.
+Known semantic limits and equipment ownership checks still apply.
 
-There is one core header, all chunk groups in order, and at least one state frame.
-Versions 12-14 then require exactly one environment record before the end marker.
-Version 14 also requires the feature frames after the environment record. The
-unchanged core payload is validated first; feature state is restored only after
-the complete file and section checksums have passed.
-Version 12 uses its original 10-byte payload (seconds, mode 0/1/2, lighting rules).
-Version 11 has no environment record. A malformed, repeated, missing, or unsupported
-required environment section is rejected, including nonfinite/out-of-range time.
-Current sizes use 8/32/128/512 chunk groups for Small/Normal/Large/Massive. The core
-serialization is deliberately retained to preserve validated handling of block
-bytes, IDs, items/durability/ownership, health, entities, population timers,
-containers, fluids, falling blocks, farming, vegetation, structures and projectiles.
-The streaming adapters present this payload to the existing semantic reader; they
-do not assemble another whole-world byte array.
+## Registered chunk schema 3
 
-After the end record, a final 32-byte SHA-256 covers every preceding container
-byte, including encoded payloads and record headers. Trailing bytes are rejected.
-The inner checksum remains active as an additional complete-state integrity check.
+The chunk payload starts with Int32 schema 3, Int32 generator version, Int64
+chunk X/Z and Int32 logical cell count 32768. It contains eight vertical section
+records, then an Int32 gameplay JSON byte count and those bytes. Chunk dimensions
+remain 16x128x16; section dimensions are 16x16x16.
 
-## Extension policy
+RegisteredPaletteCodec section schema 1 contains:
 
-New features can add section types with their own schema versions. World time and
-mode now use the scalar environment section. Sky/block lighting is reconstructed
-deterministically from blocks and burning containers in a bounded, lazy CPU cache;
-neither stale light arrays nor redundant whole-world light data are stored. Each
-cached cell packs two four-bit values. Daylight is applied to sky light at draw/query
-time, so day/night transitions require no light-array or terrain-mesh rewrites.
-Future authoritative features must define their section sizes and decoded budgets.
+1. Int32 magic 0x5352444d, schema 1, local palette count (1..4096).
+2. For each entry: namespaced block key and sorted property name/value pairs.
+   Text is strict UTF-8 with UInt16 byte lengths (1..256); property count is Int32,
+   bounded at 64. Duplicate palette entries/properties are rejected.
+3. Byte index width: zero for a uniform section, otherwise ceil(log2(palette count)).
+4. UInt64 packed local indices. floor(64/width) cells fit in a word; indices never
+   straddle words. Unused bits must be zero and every index must belong to the palette.
 
-Unknown required sections/schemas fail with an unsupported-data error, preventing
-an older reader from silently discarding authoritative future state. Unknown
-optional sections are checksum-validated, bounded and ignored; only explicitly
-discardable/recomputable data should be marked optional. Optional data is not
-preserved when this version resaves it. Current world data is always required.
+No global runtime handles are persisted. Unknown valid names/properties are
+retained. Block entities are separate gameplay JSON, not palette properties.
 
-## Memory and validation
+## Infinite manifests, regions and checkpoints
 
-Each operation uses approximately 1 MiB of decoded staging plus 1.012 MiB of encoded
-staging and one reusable codec context. There is no full-world compression buffer
-or CPU mesh cache. The existing world/state allocations remain unchanged. Lengths,
-codecs, flags, versions, sequences, group sizes, section counts and total decoded/
-encoded bytes are checked before using records. Zstandard's configured decoder
-window limit is 1 MiB. The existing semantic and ownership validation still runs.
+world.dat uses the existing ASCII MDSM-INF envelope, SHA-256 and JSON body.
+Manifest v2 writes named block/item identities, a dimension key, generator key and
+version, double-precision framed position/spawn, inventory/equipment and existing
+world/player rules and timers. Default dimension/generator keys are mdsm:overworld
+and mdsm:beta. Unknown generators fail explicitly instead of regenerating terrain.
 
-Legacy uncompressed versions 1-10 and compressed versions 11-13 remain readable.
-All pre-13 worlds migrate to cheats enabled, Normal difficulty and Survival mode,
-including version-12 worlds previously recorded as Creative. Version-12 world time
-is preserved; older formats without time start at morning. Blocks, inventories,
-entities and other state remain unchanged. Subsequent version-13 saves retain each
-world's selected rules independently, so migration defaults are not reapplied.
-New worlds default to cheats off, Normal and Survival; creation selections override
-those defaults before the initial save. No world-rule values are stored in the
-application settings JSON; old global mode/difficulty fields are ignored.
-Bed block IDs 61/62 are foot/head; their paired orientations use the existing
-structure metadata layout, validated as one matching two-block structure.
-Existing 64-high 256/512-square
-worlds retain the established height migration: blocks keep their coordinates and
-the added upper half is Air. No terrain or entities regenerate. Loading alone does
-not rewrite a save; the next successful save atomically replaces it with v14.
+Regions retain their indexed append-only layout, checksummed records and two
+recovery indexes. Records now contain chunk schema 3. Decoded payloads are bounded
+at 16 MiB and codec buffers grow on demand. Converted copies are compacted after
+all records are verified. The normal prepared-checkpoint journal remains in use
+for atomic multi-record saves and crash replay.
 
-## Version-14 feature payload
+Streamed gameplay JSON v2 omits redundant placement metadata: static properties
+come from the palette. It preserves inventories, machine progress/fuel/work items,
+vegetation/crop/fluid/fire/gravity scheduling and chunk-owned entities. Item/block
+converters write stable names and read historical numeric encodings, including
+old ItemId objects. Unknown block entities and extension JSON fields are preserved;
+unknown equipment retains durability and GUIDs while unavailable behavior is inactive.
 
-Section 5 has the following logical order. Large payloads are split across
-sequence-numbered, independently compressed frames without changing this order.
-Counts are Int32, points are three Int32 coordinates, booleans are validated
-0/1 bytes, and a burning state is two Float64 values (remaining seconds, partial
-damage-second accumulator).
+## Legacy readers and conversion
 
-1. Int32 feature schema (2; the reader also accepts 1); sign count, then cell and BinaryWriter UTF-8 string
-   per sign. Text is at most four lines of 24 printable ASCII characters. Every
-   Sign structure must have exactly one text entry, including empty signs.
-2. Non-pig passive-mob count, matching the core mob array; Float64 egg countdown
-   and burning state for each mob in that array's order.
-3. Varied-generation flag, then regional weather: Float64 next-weather and
-   remaining-storm timers; Float32 center X, Z and radius; UInt32 reproducible
-   weather RNG state; Float64 presentation motion clock.
-4. Snowball count; Float32 position XYZ, velocity XYZ and age, then 16-byte
-   projectile identity per snowball. The combined Arrow/Snowball limit is 256.
-5. Player burning state; pig count and per-pig burning states; hostile count
-   and per-hostile burning states, in their existing core-array orders.
-6. Fire count; cell, Float64 remaining lifetime and Float64 next-tick delay per
-   flame, followed by one attachment byte in schema 2, limited to 4,096 entries
-   and matching the world's Fire blocks. Attachments: 0 = automatic inference,
-   1 = floor, 2 = north, 3 = east, 4 = south, 5 = west (direction toward support).
-   Schema-1 records have no attachment byte; existing valid wall/floor support
-   determines their orientation. Ceiling-only support is no longer valid.
+Finite versions 1-10 remain the genuine historical byte layouts. Versions 11-15
+retain the original compressed schema-1 container, groups of 32 byte chunks,
+1 MiB frames and codec support for stored/Brotli/Zstandard payloads. The legacy
+writers are explicit test/compatibility helpers, not the default game writer.
+Their narrowing conversions are checked. Never emit new registered content through
+these helpers. Old byte chunks are validated against their historical palette,
+not whichever extension handles happen to exist in the current process.
 
-Egg, weather and fire deadlines are remaining active-gameplay durations, never
-wall-clock timestamps. Fire's temporary spread RNG can restart after loading;
-existing flames, burning actors and their timers are restored, not rerolled.
-Particles, arm swings and cloud mesh geometry are presentation-only and are not
-saved. Slab/stair/sign orientations use the existing structure metadata: low
-two facing bits, plus bit 2 for upper slabs/upside-down stairs. Standing Signs use
-bit 3 for an additional 45-degree turn; their old unused bit 2 is ignored. Wall
-Signs remain cardinal. The existing byte layout and format version are unchanged;
-the reader/writer validate the expanded Sign-specific flag range. New block IDs
-63-88 and item IDs 328-333 append to the previous registries without renumbering.
-Block IDs 87 (Cactus) and 88 (Dead Bush) are also their block-item IDs. The outer
-compressed format remains version 14; only the independently versioned feature
-payload changed. Existing terrain, climate and entities never regenerate.
-
-Versions 1-13 have no feature section. They load with their original blocks,
-inventories, structures, populations and rules under the established migration
-policy, default egg timers, no active new fire/snowball effects and temperate
-climate. Biomes, mountains, dungeons and crops are never generated retroactively.
-Version-13 cheats/difficulty/mode and time are retained exactly. All older save
-paths continue through the existing validation and safe replacement machinery.
-
-[WorldSaveManager.cs](./WorldSaveManager.cs) retains the same same-directory
-temporary-file, `Flush(true)`, replacement/rename and failed-temp cleanup procedure.
-Compression completion and all checksums precede the flush/replacement. A failed
-write or replacement leaves the previous valid world file untouched.
-
-## Verification
-
-Run from the project directory:
-
-```powershell
-dotnet build
-dotnet run -- --infinite-integration-test
-dotnet run -- --compression-test
-```
-
-Infinite integration covers streamed snapshots, interrupted checkpoints,
-corruption recovery, and reloading persistent state. Shared compression fixtures
-cover both codecs and stored records, non-seekable input, header-only listing,
-complete v10-payload SHA-256 equality, optional and required extensions,
-corruption and truncation, and atomic failure handling.
-
-Historical finite-world compression results and their measurement limits are
-recorded in [CODEX-SUMMARY.md](../Summaries/CODEX-SUMMARY.md). The standalone
-[codec benchmark](../Tools/SaveCompressionBench/Program.cs) can still compare
-Zstandard and Brotli on a caller-provided file without allocating a game world.
+Before a legacy world is opened/replaced, SaveMigrationWorkspace creates a full
+sibling copy, converts and verifies it, fingerprints the untouched original, then
+writes a durable ready journal. The original directory becomes
+<id>.pre-registry-<token> and remains an exact, complete backup. Only the verified
+copy is switched into <id>. Active-world conversion is rejected. Interrupted
+switches are recovered by world selection/Load; incomplete stages never replace
+an original. See the technical migration notes for rollback details.

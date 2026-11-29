@@ -74,7 +74,7 @@ internal static class WorldRuleChecks
         var session=CommandChecks.Session();session.World.SavedGameMode=GameMode.Creative;session.World.SavedDifficulty=Difficulty.Hard;session.World.AllowCheats=false;session.World.Time.Restore(876.25);
         session.Inventory.SetSlot(0,new(Items.Tool(ToolTier.Iron,ToolKind.Axe),1,61));session.World.SetBlock(5,127,5,BlockType.Stone);
         var save=session.Capture();byte[] hash=CompressionChecks.RawHash(save);
-        using var output=new MemoryStream();WorldSerializer.Write(output,save);byte[] current=output.ToArray();int at=EnvironmentOffset(current);
+        using var output=new MemoryStream();WorldSerializer.WriteCompressed(output,save,SaveCodec.Zstandard);byte[] current=output.ToArray();int at=EnvironmentOffset(current);
         Check(current[at+8]==0 && BitConverter.ToInt32(current,at+20)==12,"Rule fixture is not stored twelve-byte environment.");
         foreach(byte oldMode in new byte[]{0,1,2})
         {

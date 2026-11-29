@@ -40,18 +40,18 @@ public sealed partial class World
     {var p=new Microsoft.Xna.Framework.Vector3(chunk.OriginX-OriginX,0,chunk.OriginZ-OriginZ);return new(p,p+new Microsoft.Xna.Framework.Vector3(16,128,16));}
     public Microsoft.Xna.Framework.BoundingBox LocalBounds(Point3 cell)
     {var p=LocalPosition(cell);return new(p,p+Microsoft.Xna.Framework.Vector3.One);}
-    internal static World OpenStreamed(int seed,string regions,int loaded=12,int render=10,int simulation=6,int generatorVersion=BetaDensityGenerator.Version,SeasonsMode seasons=SeasonsMode.Off)
+    internal static World OpenStreamed(int seed,string regions,int loaded=12,int render=10,int simulation=6,int generatorVersion=BetaDensityGenerator.Version,SeasonsMode seasons=SeasonsMode.Off,MDSM.ContentModel.ContentKey? generatorKey=null)
     {
         var world=new World(seed,WorldSize.Infinite,false,seasons);
         world.Climate.VariedGeneration=true;
         world.Climate.NoiseBiomes=generatorVersion>=5;
-        world.ChunkLifecycle=new StreamingChunks(seed,regions,loaded,render,simulation,generatorVersion){Seasons=world.Seasons};
+        world.ChunkLifecycle=new StreamingChunks(seed,regions,loaded,render,simulation,generatorVersion,generatorKey){Seasons=world.Seasons};
         world._slots=new Chunk[world.ChunkSlotCapacity];
         world.ChunkLifecycle.Published=world.Publish;
         world.ChunkLifecycle.Retiring=world.Retire;
         world.ChunkLifecycle.Capturing=r=>MDSM.Persistence.StreamingJson.Encode(world.CaptureGameplay(r.Address));
         world.ChunkLifecycle.PreparingRetirement=world.PrepareRetirement;
-        world.ChunkLifecycle.Resuming=r=>{world.RestoreGameplay(r.Address,MDSM.Persistence.StreamingJson.Decode<ChunkGameplay>(r.FrozenMetadata),true);world.Electricity.Publish(world._resident[r.Address]);};
+        world.ChunkLifecycle.Resuming=r=>{world.RestoreGameplay(r.Address,MDSM.Persistence.StreamingJson.Decode<ChunkGameplay>(r.FrozenMetadata),true);world.Structures.IndexChunk(world._resident[r.Address]);world.Electricity.Publish(world._resident[r.Address]);};
         return world;
     }
     public bool IsLoaded(Point3 cell)=>!IsInfinite?Contains(cell.X,cell.Y,cell.Z):TryGetChunkAt(cell.X,cell.Z,out _);
@@ -69,7 +69,7 @@ public sealed partial class World
         chunk.Slot=Array.FindIndex(_slots,c=>c==null);if(chunk.Slot<0)throw new InvalidOperationException("Chunk residency exceeded its bound.");_slots[chunk.Slot]=chunk;
         chunk.ShareStorage(resident.Storage);chunk.RebuildCaches();_resident.Add(resident.Address,chunk);RefreshResidents();
         Shelters.Invalidate(resident.Address);
-        try{if(state!=null)RestoreGameplay(resident.Address,state,true);Fluids.InitializeChunk(chunk);LavaFlow.InitializeChunk(chunk);}
+        try{if(state!=null)RestoreGameplay(resident.Address,state,true);Structures.IndexChunk(chunk);Fluids.InitializeChunk(chunk);LavaFlow.InitializeChunk(chunk);}
         catch{DetachGameplay(resident.Address,true);_resident.Remove(resident.Address);_slots[chunk.Slot]=null;RefreshResidents();throw;}
         Electricity.Publish(chunk);
         Revision++;

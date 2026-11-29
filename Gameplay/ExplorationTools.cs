@@ -27,7 +27,7 @@ internal static class ExplorationTools
         else if(WoolMaterials.Block(block))item=WoolMaterials.Drop(session.World,target.Cell);
         else if(Lava.IsLava(block))item=Items.LavaBucket;
         else if(Blocks.Crop(block))item=block>=BlockType.Potato1?Items.Potato:block>=BlockType.Carrot1?Items.Carrot:Items.WheatSeeds;
-        else if(Blocks.IsPlaceable(block))item=Items.FromBlock(block);
+        else if(Blocks.IsPlaceable(block)&&Items.TryFromBlock(block,out var registered))item=registered;
         else return false;
         var inventory=session.Inventory;
         for(int i=0;i<Inventory.HotbarSlots;i++)if(!inventory[i].IsEmpty && inventory[i].Item==item){inventory.SelectedSlot=i;return true;}

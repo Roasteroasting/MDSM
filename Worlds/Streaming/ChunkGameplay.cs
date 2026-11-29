@@ -13,7 +13,7 @@ internal readonly record struct LocatedArrow(ArrowState State,WorldPosition Posi
 internal readonly record struct SignState(Point3 Cell,string Text);
 internal sealed record ChunkGameplay
 {
-    public int Version {get;init;}=1;
+    public int Version {get;init;}=2;
     public StructureState[] Structures {get;init;}=Array.Empty<StructureState>();
     public SignState[] Signs {get;init;}=Array.Empty<SignState>();
     public BlockEntityState[] Containers {get;init;}=Array.Empty<BlockEntityState>();
@@ -35,7 +35,7 @@ internal sealed record ChunkGameplay
     internal static bool Owns(ChunkAddress a,WorldPosition p)=>ChunkAddress.At((long)Math.Floor(p.X),(long)Math.Floor(p.Z))==a;
     internal static void Validate(ChunkAddress a,ChunkGameplay state)
     {
-        if(state.Version!=1)throw new System.IO.InvalidDataException("Unsupported chunk gameplay version.");
+        if(state.Version is not (1 or 2))throw new System.IO.InvalidDataException("Unsupported chunk gameplay version.");
         if(state.Structures==null||state.Signs==null||state.Containers==null||state.Vegetation==null||state.Vegetation.Leaves==null||state.Vegetation.Decay==null||state.Vegetation.Saplings==null
             ||state.Crops==null||state.Hydration==null||state.Fire==null||state.Water==null||state.Lava==null||state.Gravity==null||state.Falling==null||state.Passive==null||state.Hostile==null||state.Drops==null||state.Arrows==null||state.Respawns==null)
             throw new System.IO.InvalidDataException("Missing chunk gameplay sections.");

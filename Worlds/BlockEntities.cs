@@ -30,10 +30,15 @@ public static class Smelting
     public static double Fuel(ItemId item)=>item==Items.LavaBucket?1000:CoalLike(item)?80:Items.TryGetBlock(item,out var block)&&block is BlockType.WoodLog or BlockType.WoodenPlanks?15:0;
 }
 
-public sealed record BlockEntityState(Point3 Cell,BlockType Block,ItemStack[] Slots,double Progress=0,double Burn=0,double BurnTotal=0,int Recipe=0,ItemId WorkItem=default);
+public sealed record BlockEntityState(Point3 Cell,BlockType Block,ItemStack[] Slots,double Progress=0,double Burn=0,double BurnTotal=0,int Recipe=0,ItemId WorkItem=default)
+{
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public System.Collections.Generic.Dictionary<string,System.Text.Json.JsonElement> Extensions {get;init;}
+}
 public sealed partial class BlockContainer
 {
     private readonly ItemStack[] _slots;
+    private System.Collections.Generic.Dictionary<string,System.Text.Json.JsonElement> _extensions;
     private readonly Action _wake;
     private readonly Action _processed;
     private readonly BlockContainer _first,_second;
@@ -114,7 +119,7 @@ public sealed partial class BlockContainer
     }
     public bool Wear(Guid id)
     {if(_first!=null)return _first.Wear(id)||_second.Wear(id);for(int i=0;i<_slots.Length;i++)if(id!=Guid.Empty && _slots[i].InstanceId==id){_slots[i]=_slots[i].Wear();return true;}return false;}
-    public BlockEntityState Capture(){var stacks=new ItemStack[SlotCount];for(int i=0;i<stacks.Length;i++)stacks[i]=this[i];return new(Cell,Block,stacks,Progress,Burn,BurnTotal,SelectedRecipe,_workItem);}
+    public BlockEntityState Capture(){var stacks=new ItemStack[SlotCount];for(int i=0;i<stacks.Length;i++)stacks[i]=this[i];return new(Cell,Block,stacks,Progress,Burn,BurnTotal,SelectedRecipe,_workItem){Extensions=_extensions};}
     internal void Restore(BlockEntityState state)
     {
         if(state.Slots.Length!=SlotCount || !double.IsFinite(state.Progress) || state.Progress<0 || state.Progress>=Smelting.Seconds
@@ -128,7 +133,7 @@ public sealed partial class BlockContainer
         if(Block==BlockType.CoalGenerator && (state.Progress!=0 || !state.Slots[0].IsEmpty&&!Smelting.CoalLike(state.Slots[0].Item)
             || state.BurnTotal>ElectricalBalance.CoalBurnSeconds))throw new InvalidDataException("Invalid generator state.");
         if(Block is BlockType.AccessPanel or BlockType.OutputPanel && (state.Progress!=0||state.Burn!=0||state.BurnTotal!=0))throw new InvalidDataException("Panel contains timers.");
-        state.Slots.CopyTo(_slots,0);Progress=state.Progress;Burn=state.Burn;BurnTotal=state.BurnTotal;
+        _extensions=state.Extensions;state.Slots.CopyTo(_slots,0);Progress=state.Progress;Burn=state.Burn;BurnTotal=state.BurnTotal;
         if(AdvancedProcessing.Machine(Block))RestoreElectric(state);
         else if(state.Recipe!=0||state.WorkItem!=default)throw new InvalidDataException("Non-electric container has electric work metadata.");
         if(GlassProcessing.IsVase(Block)&&(state.Progress!=0||state.Burn!=0||state.BurnTotal!=0||!_slots[0].IsEmpty&&(_slots[0].Count!=1||!Items.TryGetBlock(_slots[0].Item,out var flower)||!Blocks.Flower(flower))))throw new InvalidDataException("Invalid vase contents.");
@@ -138,6 +143,7 @@ public sealed partial class BlockContainer
 
 public sealed partial class BlockEntities(World world)
 {
+    internal readonly System.Collections.Generic.Dictionary<Point3,BlockEntityState> Unknown=new();
     private BlockContainer _view,_viewFirst,_viewSecond;
     private static readonly Point3[] ChestSides={new(1,0,0),new(-1,0,0),new(0,0,1),new(0,0,-1)};
     private Point3? Partner(Point3 cell)
@@ -171,7 +177,7 @@ public sealed partial class BlockEntities(World world)
         && (!HasState(next) || _entries.ContainsKey(cell) || _entries.Count<Maximum);
     internal void Changed(Point3 cell,BlockType next)
     {
-        if(_entries.Remove(cell,out var old)&&AdvancedProcessing.Machine(old.Block))world.Electricity.Unregister(old);_active.Remove(cell);if(HasState(next))Get(cell);
+        Unknown.Remove(cell);if(_entries.Remove(cell,out var old)&&AdvancedProcessing.Machine(old.Block))world.Electricity.Unregister(old);_active.Remove(cell);if(HasState(next))Get(cell);
     }
     public BlockContainer Detach(Point3 cell)
     {if(!_entries.Remove(cell,out var entry))return null;if(AdvancedProcessing.Machine(entry.Block))world.Electricity.Unregister(entry);_active.Remove(cell);return entry;}
@@ -201,6 +207,11 @@ public sealed partial class BlockEntities(World world)
         if(states.Length>Maximum)throw new InvalidDataException("Too many block entities.");
         foreach(var state in states)
         {
+            if(MDSM.ContentModel.RuntimeContent.IsMissing(state.Block))
+            {
+                if(!world.Contains(state.Cell.X,state.Cell.Y,state.Cell.Z)||world.GetBlock(state.Cell.X,state.Cell.Y,state.Cell.Z)!=state.Block||state.Slots==null||!Unknown.TryAdd(state.Cell,state))throw new InvalidDataException("Invalid unknown block entity.");
+                continue;
+            }
             if(!world.Contains(state.Cell.X,state.Cell.Y,state.Cell.Z) || !HasState(state.Block)
                 || world.GetBlock(state.Cell.X,state.Cell.Y,state.Cell.Z)!=state.Block || _entries.ContainsKey(state.Cell))throw new InvalidDataException("Invalid/duplicate container position.");
             Get(state.Cell).Restore(state);

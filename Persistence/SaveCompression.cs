@@ -36,7 +36,7 @@ internal sealed class SaveCompression : IDisposable
             if(codec==SaveCodec.Zstandard)
             {
                 if(_decompressor==null)
-                {_decompressor=new Decompressor();_decompressor.SetParameter(ZSTD_dParameter.ZSTD_d_windowLogMax,20);}
+                {_decompressor=new Decompressor();_decompressor.SetParameter(ZSTD_dParameter.ZSTD_d_windowLogMax,24);}
                 if(_decompressor.Unwrap(input,output)!=output.Length)throw new InvalidDataException("Zstandard decoded length mismatch.");
                 return;
             }

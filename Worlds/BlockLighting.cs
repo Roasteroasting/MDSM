@@ -66,10 +66,10 @@ public sealed class BlockLighting
     }
     public BlockLighting(World world)=>_world=world;
     // Glass and thin open geometry transmit daylight; leaves/water attenuate it.
-    public static int Transmission(BlockType block)=>Costs[(byte)block];
+    public static int Transmission(BlockType block)=>(uint)block<Costs.Length?Costs[(int)block]:Blocks.IsOpaque(block)?16:0;
     private static byte[] CreateCosts()
     {
-        var costs=new byte[256];for(int i=0;i<costs.Length;i++)
+        var costs=new byte[242];for(int i=0;i<costs.Length;i++)
         {BlockType b=(BlockType)i;costs[i]=(byte)(Blocks.IsOpaque(b)?16:b==BlockType.Leaves || Water.IsWater(b)?1:0);}return costs;
     }
     public int Emission(Point3 p,BlockType block)=>block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14
@@ -265,7 +265,7 @@ public sealed class BlockLighting
             for(int y=World.Height-1;y>=0;y--)
             {
                 BlockType block=chunk==null?(_world.IsInfinite?BlockType.Bedrock:BlockType.Air):chunk.GetLinear(y*256+offset);
-                int index=y*Slice+column,cost=Costs[(byte)block];_cost[index]=(byte)cost;
+                int index=y*Slice+column,cost=Transmission(block);_cost[index]=(byte)cost;
                 sky=sky==14 && cost==0?14:Math.Max(0,sky-Math.Max(1,cost));
                 int emit=block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14:Smelting.Machine(block)||block==BlockType.CoalGenerator?Emission(new(wx,y,wz),block):0;
                 _base[index]=(byte)((sky<<4)|emit);_light[index]=page==null?(byte)0xe0:page.At(wx,y,wz);
@@ -325,7 +325,7 @@ public sealed class BlockLighting
             {
                 int index=layer+column;Chunk chunk=_columns[column];
                 BlockType block=chunk==null?(_world.IsInfinite?BlockType.Bedrock:BlockType.Air):chunk.GetLinear(chunkLayer+_columnOffsets[column]);
-                int cost=Costs[(byte)block],sky=_direct[column];_cost[index]=(byte)cost;
+                int cost=Transmission(block),sky=_direct[column];_cost[index]=(byte)cost;
                 sky=sky==14 && cost==0?14:Math.Max(0,sky-Math.Max(1,cost));
                 _direct[column]=(byte)sky;
                 int emit=block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14:Smelting.Machine(block)||block==BlockType.CoalGenerator?Emission(new(_fieldOriginX+column%Side,y,_fieldOriginZ+column/Side),block):0;

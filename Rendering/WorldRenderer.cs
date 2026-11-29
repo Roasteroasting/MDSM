@@ -176,7 +176,7 @@ public sealed partial class WorldRenderer : IDisposable
         _world = world;
         _atlas=atlas;
         _textTexture=atlas.Text;_sky=new SkyRenderer(device,atlas.Texture);
-        _particles=new ParticleRenderer(device,atlas.Texture);
+        _particles=new ParticleRenderer(device,atlas);
         _weather=new WeatherRenderer(device);
         _burning=new BurningRenderer(device,atlas.Texture);
         _items = new DroppedItemRenderer(device, atlas);
@@ -219,12 +219,14 @@ public sealed partial class WorldRenderer : IDisposable
         FlatLighting.Apply(_terrainEffect,_device,terrainTexture,_world,camera,Brightness,.5f);
         foreach (EffectPass pass in _terrainEffect.CurrentTechnique.Passes)
         {
-            pass.Apply();
+            pass.Apply();int boundPage=0;
+            Action<int> bindPage=page=>{if(page==boundPage)return;_terrainEffect.Parameters["Texture"].SetValue(_atlas.TerrainPage(page,_world.Seasons.Current));pass.Apply();boundPage=page;};
             for (int i = 0; i < VisibleChunks; i++)
             {
                 if(_world.IsInfinite)ApplyChunkTransform(_visible[i],camera,pass);
-                _visible[i].Draw();
+                _visible[i].Draw(bindPage);
             }
+            if(boundPage!=0){_terrainEffect.Parameters["Texture"].SetValue(terrainTexture);pass.Apply();}
         }
 
         bool signs=false;for(int i=0;i<VisibleChunks;i++)signs|=_visible[i].HasText;

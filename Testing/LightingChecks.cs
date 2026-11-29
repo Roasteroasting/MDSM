@@ -129,7 +129,7 @@ internal static class LightingChecks
         // Build an actual v11 container by removing only the v12 environment record.
         var legacyWorld=PigChecks.Flat();legacyWorld.SetBlock(31,1,31,BlockType.Torch);
         var legacySave=new WorldSave(legacyWorld,"Legacy environment",new(50,1,50),0,0);
-        using var legacyContainer=new MemoryStream();WorldSerializer.Write(legacyContainer,legacySave);
+        using var legacyContainer=new MemoryStream();WorldSerializer.WriteCompressed(legacyContainer,legacySave,SaveCodec.Zstandard);
         byte[] bytes=legacyContainer.ToArray();int start=52+BitConverter.ToInt32(bytes,24)+48,at=start;
         while(BitConverter.ToUInt32(bytes,at)!=WorldSerializer.EnvironmentRecord)at+=56+BitConverter.ToInt32(bytes,at+20);
         Check(bytes[at+8]==0,"Environment corruption fixture requires stored scalar payload.");
