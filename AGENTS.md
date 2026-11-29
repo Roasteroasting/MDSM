@@ -17,6 +17,8 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 - Complete requested features and their integrations. Preserve existing behavior unless the request changes it, and avoid unrelated refactoring.
 - Keep work within scope. Avoid inventing gameplay content, crafting materials, placeholder items, or mechanics. Make routine implementation decisions independently and ask for clarification when a major gameplay or architecture decision cannot reasonably be inferred.
 
+- When implementing new gameplay content, distinguish explicit feature requirements from illustrative examples and future possibilities. Do not interpret broad categories such as "mechanical parts," "decorative materials," or "industrial components" as literal item or block names. Only introduce new content with a specific identity, defined appearance, and meaningful gameplay or building purpose. When the request leaves room for design judgment, make sensible, concrete choices rather than creating generic placeholder content. Avoid unnecessary additions beyond the requested scope.
+
 ## World generation and simulation
 
 - Preserve deterministic terrain generation, existing biome behavior, and authentic Far Lands unless the request changes them. Maintain accuracy at large coordinates with double-precision calculations and camera-relative rendering where appropriate.

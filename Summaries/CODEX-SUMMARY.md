@@ -967,3 +967,7 @@ Infinite streaming and wool/machine persistence. Log:
 bin/glass-wool-verified-self-test.log. Shared-tile tinting explicitly skips white
 tint so clear glass/white wool retain original UVs and pixels. git diff --check
 passed. No outstanding test failures; original saves were not opened for writing.
+
+
+2026-11-29: Added the requested gameplay-content interpretation guidance verbatim
+to AGENTS.md development principles. Documentation-only change; no build needed.
