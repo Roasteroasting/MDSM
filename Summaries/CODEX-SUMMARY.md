@@ -520,3 +520,64 @@ wiki-only publication assertions passed. `dotnet build` passed with zero
 warnings/errors, and `git diff --check` passed. The revised workflow has not
 been exercised on GitHub yet. No commits, pushes or deployment attempts were
 made by the agent, and no game source or wiki content was changed.
+
+## 2026-11-28 · Opt-in multiplayer networking foundation
+
+Installed and pinned LiteNetLib **2.1.5**, selected by NuGet as its latest stable
+release on this date. Added `Networking/NetworkClient`, `ListenServer`, shared
+`NetworkEndpoint`, configurable `NetworkOptions` and `NetworkProtocol`. These
+components are independent of Core, Gameplay, World, rendering and save services.
+Normal startup never creates or starts them; construction opens no socket.
+Explicit `Start()` uses manually polled IPv4 UDP with no networking worker threads.
+Default server bind is loopback port 26950, client bind is ephemeral port 0; the
+caller can configure a LAN bind address/port explicitly.
+
+The three-step handshake validates magic/protocol version, a per-connect nonce,
+server-session identity and an acknowledgement before server admission. Unique
+application connection IDs survive LiteNetLib peer-ID reuse. Implemented bounded
+packet encoding/decoding with explicit little-endian fields, direction/channel
+rules, fixed handshake layouts, a 1,024-byte complete message limit, strict header/
+length/type checks, peer limits, handshake deadlines, rate limits and bounded
+owned event queues. A queue overflow stops the endpoint rather than dropping
+reliable application commands silently. Wrong/malformed packets and forged or
+out-of-order handshakes disconnect offending peers; pending connection timeouts
+emit a single disconnect event. Stop/dispose close sockets and are safe to repeat.
+
+Reliable control uses ordered channel 0, replaceable input/entity-state traffic
+reserves sequenced channel 1, and bulk chunk delivery reserves reliable unordered
+channel 2. Only reliable/unreliable diagnostic payloads are currently enabled.
+Player input, interaction, chunk, world/entity and discovery message IDs have
+direction/delivery policies but are rejected until their schemas are implemented.
+No actual discovery, gameplay replication, remote entities, menus, world
+simulation ownership changes or save-format changes were added.
+
+Endpoints enforce a single creating-thread owner. `Pump()` polls a configured
+maximum number of datagrams and queues validated owned events without invoking
+gameplay callbacks. Future simulation integration will drain those events at a
+bounded owner-thread boundary; asynchronous generation workers remain isolated.
+During testing, corrected LiteNetLib manual-mode synchronous Accept callback
+ordering so the server registers its session before sending Welcome.
+
+`Networking/NETWORKING.md` documents opt-in use, wire format, channel plan,
+resource limits, authoritative-server extension, input validation, multiple-player
+identities, bounded/revisioned Infinite chunk transfers, entity synchronization,
+direct-IP/LAN-discovery extension and exclusive server persistence ownership.
+The handshake checks compatibility/correlation, not authentication or encryption;
+those require a separate design before publicly exposed multiplayer gameplay.
+
+Added `--network-test` and three suites in routine `--self-test`. Checks exercise
+packet corruption/truncation/oversize/fuzzing, reserved types, channel/direction
+rules, two real localhost clients, reliable ordering and unreliable replies,
+peer isolation, reconnection identity, clean disconnect, owner-thread rejection,
+port reuse after disposal, incompatible clients, pending/forged handshakes,
+wrong-channel and packet-flood rejection, client limits and event-queue overflow.
+The test uses loopback ephemeral ports and needs no renderer or external server.
+
+Verification: `dotnet build` passed with zero warnings/errors. All 286/286
+Infinite/shared CPU regressions passed. The final focused `--network-test` passed
+again after the direction/nonce refinements and single-timeout-event correction.
+`git diff --check` passed. Logs: `bin/network-foundation-self-test.log` and
+`bin/network-foundation-focused.log`. Graphics tests were not rerun because no
+rendering/UI code changed. README.md and the player wiki are unchanged: this is
+developer infrastructure, not a playable multiplayer feature. No publishing or
+Git commits, pushes, tags or releases were performed.
