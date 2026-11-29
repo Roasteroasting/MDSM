@@ -7,6 +7,8 @@ if(args.Length>0 && args[0] is "--finite-world-generation-test" or "--dungeon-ge
 }
 else if(args.Length==1 && args[0]=="--network-test")
 { System.Environment.ExitCode=MDSM.Testing.NetworkChecks.Run(); }
+else if(args.Length==1 && args[0]=="--creative-category-test")
+{ MDSM.Testing.CreativeCategoryChecks.Cpu();System.Console.WriteLine("PASS: Creative category coverage and layout."); }
 else if(args.Length==1 && args[0]=="--legacy-smoke-test")
 { System.Environment.ExitCode=MDSM.Testing.LegacySmokeChecks.Run(); }
 else if(args.Length==1 && args[0]=="--season-lead-test")

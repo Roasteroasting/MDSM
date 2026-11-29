@@ -46,7 +46,9 @@ internal static class InventoryLayout
     }
     public static int BrowserRows(Viewport v)=>5;
     public static Rectangle BrowserSlot(Viewport v,int slot)=>At(v,true,8+slot%9*18,45+slot/9*18,18,18);
-    internal static Rectangle CreativeTab(Viewport v,bool items)=>At(v,true,170,items?2:162,24,29);
+    internal static Rectangle CreativeTab(Viewport v,bool items)=>CreativeTab(v,items?CreativeCategory.Search:CreativeCategory.Inventory);
+    internal static Rectangle CreativeTab(Viewport v,CreativeCategory tab)
+    {int index=(int)tab;return At(v,true,8+(index<6?index:index-6)*26,index<6?2:162,24,29);}
 
 }
 
@@ -99,7 +101,8 @@ internal sealed partial class InventoryScreen : IDisposable
     private ItemStack _hovered,_tooltipStack;
     private string _tooltip="";
     private int _creativeScroll;
-    private bool _creativeItems=true;
+    public CreativeCategory SelectedCategory {get;private set;}=CreativeCategory.Search;
+    private bool _creativeItems=>SelectedCategory!=CreativeCategory.Inventory;
     private int _menuScale=1;
     private int? _scrollGrabOffset;
     private readonly int[] _filtered=new int[CreativeCatalog.All.Length];
@@ -118,7 +121,8 @@ internal sealed partial class InventoryScreen : IDisposable
     {
         _filteredCount=0;_creativeScroll=0;
         _scrollGrabOffset=null;
-        for(int i=0;i<CatalogIcons.Length;i++)if(CreativeCatalog.Matches(CatalogIcons[i].Item,SearchText))_filtered[_filteredCount++]=i;
+        for(int i=0;i<CatalogIcons.Length;i++)if(CreativeCategories.Contains(SelectedCategory,CatalogIcons[i].Item)
+            &&(SelectedCategory!=CreativeCategory.Search||CreativeCatalog.Matches(CatalogIcons[i].Item,SearchText)))_filtered[_filteredCount++]=i;
     }
     private int MaximumScroll(int visibleRows) => Math.Max(0,(_filteredCount+8)/9-visibleRows);
     private Rectangle ScrollThumb(Rectangle track,int visibleRows)
@@ -139,7 +143,7 @@ internal sealed partial class InventoryScreen : IDisposable
         _pixel.SetData(new[] { Color.White });
         Filter();
     }
-    public void Open() {_creativeItems=true;Message="";SearchFocused=false;SearchText="";Filter();}
+    public void Open() {SelectedCategory=CreativeCategory.Search;Message="";SearchFocused=false;SearchText="";Filter();}
     public void CannotClose() => Message = "MAKE ROOM FOR HELD ITEMS AND INGREDIENTS.";
     public void Update(GameSession session, MouseState mouse, MouseState previous, Viewport viewport, bool shift = false, bool dropPressed = false)
     {
@@ -179,9 +183,10 @@ internal sealed partial class InventoryScreen : IDisposable
             if(interaction.DeleteCursor())session.Sounds.Local(SoundKind.InventoryMove);
             Message="";return;
         }
-        if(left && creative && (InventoryLayout.CreativeTab(viewport,true).Contains(mouse.Position)||InventoryLayout.CreativeTab(viewport,false).Contains(mouse.Position))){_creativeItems=InventoryLayout.CreativeTab(viewport,true).Contains(mouse.Position);SearchFocused=false;return;}
-        if(left)SearchFocused=creative && _creativeItems && InventoryLayout.BrowserSearch(viewport).Contains(mouse.Position);
-        if(creative && _creativeItems && InventoryLayout.BrowserSearch(viewport).Contains(mouse.Position))return;
+        if(left&&creative)foreach(var tab in CreativeCategories.Tabs)if(InventoryLayout.CreativeTab(viewport,tab).Contains(mouse.Position))
+        {SelectedCategory=tab;SearchFocused=false;Message="";Filter();return;}
+        if(left)SearchFocused=creative && SelectedCategory==CreativeCategory.Search && InventoryLayout.BrowserSearch(viewport).Contains(mouse.Position);
+        if(creative && SelectedCategory==CreativeCategory.Search && InventoryLayout.BrowserSearch(viewport).Contains(mouse.Position))return;
         if (creative && _creativeItems && InventoryLayout.Browser(viewport).Contains(mouse.Position) && mouse.Y<InventoryLayout.Slot(viewport,0,true).Y)
         {
             int browserRows = InventoryLayout.BrowserRows(viewport);
@@ -326,14 +331,8 @@ internal sealed partial class InventoryScreen : IDisposable
         if(creative)
         {
             MdsmUiStyle.Frame(_sprites,_pixel,InventoryLayout.At(viewport,true,0,29,195,133),_menuScale);
-            for(int tabIndex=0;tabIndex<2;tabIndex++)
-            {
-                bool items=tabIndex==0;var tab=InventoryLayout.CreativeTab(viewport,items);MdsmUiStyle.Frame(_sprites,_pixel,tab,_menuScale);
-                if(items==_creativeItems)Fill(new(tab.X+2*_menuScale,tab.Bottom-3*_menuScale,tab.Width-4*_menuScale,_menuScale),MdsmUiStyle.Accent);
-                if(items)for(int y=0;y<3;y++)for(int x=0;x<3;x++)Fill(InventoryLayout.At(viewport,true,174+x*5,10+y*5,3,3),MdsmUiStyle.Ink);
-                else {Fill(InventoryLayout.At(viewport,true,176,169,12,15),MdsmUiStyle.Light);Fill(InventoryLayout.At(viewport,true,179,173,6,3),MdsmUiStyle.Accent);}
-            }
-            var title=InventoryLayout.At(viewport,true,8,34,64,9);Text(_creativeItems?"ITEMS":"PACK",title.X,title.Y,_menuScale,MdsmUiStyle.Ink);
+            DrawCreativeTabs(viewport,mouse);
+            var title=InventoryLayout.At(viewport,true,8,34,160,9);Text(SelectedCategory==CreativeCategory.Inventory?"PACK":CreativeCategories.Name(SelectedCategory),title.X,title.Y,_menuScale,MdsmUiStyle.Ink);
         }
         else
         {
@@ -377,7 +376,7 @@ internal sealed partial class InventoryScreen : IDisposable
             DrawSlot(interaction.Inventory[slot],InventoryLayout.Slot(viewport,slot,creative,rows),mouse,false);
         if(creative)
         {
-            // Both tabs show only real game data; no reference sprite decorations.
+            // Catalog and inventory tabs show real game data.
             if(!_creativeItems)
             {
                 Rectangle trash=InventoryLayout.CreativeDelete(viewport);int edge=_menuScale;
@@ -394,8 +393,8 @@ internal sealed partial class InventoryScreen : IDisposable
 
             if(_creativeItems)
             {
-                Rectangle search=InventoryLayout.BrowserSearch(viewport);Fill(search,SearchFocused?MdsmUiStyle.Light:MdsmUiStyle.Inset);
-                Text(PixelFont.Fit(SearchText.Length==0?"SEARCH...":SearchText.ToUpperInvariant(),Math.Max(1,(search.Width-4*_menuScale)/(6*_menuScale))),search.X+2*_menuScale,search.Center.Y-7*_menuScale/2,_menuScale,Color.White);
+                if(SelectedCategory==CreativeCategory.Search){Rectangle search=InventoryLayout.BrowserSearch(viewport);Fill(search,SearchFocused?MdsmUiStyle.Light:MdsmUiStyle.Inset);
+                Text(PixelFont.Fit(SearchText.Length==0?"SEARCH...":SearchText.ToUpperInvariant(),Math.Max(1,(search.Width-4*_menuScale)/(6*_menuScale))),search.X+2*_menuScale,search.Center.Y-7*_menuScale/2,_menuScale,Color.White);}
                 int browserRows=InventoryLayout.BrowserRows(viewport);_creativeScroll=Math.Clamp(_creativeScroll,0,MaximumScroll(browserRows));
                 var track=InventoryLayout.BrowserTrack(viewport);Fill(track,MdsmUiStyle.Inset);
                 MdsmUiStyle.ScrollThumb(_sprites,_pixel,ScrollThumb(track,browserRows),_menuScale);

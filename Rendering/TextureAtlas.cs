@@ -20,6 +20,7 @@ public sealed class TextureAtlas : IDisposable
     internal Texture2D DestroyStages { get; }
     public Texture2D ItemAtlas { get; }
     public Texture2D Text { get; }
+    internal Texture2D CreativeTabs {get;}
     internal Effect LightingEffect { get; }
     internal Effect CrackEffect { get; }
     internal InventoryIconAtlas Icons {get;}
@@ -40,6 +41,8 @@ public sealed class TextureAtlas : IDisposable
         if(DestroyStages.Width!=160||DestroyStages.Height!=16)throw new ContentLoadException("destroy_stages.png must contain ten 16x16 tiles horizontally.");
         ItemAtlas=content.Load<Texture2D>("Items/items");
         Text=content.Load<Texture2D>("UI/text");
+        CreativeTabs=content.Load<Texture2D>("UI/creative-tabs");
+        if(CreativeTabs.Width!=32||CreativeTabs.Height!=16)throw new ContentLoadException("creative-tabs.png must contain two 16x16 UI icons.");
         LightingEffect=content.Load<Effect>("Effects/BlockLighting");
         CrackEffect=content.Load<Effect>("Effects/MiningCracks");
         if(ItemAtlas.Width!=AtlasSize || ItemAtlas.Height!=AtlasSize)throw new ContentLoadException("items.png must be 256x256.");

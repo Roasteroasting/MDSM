@@ -455,3 +455,14 @@
 /importer:EffectImporter
 /processor:EffectProcessor
 /build:Effects/MiningCracks.fx
+
+#begin UI/creative-tabs.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=False
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:UI/creative-tabs.png

@@ -150,6 +150,7 @@ internal static class PrototypeChecks
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,SeasonLeadChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,AdvancedProcessingChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,NetworkChecks.All));
+        checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Complete Creative category coverage and responsive icon tabs",CreativeCategoryChecks.Cpu)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,ElectricalChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,IndustrialChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,AudioChecks.All));

@@ -596,3 +596,54 @@ and both runtime atlases are unchanged. Both modified PowerShell scripts parse
 successfully, no old source paths remain in tracked text, and `dotnet build`
 passed with zero warnings/errors. `git diff --check` passed. No artwork was
 regenerated or reimported; no gameplay changes, publishing or Git commits.
+
+## 2026-11-28 · Creative category tabs and textured navigation icons
+
+Added eleven icon-only Creative tabs in two rows around the existing panel:
+Search, Colored Blocks, Natural Blocks, Building Blocks, Functional Blocks,
+Electrical Blocks, Tools, Combat, Food, Ingredients and Inventory. The original
+search browser retains the complete obtainable registry and name/ID search.
+`Inventories/CreativeCategories.cs` gives every obtainable item exactly one of the
+nine category tabs. This includes all stained shapes, electrical machinery,
+existing wire identity, armor/running boots, new cooked foods, dyes and materials.
+Technical block states without inventory items remain excluded, as before.
+
+Categories use real grass/planks/glass/station/solar block models and real
+pickaxe/sword/apple/ingot item textures. Search uses a generated magnifying glass;
+Inventory uses a generated leather backpack. Applied the imagegen skill separately
+to both icons; raw images and exact prompts are in `Content/Artwork/` and
+`Content/Artwork/creative-tabs-artwork.md`. `Tools/ImportCreativeTabIcons.ps1`
+only nearest-samples the generated images into a transparent 32x16 UI sheet at
+`Content/UI/creative-tabs.png`. The UI content pipeline loads this sheet through
+TextureAtlas. No placeholder items, item IDs or changes to the block/item atlases
+were introduced. Frames and selected indicators remain code-drawn, with no text
+labels on individual tabs; the content heading names the selected category.
+
+The panel, item grid, hotbar, equipment, cursor and deletion controls retain their
+existing layout/behavior. Switching tabs resets category scrolling, releases a
+scrollbar drag and clears search focus while preserving the search query for
+returning to Search. Categories do not inherit the hidden search filter. Item
+grants retain normal stack limits and fresh equipment metadata. Tab icon stacks
+are cached so rendering does not generate new equipment identities per frame.
+The player wiki's Creative guide now describes all tabs and the backpack view.
+
+Focused verification: `dotnet build` passed with zero warnings/errors, and
+`--creative-category-test` passed complete registry/category/icon coverage and
+non-overlapping tab layouts at 320x240, 854x480, 1280x720 and 1920x1080.
+The private WSL/Xvfb `--menu-update-test` passed actual tab/search clicks, category
+grants and full stacks, deep category scrolling and reset, preserved search text,
+hidden-search typing protection, cursor ownership/deletion, existing Creative
+trash behavior and all station previews. Rendered every tab at 320x240 and
+1280x720; inspected Search, Colored Blocks and Inventory screenshots. Both icons
+have visible silhouettes and genuine transparent pixels, and repeated imports
+are byte-identical. No publishing or Git commits were performed.
+
+Final broad verification: all **287/287** Infinite/shared CPU regressions passed,
+and all ten suites in the private WSL/Xvfb `--graphics-test` aggregate passed.
+The final focused menu/category/deletion graphics run also passed. Wiki validation
+passed all six HTML pages and 127 local links/resources/anchors, and
+`git diff --check` passed. Logs are `bin/creative-tabs-self-test.log`,
+`bin/creative-tabs-graphics.log` and `bin/creative-tabs-all-graphics.log`.
+Per-tab screenshots are `bin/headless-graphics-artifacts/creative-*.png`.
+No outstanding failures; README.md is unchanged. No publishing, commits, pushes,
+tags or releases were performed.
