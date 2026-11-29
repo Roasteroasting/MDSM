@@ -24,6 +24,7 @@ internal static class ExplorationTools
         };
         ItemId item;
         if(Water.IsWater(block))item=Items.WaterBucket;
+        else if(WoolMaterials.Block(block))item=WoolMaterials.Drop(session.World,target.Cell);
         else if(Lava.IsLava(block))item=Items.LavaBucket;
         else if(Blocks.Crop(block))item=block>=BlockType.Potato1?Items.Potato:block>=BlockType.Carrot1?Items.Carrot:Items.WheatSeeds;
         else if(Blocks.IsPlaceable(block))item=Items.FromBlock(block);

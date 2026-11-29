@@ -31,6 +31,7 @@ public sealed partial class World
         {
             _supportLootRandom??=new Random(unchecked(Seed^0x53555050));
             count=MiningRules.Drops(previous,default,_supportLootRandom,loot,Blocks.Crop(previous) && WinterCrop(cell));
+            if(WoolMaterials.Block(previous)){loot[0]=WoolMaterials.Drop(this,cell);count=1;}
         }
         if (!ChangeWithSupportDrops(cell,next,LiveDrops,count,false,true)) return false;
         for (int i=0;i<count;i++) LiveDrops.Spawn(loot[i],1,Center(cell));
@@ -78,6 +79,7 @@ public sealed partial class World
             {
                 _supportLootRandom??=new Random(unchecked(Seed^0x53555050));
                 int count=MiningRules.Drops(change.Previous,default,_supportLootRandom,loot,Blocks.Crop(change.Previous) && WinterCrop(p));
+                if(WoolMaterials.Block(change.Previous)){loot[0]=WoolMaterials.Drop(this,p);count=1;}
                 for(int i=0;i<count;i++)(drops??=new()).Add(new(p,change.Previous,loot[i]));
             }
             // The second half is structural cleanup, never another logical harvest.

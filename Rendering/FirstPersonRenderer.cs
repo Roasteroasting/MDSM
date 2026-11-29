@@ -82,6 +82,10 @@ internal sealed class ViewModelGeometry
                 _builder.AppendInventoryItem(block);
                 for(int i=0;i<_builder.VertexCount;i++)_builder.Vertices[i].Position=(_builder.Vertices[i].Position-Vector3.One*.5f)*.25f;
             }
+            else if(WoolMaterials.Item(selection.Item)){
+                _builder.AppendInventoryItem(selection.Item);
+                for(int i=0;i<_builder.VertexCount;i++)_builder.Vertices[i].Position*=MDSM.Entities.DroppedItem.Radius*2;
+            }
             else _builder.AppendItem(block, Vector3.Zero);
         }
         for (int i = 0; i < VertexCount; i++)

@@ -48,7 +48,7 @@ public static class Items
     }
     private static ItemDefinition[] CreateDefinitions()
     {
-        var definitions = new ItemDefinition[91+DyePalette.Count];
+        var definitions = new ItemDefinition[122+DyePalette.Count];
         string[] names = { "RAW PORKCHOP", "LEATHER", "FEATHER", "IRON INGOT", "COAL", "FLINT", "DIAMOND", "STICK", "ARROW", "STRING", "CHARCOAL" };
         for (int i=0;i<names.Length;i++) definitions[i] = new(names[i], i==0?1:64, Sprite: i);
         int[] uses = {59,131,250,1561};
@@ -82,6 +82,8 @@ public static class Items
         definitions[87]=new("CERAMIC POT",Sprite:89);
         for(int i=0;i<DyePalette.Count;i++)definitions[88+i]=new(DyePalette.Name((DyeColor)i)+" DYE",Sprite:90+i);
         definitions[104]=new("ROASTED CARROT",1,Sprite:106);definitions[105]=new("FRIED EGG",1,Sprite:107);definitions[106]=new("VEGETABLE STEW",1,Sprite:108);
+        for(int color=1;color<16;color++)definitions[WoolMaterials.Wool(color).Value-256]=new(DyePalette.Name((DyeColor)color)+" WOOL");
+        for(int color=0;color<16;color++)definitions[WoolMaterials.Rug(color).Value-256]=new(DyePalette.Name((DyeColor)color)+" CARPET");
         return definitions;
     }
     private static ItemId[] CreateSprites()
@@ -113,14 +115,14 @@ public static class Items
         return definition.Name!=null && definition.Sprite>=0;
     }
     public static bool IsDefined(ItemId item) => IsSprite(item) || TryGetBlock(item, out _);
-    public static ItemId FromBlock(BlockType block) => Blocks.IsPlaceable(block)
+    public static ItemId FromBlock(BlockType block) => block==BlockType.Carpet?WoolMaterials.Rug(0):Blocks.IsPlaceable(block)
         ? block==BlockType.CopperWire ? CopperWire : new ItemId((byte)block) : throw new ArgumentException("This block has no item.", nameof(block));
     public static bool TryGetBlock(ItemId item, out BlockType block)
     {
-        block = item==CopperWire ? BlockType.CopperWire : item.Value <= byte.MaxValue ? (BlockType)item.Value : BlockType.Air;
+        block = WoolMaterials.Item(item)?WoolMaterials.Carpet(item)?BlockType.Carpet:BlockType.WhiteWool:item==CopperWire ? BlockType.CopperWire : item.Value <= byte.MaxValue ? (BlockType)item.Value : BlockType.Air;
         // The existing wire item (339) is canonical; its world block ID has no
         // second inventory identity or duplicate Creative/catalog entry.
-        return item.Value != 0 && item.Value!=(byte)BlockType.CopperWire && Blocks.IsPlaceable(block);
+        return item.Value != 0 && item.Value!=(byte)BlockType.CopperWire && item.Value!=(byte)BlockType.Carpet && Blocks.IsPlaceable(block);
     }
     public static string Name(ItemId item) => IsDefined(item) ? Get(item).Name : "";
 }

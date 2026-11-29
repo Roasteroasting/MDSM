@@ -17,7 +17,7 @@ internal sealed class DroppedItemRenderer : IDisposable
     private readonly Texture2D _shadow;
     private readonly BoundingFrustum _frustum = new(Matrix.Identity);
     private readonly ChunkMeshBuilder _builder = new();
-    private readonly Dictionary<BlockType,(VertexPositionColorTexture[] Vertices,float Lift)> _models=new();
+    private readonly Dictionary<ItemId,(VertexPositionColorTexture[] Vertices,float Lift)> _models=new();
     private readonly TextureAtlas _atlas;
     private VertexPositionColorTexture[] _blocks=new VertexPositionColorTexture[256],_sprites=new VertexPositionColorTexture[256],_shadows=new VertexPositionColorTexture[256];
     private DynamicVertexBuffer _buffer;
@@ -37,7 +37,7 @@ internal sealed class DroppedItemRenderer : IDisposable
         _shadow.SetData(pixels);
         _shadowEffect=new BasicEffect(device){World=Matrix.Identity,VertexColorEnabled=true,TextureEnabled=true,Texture=_shadow};
     }
-    private (VertexPositionColorTexture[] Vertices,float Lift) Model(BlockType block)
+    private (VertexPositionColorTexture[] Vertices,float Lift) Model(ItemId block)
     {
         if(_models.TryGetValue(block,out var cached))return cached;
         _builder.AppendInventoryItem(block);
@@ -69,7 +69,7 @@ internal sealed class DroppedItemRenderer : IDisposable
                 float light=world==null?1:BlockLighting.Visibility(world.Lighting.ForRendering(item.Position),brightness);
                 if(!Items.IsSprite(item.Item) && Items.TryGetBlock(item.Item,out var block))
                 {
-                    var model=Model(block);Reserve(ref _blocks,BlockVertices+model.Vertices.Length);center.Y+=model.Lift;
+                    var model=Model(item.Item);Reserve(ref _blocks,BlockVertices+model.Vertices.Length);center.Y+=model.Lift;
                     foreach(var v in model.Vertices)_blocks[BlockVertices++]=new(Vector3.Transform(v.Position,turn)+center,new Color(v.Color.ToVector3()*light),v.TextureCoordinate);
                 }
                 else if(Items.IsSprite(item.Item))

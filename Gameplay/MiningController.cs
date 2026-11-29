@@ -71,6 +71,7 @@ public sealed class MiningController
         if(block==BlockType.Leaves && !items.CanSpawn(3))return false;
         Span<ItemId> loot=stackalloc ItemId[5];
         int lootCount=MiningRules.Drops(block,tool,_random,loot,Blocks.Crop(block) && world.WinterCrop(hit.Cell));
+        if(WoolMaterials.Block(block)){loot[0]=WoolMaterials.Drop(world,hit.Cell);lootCount=1;}
         BlockContainer container=world.Containers.Get(hit.Cell);
         int drops=lootCount;
         if(container!=null)for(int i=0;i<container.SlotCount;i++)if(!container[i].IsEmpty)drops++;
@@ -126,7 +127,7 @@ public static class BlockPlacement
     {
         ItemStack stack = inventory.Selected;
         if (stack.IsEmpty || !Items.TryGetBlock(stack.Item, out BlockType block)
-            || !(block==BlockType.Bed?world.PlaceBed(cell,0,playerBounds):block is BlockType.Door or BlockType.FenceGate or BlockType.Torch?world.PlaceStructure(cell,block,0,support??new(0,-1,0),playerBounds):world.TryPlace(cell, block, playerBounds,support,frontFacing))) return false;
+            || !(block==BlockType.Bed?world.PlaceBed(cell,0,playerBounds):block is BlockType.Door or BlockType.FenceGate or BlockType.Torch?world.PlaceStructure(cell,block,0,support??new(0,-1,0),playerBounds):world.TryPlace(cell, block, playerBounds,support,WoolMaterials.Item(stack.Item)?(byte)WoolMaterials.Color(stack.Item):frontFacing))) return false;
         if (!creative) inventory.ConsumeSelected();
         return true;
     }

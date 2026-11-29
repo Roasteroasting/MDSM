@@ -55,10 +55,10 @@ public enum BlockType : byte
     GlassStairs=173, StainedGlassStairsWhite=174, StainedGlassStairsBlack=189,
     DecorativeGlassTile=190, StainedGlassTileWhite=191, StainedGlassTileBlack=206,
     GlassVase=207, StainedGlassVaseWhite=208, StainedGlassVaseBlack=223,
-    DoubleGlassSlab=224, StainedDoubleGlassSlabWhite=225, StainedDoubleGlassSlabBlack=240
+    DoubleGlassSlab=224, StainedDoubleGlassSlabWhite=225, StainedDoubleGlassSlabBlack=240, Carpet=241
 }
 
-public enum BlockShape { None, Cube, Cross, Fluid, Farmland, Fence, Gate, Door, Torch, Crop, Pane, Bed, Slab, Stairs, Sign, Snow, Fire, Cactus, Wire, Solar, Vase }
+public enum BlockShape { None, Cube, Cross, Fluid, Farmland, Fence, Gate, Door, Torch, Crop, Pane, Bed, Slab, Stairs, Sign, Snow, Fire, Cactus, Wire, Solar, Vase, Carpet }
 
 public readonly record struct BlockDefinition(string Name, bool Solid, bool Opaque,
     BlockShape Shape, int SideTile, int TopTile = -1, int BottomTile = -1, bool Placeable = true, float MiningSeconds = 2, int FrontTile = -1)
@@ -199,6 +199,8 @@ public static class Blocks
         original[(int)BlockType.OutputPanel]=new("OUTPUT PANEL",true,true,BlockShape.Cube,106,104,104,MiningSeconds:3,FrontTile:108);
         original[(int)BlockType.PowerSwitch]=new("POWER SWITCH",true,true,BlockShape.Cube,106,104,104,MiningSeconds:2,FrontTile:109);
         GlassProcessing.Define(ref original);
+        Array.Resize(ref original,242);
+        original[241]=new("WHITE CARPET",true,false,BlockShape.Carpet,15,MiningSeconds:.2f);
         return original;
     }
     private static readonly BlockType[] Palette =
@@ -219,7 +221,7 @@ public static class Blocks
     public static bool IsRenderable(BlockType block) => Get(block).Renderable;
     public static bool IsPlaceable(BlockType block) => Get(block).Placeable;
     public static int Tile(BlockType block, Vector3 normal) => Get(block).Tile(normal);
-    internal static bool HasPlacementOrientation(BlockType block) => block==BlockType.WoodLog || Get(block).FrontTile>=0;
+    internal static bool HasPlacementOrientation(BlockType block) => WoolMaterials.Block(block)||block==BlockType.WoodLog || Get(block).FrontTile>=0;
     public static bool SupportsPlant(BlockType block) => block == BlockType.Grass;
     public static bool SupportsPlant(BlockType ground,BlockType plant) => plant==BlockType.DoubleTallGrassUpper?ground==BlockType.DoubleTallGrassLower
         :plant==BlockType.DeadBush?ground is BlockType.Sand or BlockType.Dirt:Crop(plant)?Soil(ground):SupportsPlant(ground) || plant==BlockType.Sapling && ground==BlockType.Dirt;

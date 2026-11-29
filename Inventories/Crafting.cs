@@ -166,6 +166,7 @@ public static class CraftingRecipes
             MaterialRecipe(3,2,Items.Armor((ArmorMaterial)material,ArmorSlot.Boots),M,"M.MM.M".ToCharArray());
         }
         IndustrialRecipes.AddTo(recipes);
+        for(int color=0;color<16;color++)recipes.Add(new(2,1,new[]{new CraftingIngredient(WoolMaterials.Wool(color)),new CraftingIngredient(WoolMaterials.Wool(color))},new(WoolMaterials.Rug(color),3)));
         return recipes.ToArray();
     }
     public static ReadOnlySpan<ShapedRecipe> All => Definitions;
@@ -186,11 +187,11 @@ public sealed class CraftingGrid
     }
     public void Click(int slot, InventoryInteraction interaction, bool right) => _inputs[slot] = interaction.ClickStack(_inputs[slot], right);
     public ItemStack Preview => PreviewFor(CraftingRecipes.All);
-    public ItemStack PreviewFor(ReadOnlySpan<ShapedRecipe> recipes) => Find(recipes, out _, out _)?.Output ?? default;
+    public ItemStack PreviewFor(ReadOnlySpan<ShapedRecipe> recipes) => (WoolMaterials.DyeRecipe(this)??Find(recipes, out _, out _))?.Output ?? default;
     public bool TryCraft(InventoryInteraction interaction) => TryCraft(interaction, CraftingRecipes.All);
     public bool TryCraft(InventoryInteraction interaction, ReadOnlySpan<ShapedRecipe> recipes)
     {
-        ShapedRecipe recipe = Find(recipes, out int x, out int y);
+        ShapedRecipe recipe = WoolMaterials.DyeRecipe(this);int x=0,y=0;recipe??=Find(recipes,out x,out y);
         if (recipe == null || !interaction.TryReceive(recipe.Output.Fresh())) return false;
         recipe.Consume(this, x, y);
         return true;

@@ -1,0 +1,37 @@
+using Microsoft.Xna.Framework;
+using MDSM.Worlds;
+using MDSM.Inventories;
+
+namespace MDSM.Rendering;
+
+internal sealed partial class ChunkMeshBuilder
+{
+    internal void AppendInventoryItem(ItemId item)
+    {
+        Items.TryGetBlock(item,out var block);AppendInventoryItem(block);RetileWool(item);
+    }
+    internal void RetileWool(ItemId item)
+    {
+        if(!WoolMaterials.Item(item))return;
+        int tile=WoolMaterials.Tile(WoolMaterials.Color(item));
+        Vector2 offset=new((tile%16-15)/16f,tile/16/16f);
+        for(int i=0;i<VertexCount;i++)Vertices[i].TextureCoordinate+=offset;
+        if(WoolMaterials.Carpet(item))for(int i=0;i<VertexCount;i+=6){
+            float min=Vertices[i].Position.Y,max=min;for(int j=1;j<6;j++){min=System.Math.Min(min,Vertices[i+j].Position.Y);max=System.Math.Max(max,Vertices[i+j].Position.Y);}
+            if(max>min)for(int j=0;j<6;j++)Vertices[i+j].TextureCoordinate.Y=(tile/16*16+15.5f)/256;
+        }
+    }
+    private void AppendWool(World world,Point3 cell,BlockType block)
+    {
+        Vector3 origin=GeometryOrigin(cell),size=new(1,block==BlockType.Carpet?1f/16:1,1);
+        int tile=WoolMaterials.Tile(world.Structure(cell).Facing);
+        foreach(var face in Faces)
+        {
+            var n=world.GetBlock(cell.X+face.Offset.X,cell.Y+face.Offset.Y,cell.Z+face.Offset.Z);
+            if(face.Normal.Y<0&&Blocks.IsOpaque(n)||face.Normal.Y>0&&block!=BlockType.Carpet&&Blocks.IsOpaque(n)
+                ||face.Normal.Y==0&&(Blocks.IsOpaque(n)||block==BlockType.Carpet&&n==BlockType.Carpet))continue;
+            AddQuad(origin+face.A*size,origin+face.B*size,origin+face.C*size,origin+face.D*size,tile,new Color(new Vector3(face.Shade)),false,
+                block==BlockType.Carpet&&face.Normal.Y==0?new Rectangle(0,15,16,1):null);
+        }
+    }
+}

@@ -11,9 +11,9 @@ internal sealed class InventoryIconAtlas : IDisposable
 {
     internal const int IconSize=32;
     internal RenderTarget2D Texture {get;}
-    private readonly bool[] _models=new bool[256];
+    private readonly bool[] _models=new bool[512];
     private readonly Rectangle[] _spriteBounds=new Rectangle[512];
-    internal bool IsModel(ItemId item)=>item.Value<256&&_models[item.Value];
+    internal bool IsModel(ItemId item)=>item.Value<512&&_models[item.Value];
     internal static Rectangle ModelSource(ItemId item)=>new(item.Value%16*IconSize,item.Value/16*IconSize,IconSize,IconSize);
     internal Rectangle SpriteSource(ItemId item,Rectangle tile)
         =>item.Value<_spriteBounds.Length&&_spriteBounds[item.Value].Width>0?_spriteBounds[item.Value]:tile;
@@ -36,7 +36,7 @@ internal sealed class InventoryIconAtlas : IDisposable
         var targets=device.GetRenderTargets();var viewport=device.Viewport;var scissor=device.ScissorRectangle;
         var blend=device.BlendState;var depth=device.DepthStencilState;var raster=device.RasterizerState;
         var sampler=device.SamplerStates[0];var texture=device.Textures[0];var indices=device.Indices;
-        Texture=new RenderTarget2D(device,512,512,false,SurfaceFormat.Color,DepthFormat.Depth24,0,RenderTargetUsage.PreserveContents);
+        Texture=new RenderTarget2D(device,512,1024,false,SurfaceFormat.Color,DepthFormat.Depth24,0,RenderTargetUsage.PreserveContents);
         try
         {
             device.SetRenderTarget(Texture);device.Clear(ClearOptions.Target|ClearOptions.DepthBuffer,Color.Transparent,1,0);
@@ -50,7 +50,7 @@ internal sealed class InventoryIconAtlas : IDisposable
             foreach(var item in Items.Obtainable)
             {
                 if(!IsModel(item))continue;
-                builder.AppendInventoryItem((BlockType)item.Value);
+                builder.AppendInventoryItem(item);
                 Vector3 min=new(float.MaxValue),max=new(float.MinValue);
                 for(int i=0;i<builder.VertexCount;i++)
                 {Vector3 p=Vector3.Transform(builder.Vertices[i].Position,orientation);min=Vector3.Min(min,p);max=Vector3.Max(max,p);}

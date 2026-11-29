@@ -44,7 +44,7 @@ public static partial class WorldSerializer
         {
             Point3 p=ReadPoint(reader);byte facing=reader.ReadByte();bool open=reader.ReadBoolean();Point3 support=ReadPoint(reader);
             BlockType block=world.GetBlock(p.X,p.Y,p.Z);
-            if(facing>(block==BlockType.Sign?15:block==BlockType.Door || World.OrientedBuilding(block)?7:3)||!world.Contains(p.X,p.Y,p.Z)||Math.Abs((long)support.X)+Math.Abs((long)support.Y)+Math.Abs((long)support.Z)!=1
+            if(facing>(WoolMaterials.Block(block)||block==BlockType.Sign?15:block==BlockType.Door || World.OrientedBuilding(block)?7:3)||!world.Contains(p.X,p.Y,p.Z)||Math.Abs((long)support.X)+Math.Abs((long)support.Y)+Math.Abs((long)support.Z)!=1
                 ||!(block is BlockType.Torch or BlockType.Door or BlockType.FenceGate or BlockType.Bed or BlockType.BedHead || World.OrientedBuilding(block) || Blocks.HasPlacementOrientation(block))
                 ||!world.Structures.TryAdd(p,new(p,facing,open,support)))throw new InvalidDataException("Invalid structure state.");
             if(world.GetBlock(p.X,p.Y,p.Z)==BlockType.Torch)world.Torches.Add(p);

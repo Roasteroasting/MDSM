@@ -17,7 +17,7 @@ const sprite = (entry, kind = "item") => {
   const block = kind === "block" ? entry : blocks.get(entry.block);
   if (block?.key.startsWith("Water")) return '<span aria-hidden="true" class="sprite water"></span>';
   const useItems = kind === "item" && entry.sprite >= 0;
-  const tile = useItems ? entry.sprite : block?.tile ?? -1;
+  const tile = useItems ? entry.sprite : block?.tile ?? entry.tile ?? -1;
   if (tile < 0) return '<span aria-hidden="true" class="sprite placeholder"></span>';
   const dye = block?.tint;
   return `<span aria-hidden="true" class="sprite${dye ? " tint" : ""}" style="--atlas:url(assets/${useItems ? "items" : "terrain"}.png);--col:${tile % 16};--row:${Math.floor(tile / 16)}${dye ? `;--dye:${dye}` : ""}"></span>`;
@@ -49,6 +49,7 @@ function describeBlock(block) {
   return `A ${block.solid ? "solid" : "non-solid"} ${block.shape.toLowerCase()} block. See the properties and linked recipes for its current behavior.`;
 }
 function describeItem(item) {
+  if(item.material)return item.material==="Carpet"?"A solid 1/16-block wool layer that is not replaced when placing blocks against it. Two matching wool blocks side by side make three carpets. Dye or re-dye up to 64 carpets using an equal quantity of one dye color in either crafting grid.":"A colored variant of white wool. Two matching wool blocks make three carpets. Dye or re-dye up to 64 wool using an equal quantity of one dye color in either crafting grid.";
   if (ordinaryItemNotes[item.name]) return ordinaryItemNotes[item.name];
   if (item.armor !== "None") return `Equip in the ${item.armor.toLowerCase()} slot. Its ${item.armorPoints} armor points reduce incoming damage. Right-click while holding it to equip or swap it.`;
   const toolUses = { Pickaxe:"Mine stone and ores. The tool tier determines which minerals can be recovered.", Axe:"Break wooden blocks faster.", Sword:"Deal melee damage to mobs.", Shovel:"Dig earth and collect snowballs from snow layers.", Hoe:"Right-click dirt or grass to till farmland." };

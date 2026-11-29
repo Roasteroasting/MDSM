@@ -41,7 +41,7 @@
       check((await response.arrayBuffer()).byteLength>0,'Empty HTTP asset: '+asset);
     }
     check(data.processing.length===90,'Expected 85 stained/clear kiln products and five cooker recipes');
-    check(data.recipes.length===236,'Missing current crafting recipes');
+    check(data.recipes.length===252,'Missing current crafting recipes');
     for(const machine of data.electrical.machines)check([153,154,155].includes(machine.block),'Unknown electric machine');
     check(data.electrical.machines.map(m=>m.watts).join(',')==='2000,2500,400','Incorrect machine ratings');
     check(data.smelting.filter(r=>r.machines.some(m=>m.block===153&&m.seconds===2.5&&m.watts===2000)).length===7,'Electric furnace recipes missing');
@@ -52,7 +52,7 @@
     const stew=data.processing.find(r=>r.output===362);
     check(stew?.ingredients.some(i=>i.id===343)&&stew.ingredients.length===3&&stew.seconds===4,'Stew recipe lost its reusable pot');
     let doc=await page('index.html');
-    check(doc.querySelector('#craft-count').textContent==='236'&&doc.querySelector('#block-count').textContent==='241'&&doc.querySelector('#item-count').textContent==='105','Home counts are stale');
+    check(doc.querySelector('#craft-count').textContent==='252'&&doc.querySelector('#block-count').textContent==='242'&&doc.querySelector('#item-count').textContent==='135','Home counts are stale');
     doc=await page('guide.html');check(doc.querySelectorAll('#power-rows tr').length===3,'Machine power table failed');
     for(const id of ['interfaces','electricity','machines','glass','cooking'])check(doc.getElementById(id),'Missing guide: '+id);
     doc=await page('recipes.html?station=cooker');

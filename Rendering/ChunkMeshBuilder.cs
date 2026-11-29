@@ -106,7 +106,7 @@ internal sealed partial class ChunkMeshBuilder
         if(shape==BlockShape.Bed){AppendBed(new(0,0,0),0,false);AppendBed(new(0,0,-1),0,true);return;}
         if(shape is BlockShape.Fence or BlockShape.Gate){AppendFenceItem(shape);return;}
         AppendItem(block,Vector3.Zero);
-        float height=shape==BlockShape.Farmland?15f/16:shape==BlockShape.Snow?1f/8:1;
+        float height=block==BlockType.Carpet?1f/16:shape==BlockShape.Farmland?15f/16:shape==BlockShape.Snow?1f/8:1;
         for(int i=0;i<VertexCount;i++)Vertices[i].Position=Vertices[i].Position/(DroppedItem.Radius*2)*new Vector3(1,height,1);
         if(shape==BlockShape.Stairs)for(int i=0;i<VertexCount;i++)Vertices[i].Position=Vector3.Transform(Vertices[i].Position,Matrix.CreateRotationY(MathHelper.Pi));
     }
@@ -185,6 +185,7 @@ internal sealed partial class ChunkMeshBuilder
 
             long worldX = chunk.OriginX + x, worldZ = chunk.OriginZ + z;
             Vector3 position = GeometryOrigin(new(worldX,y,worldZ));
+            if(WoolMaterials.Block(block)){AppendWool(world,new(worldX,y,worldZ),block);continue;}
             if(definition.Shape is BlockShape.Wire or BlockShape.Solar)
             {var cell=new Point3(worldX,y,worldZ);AppendElectrical(block,position,ElectricalGeometry.Connections(world,cell),raised:ElectricalGeometry.RaisedConnections(world,cell));continue;}
             if(definition.Shape==BlockShape.Vase){AppendVase(block,position,cell:new(worldX,y,worldZ));continue;}

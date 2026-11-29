@@ -13,6 +13,7 @@ public sealed partial class World
     internal bool SupportsVoxelTop(Point3 cell)
     {
         BlockType block=GetBlock(cell.X,cell.Y,cell.Z);if(!Blocks.IsSolid(block))return false;
+        if(block==BlockType.Carpet)return false;
         if(Blocks.Get(block).Shape is not (BlockShape.Slab or BlockShape.Stairs))return true;
         Span<BoundingBox> boxes=stackalloc BoundingBox[9];int count=BlockBoxes(cell,boxes,true);
         Vector3 o=LocalPosition(cell);for(int i=0;i<count;i++)if(boxes[i].Max.Y>=cell.Y+1-.001f && boxes[i].Min.X<=o.X && boxes[i].Max.X>=o.X+1 && boxes[i].Min.Z<=o.Z && boxes[i].Max.Z>=o.Z+1)return true;

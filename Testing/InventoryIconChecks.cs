@@ -66,7 +66,7 @@ internal static class InventoryIconChecks
             C(GraphicsDevice.GetRenderTargets().Single().RenderTarget==original&&GraphicsDevice.Viewport.Equals(viewport)
                 &&GraphicsDevice.BlendState==blend&&GraphicsDevice.DepthStencilState==depth&&GraphicsDevice.SamplerStates[0]==sampler&&GraphicsDevice.Textures[0]==_pixel,"Icon baking leaked graphics state.");
             GraphicsDevice.SetRenderTarget(null);var preserved=new Color[4096];original.GetData(preserved);C(preserved.All(p=>p==Color.Magenta),"Icon bake damaged the previous render target.");
-            var data=new Color[512*512];_atlas.Icons.Texture.GetData(data);
+            var data=new Color[_atlas.Icons.Texture.Width*_atlas.Icons.Texture.Height];_atlas.Icons.Texture.GetData(data);
             foreach(var item in Items.Obtainable)
             {
                 if(!_atlas.Icons.IsModel(item))continue;
@@ -89,7 +89,7 @@ internal static class InventoryIconChecks
                     if(sprites[y*256+x].A>0)C(source.Contains(x,y),"2D icon crop lost visible pixels.");
             }
             foreach(var block in new[]{BlockType.Grass,BlockType.WoodenSlab,BlockType.CobblestoneStairs,BlockType.Fence,BlockType.FenceGate,BlockType.Door,BlockType.Torch,BlockType.Bed})C(_atlas.Icons.IsModel(Items.FromBlock(block)),"Missing special block icon.");
-            using var file=File.Create(Path.Combine(AppContext.BaseDirectory,"inventory-icon-atlas.png"));_atlas.Icons.Texture.SaveAsPng(file,512,512);
+            using var file=File.Create(Path.Combine(AppContext.BaseDirectory,"inventory-icon-atlas.png"));_atlas.Icons.Texture.SaveAsPng(file,_atlas.Icons.Texture.Width,_atlas.Icons.Texture.Height);
         }
         protected override void Update(GameTime time){}
         protected override void Draw(GameTime time)

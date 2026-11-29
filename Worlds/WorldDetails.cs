@@ -55,7 +55,7 @@ public sealed partial class World
         return Structures.TryGetValue(cell,out var state)?state:new(cell,0,false,new(0,-1,0));
     }
     internal static bool ValidPlacementOrientation(BlockType block,StructureState state)
-        => (!state.Open || block==BlockType.PowerSwitch) && state.Support==new Point3(0,-1,0) && state.Facing<=(block==BlockType.WoodLog?2:3);
+        => (!state.Open || block==BlockType.PowerSwitch) && state.Support==new Point3(0,-1,0) && state.Facing<=(WoolMaterials.Block(block)?15:block==BlockType.WoodLog?2:3);
     public bool Toggle(Point3 cell)
     {
         BlockType block=GetBlock(cell.X,cell.Y,cell.Z);
@@ -173,6 +173,7 @@ public sealed partial class World
         {float height=Lava.IsLava(block)?Lava.Height(block):Water.Height(block);boxes[0]=new(origin,origin+new Vector3(1,height,1));return 1;}
         if(shape is BlockShape.Farmland){boxes[0]=new(origin,origin+new Vector3(1,15f/16,1));return 1;}
         if(shape==BlockShape.Snow){boxes[0]=new(origin,origin+new Vector3(1,3f/16,1));return 1;}
+        if(block==BlockType.Carpet){boxes[0]=new(origin,origin+new Vector3(1,1f/16,1));return 1;}
         if(shape==BlockShape.Bed){boxes[0]=new(origin,origin+new Vector3(1,9f/16,1));return 1;}
         if (shape is BlockShape.Cross or BlockShape.Crop)
         {

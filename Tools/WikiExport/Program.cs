@@ -57,7 +57,9 @@ var items = Items.Obtainable.ToArray().Select(item =>
 {
     ItemDefinition d = Items.Get(item);
     return new { id=(int)item.Value, name=Name(d.Name), d.StackLimit, d.Durability, d.Sprite,
-        block=Items.TryGetBlock(item,out var block)?(int?)block:null,
+        block=WoolMaterials.Item(item)&&WoolMaterials.Color(item)>0?null:Items.TryGetBlock(item,out var block)?(int?)block:null,
+        tile=WoolMaterials.Item(item)?WoolMaterials.Tile(WoolMaterials.Color(item)):-1,
+        material=WoolMaterials.Item(item)?WoolMaterials.Carpet(item)?"Carpet":"Wool":null,
         tool=d.Tool.ToString(), tier=d.Tier.ToString(), armor=d.Armor.ToString(), d.ArmorPoints, d.AttackDamage,
         lavaResistant=Items.LavaResistant(item) };
 }).ToArray();

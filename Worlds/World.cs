@@ -253,7 +253,8 @@ public sealed partial class World
 
     public bool TryPlace(Point3 cell, BlockType block, BoundingBox playerBounds,Point3? support=null,byte frontFacing=0)
     {
-        int facing=block==BlockType.WoodLog
+        if(WoolMaterials.Block(block)&&frontFacing>15)return false;
+        int facing=WoolMaterials.Block(block)?frontFacing: block==BlockType.WoodLog
             ? support is {X:not 0} ? 1 : support is {Z:not 0} ? 2 : 0
             : Blocks.HasPlacementOrientation(block) ? frontFacing&3 : 0;
         if(facing!=0 && Structures.Count>=65536 && !Structures.ContainsKey(cell))return false;
@@ -261,6 +262,7 @@ public sealed partial class World
         // Default north-facing cubes and vertical logs need no saved metadata.
         if(facing!=0)Structures[cell]=new(cell,(byte)facing,false,new(0,-1,0));
         if(ElectricalNetwork.IsBlock(block)){Electricity.Invalidate();DirtyDetail(cell);}
+        if(WoolMaterials.Block(block))DirtyDetail(cell);
         return true;
     }
 

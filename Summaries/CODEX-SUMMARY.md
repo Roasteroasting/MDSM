@@ -647,3 +647,45 @@ passed all six HTML pages and 127 local links/resources/anchors, and
 Per-tab screenshots are `bin/headless-graphics-artifacts/creative-*.png`.
 No outstanding failures; README.md is unchanged. No publishing, commits, pushes,
 tags or releases were performed.
+
+## 2026-11-28 · Colored wool and carpets
+
+Added wool and carpet variants for all sixteen existing dye colors. Colored wool
+preserves the exact white wool pattern: the offline `Tools/RecolorWool.ps1`
+multiplies its pixels by the existing dye palette, writing fifteen terrain atlas
+tiles (120–134); white tile 15 stays unchanged. Pixel comparison found 3,840
+changed pixels and none outside those fifteen tiles. The user's requested exact
+recoloring uses existing artwork rather than newly generated artwork; provenance
+is recorded in `Content/Artwork/wool-recolors.md`. Runtime code loads atlas art.
+
+Carpets are solid, nonreplaceable 1/16-block plates with matching thin world,
+inventory, held and dropped models. Side UVs use one texture row instead of
+stretching a full square. They inherit wool sounds and flammability. Sixteen
+standard recipes turn two matching wool horizontally into three matching carpets
+in either crafting grid. Dynamic dye recipes accept up to 64 wool or carpets
+and an equal quantity of one dye color, consuming the batch atomically. Existing
+colors can be mixed within a material family and re-dyed, including back to white.
+Blocked output leaves all inputs untouched. Wool and carpet cannot be mixed in
+the same dye recipe.
+
+Preserved byte block IDs and save compatibility: full wool remains block 23,
+carpet uses block 241, and color occupies existing optional placement metadata.
+Missing metadata remains white. Colored wool inventory IDs are 363–377; carpets
+are 378–393. Extended inventory model atlas height and model bookkeeping to cover
+these IDs. Placement, mining/support drops, Creative middle-click, Colored Blocks
+category, mesh snapshots and finite/streamed persistence retain exact colors.
+The wiki exporter, catalog sprites, material notes and recipe guide now describe
+all variants and batch dyeing; exported data contains 252 standard recipes.
+
+Verification: `dotnet build` passed with zero warnings/errors. All 288/288 shared
+and Infinite CPU regressions and all ten aggregate graphics suites passed.
+Focused `--wool-test` covers all colors, both crafting grids, batch quantities,
+blocked output, collision, nonreplacement, colored mining/Creative picking,
+inventory/world save/load and Infinite chunk seam unload/reload. It passed again
+after final integrations, as did `--exploration-test`. The focused menu graphics
+run passed all colored wool/carpet models; world and inventory screenshots were
+visually inspected. Wiki browser validation passed 393 pages and 8,446 links.
+Logs and screenshots are under ignored `bin/` (`wool-self-test.log`,
+`wool-graphics.log`, `wool-graphics-focused.log`, `wool-wiki-check.html` and
+`headless-graphics-artifacts/wool-carpet-*.png`). `git diff --check` passed.
+No outstanding failures. README.md is unchanged. No publishing, commits or pushes.
