@@ -24,6 +24,7 @@ internal sealed partial class ChunkMeshBuilder
     private BlockLighting.Page _lightPage;
     private Chunk _buildingChunk;
     private BlockType _surfaceBlock;
+    private Color _surfaceWoolTint=Color.White;
     private int _buildY,_buildZ;
     private Point3? _singleBlock;
     private Vector3 GeometryOrigin(Point3 cell)=>new(cell.X-(_singleBlock.HasValue?_world.OriginX:0),cell.Y,cell.Z-(_singleBlock.HasValue?_world.OriginZ:0));
@@ -525,10 +526,10 @@ internal sealed partial class ChunkMeshBuilder
         // Terrain vertex colors hold lighting data. Keep the tint with the UVs
         // for the lit terrain effect, while inventory/held meshes use vertex RGB.
         Vector2 tintOffset=default;
-        if((tile==DyePalette.GlassTile||GlassProcessing.IsGlass(_surfaceBlock)&&tile is GlassProcessing.DecorativeTile or GlassProcessing.VaseTile) && _world!=null && !_singleBlock.HasValue)
+        if((tile==DyePalette.GlassTile||WoolMaterials.Block(_surfaceBlock)&&tile==15) && _world!=null && !_singleBlock.HasValue)
         {
-            Color tint=DyePalette.Tint(_surfaceBlock);
-            tintOffset=new(1+(tint.R>>3)*64+(tint.G>>2),tint.B>>3);
+            Color tint=WoolMaterials.Block(_surfaceBlock)?_surfaceWoolTint:DyePalette.Tint(_surfaceBlock);
+            if(tint!=Color.White)tintOffset=new(1+(tint.R>>3)*64+(tint.G>>2),tint.B>>3);
         }
         Vector2 Uv(float u,float v)
         {

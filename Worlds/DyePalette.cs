@@ -11,7 +11,7 @@ public enum DyeColor : byte
 internal static class DyePalette
 {
     internal const int Count=16;
-    internal const int GlassTile=99;
+    internal const int GlassTile=18;
     private static readonly string[] Names=
     {
         "WHITE","ORANGE","MAGENTA","LIGHT BLUE","YELLOW","LIME","PINK","GRAY",
@@ -24,6 +24,7 @@ internal static class DyePalette
         new(177,182,183),new(58,172,170),new(135,78,198),new(71,99,218),
         new(145,91,54),new(76,146,65),new(214,64,61),new(56,57,66)
     };
+    internal static Color WoolTint(int color)=>color==0?Color.White:Colors[color];
     internal static string Name(DyeColor color)=>Names[(int)color];
     internal static BlockType Glass(DyeColor color,bool pane=false)
         =>(BlockType)((int)(pane?BlockType.StainedPaneWhite:BlockType.StainedGlassWhite)+(int)color);

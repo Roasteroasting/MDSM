@@ -923,3 +923,47 @@ native-Windows stuttering. Logs: bin/stream-render-before.log and
 bin/stream-render-after.log. Both benchmark processes exited 0. Final binary also
 passed mesh/saving/reloading checks on both bin/registry-world-copies worlds and a
 fresh standalone halo regression. git diff --check passed.
+
+
+## 2026-11-29: Shared glass/wool artwork and retired decorative glass tiles
+
+Decorative glass tiles and all 16 stained versions are excluded from Creative,
+crafting, new placement, kiln selection and wiki content. Frozen block/item keys
+and definitions remain readable for existing saves and stacks. Legacy tile kiln
+work (stable selection 3) cancels without consuming its inputs or deleting output;
+the existing vase selection stays 4, with menu arrows skipping retired selection 3.
+Regression coverage checks navigation, retirement and preservation of stored stacks.
+
+All retained clear/stained glass shapes and vases now reference original glass
+terrain tile 18. Colored wool/carpet reference original white wool tile 15, with
+world tint encoded through the existing terrain shader and item/held/drop tint
+applied through model vertex colors. White wool and clear glass keep untinted
+sampling. No atlas artwork was generated or modified by this task: terrain.png
+already contained the author's removals at the start. Wiki assets copy that atlas.
+The old procedural wool recoloring utility was removed; the advanced artwork import
+now stops at machine tile 116 and cannot restore the deleted glass textures.
+
+Wiki data and descriptions were regenerated/updated; colored wool sprites now use
+the shared texture and dye tint there too. Crafting recipe count is 236 (16 retired
+tile dye recipes removed). Build, focused advanced-processing and wool regressions
+passed. Final verification results follow below. No commits or publishing.
+
+
+Graphics aggregate passed all 11 suites (exit 0). Final focused collision/interface
+and menu-update suites also exited 0, covering shared glass textures in both light
+modes, kiln/vase interactions and all 16 wool/carpet GPU models and icons. Inspected
+wool-carpet-world.png and wool-carpet-icons.png: original wool pattern and distinct
+colors are visible. Logs: bin/glass-wool-graphics.log,
+bin/glass-wool-final-collision.log, bin/glass-wool-icons.log. Wiki export and JSON
+checks confirm no retired products and shared wool tile/tint values. The earlier
+CPU runs found stale exact recipe-count/catalog assumptions; those expectations
+were updated to distinguish obtainable content from retained save identities.
+
+
+Final ordinary dotnet build succeeded with zero warnings/errors. All 291/291 CPU
+regressions passed (exit 0), including preserved manifest identities versus hidden
+retired items, updated crafting counts, pane geometry/UVs, registered migration,
+Infinite streaming and wool/machine persistence. Log:
+bin/glass-wool-verified-self-test.log. Shared-tile tinting explicitly skips white
+tint so clear glass/white wool retain original UVs and pixels. git diff --check
+passed. No outstanding test failures; original saves were not opened for writing.

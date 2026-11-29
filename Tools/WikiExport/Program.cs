@@ -16,7 +16,7 @@ string root = Path.GetFullPath(args[0]);
 string wiki = Path.Combine(root, "Wiki");
 Directory.CreateDirectory(Path.Combine(wiki, "assets"));
 string Name(string raw) => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(raw.ToLowerInvariant());
-var allBlocks = Enumerable.Range(0, Blocks.MaximumId + 1).Select(id => (BlockType)id).ToArray();
+var allBlocks = Enumerable.Range(0, Blocks.MaximumId + 1).Where(i=>i<190||i>206).Select(id => (BlockType)id).ToArray();
 string BlockName(BlockType block)
 {
     if (Water.IsWater(block) || Lava.IsLava(block))
@@ -59,6 +59,7 @@ var items = Items.Obtainable.ToArray().Select(item =>
     return new { id=(int)item.Value, name=Name(d.Name), d.StackLimit, d.Durability, d.Sprite,
         block=WoolMaterials.Item(item)&&WoolMaterials.Color(item)>0?null:Items.TryGetBlock(item,out var block)?(int?)block:null,
         tile=WoolMaterials.Item(item)?WoolMaterials.Tile(WoolMaterials.Color(item)):-1,
+        tint=WoolMaterials.Item(item)&&WoolMaterials.Color(item)>0?$"#{WoolMaterials.Tint(WoolMaterials.Color(item)).R:x2}{WoolMaterials.Tint(WoolMaterials.Color(item)).G:x2}{WoolMaterials.Tint(WoolMaterials.Color(item)).B:x2}":null,
         material=WoolMaterials.Item(item)?WoolMaterials.Carpet(item)?"Carpet":"Wool":null,
         tool=d.Tool.ToString(), tier=d.Tier.ToString(), armor=d.Armor.ToString(), d.ArmorPoints, d.AttackDamage,
         lavaResistant=Items.LavaResistant(item) };
@@ -81,7 +82,7 @@ var smelting = Smelting.Recipes.Select(recipe => new {input=(int)recipe.Input.Va
 }).ToArray();
 var processing = new List<object>();
 foreach(var machine in new[]{BlockType.ElectricGlassKiln,BlockType.ElectricCooker})
-foreach(int choice in Enumerable.Range(0,AdvancedProcessing.Choices(machine)))
+foreach(int choice in Enumerable.Range(0,AdvancedProcessing.Choices(machine)).Where(c=>AdvancedProcessing.AvailableChoice(machine,c)))
 {
     var inputs=machine==BlockType.ElectricGlassKiln
         ? Items.Obtainable.ToArray().Where(item=>AdvancedProcessing.Input(machine,item)).ToArray()

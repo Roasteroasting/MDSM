@@ -224,7 +224,7 @@ internal sealed partial class InventoryScreen : IDisposable
             if(left&&AdvancedProcessing.Machine(container.Block)&&AdvancedProcessing.Choices(container.Block)>1)
             for(int direction=-1;direction<=1;direction+=2)if(InventoryLayout.ElectricRecipeButton(viewport,direction).Contains(mouse.Position))
             {
-                int choice=(container.SelectedRecipe+direction+AdvancedProcessing.Choices(container.Block))%AdvancedProcessing.Choices(container.Block);
+                int choice=AdvancedProcessing.NextChoice(container.Block,container.SelectedRecipe,direction);
                 Message=container.SelectRecipe(choice)?"":"FINISH CURRENT WORK FIRST.";return;
             }
             for(int slot=0;slot<container.SlotCount;slot++)if(InventoryLayout.ContainerSlot(viewport,container.Block,slot,creative,rows).Contains(mouse.Position))

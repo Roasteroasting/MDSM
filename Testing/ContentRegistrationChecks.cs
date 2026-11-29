@@ -21,7 +21,7 @@ internal static class ContentRegistrationChecks
         C(ra.Count==70000&&ra.Fingerprint==rb.Fingerprint,"Large registries depend on insertion order.");
         for(int i=0;i<70000;i+=137){var key=new ContentKey("test:entry_"+i);C(ra.Resolve(key)==rb.Resolve(key)&&ra.Get(ra.Resolve(key))==i,"Registry roundtrip.");}
         C(!ra.TryResolve(new("test:missing"),out _),"Unknown key resolved.");
-        C(BuiltInContent.Blocks.Count==242&&BuiltInContent.Items.Count==MDSM.Inventories.Items.Obtainable.Length,"Legacy manifest missing content.");
+        C(BuiltInContent.Blocks.Count==242&&BuiltInContent.Items.Count==LegacyContentNames.Items.Length,"Legacy manifest missing content.");
         C(BuiltInContent.BlockKey(BlockType.CopperBlock)==new ContentKey("mdsm:copper_block"),"Persistent block name changed.");
         C(BuiltInContent.ItemKey(MDSM.Inventories.Items.FromBlock(BlockType.CopperBlock))==new ContentKey("mdsm:copper_block"),"Independent item identity changed.");
         var properties=new[]{new KeyValuePair<string,string>("color","red"),new KeyValuePair<string,string>("orientation","north")};

@@ -105,7 +105,7 @@ internal static class GameplayRefinementChecks
     public static void Catalog()
     {
         ItemId[] all=Items.Obtainable.ToArray();Check(all.Length==all.Distinct().Count(),"Catalog duplicated items.");
-        for(int id=1;id<328;id++)Check(all.Contains(new((ushort)id))==Items.IsDefined(new((ushort)id)),"Catalog omitted a registered obtainable item.");
+        for(int id=1;id<328;id++)Check(all.Contains(new((ushort)id))==(Items.IsDefined(new((ushort)id))&&!GlassProcessing.Retired((BlockType)id)),"Catalog omitted a registered obtainable item.");
         foreach(ItemId item in all)
         {
             var inventory=new Inventory();Check(CreativeCatalog.Grant(inventory,item,true)==Items.StackLimit(item) && inventory[0].Count==Items.StackLimit(item),"Wrong Creative stack size.");

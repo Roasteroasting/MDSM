@@ -169,7 +169,7 @@ internal static class CollisionGraphicsChecks
             for(int color=0;color<17;color++)
             {
                 var p=new Point3(16+color%6,1,17+color/6*2);
-                var product=(GlassProduct)(color%4);var block=GlassProcessing.Block(product,color);
+                var product=new[]{GlassProduct.Slab,GlassProduct.Stairs,GlassProduct.Vase}[color%3];var block=GlassProcessing.Block(product,color);
                 if(product is GlassProduct.Slab or GlassProduct.Stairs)display.PlaceBuilding(p,block,(byte)(color%4),false,body,new(0,-1,0));
                 else display.SetBlock(p.X,p.Y,p.Z,block);
                 if(product==GlassProduct.Vase)display.Containers.Get(p).SetSlot(0,new(Items.FromBlock(color%2==0?BlockType.Daisy:BlockType.RedFlower),1));

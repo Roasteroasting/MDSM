@@ -55,7 +55,7 @@ internal static class IndustrialRecipes
             iron,glass,iron,wire,Items.FromBlock(BlockType.BrickKiln),wire,Items.Brick,Items.CopperIngot,Items.Brick);
         Shape(3,3,Items.FromBlock(BlockType.ElectricCooker),1,CraftingStation.Metalworking,
             iron,Items.CeramicPot,iron,wire,Items.FromBlock(BlockType.Smoker),wire,iron,Items.CopperIngot,iron);
-        foreach(GlassProduct product in new[]{GlassProduct.Slab,GlassProduct.Stairs,GlassProduct.Tile,GlassProduct.Vase})
+        foreach(GlassProduct product in new[]{GlassProduct.Slab,GlassProduct.Stairs,GlassProduct.Vase})
         foreach(DyeColor color in Enum.GetValues<DyeColor>())
         {
             var clear=Items.FromBlock(GlassProcessing.Block(product));var dyed=Items.FromBlock(GlassProcessing.Block(product,(int)color+1));

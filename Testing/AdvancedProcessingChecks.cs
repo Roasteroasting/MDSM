@@ -58,16 +58,28 @@ internal static class AdvancedProcessingChecks
     }
     private static void Recipes()
     {
+        C(!New(BlockType.ElectricGlassKiln).SelectRecipe(3),"Retired tile recipe selectable");
+        C(AdvancedProcessing.NextChoice(BlockType.ElectricGlassKiln,2,1)==4&&AdvancedProcessing.NextChoice(BlockType.ElectricGlassKiln,4,-1)==2,"Kiln navigation exposes retired tiles");
+        for(int c=0;c<17;c++){
+            var retired=GlassProcessing.Block(GlassProduct.Tile,c);
+            C(!Blocks.IsPlaceable(retired)&&!Items.Obtainable.Contains(B(retired)),"Retired tile remains obtainable");
+        }
+        var old=New(BlockType.ElectricGlassKiln);
+        var legacy=old.Capture() with{Recipe=3,Progress=1,WorkItem=B(BlockType.Glass)};
+        legacy.Slots[0]=new(B(BlockType.Glass),2);legacy.Slots[1]=new(B(BlockType.DecorativeGlassTile),1);
+        old.Restore(legacy);
+        C(old.Progress==0&&old.SelectedRecipe==0&&old[0].Count==2&&old[1]==legacy.Slots[1],"Retired work migration lost stored materials");
         for(int color=0;color<17;color++)for(int choice=0;choice<5;choice++)
         {
+            if(choice==3)continue;
             var kiln=New(BlockType.ElectricGlassKiln);C(kiln.SelectRecipe(choice),"Could not select glass product");
             ItemId input=B(color==0?BlockType.Glass:DyePalette.Glass((DyeColor)(color-1)));
             var recipe=AdvancedProcessing.Recipe(kiln.Block,choice,input);kiln.SetSlot(0,new(input,recipe.Amount));
-            kiln.ReceivePower(2500,recipe.Seconds/2);C(!kiln.SelectRecipe((choice+1)%5),"Changing product discarded active work");
+            kiln.ReceivePower(2500,recipe.Seconds/2);C(!kiln.SelectRecipe(AdvancedProcessing.NextChoice(kiln.Block,choice,1)),"Changing product discarded active work");
             kiln.ReceivePower(0,20);kiln.ReceivePower(2500,recipe.Seconds/2);
             C(kiln[0].IsEmpty&&kiln[1]==new ItemStack(recipe.Output,recipe.Quantity),"Kiln product/color/quantity failed");
         }
-        foreach(GlassProduct product in new[]{GlassProduct.Slab,GlassProduct.Stairs,GlassProduct.Tile,GlassProduct.Vase})foreach(DyeColor color in Enum.GetValues<DyeColor>())
+        foreach(GlassProduct product in new[]{GlassProduct.Slab,GlassProduct.Stairs,GlassProduct.Vase})foreach(DyeColor color in Enum.GetValues<DyeColor>())
         {
             var grid=new CraftingGrid(3);for(int i=0;i<9;i++)grid.SetSlot(i,new(i==4?Items.Dye(color):B(GlassProcessing.Block(product)),1));
             C(grid.Preview==new ItemStack(B(GlassProcessing.Block(product,(int)color+1)),8),"Processed glass dye recipe failed");

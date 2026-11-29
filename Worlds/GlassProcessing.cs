@@ -7,9 +7,11 @@ namespace MDSM.Worlds;
 public enum GlassProduct {Slab,Stairs,Tile,Vase,DoubleSlab}
 internal static class GlassProcessing
 {
-    internal const int Variants=17,DecorativeTile=117,VaseTile=118;
+    internal const int Variants=17,VaseTile=18;
     internal static BlockType Block(GlassProduct product,int color=0)=>(BlockType)(156+(int)product*Variants+color);
     internal static bool IsGlass(BlockType b)=>b is >=BlockType.GlassSlab and <=BlockType.StainedDoubleGlassSlabBlack;
+    // Retained only for existing saves; unavailable for new crafting/placement.
+    internal static bool Retired(BlockType b)=>b is >=BlockType.DecorativeGlassTile and <=BlockType.StainedGlassTileBlack;
     internal static bool IsVase(BlockType b)=>b is >=BlockType.GlassVase and <=BlockType.StainedGlassVaseBlack;
     internal static bool IsDouble(BlockType b)=>b is >=BlockType.DoubleGlassSlab and <=BlockType.StainedDoubleGlassSlabBlack;
     internal static int ColorIndex(BlockType b)=>IsGlass(b)?((int)b-156)%Variants:BaseGlass(b);
@@ -27,8 +29,8 @@ internal static class GlassProcessing
             var block=Block(product,color);string prefix=color==0?"":DyePalette.Name((DyeColor)(color-1))+" STAINED ";
             string name=product switch{GlassProduct.Slab=>"GLASS SLAB",GlassProduct.Stairs=>"GLASS STAIRS",GlassProduct.Tile=>"DECORATIVE GLASS TILE",GlassProduct.Vase=>"GLASS VASE",_=>"DOUBLE GLASS SLAB"};
             var shape=product switch{GlassProduct.Slab=>BlockShape.Slab,GlassProduct.Stairs=>BlockShape.Stairs,GlassProduct.Vase=>BlockShape.Vase,_=>BlockShape.Cube};
-            int tile=product==GlassProduct.Tile?DecorativeTile:product==GlassProduct.Vase?VaseTile:color==0?18:DyePalette.GlassTile;
-            definitions[(int)block]=new(prefix+name,true,false,shape,tile,Placeable:product!=GlassProduct.DoubleSlab,MiningSeconds:.45f);
+            int tile=18;
+            definitions[(int)block]=new(prefix+name,true,false,shape,tile,Placeable:product!=GlassProduct.DoubleSlab&&product!=GlassProduct.Tile,MiningSeconds:.45f);
         }
     }
     internal static int VaseBoxes(Vector3 origin,Span<BoundingBox> boxes)

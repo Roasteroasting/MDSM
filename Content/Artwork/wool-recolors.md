@@ -1,12 +1,8 @@
 # Wool and carpet colors
 
-The user requested recolors of the existing white wool, preserving its pattern.
-No replacement artwork was generated. `Tools/RecolorWool.ps1` reads terrain tile
-15 and multiplies each RGB channel by the corresponding existing dye-palette
-channel divided by 255, rounded to the nearest integer. Alpha and pixel positions
-are unchanged. White continues using tile 15 unchanged; the other fifteen colors
-occupy terrain tiles 120–134 in DyeColor order (Orange through Black).
+Wool and carpet share the original white wool artwork at terrain tile 15
+(240, 0). Colored variants apply their dye tint in the renderer, using terrain
+shader tinting for placed blocks and vertex colors for item models.
 
-Wool cubes and carpets share these actual atlas tiles. No texture recoloring or
-artwork generation occurs at runtime. The importer clones the original bitmap
-to preserve all pixels outside the new tiles, including transparent RGB.
+Separate recolored PNG tiles are no longer used. The former recoloring script
+was removed so it cannot recreate the deleted atlas artwork.

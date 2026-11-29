@@ -12,7 +12,9 @@ public static class AdvancedProcessing
     public static int Inputs(BlockType b)=>b==BlockType.ElectricFurnace?4:b==BlockType.ElectricGlassKiln?1:3;
     public static int Slots(BlockType b)=>b==BlockType.ElectricFurnace?8:b==BlockType.ElectricGlassKiln?2:6;
     public static int Choices(BlockType b)=>b==BlockType.ElectricFurnace?1:5;
-    private static readonly string[] GlassNames={"GLASS SLABS","GLASS STAIRS","GLASS PANES","DECORATIVE TILES","FLOWER VASE"};
+    public static bool AvailableChoice(BlockType b,int choice)=>choice>=0&&choice<Choices(b)&&!(b==BlockType.ElectricGlassKiln&&choice==3);
+    public static int NextChoice(BlockType b,int choice,int direction){do{choice=(choice+direction+Choices(b))%Choices(b);}while(!AvailableChoice(b,choice));return choice;}
+    private static readonly string[] GlassNames={"GLASS SLABS","GLASS STAIRS","GLASS PANES","REMOVED PRODUCT","FLOWER VASE"};
     private static readonly string[] FoodNames={"COOKED PORK","BAKED POTATO","ROASTED CARROT","FRIED EGG","VEGETABLE STEW"};
     public static string ProductName(BlockType b,int choice)=>(b==BlockType.ElectricGlassKiln?GlassNames:FoodNames)[choice];
     public static bool Input(BlockType b,ItemId item)
@@ -23,6 +25,7 @@ public static class AdvancedProcessing
     }
     public static ProcessingRecipe Recipe(BlockType block,int choice,ItemId input)
     {
+        if(!AvailableChoice(block,choice))return default;
         if(block==BlockType.ElectricFurnace)
             return new(input,1,default,default,Smelting.Result(input,BlockType.Furnace),1,FurnaceSeconds);
         if(block==BlockType.ElectricGlassKiln)
@@ -32,7 +35,7 @@ public static class AdvancedProcessing
             int amount=choice==1?3:choice==2?3:choice==4?2:1;
             int outputCount=choice==0?2:choice==1?4:choice==2?8:1;
             var output=choice==2?(color==0?BlockType.GlassPane:DyePalette.Glass((DyeColor)(color-1),true))
-                :GlassProcessing.Block(choice==0?GlassProduct.Slab:choice==1?GlassProduct.Stairs:choice==3?GlassProduct.Tile:GlassProduct.Vase,color);
+                :GlassProcessing.Block(choice==0?GlassProduct.Slab:choice==1?GlassProduct.Stairs:GlassProduct.Vase,color);
             return new(input,amount,default,default,Items.FromBlock(output),outputCount,choice==1?6:choice==4?5:4);
         }
         return choice switch

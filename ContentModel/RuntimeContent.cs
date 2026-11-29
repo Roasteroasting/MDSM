@@ -35,7 +35,10 @@ public static class RuntimeContent
         {
             var item=new ItemId(row.Id);var key=new ContentKey(row.Key);
             ItemDefinitions[item]=Items.LegacyGet(item);ItemNames[item]=key;ItemHandles[key]=item;
-            if(Items.LegacyTryGetBlock(item,out var block)){Placements[item]=block;BlockItems.TryAdd(block,item);}
+            if(row.Id is >=190 and <=206)HiddenItems.Add(item);
+            var retired=row.Id is >=190 and <=206;
+            var block=retired?(BlockType)row.Id:default;
+            if(retired||Items.LegacyTryGetBlock(item,out block)){Placements[item]=block;BlockItems.TryAdd(block,item);}
         }
         // Canonical placement links are explicit; colored aliases do not replace white/default items.
         foreach(var row in LegacyContentNames.Blocks)

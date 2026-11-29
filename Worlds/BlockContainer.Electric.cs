@@ -24,7 +24,7 @@ public sealed partial class BlockContainer : IElectricalConsumer
         Block==BlockType.ElectricFurnace?AdvancedProcessing.FurnaceSeconds:AdvancedProcessing.Recipe(Block,SelectedRecipe,Items.FromBlock(BlockType.Glass)).Seconds;
     public bool SelectRecipe(int choice)
     {
-        if(!AdvancedProcessing.Machine(Block)||choice<0||choice>=AdvancedProcessing.Choices(Block)||Progress>1e-8)return false;
+        if(!AdvancedProcessing.Machine(Block)||!AdvancedProcessing.AvailableChoice(Block,choice)||Progress>1e-8)return false;
         SelectedRecipe=choice;_workItem=default;_wake?.Invoke();return true;
     }
     private int CountInput(ItemId item)
@@ -93,6 +93,9 @@ public sealed partial class BlockContainer : IElectricalConsumer
     {
         if(state.Recipe<0||state.Recipe>=AdvancedProcessing.Choices(Block)||state.Burn!=0||state.BurnTotal!=0)
             throw new InvalidDataException("Invalid electric machine selection/timers.");
+        // Removed tile work has not consumed its ingredients. Cancel only that work;
+        // retain input/output stacks and the stable vase selection (4).
+        if(Block==BlockType.ElectricGlassKiln&&state.Recipe==3){state=state with{Recipe=0,Progress=0,WorkItem=default};Progress=0;}
         SelectedRecipe=state.Recipe;_workItem=state.WorkItem;
         for(int i=0;i<AdvancedProcessing.Inputs(Block);i++)if(!state.Slots[i].IsEmpty&&!AdvancedProcessing.Input(Block,state.Slots[i].Item))
             throw new InvalidDataException("Invalid electric machine input.");

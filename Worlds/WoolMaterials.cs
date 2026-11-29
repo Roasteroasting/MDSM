@@ -14,7 +14,8 @@ public static class WoolMaterials
     public static int Color(ItemId i)=>i.Value==23?0:i.Value<378?i.Value-362:i.Value-378;
     public static ItemId Wool(int c)=>c==0?new(23):new((ushort)(362+c));
     public static ItemId Rug(int c)=>new((ushort)(378+c));
-    public static int Tile(int c)=>c==0?15:119+c;
+    public static int Tile(int c)=>15;
+    public static Microsoft.Xna.Framework.Color Tint(int c)=>DyePalette.WoolTint(c);
     public static ItemId Drop(World w,Point3 p)=>w.GetBlock(p.X,p.Y,p.Z)==BlockType.Carpet?Rug(w.WoolColor(p)):Wool(w.WoolColor(p));
     public static ShapedRecipe DyeRecipe(CraftingGrid grid)
     {

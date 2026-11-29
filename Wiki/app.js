@@ -19,7 +19,7 @@ const sprite = (entry, kind = "item") => {
   const useItems = kind === "item" && entry.sprite >= 0;
   const tile = useItems ? entry.sprite : block?.tile ?? entry.tile ?? -1;
   if (tile < 0) return '<span aria-hidden="true" class="sprite placeholder"></span>';
-  const dye = block?.tint;
+  const dye = block?.tint ?? entry.tint;
   return `<span aria-hidden="true" class="sprite${dye ? " tint" : ""}" style="--atlas:url(assets/${useItems ? "items" : "terrain"}.png);--col:${tile % 16};--row:${Math.floor(tile / 16)}${dye ? `;--dye:${dye}` : ""}"></span>`;
 };
 const station = (r) => r.station === "Mortar" ? "Mortar and Pestle" : r.station === "Metalworking" ? "Metalworking Bench" : r.width <= 2 && r.height <= 2 ? "Inventory or Crafting Table" : "Crafting Table";
@@ -29,7 +29,6 @@ function describeBlock(block) {
     const shapes = {
       Slab:"Transparent half-height glass. Place on the upper or lower half of a block; two matching slabs join into a full block. Mining returns the slab.",
       Stairs:"Transparent glass steps with upright, upside-down and corner placement. Collision follows the steps. Mining returns the stairs.",
-      Tile:"A full transparent glass block with an etched decorative pattern. Mining returns the tile.",
       Vase:"A hollow decorative glass vase. Right-click with any flower to insert one; right-click with an empty hand to retrieve it if inventory has room. Mining drops the vase and its flower. Contents survive saving and chunk unloading.",
       DoubleSlab:"Two matching glass slabs joined into a full-height transparent block. Mining returns two slabs of the same color; there is no separate inventory item."
     };
@@ -39,7 +38,7 @@ function describeBlock(block) {
   if (block.key.startsWith("Lava")) return block.key === "LavaSource" ? "A persistent lava source. Scoop or place it with a bucket. Water meeting a source forms obsidian." : "A simulation state for flowing or falling lava. Water meeting flowing lava forms cobblestone.";
   if (block.key.startsWith("Stained")) return block.shape === "Pane"
     ? "A tinted, solid pane that connects to nearby panes and full solid blocks. Craft it from matching stained blocks or dye clear panes. Ordinary mining drops nothing."
-    : "A tinted glass block made by surrounding dye with clear glass. Craft matching panes, or shape it in an electric glass kiln into slabs, stairs, panes, decorative tiles and vases. Ordinary mining drops nothing.";
+    : "A tinted glass block made by surrounding dye with clear glass. Craft matching panes, or shape it in an electric glass kiln into slabs, stairs, panes, vases. Ordinary mining drops nothing.";
   if (block.stage) return `Growth stage ${block.stage} of 7. This crop grows on hydrated farmland. ${block.stage === 7 ? "Harvest it for mature produce." : "Wait for maturity for a better harvest."}`;
   if (/Flower|Cornflower|Peony|Violet|Daisy|Marigold/.test(block.key)) {
     const grinding = data.recipes.find(r => r.station === "Mortar" && r.cells.some(c => c.id === block.id));
@@ -54,7 +53,7 @@ function describeItem(item) {
   if (item.armor !== "None") return `Equip in the ${item.armor.toLowerCase()} slot. Its ${item.armorPoints} armor points reduce incoming damage. Right-click while holding it to equip or swap it.`;
   const toolUses = { Pickaxe:"Mine stone and ores. The tool tier determines which minerals can be recovered.", Axe:"Break wooden blocks faster.", Sword:"Deal melee damage to mobs.", Shovel:"Dig earth and collect snowballs from snow layers.", Hoe:"Right-click dirt or grass to till farmland." };
   if (toolUses[item.tool]) return toolUses[item.tool];
-  if (item.name.endsWith(" Dye")) return "Use this pigment to color clear glass blocks, panes, slabs, stairs, decorative tiles and vases in a crafting table. The electric glass kiln also preserves the color of stained-glass inputs. Some colors can be mixed in the mortar and pestle.";
+  if (item.name.endsWith(" Dye")) return "Use this pigment to color clear glass blocks, panes, slabs, stairs, vases in a crafting table. The electric glass kiln also preserves the color of stained-glass inputs. Some colors can be mixed in the mortar and pestle.";
   return "An inventory material. Its associated recipes are listed below.";
 }
 const tag = (str) => `<span class="tag">${html(str)}</span>`;
@@ -204,7 +203,7 @@ const referencePages = [
   {name:"Crafting and processing",url:"recipes.html", words:"recipes kiln furnace smoker crafting glass cooker stew egg"},
   {name:"Electricity and wiring",url:"guide.html#electricity",words:"solar coal generator power electricity watts kilowatts wiring switches panels"},
   {name:"Electric machines",url:"guide.html#machines",words:"electric furnace glass kiln cooker processing batch"},
-  {name:"Glass shapes and vases",url:"guide.html#glass",words:"glass slabs stairs tiles vases flower dye stained"},
+  {name:"Glass shapes and vases",url:"guide.html#glass",words:"glass slabs stairs vases flower dye stained"},
   {name:"Terrain generation",url:"world.html",words:"biomes caves ores clay dungeons far lands seas rivers"},
   {name:"Gameplay guide",url:"guide.html",words:"controls commands farming lighting mobs survival seasons"}
 ];

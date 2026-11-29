@@ -107,7 +107,7 @@ public static class Items
         :tier is >= ToolTier.Wood and <= ToolTier.Diamond && kind is >= ToolKind.Pickaxe and <= ToolKind.Shovel
         ? new ItemId((ushort)(267+((int)tier-1)*4+(int)kind-1)) : throw new ArgumentException("Invalid tiered tool.");
     internal static ItemDefinition LegacyGet(ItemId item) => item.Value >=256 && item.Value <256+Definitions.Length ? Definitions[item.Value-256]
-        : LegacyTryGetBlock(item,out BlockType block) ? new(Blocks.Get(block).Name,StackLimit:block==BlockType.Bed?1:64,Sprite:block==BlockType.Sapling?28:block==BlockType.Bed?73:-1) : default;
+        : item.Value is >=190 and <=206 ? new(Blocks.Get((BlockType)item.Value).Name) : LegacyTryGetBlock(item,out BlockType block) ? new(Blocks.Get(block).Name,StackLimit:block==BlockType.Bed?1:64,Sprite:block==BlockType.Sapling?28:block==BlockType.Bed?73:-1) : default;
     public static int StackLimit(ItemId item) => Get(item).StackLimit;
     public static ReadOnlySpan<ItemId> Sprites => MDSM.ContentModel.RuntimeContent.Sprites;
     public static bool IsSprite(ItemId item)

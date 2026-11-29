@@ -14,6 +14,11 @@ internal static class WoolChecks
  internal static void Cpu()
  {
   void C(bool ok,string m){if(!ok)throw new InvalidOperationException(m);}
+  for(int c=0;c<16;c++){
+   C(WoolMaterials.Tile(c)==15,"Wool references deleted artwork");
+   var icon=new ChunkMeshBuilder();icon.AppendInventoryItem(WoolMaterials.Wool(c));
+   C(icon.VertexCount>0&&icon.Vertices[0].Color.R<=WoolMaterials.Tint(c).R,"Wool icon tint missing");
+  }
   C(MDSM.Audio.BlockSounds.Material(BlockType.Carpet)==MDSM.Audio.SoundMaterial.Wool&&FireSimulation.Flammable(BlockType.Carpet),"Carpet material behavior");
   for(int width=2;width<=3;width++)for(int color=0;color<16;color++)foreach(bool carpet in new[]{false,true})foreach(int amount in new[]{1,17,64}){
    var g=new CraftingGrid(width);g.SetSlot(0,new(carpet?WoolMaterials.Rug(4):WoolMaterials.Wool(12),amount));g.SetSlot(width*width-1,new(Items.Dye((DyeColor)color),amount));
