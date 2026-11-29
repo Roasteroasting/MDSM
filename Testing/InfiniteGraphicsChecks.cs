@@ -52,6 +52,13 @@ internal static class InfiniteGraphicsChecks
         protected override void Update(GameTime time){} // Deliberately no physical keyboard/mouse.
         private void Input(params Keys[] keys)=>Call("ProcessInput",new KeyboardState(keys),default(MouseState),false,new GameTime(TimeSpan.Zero,TimeSpan.Zero),Point.Zero);
         private void Press(params Keys[] keys){Input();Input(keys);}
+        private void GameplayFrame(KeyboardState keyboard,GameTime time)
+        {
+            Call("UpdateGameplay",keyboard,default(MouseState),time,Point.Zero);
+            // Match ProcessInput: held Control must produce one press edge,
+            // rather than toggling fast flight on every synthetic frame.
+            Call("RememberInput",keyboard,default(MouseState));
+        }
         private static void Require(bool condition,string message){if(!condition)throw new Exception(message);}
         private Color[] Pixels(){var pixels=new Color[GraphicsDevice.PresentationParameters.BackBufferWidth*GraphicsDevice.PresentationParameters.BackBufferHeight];GraphicsDevice.GetBackBufferData(pixels);return pixels;}
         protected override void Draw(GameTime time)
@@ -84,7 +91,7 @@ internal static class InfiniteGraphicsChecks
             else if(_stage==6)
             {
                 long now=Stopwatch.GetTimestamp();_frames.Add(Stopwatch.GetElapsedTime(_last,now).TotalMilliseconds);_last=now;
-                Call("UpdateGameplay",new KeyboardState(Keys.W,Keys.LeftControl),default(MouseState),new GameTime(TimeSpan.Zero,TimeSpan.FromSeconds(Math.Min(.1,_frames[^1]/1000))),Point.Zero);
+                GameplayFrame(new KeyboardState(Keys.W,Keys.LeftControl),new GameTime(TimeSpan.Zero,TimeSpan.FromSeconds(Math.Min(.1,_frames[^1]/1000))));
                 _peakBytes=Math.Max(_peakBytes,Renderer.BufferBytes+Renderer.DynamicBufferBytes);_peakChunks=Math.Max(_peakChunks,Session.World.ChunkCount);
                 Require(Session.World.ChunkCount<=625&&Renderer.ResidentChunks<=529,"Live residency grew beyond configured distances and its hysteresis ring.");
                 if(++_travel>=1200&&_exploring.Elapsed.TotalSeconds>=20)
@@ -97,7 +104,8 @@ internal static class InfiniteGraphicsChecks
             else if(_stage==14)
             {
                 long now=Stopwatch.GetTimestamp();double elapsed=Stopwatch.GetElapsedTime(_last,now).TotalSeconds;_last=now;_frames.Add(elapsed*1000);_airSeconds+=Math.Min(.1,elapsed);
-                Call("UpdateGameplay",new KeyboardState(Keys.W,Keys.LeftControl),default(MouseState),new GameTime(TimeSpan.Zero,TimeSpan.FromSeconds(Math.Min(.1,elapsed))),Point.Zero);
+                GameplayFrame(new KeyboardState(Keys.W,Keys.LeftControl),new GameTime(TimeSpan.Zero,TimeSpan.FromSeconds(Math.Min(.1,elapsed))));
+                Require(Session.Player.Flying&&Field<CreativeFlightInput>("_creativeFlight").FastFlight,"Airborne profile did not maintain boosted Creative flight.");
                 if(Session.StreamingNotice!=null)_loadingFrames++;
                 Require(Session.World.ChunkCount<=625&&Renderer.ResidentChunks<=529,"Airborne residency exceeded its bound.");
                 if(_exploring.Elapsed.TotalSeconds>=20)
@@ -132,7 +140,7 @@ internal static class InfiniteGraphicsChecks
                     Require(Session.Player.AbsolutePosition==new MDSM.Worlds.Streaming.WorldPosition(12550824,128,0),"Command-bar teleport lost exact coordinates/Y.");
                     Require(Session.World.Time.Seconds==_commandTime,"Teleport loading advanced paused command-screen simulation.");
                     Press(Keys.Escape);
-                    Call("UpdateGameplay",default(KeyboardState),default(MouseState),new GameTime(TimeSpan.Zero,TimeSpan.FromSeconds(1.0/60)),Point.Zero);
+                    GameplayFrame(default(KeyboardState),new GameTime(TimeSpan.Zero,TimeSpan.FromSeconds(1.0/60)));
                     Require(Session.Player.AbsolutePosition==new MDSM.Worlds.Streaming.WorldPosition(12550824,128,0),"Gameplay moved the teleported Creative player.");
                     Console.WriteLine($"Actual command-bar teleport: {Session.Player.AbsolutePosition}, origin={Session.World.OriginX},{Session.World.OriginZ}, camera={Session.Camera.Position}, elapsed={_teleportClock.Elapsed.TotalSeconds:F2}s.");
                     if(!Field<PresentationInput>("_presentation").HudVisible)Press(Keys.F1);
@@ -197,6 +205,7 @@ internal static class InfiniteGraphicsChecks
         }
         private void StartAirFlight()
         {
+            Input();Field<CreativeFlightInput>("_creativeFlight").Reset();
             var at=Session.Player.AbsolutePosition;Session.Player.SetAbsolute(at with{Y=140});Session.Camera.Position=Session.Player.EyePosition;Session.Camera.RestoreOrientation(0,-.5f);
             _startingX=at.X;_startingZ=at.Z;_airSeconds=0;_loadingFrames=0;_frames.Clear();_exploring.Restart();_last=Stopwatch.GetTimestamp();
         }

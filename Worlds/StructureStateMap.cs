@@ -37,6 +37,7 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
         return true;
     }
     internal void Detach(Point3 cell)=>_cells.Remove(cell);
+    internal void AttachIndex(Point3 cell)=>_cells.Add(cell);
     internal void IndexCell(Point3 cell,BlockStates.Entry entry)
     {
         var type=entry.Type;bool required=type is BlockType.Torch or BlockType.Door or BlockType.FenceGate or BlockType.Bed or BlockType.BedHead||World.OrientedBuilding(type);
@@ -44,12 +45,16 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
     }
     internal void IndexChunk(Chunk chunk)
     {
-        for(int i=0;i<Chunk.BlockCount;i++)
+        for(int sectionIndex=0;sectionIndex<8;sectionIndex++)
         {
-            int handle=chunk.Storage[i];var type=BlockStates.Get(handle).Type;
-            bool required=type is BlockType.Torch or BlockType.Door or BlockType.FenceGate or BlockType.Bed or BlockType.BedHead||World.OrientedBuilding(type);
-            var entry=BlockStates.Get(handle);
-            if(required||entry.Facing!=0||entry.Open||entry.Color!=0)_cells.Add(new(chunk.OriginX+i%16,i/256,chunk.OriginZ+i/16%16));
+            var section=chunk.Storage.Section(sectionIndex);var matches=new bool[section.PaletteCount];bool any=false;
+            for(int n=0;n<matches.Length;n++)
+            {
+                var entry=BlockStates.Get(section.StatePalette[n]);var type=entry.Type;
+                matches[n]=type is BlockType.Torch or BlockType.Door or BlockType.FenceGate or BlockType.Bed or BlockType.BedHead||World.OrientedBuilding(type)||entry.Facing!=0||entry.Open||entry.Color!=0;any|=matches[n];
+            }
+            if(!any)continue;
+            for(int i=0;i<4096;i++)if(matches[section.LocalIndex(i)])_cells.Add(new(chunk.OriginX+i%16,sectionIndex*16+i/256,chunk.OriginZ+i/16%16));
         }
     }
     public IEnumerator<KeyValuePair<Point3,StructureState>> GetEnumerator()=>_cells.Select(p=>new KeyValuePair<Point3,StructureState>(p,Read(p))).GetEnumerator();

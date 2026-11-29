@@ -13,12 +13,19 @@ public static class RegisteredPaletteCodec
     public static void Write(Stream destination,PaletteSection section,Func<int,RegisteredBlockState> state)
     {
         var palette=new List<RegisteredBlockState>();var indices=new Dictionary<RegisteredBlockState,int>();
-        var cells=new int[PaletteSection.CellCount];
-        for(int i=0;i<cells.Length;i++)
+        var remap=new int[section.PaletteCount];Array.Fill(remap,-1);
+        int[] cells=section.BitsPerCell==0?null:new int[PaletteSection.CellCount];
+        int length=cells==null?1:cells.Length;
+        for(int i=0;i<length;i++)
         {
-            var value=state(section[i]);
-            if(!indices.TryGetValue(value,out int index)){index=palette.Count;indices.Add(value,index);palette.Add(value);}
-            cells[i]=index;
+            int local=section.LocalIndex(i),mapped=remap[local];
+            if(mapped<0)
+            {
+                var value=state(section.StatePalette[local]);
+                if(!indices.TryGetValue(value,out mapped)){mapped=palette.Count;indices.Add(value,mapped);palette.Add(value);}
+                remap[local]=mapped;
+            }
+            if(cells!=null)cells[i]=mapped;
         }
         using var writer=new BinaryWriter(destination,new UTF8Encoding(false,true),true);
         writer.Write(Magic);writer.Write(Schema);writer.Write(palette.Count);
@@ -52,16 +59,17 @@ public static class RegisteredPaletteCodec
             int bits=reader.ReadByte(),expected=count==1?0:32-System.Numerics.BitOperations.LeadingZeroCount((uint)(count-1));
             if(bits!=expected)throw new InvalidDataException("Invalid section index width.");
             // Resolve only after the entire palette has been structurally validated.
-            var handles=palette.Select(resolve).ToArray();var section=new PaletteSection(handles[0]);
-            if(bits==0)return section;
+            var handles=palette.Select(resolve).ToArray();
+            if(bits==0)return new PaletteSection(handles[0]);
             int per=64/bits;ulong mask=(1UL<<bits)-1;
-            for(int start=0;start<PaletteSection.CellCount;start+=per)
+            var words=new ulong[(PaletteSection.CellCount+per-1)/per];
+            for(int n=0;n<words.Length;n++)
             {
-                ulong word=reader.ReadUInt64();int used=Math.Min(per,PaletteSection.CellCount-start);
-                for(int j=0;j<used;j++){int index=(int)((word>>(j*bits))&mask);if(index>=count)throw new InvalidDataException("Section index escapes palette.");section[start+j]=handles[index];}
+                ulong word=reader.ReadUInt64();words[n]=word;int used=Math.Min(per,PaletteSection.CellCount-n*per);
+                for(int j=0;j<used;j++)if(((word>>(j*bits))&mask)>=(ulong)count)throw new InvalidDataException("Section index escapes palette.");
                 if(used*bits<64&&(word>>(used*bits))!=0)throw new InvalidDataException("Nonzero section padding.");
             }
-            return section;
+            return PaletteSection.FromPacked(handles,bits,words);
         }
         catch(Exception e)when(e is EndOfStreamException or ArgumentException or OverflowException or DecoderFallbackException)
         {throw new InvalidDataException("Malformed registered section.",e);}

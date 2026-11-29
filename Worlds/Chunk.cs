@@ -29,7 +29,7 @@ public sealed partial class Chunk
     // Legacy serialization/testing adapter; simulation uses GetLinear without allocation.
     internal System.ReadOnlySpan<byte> Blocks => LegacyBlockView();
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal BlockType GetLinear(int index)=>MDSM.ContentModel.BlockStates.Get(Storage[index]).Type;
+    internal BlockType GetLinear(int index)=>Storage.TypeAt(index);
 
     internal Chunk(long x, long z,byte[] ownedBlocks=null)
     {
@@ -86,16 +86,27 @@ public sealed partial class Chunk
     {
         BlockRevision++;WaterCount=0;LavaCount=0;FireCount=0;StructureCount=0;CropCount=0;DoubleGrassCount=0;
         Array.Clear(_solidTops);
-        for(int i=0;i<BlockCount;i++)
+        for(int sectionIndex=0;sectionIndex<8;sectionIndex++)
         {
-            var block=GetLinear(i);
-            if(Water.IsWater(block))WaterCount++;
-            if(Lava.IsLava(block))LavaCount++;
-            if(block==BlockType.Fire)FireCount++;
-            if(Special(block))StructureCount++;
-            if(MDSM.Worlds.Blocks.Crop(block))CropCount++;
-            if(MDSM.Worlds.Blocks.DoubleGrass(block))DoubleGrassCount++;
-            if(MDSM.Worlds.Blocks.IsSolid(block))_solidTops[i%256]=(byte)(i/256+1);
+            var section=Storage.Section(sectionIndex);var flags=new byte[section.PaletteCount];
+            for(int n=0;n<flags.Length;n++)
+            {
+                var block=MDSM.ContentModel.BlockStates.Get(section.StatePalette[n]).Type;
+                flags[n]=(byte)((Water.IsWater(block)?1:0)|(Lava.IsLava(block)?2:0)|(block==BlockType.Fire?4:0)|(Special(block)?8:0)|(MDSM.Worlds.Blocks.Crop(block)?16:0)|(MDSM.Worlds.Blocks.DoubleGrass(block)?32:0)|(MDSM.Worlds.Blocks.IsSolid(block)?64:0));
+            }
+            if(section.BitsPerCell==0)
+            {
+                byte f=flags[0];Count(f,4096);if((f&64)!=0)Array.Fill(_solidTops,(byte)((sectionIndex+1)*16));continue;
+            }
+            for(int i=0;i<4096;i++)
+            {
+                byte f=flags[section.LocalIndex(i)];Count(f,1);if((f&64)!=0)_solidTops[i%256]=(byte)(sectionIndex*16+i/256+1);
+            }
+        }
+        void Count(byte flags,int amount)
+        {
+            if((flags&1)!=0)WaterCount+=amount;if((flags&2)!=0)LavaCount+=amount;if((flags&4)!=0)FireCount+=amount;
+            if((flags&8)!=0)StructureCount+=amount;if((flags&16)!=0)CropCount+=amount;if((flags&32)!=0)DoubleGrassCount+=amount;
         }
         MarkWaterDirty();MarkDirty();
     }

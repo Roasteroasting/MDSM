@@ -11,6 +11,7 @@ public sealed class PaletteChunk
     private WeakReference<byte[]> _legacyView;
     public int Revision {get;private set;}
     public PaletteChunk(){for(int i=0;i<_sections.Length;i++)_sections[i]=new();}
+    internal MDSM.Worlds.BlockType TypeAt(int cell)=>_sections[cell/PaletteSection.CellCount].TypeAt(cell%PaletteSection.CellCount);
     public int PackedBytes {get{int total=0;foreach(var s in _sections)total+=s.PackedBytes;return total;}}
     public bool ContainsAnyInRange(int minimum,int maximum)
     {

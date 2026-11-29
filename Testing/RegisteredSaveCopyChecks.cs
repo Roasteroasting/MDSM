@@ -32,6 +32,7 @@ internal static class RegisteredSaveCopyChecks
                         if(timer.Elapsed.TotalSeconds>60)throw new TimeoutException("Save copy did not stream.");Thread.Sleep(1);
                     }
                     sampled=focus;var chunk=world.GetChunk(focus.X,focus.Z);before=Enumerable.Range(0,Chunk.BlockCount).Select(i=>MDSM.ContentModel.BlockStates.Get(chunk.Storage[i]).State).ToArray();
+                    int meshSamples=0;foreach(var resident in world.Chunks){_=world.MeshSnapshot(resident,includeLighting:false);if(++meshSamples==16)break;}
                 }
                 manager.Save(id,save);
             }

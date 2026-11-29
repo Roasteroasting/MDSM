@@ -850,3 +850,76 @@ no invented drops for unmapped blocks, seam retirement and restored dimension/it
 identities. `git diff --check` passed. Source atlas bytes and README.md are unchanged.
 No outstanding test failures or planned overhaul stages remain. Original installed
 world files were only read/copied; all conversion/write tests used ignored bin.
+
+## 2026-11-29: Registered-content loading and streaming regression fixes
+
+The earlier completion statement above predates the subsequently reported loading
+failure and performance regressions. Reproduced `State cell is not resident` against
+the committed pre-fix source with a streamed fixture containing oriented logs at
+the mesh halo boundaries. MeshSnapshot copied a 3x3 chunk halo (-16 through 31),
+but its structure loop accepted cells as far as -32 and +32. The registered-state
+map setter then tried to write those cells into chunks absent from the snapshot.
+Snapshots now copy sparse index membership within the actual half-open halo and
+retain the already-cloned static states without re-interning or rewriting them.
+Signs use the same corrected bounds. The new CPU regression covers both axes at
+-17, -16, 31 and 32, repeated snapshots, untouched palette revisions and meshing.
+
+Registered section encoding now resolves/hash-compares named states once per used
+local palette entry instead of once per voxel. Decoding validates and adopts packed
+indices directly instead of reconstructing sections through thousands of setters
+and repeated repacking. Saved schemas and canonical entry ordering are unchanged.
+Cloning handles distinct saved states that normalize to the same runtime handle.
+Section lookup caches bit-packing parameters and immutable palette-local block
+types; clones share only the immutable type cache. Chunk cache rebuilding classifies
+local palettes once and handles uniform sections in bulk. Structure indexing skips
+sections containing no relevant state entries.
+
+Retirement encoding runs on workers using owner-captured immutable snapshots.
+Stored-chunk decoding and generated-byte-to-palette conversion explicitly run on
+workers as well. Shutdown uses the existing bounded durable region batch writer
+instead of individually opening/flushing the region for every chunk. Checksums,
+durable flushes, recovery and migration behavior are retained.
+
+Matched Release diagnostics against HEAD (same seed, 49 chunks, local filesystem):
+100 chunk encodes 124.08 -> 42.37 ms; decodes 87.68 -> 23.95 ms; encoding allocations
+17,836,000 -> 12,984,800 bytes; decoding allocations 28,596,864 -> 6,722,464 bytes.
+Encoded sample size remains 7,684 bytes. Saved-world loading was essentially flat
+(424.26 -> 420.34 ms); maximum owner Update 2.91 -> 1.13 ms; close/save 5,040.72 ->
+467.78 ms. These are diagnostic samples, not general hardware performance promises.
+Logs: bin/stream-timing-before.log and bin/stream-timing-verified.log. The new
+--streaming-codec-benchmark reproduces the sample; --streaming-regression-test runs
+the crash fixture independently.
+
+The sustained Infinite test exposed a separate synthetic-input bug: direct calls
+to UpdateGameplay did not remember the keyboard state, so held Control alternated
+fast flight every frame. The helper now mirrors ProcessInput's RememberInput and
+the flight phase explicitly resets its controller and asserts sustained fast flight.
+The distance threshold is unchanged. The initial failed run is retained in
+bin/stream-fix-live.log; it must not be counted as a passing live regression.
+
+Ordinary and Release dotnet build passed with zero warnings/errors. All 291/291
+Infinite/shared CPU regressions and all 11 aggregate graphics suites passed (both
+exit 0); logs: bin/stream-fix-final-self-test.log and bin/stream-fix-graphics.log.
+Installed save originals were not written; copied-world checks also construct mesh
+snapshots before saving and reloading. No publishing or Git commits were performed.
+
+Corrected sustained --infinite-graphics-test also passed (exit 0), using the private
+WSL/Xvfb Mesa llvmpipe software renderer: initialized 625 chunks/441 meshes; explored
+1,200 frames while respecting residency bounds; boosted flight traveled 258.3/258.4
+and 258.2/258.2 requested blocks at the 60/144 cap settings, with zero loading-paused
+frames. Actual command input, positive/negative Far Lands and 1e12 rendering, F3,
+checkpoints, Save and Return, menu reload and GPU disposal passed. Two checkpoints
+and Save and Return took 0.38 seconds in this fixture. Log:
+bin/stream-fix-live-final.log. Software frame times are not native-GPU performance
+verification, and the corrected input makes its exploration sample unsuitable for
+a direct before/after FPS comparison with the initial failed run.
+
+Final matched stationary renderer samples against committed HEAD retained identical
+97,410 vertices and 2,433,024 GPU bytes. Before/after median frame interval was
+3.987/3.981 ms, p95 4.454/4.350 ms, retained managed heap 28,071,856/28,042,384 bytes;
+49-chunk generation/initial meshing 2,159.10/1,969.41 ms. This shows essentially
+unchanged steady rendering in that small fixture, not measured elimination of all
+native-Windows stuttering. Logs: bin/stream-render-before.log and
+bin/stream-render-after.log. Both benchmark processes exited 0. Final binary also
+passed mesh/saving/reloading checks on both bin/registry-world-copies worlds and a
+fresh standalone halo regression. git diff --check passed.

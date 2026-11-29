@@ -1,4 +1,6 @@
-if(args.Length>0 && args[0] is "--finite-world-generation-test" or "--dungeon-generation-probe" or "--overnight-generation-probe"
+if(args.Length==1&&args[0]=="--streaming-regression-test"){MDSM.Testing.StreamingRegressionChecks.Run();}
+else if(args.Length==1&&args[0]=="--streaming-codec-benchmark"){MDSM.Testing.StreamingRegressionChecks.Benchmark();}
+else if(args.Length>0 && args[0] is "--finite-world-generation-test" or "--dungeon-generation-probe" or "--overnight-generation-probe"
     or "--traversal-performance-test" or "--lighting-performance-test" or "--compression-benchmark" or "--compression-fixture"
     or "--completion-performance-test" or "--gameplay-performance-test" or "--performance-test")
 {

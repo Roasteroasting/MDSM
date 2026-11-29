@@ -28,9 +28,11 @@ public sealed partial class World
         copy.RefreshResidents();
         copy.Electricity.CopyConsumerGeometry(Electricity,new(center.OriginX,0,center.OriginZ));
         Point3 Relative(Point3 p)=>new(p.X-center.OriginX,p.Y,p.Z-center.OriginZ);
-        foreach(var pair in Structures)if(Math.Abs(pair.Key.X-center.OriginX)<=32 && Math.Abs(pair.Key.Z-center.OriginZ)<=32)
-        {var p=Relative(pair.Key);copy.Structures[p]=pair.Value with{Cell=p};}
-        foreach(var pair in Signs)if(Math.Abs(pair.Key.X-center.OriginX)<=32 && Math.Abs(pair.Key.Z-center.OriginZ)<=32)copy.Signs[Relative(pair.Key)]=pair.Value;
+        // Static state is already cloned with the palettes. Copy only index
+        // membership inside the actual halo; never re-intern or rewrite states.
+        foreach(var cell in Structures.Keys)if(cell.X>=center.OriginX-16&&cell.X<center.OriginX+32&&cell.Z>=center.OriginZ-16&&cell.Z<center.OriginZ+32)
+            copy.Structures.AttachIndex(Relative(cell));
+        foreach(var pair in Signs)if(pair.Key.X>=center.OriginX-16&&pair.Key.X<center.OriginX+32&&pair.Key.Z>=center.OriginZ-16&&pair.Key.Z<center.OriginZ+32)copy.Signs[Relative(pair.Key)]=pair.Value;
         foreach(var state in Fire.Capture())if(ChunkAddress.At(state.Cell.X,state.Cell.Z)==new ChunkAddress(center.X,center.Z))copy.Fire.Restore(new[]{state with{Cell=Relative(state.Cell)}});
         foreach(var entry in Containers.Entries.Values)
             if((entry.Burn>0||GlassProcessing.IsVase(entry.Block))&&entry.Cell.X>=center.OriginX-16&&entry.Cell.X<center.OriginX+32&&entry.Cell.Z>=center.OriginZ-16&&entry.Cell.Z<center.OriginZ+32)

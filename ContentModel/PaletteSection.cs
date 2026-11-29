@@ -11,8 +11,24 @@ public sealed class PaletteSection
     private readonly List<int> _palette=new();
     private readonly Dictionary<int,int> _indices=new();
     private ulong[] _words=Array.Empty<ulong>();
+    private MDSM.Worlds.BlockType[] _types;
+    private int _perWord=64,_wordShift=6;private ulong _mask;
+    private void Width(int bits){BitsPerCell=bits;_perWord=bits==0?64:64/bits;_wordShift=System.Numerics.BitOperations.IsPow2((uint)_perWord)?System.Numerics.BitOperations.TrailingZeroCount((uint)_perWord):-1;_mask=bits==0?0:(1UL<<bits)-1;}
+    internal MDSM.Worlds.BlockType TypeAt(int cell)
+    {
+        if(_types==null){var types=new MDSM.Worlds.BlockType[_palette.Count];for(int i=0;i<types.Length;i++)types[i]=BlockStates.Get(_palette[i]).Type;_types=types;}
+        return _types[Index(cell)];
+    }
     public int BitsPerCell {get;private set;}
     public int PaletteCount=>_palette.Count;
+    internal IReadOnlyList<int> StatePalette=>_palette;
+    internal int LocalIndex(int cell)=>Index(cell);
+    internal static PaletteSection FromPacked(int[] states,int bits,ulong[] words)
+    {
+        var result=new PaletteSection(states[0]);result._palette.Clear();result._indices.Clear();
+        for(int i=0;i<states.Length;i++){if(states[i]<0)throw new ArgumentException("Invalid state handle.");result._palette.Add(states[i]);result._indices.TryAdd(states[i],i);}
+        result.Width(bits);result._words=words;return result;
+    }
     public int PackedBytes=>_words.Length*sizeof(ulong);
     public bool ContainsAnyInRange(int minimum,int maximum)
     {
@@ -30,7 +46,7 @@ public sealed class PaletteSection
         var result=new PaletteSection(bytes[0]);
         foreach(byte state in bytes)if(!result._indices.ContainsKey(state))result.Add(state);
         int bits=result._palette.Count==1?0:32-System.Numerics.BitOperations.LeadingZeroCount((uint)(result._palette.Count-1));
-        result.BitsPerCell=bits;
+        result.Width(bits);
         if(bits>0){int per=64/bits;result._words=new ulong[(CellCount+per-1)/per];}
         for(int i=0;i<bytes.Length;i++)result.Put(i,result._indices[bytes[i]]);
         return result;
@@ -38,15 +54,16 @@ public sealed class PaletteSection
     private int Add(int state)
     {
         if(state<0)throw new ArgumentOutOfRangeException(nameof(state));
-        int id=_palette.Count;_palette.Add(state);_indices.Add(state,id);return id;
+        int id=_palette.Count;_types=null;_palette.Add(state);_indices.Add(state,id);return id;
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Index(int cell)
     {
         if((uint)cell>=CellCount)throw new ArgumentOutOfRangeException(nameof(cell));
         if(BitsPerCell==0)return 0;
-        int per=64/BitsPerCell;
-        return (int)((_words[cell/per]>>(cell%per*BitsPerCell))&((1UL<<BitsPerCell)-1));
+        int word=_wordShift>=0?cell>>_wordShift:cell/_perWord;
+        int offset=cell-word*_perWord;
+        return (int)((_words[word]>>(offset*BitsPerCell))&_mask);
     }
     public int this[int cell]
     {
@@ -75,22 +92,24 @@ public sealed class PaletteSection
     private void Repack(int bits)
     {
         var ids=new int[CellCount];for(int i=0;i<ids.Length;i++)ids[i]=Index(i);
-        BitsPerCell=bits;int per=64/bits;_words=new ulong[(CellCount+per-1)/per];
+        Width(bits);int per=64/bits;_words=new ulong[(CellCount+per-1)/per];
         for(int i=0;i<ids.Length;i++)Put(i,ids[i]);
     }
     public void Compact()
     {
         var states=new int[CellCount];for(int i=0;i<states.Length;i++)states[i]=this[i];
-        _palette.Clear();_indices.Clear();_words=Array.Empty<ulong>();BitsPerCell=0;
+        _palette.Clear();_indices.Clear();_words=Array.Empty<ulong>();Width(0);
         Add(states[0]);for(int i=1;i<states.Length;i++)if(!_indices.ContainsKey(states[i]))Add(states[i]);
         int bits=_palette.Count<=1?0:32-System.Numerics.BitOperations.LeadingZeroCount((uint)(_palette.Count-1));
-        BitsPerCell=bits;if(bits>0){int per=64/bits;_words=new ulong[(CellCount+per-1)/per];}
+        Width(bits);if(bits>0){int per=64/bits;_words=new ulong[(CellCount+per-1)/per];}
         for(int i=0;i<states.Length;i++)Put(i,_indices[states[i]]);
     }
     public PaletteSection Clone()
     {
         var copy=new PaletteSection();copy._palette.Clear();copy._indices.Clear();
-        for(int i=0;i<_palette.Count;i++)copy.Add(_palette[i]);
-        copy.BitsPerCell=BitsPerCell;copy._words=(ulong[])_words.Clone();return copy;
+        // Distinct saved entries can normalize to one runtime state (e.g. a
+        // newly declared default). Preserve their local indices when cloning.
+        for(int i=0;i<_palette.Count;i++){copy._palette.Add(_palette[i]);copy._indices.TryAdd(_palette[i],i);}
+        copy.Width(BitsPerCell);copy._types=_types;copy._words=(ulong[])_words.Clone();return copy;
     }
 }

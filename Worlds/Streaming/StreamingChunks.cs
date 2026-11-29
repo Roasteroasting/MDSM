@@ -179,11 +179,15 @@ internal sealed class StreamingChunks : IAsyncDisposable
                 byte[] stored=await _store.ReadAsync(address,token).ConfigureAwait(false);
                 if(stored!=null)
                 {
-                    var snapshot=ChunkSnapshot.Decode(address,stored);
+                    var snapshot=await Task.Run(()=>ChunkSnapshot.Decode(address,stored),token).ConfigureAwait(false);
                     if(snapshot.GeneratorVersion!=GeneratorVersion)throw new InvalidDataException("Chunk generator does not match world manifest.");
                     return snapshot;
                 }
-                return await Task.Run(()=>_generator.GenerateComplete(address,token,season),token).ConfigureAwait(false);
+                return await Task.Run(()=>
+                {
+                    var generated=_generator.GenerateComplete(address,token,season);
+                    return generated with{StateData=generated.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(generated.Blocks)};
+                },token).ConfigureAwait(false);
             }
             _loading.Add(new(address,Load(),cancellation));
         }
@@ -191,7 +195,11 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private bool IsSaving(Resident chunk){foreach(var job in _saving)if(job.Chunk==chunk)return true;return false;}
     private bool IsLoading(ChunkAddress address){foreach(var job in _loading)if(job.Address==address)return true;return false;}
     private void Save(Resident chunk)
-    {var states=chunk.Storage.Clone();byte[] metadata=chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata;long revision=chunk.Revision;_saving.Add(new(chunk,revision,_store.WriteAsync(chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:metadata,StateData:states).Encode())));}
+    {
+        var snapshot=new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata,StateData:chunk.Storage.Clone());
+        long revision=chunk.Revision;
+        _saving.Add(new(chunk,revision,Task.Run(async()=>await _store.WriteAsync(snapshot.Address,snapshot.Encode()).ConfigureAwait(false))));
+    }
     internal List<ChunkSnapshot> CaptureCheckpoint()
     {
         Owner();_checkpointBusy=true;
@@ -224,7 +232,10 @@ internal sealed class StreamingChunks : IAsyncDisposable
         {
             foreach(var job in _loading)try{await job.Task.ConfigureAwait(false);}catch(OperationCanceledException){}catch(Exception e){errors.Add(e);}finally{job.Cancellation.Dispose();}
             foreach(var job in _saving)try{await job.Task.ConfigureAwait(false);job.Chunk.SavedRevision=job.Revision;}catch(Exception e){errors.Add(e);}
-            foreach(var item in pending)try{await _store.WriteAsync(item.Address,item.Bytes).ConfigureAwait(false);}catch(Exception e){errors.Add(e);}
+            // Preserve the region transaction/durable flush guarantees without
+            // opening and flushing the same region separately for every chunk.
+            foreach(var batch in pending.Chunk(ChunkRegionStore.MaximumWriteBatch))
+                try{await _store.WriteBatchAsync(batch.Select(p=>(p.Address,p.Bytes)).ToArray()).ConfigureAwait(false);}catch(Exception e){errors.Add(e);}
         }
         finally{_loading.Clear();_saving.Clear();}
         if(errors.Count>0)

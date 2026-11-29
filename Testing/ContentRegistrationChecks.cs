@@ -45,6 +45,8 @@ internal static class ContentRegistrationChecks
         using var stream=new MemoryStream();RegisteredPaletteCodec.Write(stream,saved,id=>states[id]);
         stream.Position=0;var restored=RegisteredPaletteCodec.Read(stream,Intern);
         C(states[restored[0]].Equals(first)&&states[restored[4095]].Equals(unknown),"Unknown registered state was lost.");
+        stream.Position=0;var aliases=RegisteredPaletteCodec.Read(stream,_=>42).Clone();
+        C(aliases[0]==42&&aliases[4095]==42,"Normalized palette aliases cannot be cloned.");
         byte[] encoded=stream.ToArray();for(int n=0;n<encoded.Length;n+=Math.Max(1,encoded.Length/19)){
             try{RegisteredPaletteCodec.Read(new MemoryStream(encoded,0,n),Intern);throw new Exception("Truncated palette accepted.");}catch(InvalidDataException){}
         }
