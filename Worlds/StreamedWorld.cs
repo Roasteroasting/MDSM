@@ -65,9 +65,9 @@ public sealed partial class World
     {
         ChunkGameplay state=resident.Metadata==null?null:MDSM.Persistence.StreamingJson.Decode<ChunkGameplay>(resident.Metadata);
         if(state!=null)ChunkGameplay.Validate(resident.Address,state);
-        var chunk=new Chunk(resident.Address.X,resident.Address.Z,resident.Blocks);
+        var chunk=new Chunk(resident.Address.X,resident.Address.Z);
         chunk.Slot=Array.FindIndex(_slots,c=>c==null);if(chunk.Slot<0)throw new InvalidOperationException("Chunk residency exceeded its bound.");_slots[chunk.Slot]=chunk;
-        chunk.RestoreBlocks(resident.Blocks);_resident.Add(resident.Address,chunk);RefreshResidents();
+        chunk.ShareStorage(resident.Storage);chunk.RebuildCaches();_resident.Add(resident.Address,chunk);RefreshResidents();
         Shelters.Invalidate(resident.Address);
         try{if(state!=null)RestoreGameplay(resident.Address,state,true);Fluids.InitializeChunk(chunk);LavaFlow.InitializeChunk(chunk);}
         catch{DetachGameplay(resident.Address,true);_resident.Remove(resident.Address);_slots[chunk.Slot]=null;RefreshResidents();throw;}

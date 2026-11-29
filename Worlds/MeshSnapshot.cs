@@ -20,10 +20,9 @@ public sealed partial class World
         var copy=new World(Seed,WorldSize.Infinite,false);
         for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)
         {
-            byte[] bytes;
-            if(TryGetChunkAt(center.OriginX+dx*16,center.OriginZ+dz*16,out var source))bytes=source.Blocks.ToArray();
-            else {bytes=new byte[32768];Array.Fill(bytes,(byte)BlockType.Bedrock);(copy._meshMissing??=new()).Add(new(dx,dz));}
-            var chunk=new Chunk(dx,dz,bytes);
+            var chunk=new Chunk(dx,dz);
+            if(TryGetChunkAt(center.OriginX+dx*16,center.OriginZ+dz*16,out var source))chunk.ShareStorage(source.Storage.Clone());
+            else {var bytes=new byte[32768];Array.Fill(bytes,(byte)BlockType.Bedrock);chunk.ShareStorage(MDSM.ContentModel.PaletteChunk.FromLegacy(bytes));(copy._meshMissing??=new()).Add(new(dx,dz));}
             copy._resident.Add(new(dx,dz),chunk);
         }
         copy.RefreshResidents();

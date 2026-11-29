@@ -689,3 +689,72 @@ Logs and screenshots are under ignored `bin/` (`wool-self-test.log`,
 `wool-graphics.log`, `wool-graphics-focused.log`, `wool-wiki-check.html` and
 `headless-graphics-artifacts/wool-carpet-*.png`). `git diff --check` passed.
 No outstanding failures. README.md is unchanged. No publishing, commits or pushes.
+
+## 2026-11-28 · Registered content groundwork (requested overhaul incomplete)
+
+This is a partial infrastructure stage, not completion of the requested overhaul.
+The remaining migration boundaries and required recovery strategy are documented
+in `Summaries/REGISTERED-CONTENT-MIGRATION.md`. In particular, gameplay still uses
+byte BlockType and ushort ItemId; registered static states are not yet the world
+authority, wool still uses structure metadata, terrain/item rendering still uses
+the original fixed atlases, and no new world format/converter has been enabled.
+Do not describe this stage as eliminating all game content limits or migrating
+installed worlds.
+
+Implemented immutable, namespaced content registries with deterministic dense
+32-bit handles, independent block/item identity maps and frozen legacy names.
+Registered block states canonicalize property order. Legacy-state translation
+separates wool/glass color, orientation, axes, shape half and hinge, support and
+open properties from dynamic machine data. The schema-1 section codec serializes
+names/properties and local palette indices, preserving unknown states without
+resolving their definitions. Bounds, padding and truncated data are validated.
+This codec is not yet wired into world saves.
+
+Integrated vertical packed palette storage into finite and Infinite resident
+chunks without changing 16x128x16 dimensions, generation versions or streaming
+radii. The owner world and streaming coordinator share a palette chunk. Lighting
+reads it directly, mesh snapshots clone it, and electrical publication checks
+small palettes before scanning cells. Compatibility byte views reject wide
+handles and use invalidated weak caches. Old save readers and writers remain in
+place. Byte exports for asynchronous saving are independent snapshots.
+
+Removed fixed 512-entry inventory icon arrays and direct item-ID render-target
+addressing. Model slots are dense and allocate additional 512x512 pages as needed;
+UI selects the relevant page/rectangle. Source PNG artwork is unchanged.
+Added a named AtlasLayout with independent page dimensions and texel-center
+addressing; integration into the terrain/item effects is still outstanding.
+
+Focused checks pass 70,000 registry entries, deterministic mappings, canonical
+properties, all wool color translations, unknown-state roundtrip, malformed
+section data, local-palette growth through 4,096 distinct states, repeated edits,
+compaction, independent snapshots, legacy conversion and non-square/multiple
+atlas pages. This is core coverage, not proof that the game can place/save/render
+70,000 content types. `--content-registration-test` runs it, and it is also in the
+full CPU suite. `--wool-test` and `--electrical-test` passed after integration.
+
+Copied both installed world directories into ignored `bin/registry-world-copies`
+and ran `--registered-save-copy-test` there: both loaded, streamed, saved and
+reloaded with player inventory intact. Original directories were never written.
+This verifies old-format compatibility, not conversion to a registered format.
+
+Release storage diagnostic, seed 173 origin terrain: 100 raw block payloads are
+3,276,800 bytes; the measured retained palette heap delta was about 500,008 bytes
+including palette objects, with 2,560 packed cell bytes per chunk. In a synthetic
+layered fixture, two million cell reads took 1.91 ms for bytes and 9.10 ms for
+palettes. Results are samples rather than universal memory/FPS claims. No matched
+before/after live rendering benchmark has been completed. Diagnostics are in
+`bin/registry-release-storage.log`; slow Debug microbenchmarks are separate.
+
+Final ordinary `dotnet build` passed with zero warnings/errors; Release build
+also passed. All ten aggregate graphics suites passed (exit 0), including
+Infinite/Far Lands streaming, seasons, world rules, inventory/held models, fluids,
+mob and machine rendering, and state restoration. All **289/289** Infinite/shared
+CPU regressions passed in `bin/registry-verified-self-test.log`; graphics results are in
+`bin/registry-verified-graphics.log`.
+The PowerShell CPU wrapper reported exit 1 after treating the expected optional
+audio fallback warning (281 missing manifest assets skipped) as NativeCommandError;
+the test aggregate itself reported 289/289 and no failed checks. Graphics exited 0.
+Earlier redundant CPU runs were stopped after a repeated legacy-view allocation
+issue was diagnosed and fixed. Two attempts to rebuild into a running test
+directory failed on file locks; isolated builds and the final ordinary build
+succeeded. No commits, publishing, pushes or README changes.

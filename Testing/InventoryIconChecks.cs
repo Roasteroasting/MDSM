@@ -70,7 +70,9 @@ internal static class InventoryIconChecks
             foreach(var item in Items.Obtainable)
             {
                 if(!_atlas.Icons.IsModel(item))continue;
-                var r=InventoryIconAtlas.ModelSource(item);int pixels=0;
+                var texture=_atlas.Icons.ModelTexture(item);
+                data=new Color[texture.Width*texture.Height];texture.GetData(data);
+                var r=_atlas.Icons.ModelSource(item);int pixels=0;
                 for(int y=0;y<32;y++)for(int x=0;x<32;x++)
                 {
                     byte alpha=data[(r.Y+y)*512+r.X+x].A;if(alpha==0)continue;pixels++;

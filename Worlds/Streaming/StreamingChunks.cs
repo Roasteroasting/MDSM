@@ -36,7 +36,8 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal sealed class Resident(ChunkSnapshot snapshot)
     {
         internal readonly ChunkAddress Address=snapshot.Address;
-        internal readonly byte[] Blocks=snapshot.Blocks;
+        internal readonly MDSM.ContentModel.PaletteChunk Storage=MDSM.ContentModel.PaletteChunk.FromLegacy(snapshot.Blocks);
+        internal byte[] Blocks=>Storage.ToLegacy();
         internal readonly byte[] Metadata=snapshot.Metadata;
         internal byte[] FrozenMetadata;
         internal long Revision,SavedRevision=snapshot.FromDisk?0:-1;
@@ -91,13 +92,13 @@ internal sealed class StreamingChunks : IAsyncDisposable
     {
         Owner();if(y<0)return true;if(y>=128)return false;
         if(!_loaded.TryGetValue(ChunkAddress.At(x,z),out var chunk))return true;
-        return Worlds.Blocks.IsSolid((BlockType)chunk.Blocks[Coordinates.Index(Coordinates.Mod(x,16),y,Coordinates.Mod(z,16))]);
+        return Worlds.Blocks.IsSolid((BlockType)chunk.Storage[Coordinates.Index(Coordinates.Mod(x,16),y,Coordinates.Mod(z,16))]);
     }
     internal bool Set(long x,int y,long z,BlockType block)
     {
         Owner();if((uint)y>=128 || !Worlds.Blocks.IsDefined(block)||!_loaded.TryGetValue(ChunkAddress.At(x,z),out var chunk))return false;
-        int index=Coordinates.Index(Coordinates.Mod(x,16),y,Coordinates.Mod(z,16));if(chunk.Blocks[index]==(byte)block)return false;
-        chunk.Blocks[index]=(byte)block;chunk.Revision++;return true;
+        int index=Coordinates.Index(Coordinates.Mod(x,16),y,Coordinates.Mod(z,16));if(chunk.Storage[index]==(int)block)return false;
+        chunk.Storage[index]=(int)block;chunk.Revision++;return true;
     }
     internal void RetryFailures(){Owner();_failed.Clear();Error=null;}
     internal void Update(ChunkAddress center)
@@ -177,12 +178,12 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private bool IsSaving(Resident chunk){foreach(var job in _saving)if(job.Chunk==chunk)return true;return false;}
     private bool IsLoading(ChunkAddress address){foreach(var job in _loading)if(job.Address==address)return true;return false;}
     private void Save(Resident chunk)
-    {byte[] blocks=(byte[])chunk.Blocks.Clone();byte[] metadata=chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata;long revision=chunk.Revision;_saving.Add(new(chunk,revision,_store.WriteAsync(chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,blocks,Metadata:metadata).Encode())));}
+    {byte[] blocks=chunk.Blocks;byte[] metadata=chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata;long revision=chunk.Revision;_saving.Add(new(chunk,revision,_store.WriteAsync(chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,blocks,Metadata:metadata).Encode())));}
     internal List<ChunkSnapshot> CaptureCheckpoint()
     {
         Owner();_checkpointBusy=true;
         var snapshots=new List<ChunkSnapshot>(_loaded.Count);
-        foreach(var r in _loaded.Values)snapshots.Add(new(r.Address,GeneratorVersion,(byte[])r.Blocks.Clone(),Metadata:r.FrozenMetadata??Capturing?.Invoke(r)??r.Metadata));
+        foreach(var r in _loaded.Values)snapshots.Add(new(r.Address,GeneratorVersion,r.Blocks,Metadata:r.FrozenMetadata??Capturing?.Invoke(r)??r.Metadata));
         return snapshots;
     }
     internal async Task WriteCheckpointAsync(List<ChunkSnapshot> snapshots)
@@ -204,7 +205,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         var pending=new List<(ChunkAddress Address,byte[] Bytes)>();
         foreach(var chunk in _loaded.Values)if(!checkpointIsCurrent&&(chunk.Dirty || Capturing!=null))
         {
-            try{pending.Add((chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,(byte[])chunk.Blocks.Clone(),Metadata:chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata).Encode()));}catch(Exception e){errors.Add(e);}
+            try{pending.Add((chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,chunk.Blocks,Metadata:chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata).Encode()));}catch(Exception e){errors.Add(e);}
         }
         try
         {

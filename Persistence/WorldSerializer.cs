@@ -79,8 +79,9 @@ public static partial class WorldSerializer
             writer.Write(save.World.BlockCount);
             foreach (Chunk chunk in save.World.Chunks)
             {
-                ValidateBlocks(chunk.Blocks);
-                writer.Write(chunk.Blocks);
+                var legacyBlocks=chunk.Blocks;
+                ValidateBlocks(legacyBlocks);
+                writer.Write(legacyBlocks);
             }
             writer.Write(inventory.SelectedSlot);
             writer.Write(Inventory.SlotCount);

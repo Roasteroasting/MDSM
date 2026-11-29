@@ -264,7 +264,7 @@ public sealed class BlockLighting
             int sky=14,column=z*Side+x,offset=(wz&15)*16+(wx&15);
             for(int y=World.Height-1;y>=0;y--)
             {
-                BlockType block=chunk==null?(_world.IsInfinite?BlockType.Bedrock:BlockType.Air):(BlockType)chunk.Blocks[y*256+offset];
+                BlockType block=chunk==null?(_world.IsInfinite?BlockType.Bedrock:BlockType.Air):chunk.GetLinear(y*256+offset);
                 int index=y*Slice+column,cost=Costs[(byte)block];_cost[index]=(byte)cost;
                 sky=sky==14 && cost==0?14:Math.Max(0,sky-Math.Max(1,cost));
                 int emit=block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14:Smelting.Machine(block)||block==BlockType.CoalGenerator?Emission(new(wx,y,wz),block):0;
@@ -324,7 +324,7 @@ public sealed class BlockLighting
             for(int column=0;column<Slice;column++)
             {
                 int index=layer+column;Chunk chunk=_columns[column];
-                BlockType block=chunk==null?(_world.IsInfinite?BlockType.Bedrock:BlockType.Air):(BlockType)chunk.Blocks[chunkLayer+_columnOffsets[column]];
+                BlockType block=chunk==null?(_world.IsInfinite?BlockType.Bedrock:BlockType.Air):chunk.GetLinear(chunkLayer+_columnOffsets[column]);
                 int cost=Costs[(byte)block],sky=_direct[column];_cost[index]=(byte)cost;
                 sky=sky==14 && cost==0?14:Math.Max(0,sky-Math.Max(1,cost));
                 _direct[column]=(byte)sky;

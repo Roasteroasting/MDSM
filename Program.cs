@@ -5,6 +5,10 @@ if(args.Length>0 && args[0] is "--finite-world-generation-test" or "--dungeon-ge
     System.Console.Error.WriteLine("Finite-world suites are retired. Use --self-test for Infinite regressions, --infinite-graphics-test for live Infinite profiling, or --legacy-smoke-test to triage Legacy (1024x1024).");
     System.Environment.ExitCode=2;
 }
+else if(args.Length==2 && args[0]=="--registered-save-copy-test")
+{ MDSM.Testing.RegisteredSaveCopyChecks.Run(args[1]); }
+else if(args.Length==1 && args[0]=="--content-registration-test")
+{ MDSM.Testing.ContentRegistrationChecks.Run(); }
 else if(args.Length==1 && args[0]=="--network-test")
 { System.Environment.ExitCode=MDSM.Testing.NetworkChecks.Run(); }
 else if(args.Length==1 && args[0]=="--creative-category-test")

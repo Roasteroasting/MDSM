@@ -68,7 +68,7 @@ public sealed partial class WorldRenderer
                 {
                     try
                     {
-                        var center=snapshot.GetChunk(0L,0L);center.RestoreBlocks(center.Blocks);
+                        var center=snapshot.GetChunk(0L,0L);center.RebuildCaches();
                         ChunkMeshBuilder builder=null;
                         if (buildTerrain)
                         {

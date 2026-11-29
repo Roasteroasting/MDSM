@@ -9,7 +9,7 @@ public sealed class Chunk
     public const int Size = 16;
     public const int BlockCount = Size * World.Height * Size;
 
-    private readonly byte[] _blocks;
+    internal MDSM.ContentModel.PaletteChunk Storage {get; private set;}
     private readonly byte[] _solidTops = new byte[Size * Size]; // Y+1; 128 fits in one byte, zero denotes air.
     public long X { get; }
     public long Z { get; }
@@ -26,32 +26,36 @@ public sealed class Chunk
     public int DoubleGrassCount { get; private set; }
     private static bool Special(BlockType block)=>block is BlockType.FenceGate or BlockType.Door or BlockType.DoorUpper or BlockType.Torch or BlockType.Bed or BlockType.BedHead || World.OrientedBuilding(block);
     public BoundingBox Bounds { get; }
-    internal System.ReadOnlySpan<byte> Blocks => _blocks;
+    // Legacy serialization/testing adapter; simulation uses GetLinear without allocation.
+    internal System.ReadOnlySpan<byte> Blocks => Storage.LegacyView;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal BlockType GetLinear(int index)=>(BlockType)Storage[index];
 
     internal Chunk(long x, long z,byte[] ownedBlocks=null)
     {
         X = x;
         Z = z;
         if(ownedBlocks!=null && ownedBlocks.Length!=BlockCount)throw new ArgumentException("Incorrect owned block length.");
-        _blocks=ownedBlocks??new byte[BlockCount];
+        Storage=ownedBlocks==null?new():MDSM.ContentModel.PaletteChunk.FromLegacy(ownedBlocks);
         Bounds = new BoundingBox(new Vector3(OriginX, 0, OriginZ),
             new Vector3(OriginX + Size, World.Height, OriginZ + Size));
     }
 
     // Callers validate coordinates. X is contiguous, then Z, then Y.
-    internal BlockType GetBlock(int x, int y, int z) => (BlockType)_blocks[(y * Size + z) * Size + x];
+    internal BlockType GetBlock(int x, int y, int z) => GetLinear((y * Size + z) * Size + x);
     internal int SurfaceY(int x, int z) => _solidTops[z * Size + x] - 1;
     internal void SetBlock(int x, int y, int z, BlockType block)
     {
         int index = (y * Size + z) * Size + x;
-        if (MDSM.Worlds.Blocks.DoubleGrass((BlockType)_blocks[index])) DoubleGrassCount--;
+        BlockType previous=GetLinear(index);
+        if (MDSM.Worlds.Blocks.DoubleGrass(previous)) DoubleGrassCount--;
         if (MDSM.Worlds.Blocks.DoubleGrass(block)) DoubleGrassCount++;
-        if (Water.IsWater((BlockType)_blocks[index])) WaterCount--;
-        if (Lava.IsLava((BlockType)_blocks[index])) LavaCount--;
-        if((BlockType)_blocks[index]==BlockType.Fire)FireCount--;
-        if(Special((BlockType)_blocks[index]))StructureCount--;
-        if(MDSM.Worlds.Blocks.Crop((BlockType)_blocks[index]))CropCount--;
-        _blocks[index] = (byte)block;
+        if (Water.IsWater(previous)) WaterCount--;
+        if (Lava.IsLava(previous)) LavaCount--;
+        if(previous==BlockType.Fire)FireCount--;
+        if(Special(previous))StructureCount--;
+        if(MDSM.Worlds.Blocks.Crop(previous))CropCount--;
+        Storage[index] = (int)block;
         BlockRevision++;
         if (Water.IsWater(block)) WaterCount++;
         if (Lava.IsLava(block)) LavaCount++;
@@ -67,6 +71,7 @@ public sealed class Chunk
             _solidTops[column] = (byte)(top + 1);
         }
     }
+    internal void ShareStorage(MDSM.ContentModel.PaletteChunk storage)=>Storage=storage;
     internal void MarkWaterDirty() => WaterRevision++;
     internal void MarkDirty() => Revision++;
 
@@ -74,33 +79,24 @@ public sealed class Chunk
     {
         if (storedHeight is not (64 or World.Height) || blocks.Length != Size * storedHeight * Size)
             throw new System.ArgumentException("Incorrect chunk data length.", nameof(blocks));
-        blocks.CopyTo(_blocks);
-        BlockRevision++;
-        _blocks.AsSpan(blocks.Length).Clear();
-        WaterCount = 0;
-        LavaCount=0;
-        FireCount=0;
-        StructureCount=0;
-        CropCount=0;
-        DoubleGrassCount=0;
+        Storage=MDSM.ContentModel.PaletteChunk.FromLegacy(blocks);
+        RebuildCaches();
+    }
+    internal void RebuildCaches()
+    {
+        BlockRevision++;WaterCount=0;LavaCount=0;FireCount=0;StructureCount=0;CropCount=0;DoubleGrassCount=0;
         Array.Clear(_solidTops);
-        Span<int> counts=stackalloc int[256];counts.Clear();
-        foreach(byte block in blocks)counts[block]++;
-        FireCount=counts[(int)BlockType.Fire];
-        DoubleGrassCount=counts[(int)BlockType.DoubleTallGrassLower]+counts[(int)BlockType.DoubleTallGrassUpper];
-        for(int i=(int)BlockType.WaterSource;i<=(int)BlockType.WaterFalling;i++)WaterCount+=counts[i];
-        for(int i=(int)BlockType.LavaSource;i<=(int)BlockType.LavaFalling;i++)LavaCount+=counts[i];
-        for(int i=(int)BlockType.WaterFalling1;i<=(int)BlockType.WaterFalling7;i++)WaterCount+=counts[i];
-        for(int i=(int)BlockType.LavaFalling1;i<=(int)BlockType.LavaFalling7;i++)LavaCount+=counts[i];
-        for(int i=(int)BlockType.Wheat1;i<=(int)BlockType.Wheat7;i++)CropCount+=counts[i];
-        for(int i=(int)BlockType.Carrot1;i<=(int)BlockType.Potato7;i++)CropCount+=counts[i];
-        for(int id=0;id<=MDSM.Worlds.Blocks.MaximumId;id++)if(Special((BlockType)id))StructureCount+=counts[id];
-        for (int z = 0; z < Size; z++) for (int x = 0; x < Size; x++)
+        for(int i=0;i<BlockCount;i++)
         {
-            int y=storedHeight-1;while(y>=0 && !MDSM.Worlds.Blocks.IsSolid(GetBlock(x,y,z)))y--;
-            _solidTops[z*Size+x]=(byte)(y+1);
+            var block=GetLinear(i);
+            if(Water.IsWater(block))WaterCount++;
+            if(Lava.IsLava(block))LavaCount++;
+            if(block==BlockType.Fire)FireCount++;
+            if(Special(block))StructureCount++;
+            if(MDSM.Worlds.Blocks.Crop(block))CropCount++;
+            if(MDSM.Worlds.Blocks.DoubleGrass(block))DoubleGrassCount++;
+            if(MDSM.Worlds.Blocks.IsSolid(block))_solidTops[i%256]=(byte)(i/256+1);
         }
-        MarkWaterDirty();
-        MarkDirty();
+        MarkWaterDirty();MarkDirty();
     }
 }

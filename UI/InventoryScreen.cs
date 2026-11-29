@@ -67,7 +67,7 @@ internal static class ItemIcons
         int inset = iconInset??(guiScale.HasValue?2*guiScale.Value:Math.Max(3, bounds.Width / 6));
         int side=Math.Max(1,Math.Min(bounds.Width,bounds.Height)-inset*2);
         Rectangle icon=new(bounds.Center.X-side/2,bounds.Center.Y-side/2,side,side);
-        if(atlas.Icons.IsModel(stack.Item))sprites.Draw(atlas.Icons.Texture,icon,InventoryIconAtlas.ModelSource(stack.Item),Color.White);
+        if(atlas.Icons.IsModel(stack.Item))sprites.Draw(atlas.Icons.ModelTexture(stack.Item),icon,atlas.Icons.ModelSource(stack.Item),Color.White);
         else
         {
             Rectangle source=atlas.Icons.SpriteSource(stack.Item,atlas.ItemSource(stack.Item));
