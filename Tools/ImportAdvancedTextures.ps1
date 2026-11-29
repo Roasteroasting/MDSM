@@ -18,5 +18,5 @@ function Import-Tiles($atlasPath,$sourcePath,$columns,$rows,$first,$count) {
     $atlas.Dispose();$source.Dispose()
     Move-Item -LiteralPath $temporary -Destination $atlasPath -Force
 }
-Import-Tiles 'Content/Blocks/terrain.png' 'Content/Blocks/advanced-processing-source.png' 4 2 112 8
-Import-Tiles 'Content/Items/items.png' 'Content/Items/advanced-food-source.png' 3 1 106 3
+Import-Tiles 'Content/Blocks/terrain.png' 'Content/Artwork/advanced-processing-source.png' 4 2 112 8
+Import-Tiles 'Content/Items/items.png' 'Content/Artwork/advanced-food-source.png' 3 1 106 3

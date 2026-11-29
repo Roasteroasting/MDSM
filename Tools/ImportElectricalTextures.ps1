@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 # Import the checked-in original sheet into terrain tiles 100-111. Run from the project root.
-$source = [System.Drawing.Bitmap]::new((Resolve-Path 'Content/Blocks/electrical-source.png').Path)
+$source = [System.Drawing.Bitmap]::new((Resolve-Path 'Content/Artwork/electrical-source.png').Path)
 $original = [System.Drawing.Bitmap]::new((Resolve-Path 'Content/Blocks/terrain.png').Path)
 $atlas = $original.Clone() # Preserve unassociated RGB on partially transparent glass texels.
 $original.Dispose()

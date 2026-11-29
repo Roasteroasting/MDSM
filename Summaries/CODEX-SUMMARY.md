@@ -125,7 +125,7 @@ records. Existing save versions and IDs remain readable; no format bump is neede
 
 ### Original artwork
 
-The built-in imagegen skill generated `Content/Blocks/electrical-source.png`, an
+The built-in imagegen skill generated `Content/Artwork/electrical-source.png`, an
 original 4×3 texture sheet. `Tools/ImportElectricalTextures.ps1` imports its tiles
 with nearest sampling into terrain tiles 100–111. The editable terrain atlas is
 the runtime source. Pixel comparison verified all 3,072 new texels and every
@@ -364,8 +364,8 @@ so newly saved shaped glass restores its orientation metadata correctly.
 ### Artwork
 
 Used the imagegen skill for original textures, retained the source sheets as
-`Content/Blocks/advanced-processing-source.png` and
-`Content/Items/advanced-food-source.png`, and imported them with
+`Content/Artwork/advanced-processing-source.png` and
+`Content/Artwork/advanced-food-source.png`, and imported them with
 `Tools/ImportAdvancedTextures.ps1`. The importer only crops/nearest-samples
 generated artwork into 16x16 atlas tiles; it does not synthesize pixels. It
 preserves unassociated transparent RGB by cloning the existing atlas bitmap.
@@ -581,3 +581,18 @@ again after the direction/nonce refinements and single-timeout-event correction.
 rendering/UI code changed. README.md and the player wiki are unchanged: this is
 developer infrastructure, not a playable multiplayer feature. No publishing or
 Git commits, pushes, tags or releases were performed.
+
+## 2026-11-28 · Keep source artwork under Content/Artwork
+
+Moved `advanced-processing-source.png`, `electrical-source.png` and
+`advanced-food-source.png` from the Blocks/Items directories into
+`Content/Artwork/`. Updated both industrialization import scripts and the source
+paths in these notes. `AGENTS.md` now requires generated source sheets, references
+and other supporting artwork to live in `Content/Artwork/`, outside runtime
+texture directories, with corresponding script/documentation references updated.
+
+Verification: SHA-256 hashes confirm all three moved files are byte-identical
+and both runtime atlases are unchanged. Both modified PowerShell scripts parse
+successfully, no old source paths remain in tracked text, and `dotnet build`
+passed with zero warnings/errors. `git diff --check` passed. No artwork was
+regenerated or reimported; no gameplay changes, publishing or Git commits.
