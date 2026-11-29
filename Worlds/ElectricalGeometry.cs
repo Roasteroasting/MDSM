@@ -25,7 +25,7 @@ internal static class ElectricalGeometry
             var d=ElectricalNetwork.Directions[i];if(d.Y!=0)continue;
             var n=cell+d;
             if(world.MeshSampleKnown(n)&&world.Electricity.Connects(n,new(-d.X,0,-d.Z))
-                &&Blocks.Get(world.GetBlock(n.X,n.Y,n.Z)).Shape==BlockShape.Cube)mask|=1<<i;
+                &&(Blocks.Get(world.GetBlock(n.X,n.Y,n.Z)).Shape==BlockShape.Cube||HouseholdElectrical.IsBlock(world.GetBlock(n.X,n.Y,n.Z))))mask|=1<<i;
         }
         return mask;
     }

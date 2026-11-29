@@ -7,7 +7,7 @@ namespace MDSM.Inventories;
 // Inventory deals in item IDs. Only the current item registry maps them to blocks;
 // future non-block items can extend this registry without changing stack operations.
 public readonly record struct ItemId(int Value);
-public enum ToolKind { None, Pickaxe, Axe, Sword, Shovel, Bow, Shears, Hoe, FlintAndSteel }
+public enum ToolKind { None, Pickaxe, Axe, Sword, Shovel, Bow, Shears, Hoe, FlintAndSteel, GlassCutter }
 public enum ToolTier { None, Wood, Stone, Iron, Diamond, Obsidian }
 public enum ArmorSlot { None=-1, Helmet, Chestplate, Leggings, Boots }
 public enum ArmorMaterial { Leather, Wood, Stone, Iron, Diamond, Obsidian }

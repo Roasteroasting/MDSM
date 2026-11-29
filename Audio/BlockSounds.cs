@@ -11,7 +11,7 @@ public static class BlockSounds
         BlockType.Grass=>SoundMaterial.Grass,
         BlockType.Dirt or BlockType.FarmlandDry or BlockType.FarmlandWet or BlockType.Snow=>SoundMaterial.Dirt,
         BlockType.Sand=>SoundMaterial.Sand,BlockType.Gravel=>SoundMaterial.Gravel,
-        _ when Blocks.GlassCube(block)||Blocks.GlassPane(block)=>SoundMaterial.Glass,
+        _ when GlassConstruction.Fragile(block)=>SoundMaterial.Glass,
         BlockType.Clay=>SoundMaterial.Dirt,
         BlockType.IronOre or BlockType.CopperOre or BlockType.CopperBlock=>SoundMaterial.Metal,BlockType.WhiteWool or BlockType.Carpet or BlockType.Bed or BlockType.BedHead=>SoundMaterial.Wool,
         BlockType.MetalworkingBench=>SoundMaterial.Wood,

@@ -49,17 +49,19 @@ var blocks = allBlocks.Select(block =>
         ? ((GlassProduct)(((int)block-(int)BlockType.GlassSlab)/17)).ToString() : null;
     return new {id=(int)block, key=Enum.IsDefined(block)?block.ToString():Name(d.Name).Replace(" ",""), name=BlockName(block), d.Solid,d.Opaque,d.Placeable, glassProduct,
         tint=tint==Microsoft.Xna.Framework.Color.White?null:$"#{tint.R:x2}{tint.G:x2}{tint.B:x2}",
-        shape=d.Shape.ToString(), tile, breakable=d.MiningSeconds>=0, tool=mining.Category switch
+        household=HouseholdElectrical.IsBlock(block), watts=HouseholdElectrical.Watts(block), shape=d.Shape.ToString(), tile, breakable=d.MiningSeconds>=0, tool=mining.Category switch
         {MiningCategory.Mineral=>"Pickaxe",MiningCategory.Earth=>"Shovel",MiningCategory.Wood=>"Axe",_=>""},
         tier=mining.Required.ToString(), falls=Blocks.Falls(block), stage=Blocks.Crop(block)?Blocks.CropStage(block)+1:0};
 }).ToArray();
 var items = Items.Obtainable.ToArray().Select(item =>
 {
+    bool construction=GlassConstruction.Product(item,out _,out int glassColor);
     ItemDefinition d = Items.Get(item);
     return new { id=(int)item.Value, name=Name(d.Name), d.StackLimit, d.Durability, d.Sprite,
-        block=WoolMaterials.Item(item)&&WoolMaterials.Color(item)>0?null:Items.TryGetBlock(item,out var block)?(int?)block:null,
-        tile=WoolMaterials.Item(item)?WoolMaterials.Tile(WoolMaterials.Color(item)):-1,
-        tint=WoolMaterials.Item(item)&&WoolMaterials.Color(item)>0?$"#{WoolMaterials.Tint(WoolMaterials.Color(item)).R:x2}{WoolMaterials.Tint(WoolMaterials.Color(item)).G:x2}{WoolMaterials.Tint(WoolMaterials.Color(item)).B:x2}":null,
+        block=(WoolMaterials.Item(item)&&WoolMaterials.Color(item)>0||construction&&glassColor>0)?null:Items.TryGetBlock(item,out var block)?(int?)block:null,
+        tile=construction?18:WoolMaterials.Item(item)?WoolMaterials.Tile(WoolMaterials.Color(item)):-1,
+        glassConstruction=construction,
+        tint=construction&&glassColor>0?$"#{GlassConstruction.Tint(glassColor).R:x2}{GlassConstruction.Tint(glassColor).G:x2}{GlassConstruction.Tint(glassColor).B:x2}":WoolMaterials.Item(item)&&WoolMaterials.Color(item)>0?$"#{WoolMaterials.Tint(WoolMaterials.Color(item)).R:x2}{WoolMaterials.Tint(WoolMaterials.Color(item)).G:x2}{WoolMaterials.Tint(WoolMaterials.Color(item)).B:x2}":null,
         material=WoolMaterials.Item(item)?WoolMaterials.Carpet(item)?"Carpet":"Wool":null,
         tool=d.Tool.ToString(), tier=d.Tier.ToString(), armor=d.Armor.ToString(), d.ArmorPoints, d.AttackDamage,
         lavaResistant=Items.LavaResistant(item) };

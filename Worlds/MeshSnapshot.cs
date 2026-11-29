@@ -26,6 +26,7 @@ public sealed partial class World
             copy._resident.Add(new(dx,dz),chunk);
         }
         copy.RefreshResidents();
+        copy.Household.CopyLights(Household,new(center.OriginX,0,center.OriginZ));
         copy.Electricity.CopyConsumerGeometry(Electricity,new(center.OriginX,0,center.OriginZ));
         Point3 Relative(Point3 p)=>new(p.X-center.OriginX,p.Y,p.Z-center.OriginZ);
         // Static state is already cloned with the palettes. Copy only index

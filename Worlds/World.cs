@@ -29,6 +29,7 @@ public sealed partial class World
     public FallingBlockSimulation Gravity { get; }
     public BlockEntities Containers { get; }
     public ElectricalNetwork Electricity { get; }
+    public HouseholdPower Household {get;}
     public VegetationSimulation Vegetation { get; }
     public WorldTime Time { get; } = new();
     public BlockLighting Lighting { get; }
@@ -62,7 +63,7 @@ public sealed partial class World
         Farming=new FarmingSimulation(this);
         Vegetation=new VegetationSimulation(this);
         Containers=new BlockEntities(this);
-        Electricity=new(this);
+        Electricity=new(this);Household=new(this);
         Fluids = new FluidSimulation(this);
         LavaFlow=new FluidSimulation(this,true);
         Gravity = new FallingBlockSimulation(this);
@@ -184,6 +185,7 @@ public sealed partial class World
         int localX = Streaming.Coordinates.Mod(x,Chunk.Size), localZ = Streaming.Coordinates.Mod(z,Chunk.Size);
         Chunk chunk = GetChunk(chunkX, chunkZ);
         BlockType previous = chunk.GetBlock(localX, y, localZ);
+        Point3? glassPartner=previous==GlassConstruction.Door?GlassConstruction.Partner(this,new(x,y,z)):null;
         using var oldGeometry=PreserveGeometry(new(x,y,z));
         chunk.SetBlock(localX, y, localZ, block);
         if(previous==BlockType.Fence)LiveMobs?.FenceRemoved(new(x,y,z));
@@ -199,6 +201,9 @@ public sealed partial class World
         Containers.Changed(new Point3(x,y,z),block);
         Vegetation.Changed(new Point3(x,y,z),previous,block);
         DetailChanged(new Point3(x,y,z),previous,block);
+        if(glassPartner is Point3 gp&&GetBlock(gp.X,gp.Y,gp.Z)==previous)SetBlock(gp.X,gp.Y,gp.Z,BlockType.Air);
+        var glassAbove=new Point3(x,y+1,z);
+        if(!Blocks.IsSolid(block)&&GetBlock(x,y+1,z)==GlassConstruction.Door)SetBlock(x,y+1,z,BlockType.Air);
         Fire.Changed(new(x,y,z),previous,block);
         PairedPlantChanged(new Point3(x,y,z),previous,block);
         // Air/fluid both expose terrain faces; changing a flow level only invalidates water.

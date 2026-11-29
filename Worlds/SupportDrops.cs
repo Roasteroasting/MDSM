@@ -103,7 +103,8 @@ public sealed partial class World
             {
                 Point3 neighbor=p+direction;BlockType block=GetBlock(neighbor.X,neighbor.Y,neighbor.Z);
                 if(block is BlockType.Torch or BlockType.Sign && neighbor+Structure(neighbor).Support==p
-                    || direction.Y==1 && block==BlockType.Door || direction.Y==1 && Blocks.Bed(block))
+                    || direction.Y==1 && block==BlockType.Door || direction.Y==1 && Blocks.Bed(block)
+                    || HouseholdElectrical.IsBlock(block)&&neighbor+HouseholdElectrical.Mount(this,neighbor)==p&&!HouseholdElectrical.Supports(change.Next))
                 {
                     bool partnerPlanned=Blocks.Bed(block) && seen.Contains(BedPartner(neighbor,block));
                     Remove(neighbor,!partnerPlanned);

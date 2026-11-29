@@ -60,6 +60,7 @@ public sealed partial class World
     public bool Toggle(Point3 cell)
     {
         BlockType block=GetBlock(cell.X,cell.Y,cell.Z);
+        if(GlassConstruction.Shape(block))return ToggleGlass(cell);
         if(block==BlockType.PowerSwitch)
         {
             var power=Structure(cell);if(!Structures.ContainsKey(cell)&&Structures.Count>=65536)return false;
@@ -137,6 +138,7 @@ public sealed partial class World
         foreach(Point3 direction in Adjacent)
         {
             Point3 p=cell+direction;BlockType b=GetBlock(p.X,p.Y,p.Z);
+            if(HouseholdElectrical.IsBlock(b)&&p+HouseholdElectrical.Mount(this,p)==cell&&!HouseholdElectrical.Supports(next))SetBlock(p.X,p.Y,p.Z,BlockType.Air);
             if(b is BlockType.Torch or BlockType.Sign && !IsSolid(cell.X,cell.Y,cell.Z) && p+Structure(p).Support==cell)
                 SetBlock(p.X,p.Y,p.Z,BlockType.Air);
             if(direction.Y==1 && b==BlockType.Door && !IsSolid(cell.X,cell.Y,cell.Z))
@@ -154,9 +156,11 @@ public sealed partial class World
         StructureState? proposed=null,Point3? changedNeighbor=null,BlockType replacement=BlockType.Air,StructureState? neighborState=null)
     {
         BlockShape shape=Blocks.Get(block).Shape;
+        if(GlassConstruction.Shape(block))return GlassBoxes(cell,block,boxes,collision,proposed,changedNeighbor,replacement);
         if(collision && !Blocks.IsSolid(block))return 0;
         if(collision&&shape==BlockShape.Solar)return ElectricalGeometry.Boxes(LocalPosition(cell),block,0,boxes);
         if(shape is BlockShape.Wire or BlockShape.Solar)return ElectricalGeometry.Boxes(this,cell,block,boxes);
+        if(HouseholdElectrical.IsBlock(block)){int fixtureParts=HouseholdElectrical.Boxes(block,HouseholdElectrical.Mount(this,cell),boxes,out _);var at=LocalPosition(cell);for(int i=0;i<fixtureParts;i++)boxes[i]=new(boxes[i].Min+at,boxes[i].Max+at);return collision?0:fixtureParts;}
         if(shape==BlockShape.Vase)
         {
             int parts=GlassProcessing.VaseBoxes(LocalPosition(cell),boxes);

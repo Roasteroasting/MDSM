@@ -11,10 +11,10 @@ public static class AdvancedProcessing
     public static double Watts(BlockType b)=>b==BlockType.ElectricFurnace?FurnaceWatts:b==BlockType.ElectricGlassKiln?GlassKilnWatts:CookerWatts;
     public static int Inputs(BlockType b)=>b==BlockType.ElectricFurnace?4:b==BlockType.ElectricGlassKiln?1:3;
     public static int Slots(BlockType b)=>b==BlockType.ElectricFurnace?8:b==BlockType.ElectricGlassKiln?2:6;
-    public static int Choices(BlockType b)=>b==BlockType.ElectricFurnace?1:5;
+    public static int Choices(BlockType b)=>b==BlockType.ElectricFurnace?1:b==BlockType.ElectricGlassKiln?8:5;
     public static bool AvailableChoice(BlockType b,int choice)=>choice>=0&&choice<Choices(b)&&!(b==BlockType.ElectricGlassKiln&&choice==3);
     public static int NextChoice(BlockType b,int choice,int direction){do{choice=(choice+direction+Choices(b))%Choices(b);}while(!AvailableChoice(b,choice));return choice;}
-    private static readonly string[] GlassNames={"GLASS SLABS","GLASS STAIRS","GLASS PANES","REMOVED PRODUCT","FLOWER VASE"};
+    private static readonly string[] GlassNames={"GLASS SLABS","GLASS STAIRS","GLASS PANES","REMOVED PRODUCT","FLOWER VASE","GLASS DOOR","GLASS TRAPDOOR","GLASS RAILING"};
     private static readonly string[] FoodNames={"COOKED PORK","BAKED POTATO","ROASTED CARROT","FRIED EGG","VEGETABLE STEW"};
     public static string ProductName(BlockType b,int choice)=>(b==BlockType.ElectricGlassKiln?GlassNames:FoodNames)[choice];
     public static bool Input(BlockType b,ItemId item)
@@ -32,6 +32,7 @@ public static class AdvancedProcessing
         {
             if(!Items.TryGetBlock(input,out var glass))return default;
             int color=GlassProcessing.BaseGlass(glass);if(color<0)return default;
+            if(choice>=5){var shape=choice==5?GlassConstruction.Door:choice==6?GlassConstruction.Trapdoor:GlassConstruction.Railing;return new(input,choice==5?6:choice==6?4:3,default,default,GlassConstruction.Item(shape,color),choice==7?4:1,choice==5?8:6);}
             int amount=choice==1?3:choice==2?3:choice==4?2:1;
             int outputCount=choice==0?2:choice==1?4:choice==2?8:1;
             var output=choice==2?(color==0?BlockType.GlassPane:DyePalette.Glass((DyeColor)(color-1),true))

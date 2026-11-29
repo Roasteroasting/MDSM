@@ -174,6 +174,11 @@ internal static class CollisionGraphicsChecks
                 else display.SetBlock(p.X,p.Y,p.Z,block);
                 if(product==GlassProduct.Vase)display.Containers.Get(p).SetSlot(0,new(Items.FromBlock(color%2==0?BlockType.Daisy:BlockType.RedFlower),1));
             }
+            for(int color=0;color<17;color++)for(int shape=0;shape<3;shape++){
+                var p=new Point3(10+color,1,9+shape*2);var block=shape==0?GlassConstruction.Door:shape==1?GlassConstruction.Trapdoor:GlassConstruction.Railing;
+                Check(display.PlaceGlass(p,block,color,color%4,body),"Glass construction display placement");if(shape<2&&color%2==1)Check(display.Toggle(p),"Glass construction display toggle");
+                var builder=new ChunkMeshBuilder();builder.BuildBlock(display,p);Check(builder.VertexCount>0,"Glass construction model missing");
+            }
             for(int i=0;i<3;i++)display.SetBlock(17+i*2,1,15,(BlockType)((int)BlockType.ElectricFurnace+i));
             using var renderer=new WorldRenderer(GraphicsDevice,atlas,display);
             using var targetView=new RenderTarget2D(GraphicsDevice,960,540,false,SurfaceFormat.Color,DepthFormat.Depth24);

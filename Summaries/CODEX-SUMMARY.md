@@ -971,3 +971,162 @@ passed. No outstanding test failures; original saves were not opened for writing
 
 2026-11-29: Added the requested gameplay-content interpretation guidance verbatim
 to AGENTS.md development principles. Documentation-only change; no build needed.
+
+
+## 2026-11-29: Glass recovery, registered construction shapes and flower artwork
+
+Added a survival Glass Cutter: one iron ingot and one copper ingot in a diagonal
+2x2 inventory/crafting-table recipe, 256 durability, no machine dependency. Added
+ToolKind.GlassCutter at the end of the enum, with stable mdsm:glass_cutter item
+registration and named texture alias. All glass (including kiln shapes/vases and
+double slabs) now shatters without intact drops under ordinary Survival mining.
+Cutter recovery preserves clear/stained shape identities, returns two single slabs
+from double slabs and one item per two-block glass door. Durability is charged once
+per successful logical harvest. Vases retain independent flower drops regardless
+of whether their glass is recovered; capacity reservation precedes mutations.
+
+New kiln selections 5/6/7 produce doors/trapdoors/railings, preserving the retired
+selection 3 gap and existing vase selection 4. Respective full-power recipes are
+6 glass -> 1 door / 8s; 4 glass -> 1 trapdoor / 6s; 3 glass -> 4 railings / 6s.
+All retain the existing 2.5 kW allocation/proportional-speed machine path. Clear
+shapes can also be dyed eight at a time with the existing dyes. There are now 285
+crafting recipes, 331 obtainable items, and 124 electric processing recipes.
+
+Only three block identities were registered: mdsm:glass_door, glass_trapdoor and
+glass_railing. Color and applicable pose properties live in registered block
+states; item variants have explicit placement links. Both door halves share one
+block identity, with half/hinge/open properties. Mutations capture the old partner
+before replacing a half, so mining/support removal clean up both without duplicate
+loot. Door toggles synchronize halves. Trapdoors support top/bottom and side-face
+attachment, open against their mounting face and act as closed glass skylights in
+the existing shelter cache. Opening invalidates enclosure. New glass uses glass
+sounds and the existing opening/closing cues.
+
+Railings use thin frameless connected panels, visible height 7/8 block and collision
+height 1.5 blocks, with small metal base clips. Connections join railings of different
+colors and opaque neighbors; faces at different-color boundaries remain visible.
+Neighbor placement previews prevent extending rails through players/mobs. Geometry,
+selection and collision share boxes. Rendering uses existing page-aware batches,
+original glass tile 18 and casing tile 116 for clips. Named texture aliases share
+those regions; no additional glass textures or per-color block IDs were allocated.
+Inventory/held/drop models use item tints; placed models retain terrain lighting
+with the existing UV-encoded dye tint path. Chunk snapshots preserve static state.
+
+The built-in imagegen skill produced cutter, peony and violet source PNGs under
+Content/Artwork. Prompts/provenance and exact destinations are in
+Content/Artwork/glassmaking-art.md; Tools/ImportGlassConstructionArt.ps1 samples
+selected images into the editable atlases with generated alpha preserved. Pixel
+comparison against HEAD confirms 166 changed pixels inside terrain tiles 85/86
+and 45 changed pixels inside item tile 109, with zero changes outside those tiles.
+Flower identities, generation and gameplay remain unchanged. Artwork regression
+hashes now cover the approved PNGs and their premultiplied runtime equivalents;
+alpha visibility checks match the renderer's 128 threshold. The sprite-count
+assertion was updated from 108 to 109.
+
+Wiki data, copied atlas assets, shape descriptions, glass recovery guidance, recipes
+and cutter instructions were updated. Source artwork/prompts remain in Artwork;
+no README edits, installed-save writes, publishing or Git commits were performed.
+
+Verification: build succeeded with zero warnings/errors. Full CPU aggregate passed
+292/292 and all 11 graphics suites passed (exit 0): bin/glassmaking-final-self-test.log
+and bin/glassmaking-final-graphics.log. After final hatch/shelter/audio refinements,
+focused construction checks and the final collision/interface graphics suite passed
+again: bin/glassmaking-complete-collision.log. Expanded construction regression
+covers all 51 kiln variants, partial/zero power, normal and cutter mining, upper-half
+door cleanup, support removal, last cutter use, rail corners/heights, colored item
+and tool-durability serialization, vase flowers, greenhouse skylights, asynchronous
+chunk retirement/reload and a resumed stained-hatch kiln job. Inspected the GPU
+scene in bin/headless-graphics-artifacts/advanced-glass-True.png. Software-rendered
+checks do not establish native-GPU FPS. No outstanding failures.
+
+Final review also added an explicit world-height guard before any door placement
+mutation. A streamed regression verifies that placing a door at Y=127 rejects
+without leaving a lower half. Final ordinary build and the expanded focused
+construction suite passed again; git diff --check passed.
+
+
+## 2026-11-29: Industrialization milestone 4 ? household electricity
+
+Added registered incandescent bulbs (40 W), wall sconces (50 W), ceiling fixtures
+(60 W), hanging electric lanterns (40 W), and passive wall outlets. Balance values
+and maximum block light are centralized in HouseholdElectrical. All fixtures use
+the existing IElectricalConsumer interface and ElectricalNetwork allocator; no
+parallel network, voltage, losses, local fuel or batteries were introduced.
+
+Each fixture has one registered block/item identity and a validated static mount
+property. Bulbs accept six mounting faces; sconces/outlets require a wall; ceiling
+lamps and lanterns hang beneath a full supporting block. Support removal uses the
+existing reserved cascade/drop plan. Fixtures are non-solid (torch-like), with
+selection boxes matching their distinct copper socket, bracket, diffuser, cage or
+socket-plate geometry. Normal mining recovers their functional fixture item.
+
+Outlets are passive bus nodes. A bounded bidirectional connection joins a mounted
+outlet or fixture to a compatible conductor immediately behind its one supporting
+block. This supports concealed wall runs, floor sockets and wires above ceilings.
+Ordinary adjacent connections remain available for appliances and fixtures. Full
+support blocks that are output panels or switches never act as bridge walls:
+traversal must still cross their directed ports. RequireOutput remains enforced.
+Existing switches retain their five-device limit, counting fixtures and industrial
+consumers together. One output supports multiple outlets/circuits; no new switch
+or output panel per lamp is required. Topology is still rebuilt only on edits,
+registration/publication/retirement or simulation-window changes.
+
+HouseholdPower holds reconstructible resident runtime wattage and integer emission
+levels, separate from static palettes. Nominal allocation yields level 14; shortages
+scale down to integer levels 1?13 and zero allocation emits zero. Only an integer
+level change invalidates the existing block-light cache. Quiet allocation does not
+remesh/repropagate light or rebuild topology. Source initialization and incremental
+lighting both read fixture emission through the existing block-light path. Workers
+receive an immutable snapshot of light levels and existing consumer ports; fixture
+models use the same page-aware batching and lighting shader. No per-frame terrain
+scans, procedural texture generation or unbounded per-world lamp history was added.
+
+ElectricalNetwork publication recognizes household palettes and registers fixture
+consumers idempotently. Retirement unregisters them and forgets derived runtime
+light/watts; re-publication/reload reconstructs power from source/gate state. Save
+formats remain unchanged: names and static mounts use registered section palettes,
+while existing generator fuel and switch states retain their established records.
+Unknown registered-content behavior and original saves were not modified.
+
+Five survival recipes use existing glass, iron, copper, wire, bulbs and a fired
+ceramic pot. Bulb and outlet recipes fit inventory crafting; larger fixtures use
+standard crafting tables. No generic electrical components or new ingredients.
+There are now 290 crafting recipes and 336 obtainable items; all household items
+belong to the existing Creative electrical category and use actual block models.
+Wiki data, source atlas copies, placement/circuit guidance and fixture demand values
+were updated. README.md remains untouched.
+
+The built-in imagegen skill created five original material/source textures in
+Content/Artwork. See household-art.md there for selected sources, prompts and
+atlas destinations. Tools/ImportHouseholdTextures.ps1 samples those images into
+terrain tiles 135?139 with exact pixel copying after nearest-neighbor selection.
+Comparison to bin/household-terrain-before.png confirms exactly 1,280 changed pixels
+inside those five tiles and zero outside. Items artwork and all existing terrain
+artwork remain unchanged for this milestone. The old sign-font blank-strip test
+now starts at 140, retaining the actual UI-font/glyph checks.
+
+Verification: zero-warning/error builds; focused --household-test passed, covering
+shared source/output distribution, concealed wiring and ceiling feeds, forbidden
+gate bypass, six attached devices/five powered, mixed furnace/lamp proportional
+allocation, mild/heavy brownouts, real neighboring block light and cached-light
+removal, stable light/topology counters, solar/coal shutdown, mounts, geometry,
+mining/support drops, finite registered saves and negative streamed seams. Streaming
+checks update power during asynchronous publication, copy worker geometry/light,
+retire consumers, reload source/switch/mount data and restore illumination. Existing
+--electrical-test also passed after final concealed-mount integration.
+
+The full corrected CPU aggregate passed 293/293 (exit 0) and the aggregate graphics
+runner passed all 11 suites (exit 0): bin/household-final-self-test.log and
+bin/household-graphics.log. Isolated CPU audio loading reports unavailable assets;
+the normal graphics audio suite independently loaded/played all 281 WAVs. The
+separate --menu-update-test passed with all household models plus distinct powered
+and switched-off GPU scenes: bin/household-model-graphics.log. Inspected
+bin/headless-graphics-artifacts/household-on.png and household-off.png. These use
+Mesa software rendering, not a claim of native-GPU performance. Final mounted-feed
+and support-drop additions were rechecked with the focused household suite. No
+remaining failures, publishing, commits or writes to installed save originals.
+
+Final model review retains partially exposed diffuser/cap rims while culling only
+fully covered internal faces. The updated normal build and repeated household
+model/on-off GPU suite passed (exit 0): bin/household-final-models.log. The final
+concealed-port and electrical focused suites also exited 0. No further work remains.

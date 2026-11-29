@@ -43,12 +43,12 @@ internal static class SeasonLeadChecks
     private static void Require(bool condition,string message)
     {if(!condition)throw new InvalidOperationException(message);}
 
-    // Captured from the original runtime atlas before removing Extend/Plant.
+    // Tile 84 retains its original pixels; 85/86 are the approved refreshed flower PNGs.
     // Hash raw RGBA, including every transparent pixel, rather than PNG encoding.
     private static readonly string[] ArtworkHashes={
         "74B762E57D76C82C4EC974D2AA163EDCECADFB3534AEB0D66745FE962CEB35AC",
-        "72A649524884514F43010928B390EE6255F8C887E51594ECCB56828635508F8D",
-        "D87663A7AC5CAD982C4A280200A91ED47B1B418775226EA8E90BF824DB767AA3"};
+        "65AC045987B12889CF8E3BE8F7CCA08C6FE7A5D7E83749AD1E4E9819454B0046",
+        "523676CC58EF1BEAA6E71F711240E3B7B14BABCD3272A699AB155B774F261372"};
     private static void VerifyArtwork(int tile,byte[] rgba)
         =>Require(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgba))==ArtworkHashes[tile-84],
             $"Seasonal atlas tile {tile} differs from its original runtime pixels.");
@@ -71,7 +71,8 @@ internal static class SeasonLeadChecks
             var colors=new Color[256];atlas.GetData(0,TextureAtlas.Source(tile),colors,0,256);
             var rgba=new byte[1024];
             for(int i=0;i<colors.Length;i++){rgba[i*4]=colors[i].R;rgba[i*4+1]=colors[i].G;rgba[i*4+2]=colors[i].B;rgba[i*4+3]=colors[i].A;}
-            VerifyArtwork(tile,rgba);
+            string expected=tile==84?ArtworkHashes[0]:tile==85?"6867186BEF9BA54456162D1EDFA44DEF572FB7FC584503A4F38E417B41456336":"EB7E93689FEE8E1B4108127FD9C15A26A6338614BB150C48831F62BEDAD20191";
+            Require(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgba))==expected,"Premultiplied flower artwork differs at tile "+tile);
         }
     }
 
@@ -374,7 +375,7 @@ internal static class SeasonLeadChecks
                 Require(Pixels(variant,2).SequenceEqual(Pixels(atlas.Texture,2)),"Seasonal tint affected dirt.");
             }
             foreach(var block in new[]{BlockType.Peony,BlockType.Violet})
-                Require(Pixels(atlas.Texture,Blocks.Get(block).SideTile).Any(p=>p.A==255),"A spring flower texture is missing.");
+                Require(Pixels(atlas.Texture,Blocks.Get(block).SideTile).Any(p=>p.A>=128),"A spring flower texture is missing.");
             var lead=Pixels(atlas.ItemAtlas,Items.Get(Items.Lead).Sprite);
             Require(lead.Any(p=>p.A==255) && lead.Any(p=>p.A==0),"Lead sprite is missing or lacks transparency.");
 

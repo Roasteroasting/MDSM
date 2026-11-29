@@ -27,10 +27,10 @@ function describeBlock(block) {
   if (blockNotes[block.key]) return blockNotes[block.key];
   if (block.glassProduct) {
     const shapes = {
-      Slab:"Transparent half-height glass. Place on the upper or lower half of a block; two matching slabs join into a full block. Mining returns the slab.",
-      Stairs:"Transparent glass steps with upright, upside-down and corner placement. Collision follows the steps. Mining returns the stairs.",
-      Vase:"A hollow decorative glass vase. Right-click with any flower to insert one; right-click with an empty hand to retrieve it if inventory has room. Mining drops the vase and its flower. Contents survive saving and chunk unloading.",
-      DoubleSlab:"Two matching glass slabs joined into a full-height transparent block. Mining returns two slabs of the same color; there is no separate inventory item."
+      Slab:"Transparent half-height glass. Place on the upper or lower half of a block; two matching slabs join into a full block. Requires a Glass Cutter for intact recovery.",
+      Stairs:"Transparent glass steps with upright, upside-down and corner placement. Collision follows the steps. Requires a Glass Cutter for intact recovery.",
+      Vase:"A hollow decorative glass vase. Right-click with any flower to insert one; right-click with an empty hand to retrieve it if inventory has room. Normal mining shatters the vase and returns its flower; a Glass Cutter also recovers the vase. Contents survive saving and chunk unloading.",
+      DoubleSlab:"Two matching glass slabs joined into a full-height transparent block. A Glass Cutter recovers two slabs of the same color; there is no separate inventory item."
     };
     return shapes[block.glassProduct]+(block.glassProduct==="DoubleSlab"?"":" Make it in an electric glass kiln from clear or matching stained glass, or dye eight clear shapes around one dye. All sixteen dye colors are supported.");
   }
@@ -48,6 +48,8 @@ function describeBlock(block) {
   return `A ${block.solid ? "solid" : "non-solid"} ${block.shape.toLowerCase()} block. See the properties and linked recipes for its current behavior.`;
 }
 function describeItem(item) {
+  if(item.name === "Glass Cutter") return "Craft with one iron ingot and one copper ingot in a diagonal 2x2 pattern. Its 256 uses recover glass intact, including colored shapes and one item per two-block door. Ordinary mining shatters glass.";
+  if(item.glassConstruction) return "Make this glass construction shape in the electric glass kiln from matching clear or stained glass, or dye eight clear shapes around a dye. Recover it with a Glass Cutter; ordinary Survival mining shatters it.";
   if(item.material)return item.material==="Carpet"?"A solid 1/16-block wool layer that is not replaced when placing blocks against it. Two matching wool blocks side by side make three carpets. Dye or re-dye up to 64 carpets using an equal quantity of one dye color in either crafting grid.":"A colored variant of white wool. Two matching wool blocks make three carpets. Dye or re-dye up to 64 wool using an equal quantity of one dye color in either crafting grid.";
   if (ordinaryItemNotes[item.name]) return ordinaryItemNotes[item.name];
   if (item.armor !== "None") return `Equip in the ${item.armor.toLowerCase()} slot. Its ${item.armorPoints} armor points reduce incoming damage. Right-click while holding it to equip or swap it.`;

@@ -20,6 +20,13 @@ internal static class IndustrialRecipes
             =>recipes.Add(new(2,1,new[]{new CraftingIngredient(Items.Dye(first)),new CraftingIngredient(Items.Dye(second))},
                 new(Items.Dye(result),2),shapeless:true,station:CraftingStation.Mortar));
 
+        Shape(2,2,GlassConstruction.Cutter,1,CraftingStation.Standard,Items.IronIngot,default,default,Items.CopperIngot);
+        var bulb=Items.FromBlock(HouseholdElectrical.Bulb);var fixtureIron=Items.IronIngot;var fixtureCopper=Items.CopperIngot;var fixtureGlass=Items.FromBlock(BlockType.Glass);
+        Shape(2,2,bulb,2,CraftingStation.Standard,fixtureGlass,fixtureGlass,fixtureCopper,Items.CopperWire);
+        Shape(3,2,Items.FromBlock(HouseholdElectrical.WallLamp),1,CraftingStation.Standard,fixtureIron,fixtureIron,default,fixtureIron,bulb,Items.CopperWire);
+        Shape(3,2,Items.FromBlock(HouseholdElectrical.CeilingLamp),1,CraftingStation.Standard,fixtureIron,fixtureIron,fixtureIron,fixtureGlass,bulb,fixtureGlass);
+        Shape(3,3,Items.FromBlock(HouseholdElectrical.Lantern),1,CraftingStation.Standard,default,fixtureIron,default,fixtureIron,bulb,fixtureIron,default,fixtureIron,default);
+        Shape(2,2,Items.FromBlock(HouseholdElectrical.Outlet),2,CraftingStation.Standard,Items.CeramicPot,fixtureCopper,fixtureIron,Items.CopperWire);
         ItemId bricks=Items.FromBlock(BlockType.BrickBlock), planks=Items.FromBlock(BlockType.WoodenPlanks);
         Shape(2,2,bricks,1,CraftingStation.Standard,Items.Brick,Items.Brick,Items.Brick,Items.Brick);
         Shape(3,3,Items.FromBlock(BlockType.BrickKiln),1,CraftingStation.Standard,
@@ -55,6 +62,7 @@ internal static class IndustrialRecipes
             iron,glass,iron,wire,Items.FromBlock(BlockType.BrickKiln),wire,Items.Brick,Items.CopperIngot,Items.Brick);
         Shape(3,3,Items.FromBlock(BlockType.ElectricCooker),1,CraftingStation.Metalworking,
             iron,Items.CeramicPot,iron,wire,Items.FromBlock(BlockType.Smoker),wire,iron,Items.CopperIngot,iron);
+        foreach(var shape in new[]{GlassConstruction.Door,GlassConstruction.Trapdoor,GlassConstruction.Railing})foreach(DyeColor dye in Enum.GetValues<DyeColor>()){var clear=GlassConstruction.Item(shape,0);Shape(3,3,GlassConstruction.Item(shape,(int)dye+1),8,CraftingStation.Standard,clear,clear,clear,clear,Items.Dye(dye),clear,clear,clear,clear);}
         foreach(GlassProduct product in new[]{GlassProduct.Slab,GlassProduct.Stairs,GlassProduct.Vase})
         foreach(DyeColor color in Enum.GetValues<DyeColor>())
         {

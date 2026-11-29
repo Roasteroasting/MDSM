@@ -134,7 +134,7 @@ internal static class AdvancedProcessingChecks
         }
         Put(w,cell+new Point3(1,0,0),BlockType.GlassSlab);mesh.BuildBlock(w,cell);C(mesh.VertexCount==30,"Matching glass slab seam was not culled");
         C(w.PlaceBuilding(cell,BlockType.GlassSlab,0,true,player.Bounds,new(0,-1,0))&&w.GetBlock(cell.X,cell.Y,cell.Z)==BlockType.DoubleGlassSlab,"Glass slab joining failed");
-        Span<ItemId> drops=stackalloc ItemId[5];C(MiningRules.Drops(BlockType.DoubleGlassSlab,default,new Random(1),drops)==2&&drops[0]==B(BlockType.GlassSlab),"Double glass slab drops failed");
+        Span<ItemId> drops=stackalloc ItemId[5];C(MiningRules.Drops(BlockType.DoubleGlassSlab,new ItemStack(GlassConstruction.Cutter,1),new Random(1),drops)==2&&drops[0]==B(BlockType.GlassSlab),"Double glass slab drops failed");
         for(int facing=0;facing<4;facing++)foreach(bool upper in new[]{false,true})
         {
             var p=new Point3(25+facing*2,5,25);w.SetBlock(p.X,p.Y,p.Z,BlockType.Air);

@@ -67,7 +67,7 @@ public sealed class ElectricalNetwork(World world)
         public readonly HashSet<int> Gates=gates;
         public double Watts;
     }
-    public static bool IsBlock(BlockType b) => b is >= BlockType.CopperWire and <= BlockType.PowerSwitch;
+    public static bool IsBlock(BlockType b) => b is >= BlockType.CopperWire and <= BlockType.PowerSwitch || b==HouseholdElectrical.Outlet;
     public static bool IsGate(BlockType b) => b is BlockType.OutputPanel or BlockType.PowerSwitch;
     public ElectricalStatistics Statistics(Point3 cell) => _statistics.GetValueOrDefault(cell);
     internal void CopyConsumerGeometry(ElectricalNetwork source,Point3 origin)
@@ -94,6 +94,9 @@ public sealed class ElectricalNetwork(World world)
         if(IsBlock(before))Remove(cell);
         if(IsBlock(after))Add(cell,after);
         if(_consumers.Remove(cell,out var removed)){removed.ReceivePower(0,0);_dirty=true;}
+        if(HouseholdElectrical.IsFixture(after))Register(new HouseholdPower.Fixture(world,cell,after));
+        // An outlet bridge depends on its mounting wall as well as its terminals.
+        foreach(var d in Directions)if(_nodes.GetValueOrDefault(cell+d)==HouseholdElectrical.Outlet){_dirty=true;break;}
     }
     private void Add(Point3 cell,BlockType block)
     {
@@ -120,9 +123,9 @@ public sealed class ElectricalNetwork(World world)
     {
         // Reject ordinary terrain from its small palettes; inspect cells only in chunks
         // containing player-built electrical blocks. Never scan chunks on a tick.
-        if(!chunk.Storage.ContainsTypeRange((int)BlockType.CopperWire,(int)BlockType.ElectricCooker))return;
+        if(!chunk.Storage.ContainsTypeRange((int)BlockType.CopperWire,(int)BlockType.ElectricCooker)&&!chunk.Storage.ContainsTypeRange((int)HouseholdElectrical.Bulb,(int)HouseholdElectrical.Outlet))return;
         for(int y=0;y<World.Height;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)
-        {var b=chunk.GetBlock(x,y,z);if(IsBlock(b))Add(new(chunk.OriginX+x,y,chunk.OriginZ+z),b);else if(AdvancedProcessing.Machine(b))world.Containers.Get(new(chunk.OriginX+x,y,chunk.OriginZ+z));}
+        {var b=chunk.GetBlock(x,y,z);if(IsBlock(b))Add(new(chunk.OriginX+x,y,chunk.OriginZ+z),b);else if(AdvancedProcessing.Machine(b))world.Containers.Get(new(chunk.OriginX+x,y,chunk.OriginZ+z));else if(HouseholdElectrical.IsFixture(b)){var p=new Point3(chunk.OriginX+x,y,chunk.OriginZ+z);if(!_consumers.ContainsKey(p))Register(new HouseholdPower.Fixture(world,p,b));}}
     }
     internal void Detach(ChunkAddress address)
     {
@@ -142,6 +145,14 @@ public sealed class ElectricalNetwork(World world)
         _loads=_consumers.Values.Where(c=>world.IsSimulated(c.Cell)).OrderBy(c=>c.Cell.X).ThenBy(c=>c.Cell.Y).ThenBy(c=>c.Cell.Z).ToArray();
         var cells=new HashSet<Point3>(_nodes.Where(p=>!IsGate(p.Value)&&world.IsSimulated(p.Key)).Select(p=>p.Key));
         foreach(var load in _loads)cells.Add(load.Cell);
+        var bridges=new Dictionary<Point3,List<Point3>>();
+        var mounted=_nodes.Where(p=>p.Value==HouseholdElectrical.Outlet).Select(p=>p.Key).Concat(_loads.Where(c=>HouseholdElectrical.IsFixture(world.GetBlock(c.Cell.X,c.Cell.Y,c.Cell.Z))).Select(c=>c.Cell));
+        foreach(var terminal in mounted){
+            var mount=HouseholdElectrical.Mount(world,terminal);var wall=terminal+mount;var rear=wall+mount;
+            if(!HouseholdElectrical.BridgeSupport(world.GetBlock(wall.X,wall.Y,wall.Z))||!cells.Contains(rear))continue;
+            Link(terminal,rear);Link(rear,terminal);
+        }
+        void Link(Point3 a,Point3 b){if(!bridges.TryGetValue(a,out var list))bridges[a]=list=new();list.Add(b);}
         var queue=new Queue<Point3>();
         foreach(var start in cells)
         {
@@ -151,6 +162,7 @@ public sealed class ElectricalNetwork(World world)
             {
                 if(_nodes.GetValueOrDefault(p)==BlockType.AccessPanel)bus.Access=true;
                 foreach(var d in Directions){var n=p+d;if(cells.Contains(n)&&_busAt.TryAdd(n,index))queue.Enqueue(n);}
+                if(bridges.TryGetValue(p,out var links))foreach(var n in links)if(cells.Contains(n)&&_busAt.TryAdd(n,index))queue.Enqueue(n);
             }
         }
         // Each gate owns two separate vertices, including when gates touch directly.

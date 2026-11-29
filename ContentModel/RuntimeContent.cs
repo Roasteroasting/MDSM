@@ -46,6 +46,8 @@ public static class RuntimeContent
             var block=(BlockType)row.Id;
             if(Blocks.IsPlaceable(block))BlockItems[block]=Items.LegacyFromBlock(block);
         }
+        GlassConstruction.Register();
+        HouseholdElectrical.Register();
         RebuildCatalog();
     }
     private static void RebuildCatalog()

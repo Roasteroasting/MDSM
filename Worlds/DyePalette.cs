@@ -25,6 +25,7 @@ internal static class DyePalette
         new(145,91,54),new(76,146,65),new(214,64,61),new(56,57,66)
     };
     internal static Color WoolTint(int color)=>color==0?Color.White:Colors[color];
+    internal static Color GlassTint(int color)=>Colors[color];
     internal static string Name(DyeColor color)=>Names[(int)color];
     internal static BlockType Glass(DyeColor color,bool pane=false)
         =>(BlockType)((int)(pane?BlockType.StainedPaneWhite:BlockType.StainedGlassWhite)+(int)color);
