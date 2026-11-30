@@ -54,7 +54,7 @@ internal static class DoorChecks
             Check(geometry.VertexCount>0 && geometry.VertexCount%3==0,"Registered item has invalid held geometry.");
         }
         temporary.SetSlot(0,new(Door,1));geometry.Build(ViewModelSelection.Select(GameState.Playing,temporary));
-        Check(geometry.VertexCount==72,"Door model lost a cuboid.");Console.WriteLine($"  Door held model: {geometry.VertexCount} vertices; largest registered model: {maximum} vertices.");
+        Check(geometry.VertexCount==12&&ViewModelSelection.Select(GameState.Playing,temporary).Kind==ViewModelKind.Sprite,"Door did not use its portable sprite.");Console.WriteLine($"  Door held model: {geometry.VertexCount} vertices; largest registered model: {maximum} vertices.");
     }
     public static int Run()
     {try{InventoryAndWorld();Console.WriteLine("PASS: Creative Door acquisition, stacking/movement, crafting, placement, interaction, mining and persistence.");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
@@ -148,7 +148,7 @@ internal static class DoorChecks
                 base.Draw(time);
                 if(_frame==2)Capture("door-inventory-regression.png");
                 if(_frame==3){_doorBuffer=Buffer;Check(Buffer.VertexCount>=72,"Door upload exceeds its GPU buffer.");Capture("door-held-regression.png");}
-                if(_frame==6){_largeBuffer=Buffer;Check(Buffer.VertexCount>=108,"Fence upload exceeds its GPU buffer.");Check(_doorBuffer.IsDisposed,"Replaced held GPU buffer was not disposed.");}
+                if(_frame==6){_largeBuffer=Buffer;Check(Buffer.VertexCount>=108,"Fence upload exceeds its GPU buffer.");Check(ReferenceEquals(_doorBuffer,Buffer)||_doorBuffer.IsDisposed,"Replaced held GPU buffer was not disposed.");}
             }
             catch(Exception e){Failure=e;Exit();}
         }

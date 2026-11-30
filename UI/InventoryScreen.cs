@@ -72,7 +72,7 @@ internal static class ItemIcons
         {
             Rectangle source=atlas.Icons.SpriteSource(stack.Item,atlas.ItemSource(stack.Item));
             int width=Math.Max(1,(int)MathF.Round(side*source.Width/16f)),height=Math.Max(1,(int)MathF.Round(side*source.Height/16f));
-            sprites.Draw(atlas.ItemTexture(stack.Item),new Rectangle(icon.Center.X-width/2,icon.Center.Y-height/2,width,height),source,Color.White);
+            sprites.Draw(atlas.ItemTexture(stack.Item),new Rectangle(icon.Center.X-width/2,icon.Center.Y-height/2,width,height),source,PortableBlockSprites.Tint(stack.Item));
         }
         string count = Counts[stack.Count];
         int scale = guiScale??(bounds.Width >= 42 ? 2 : 1);
@@ -303,7 +303,7 @@ internal sealed partial class InventoryScreen : IDisposable
         Label("FREE "+ElectricalBalance.Power(stats.Available),41,MdsmUiStyle.Accent);
         if(generator)
         {
-            double reserves=container.Burn+(container[0].IsEmpty?0:container[0].Count*ElectricalBalance.CoalBurnSeconds);
+            double reserves=container.Burn+(container[0].IsEmpty?0:container[0].Count*ElectricalBalance.CoalBurnSeconds*Smelting.CoalUnits(container[0].Item));
             Label($"FUEL {reserves:0} S",52,MdsmUiStyle.Ink);
             int width=(int)(136*container.Burn/Math.Max(1,container.BurnTotal));
             Fill(InventoryLayout.At(viewport,false,33,64,136,3),MdsmUiStyle.Inset);

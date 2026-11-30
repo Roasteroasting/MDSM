@@ -8,7 +8,7 @@ public enum MiningCategory { Fragile, Earth, Wood, Mineral }
 public readonly record struct MiningProfile(MiningCategory Category, float Hardness, ToolTier Required = ToolTier.None);
 public static class MiningRules
 {
-    public static MiningProfile Profile(BlockType block) => block switch
+    public static MiningProfile Profile(BlockType block) => block==MaterialBlocks.Iron?new(MiningCategory.Mineral,5,ToolTier.Stone):block==MaterialBlocks.Coal?new(MiningCategory.Mineral,5,ToolTier.Wood):block==MaterialBlocks.Diamond?new(MiningCategory.Mineral,5,ToolTier.Iron):block switch
     {
         BlockType.Stone => new(MiningCategory.Mineral,1.5f,ToolTier.Wood),
         BlockType.Sandstone => new(MiningCategory.Mineral,.8f,ToolTier.Wood),

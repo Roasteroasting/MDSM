@@ -48,6 +48,8 @@ public static class RuntimeContent
         }
         GlassConstruction.Register();
         HouseholdElectrical.Register();
+        MaterialBlocks.Register();
+        PortableBlockSprites.Register();
         RebuildCatalog();
     }
     private static void RebuildCatalog()
@@ -59,6 +61,8 @@ public static class RuntimeContent
     public static ReadOnlySpan<ItemId> Sprites {get{lock(Gate){if(_sprites==null)RebuildCatalog();return _sprites;}}}
     public static int MaximumBlockHandle=>_nextBlock-1;
     internal static bool HasBlock(BlockType block)=>ExtendedBlocks.ContainsKey(block);
+    internal static void SetSprite(ItemId item,int sprite)
+    {lock(Gate){ItemDefinitions[item]=ItemDefinitions[item] with{Sprite=sprite};_sprites=null;}}
     internal static BlockDefinition BlockDefinition(BlockType block)=>ExtendedBlocks.TryGetValue(block,out var value)?value:default;
     internal static ItemDefinition ItemDefinition(ItemId item)=>ItemDefinitions.TryGetValue(item,out var value)?value:default;
     public static ContentKey Key(BlockType block)=>BlockNames[block];

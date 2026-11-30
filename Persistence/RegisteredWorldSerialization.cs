@@ -53,7 +53,7 @@ public static partial class WorldSerializer
     internal static void WriteRegistered(Stream destination,WorldSave save)
     {
         if(save.World.IsInfinite)throw new ArgumentException("Use the Infinite checkpoint writer.");
-        save.World.ValidatePairedPlants();ValidateStructures(save.World);
+        save.World.ValidatePairedPlants();ValidateStructures(save.World,registered:true);
         var player=CaptureRegisteredPlayer(save);ValidateRegisteredPlayer(save.World,player,save.PlayerPosition,save.Yaw,save.Pitch);
         byte[] header=ContainerHeader(save,16);Span<byte> options=stackalloc byte[16];
         BinaryPrimitives.WriteInt32LittleEndian(options,2);BinaryPrimitives.WriteInt32LittleEndian(options[4..],1);
@@ -111,7 +111,7 @@ public static partial class WorldSerializer
         }
         var end=Frame();if(end.Tag!=0||end.Sequence!=0||end.Raw.Length!=0)throw new InvalidDataException("Missing registered end record.");
         byte[] checksum=new byte[32];source.ReadExactly(checksum);if(!CryptographicOperations.FixedTimeEquals(checksum,hash.GetHashAndReset())||source.ReadByte()!=-1)throw new InvalidDataException("Registered world checksum/trailing bytes.");
-        ValidateRegisteredPlayer(world,player,metadata.PlayerPosition,metadata.Yaw,metadata.Pitch);world.ValidatePairedPlants();ValidateStructures(world);
+        ValidateRegisteredPlayer(world,player,metadata.PlayerPosition,metadata.Yaw,metadata.Pitch);world.ValidatePairedPlants();ValidateStructures(world,registered:true);
         var inventory=new Inventory{SelectedSlot=player.Selected};for(int i=0;i<36;i++)inventory.SetSlot(i,player.Inventory[i]);for(int i=0;i<4;i++)inventory.SetEquipment(i,player.Armor[i]);
         ValidateOwnership(inventory,player.Drops,world.Containers.Capture());world.Time.Restore(player.Time);world.Weather.Restore(player.Weather);world.Climate.VariedGeneration=player.VariedGeneration;world.Climate.NoiseBiomes=player.NoiseBiomes;
         foreach(var chunk in world.Chunks)world.Electricity.Publish(chunk);

@@ -60,6 +60,7 @@ public sealed partial class World
     public bool Toggle(Point3 cell)
     {
         BlockType block=GetBlock(cell.X,cell.Y,cell.Z);
+        if(HouseholdElectrical.ToggleSwitch(this,cell))return true;
         if(GlassConstruction.Shape(block))return ToggleGlass(cell);
         if(block==BlockType.PowerSwitch)
         {
@@ -160,7 +161,7 @@ public sealed partial class World
         if(collision && !Blocks.IsSolid(block))return 0;
         if(collision&&shape==BlockShape.Solar)return ElectricalGeometry.Boxes(LocalPosition(cell),block,0,boxes);
         if(shape is BlockShape.Wire or BlockShape.Solar)return ElectricalGeometry.Boxes(this,cell,block,boxes);
-        if(HouseholdElectrical.IsBlock(block)){int fixtureParts=HouseholdElectrical.Boxes(block,HouseholdElectrical.Mount(this,cell),boxes,out _);var at=LocalPosition(cell);for(int i=0;i<fixtureParts;i++)boxes[i]=new(boxes[i].Min+at,boxes[i].Max+at);return collision?0:fixtureParts;}
+        if(HouseholdElectrical.IsBlock(block)){int fixtureParts=block==HouseholdElectrical.Cable?HouseholdCableGeometry.Boxes(this,cell,HouseholdElectrical.Mount(this,cell),boxes):HouseholdElectrical.Boxes(block,HouseholdElectrical.Mount(this,cell),boxes,out _,Structure(cell).Open);var at=LocalPosition(cell);for(int i=0;i<fixtureParts;i++)boxes[i]=new(boxes[i].Min+at,boxes[i].Max+at);return collision?0:fixtureParts;}
         if(shape==BlockShape.Vase)
         {
             int parts=GlassProcessing.VaseBoxes(LocalPosition(cell),boxes);

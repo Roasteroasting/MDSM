@@ -152,8 +152,8 @@ internal static class PresentationChecks
         {
             inventory.SetSlot(0, new ItemStack(Items.FromBlock(block), 1));
             selection = ViewModelSelection.Select(GameState.Playing, inventory);
-            if(block==BlockType.Bed)
-            {Require(selection.Kind==ViewModelKind.Sprite,"Bed must use its item artwork in first person.");geometry.Build(selection);Require(geometry.VertexCount==ItemSpriteGeometry.VertexCount,"Bed sprite is missing.");continue;}
+            if(Items.IsSprite(inventory.Selected.Item)&&block!=BlockType.Sapling)
+            {Require(selection.Kind==ViewModelKind.Sprite,"Portable block must use its item artwork in first person.");geometry.Build(selection);Require(geometry.VertexCount==ItemSpriteGeometry.VertexCount,"Portable sprite is missing.");continue;}
             bool plant = Blocks.Get(block).Shape is BlockShape.Cross or BlockShape.Torch;
             Require(selection.Item == inventory.Selected.Item && selection.Kind == (plant ? ViewModelKind.Plant : ViewModelKind.Cube), "Held item ignores inventory/shape.");
             geometry.Build(selection);int expected=block==BlockType.Torch?36:plant?24:block is BlockType.Door or BlockType.WoodenStairs or BlockType.CobblestoneStairs or BlockType.Sign?72:block==BlockType.FenceGate?180:block==BlockType.Fence?204:36;

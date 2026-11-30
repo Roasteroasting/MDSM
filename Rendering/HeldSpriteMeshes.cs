@@ -89,6 +89,7 @@ internal sealed class HeldSpriteMeshes
             if(!Solid(x,y-1))Edge(x,y,x+1,y,240);
             if(!Solid(x,y+1))Edge(x+1,y+1,x,y+1,150);
         }
+        var tint=PortableBlockSprites.Tint(item).ToVector3();for(int i=0;i<vertices.Count;i++){var v=vertices[i];v.Color=new Color(v.Color.ToVector3()*tint);vertices[i]=v;}
         return _cache[item]=vertices.ToArray();
     }
 }

@@ -63,12 +63,14 @@ public static partial class WorldSerializer
         hostiles=new MobState[Count(HostilePopulation.Maximum)];for(int i=0;i<hostiles.Length;i++){hostiles[i]=new((MobSpecies)reader.ReadByte(),new(reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle()),reader.ReadSingle(),reader.ReadInt32());HostilePopulation.Validate(hostiles[i],world);}
         int flags=Count(arrows.Length);var seen=new System.Collections.Generic.HashSet<int>();for(int i=0;i<flags;i++){int index=reader.ReadInt32();if(index<0||index>=arrows.Length||!seen.Add(index))throw new InvalidDataException("Invalid hostile projectile.");arrows[index]=arrows[index] with {Hostile=true};}
     }
-    private static void ValidateStructures(World world)
+    private static void ValidateStructures(World world,bool registered=false)
     {
         if(world.Structures.Count>65536)throw new InvalidDataException("Too many structures.");int expected=0;
         foreach(var state in world.Structures.Values)
         {
             Point3 p=state.Cell;BlockType block=world.GetBlock(p.X,p.Y,p.Z);
+            // Registered extensions own their pose schemas; they are not byte-era structures.
+            if(registered&&MDSM.ContentModel.RuntimeContent.HasBlock(block)){if(World.OrientedBuilding(block))expected++;continue;}
             if(Blocks.HasPlacementOrientation(block))
             {
                 if(!World.ValidPlacementOrientation(block,state))throw new InvalidDataException("Invalid block texture orientation.");

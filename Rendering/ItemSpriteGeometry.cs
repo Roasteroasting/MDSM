@@ -13,10 +13,10 @@ internal static class ItemSpriteGeometry
         int tile=Items.IsSprite(item)?Items.Get(item).Sprite:0;
         Vector2 low=TextureAtlas.ItemUv(tile,0,0),high=TextureAtlas.ItemUv(tile,1,1);
         float left=low.X,rightUv=high.X,top=low.Y,bottom=high.Y;
-        var a = new VertexPositionColorTexture(center - right - up, Color.White, new(left, bottom));
-        var b = new VertexPositionColorTexture(center + right - up, Color.White, new(rightUv, bottom));
-        var c = new VertexPositionColorTexture(center + right + up, Color.White, new(rightUv, top));
-        var d = new VertexPositionColorTexture(center - right + up, Color.White, new(left, top));
+        var a = new VertexPositionColorTexture(center - right - up, PortableBlockSprites.Tint(item), new(left, bottom));
+        var b = new VertexPositionColorTexture(center + right - up, PortableBlockSprites.Tint(item), new(rightUv, bottom));
+        var c = new VertexPositionColorTexture(center + right + up, PortableBlockSprites.Tint(item), new(rightUv, top));
+        var d = new VertexPositionColorTexture(center - right + up, PortableBlockSprites.Tint(item), new(left, top));
         vertices[start] = a; vertices[start+1] = c; vertices[start+2] = b;
         vertices[start+3] = a; vertices[start+4] = d; vertices[start+5] = c;
         vertices[start+6] = a; vertices[start+7] = b; vertices[start+8] = c;

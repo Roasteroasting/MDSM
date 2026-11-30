@@ -1,4 +1,6 @@
-if(args.Length==1&&args[0]=="--household-test"){MDSM.Testing.HouseholdChecks.Run();}
+if(args.Length==1&&args[0]=="--household-revision-test"){MDSM.Testing.HouseholdRevisionChecks.Run();}
+else if(args.Length==1&&args[0]=="--domestic-cable-test"){MDSM.Testing.DomesticCableChecks.Run();}
+else if(args.Length==1&&args[0]=="--household-test"){MDSM.Testing.HouseholdChecks.Run();}
 else if(args.Length==1&&args[0]=="--glass-construction-test"){MDSM.Testing.GlassConstructionChecks.Run();}
 else if(args.Length==1&&args[0]=="--streaming-regression-test"){MDSM.Testing.StreamingRegressionChecks.Run();}
 else if(args.Length==1&&args[0]=="--streaming-codec-benchmark"){MDSM.Testing.StreamingRegressionChecks.Benchmark();}

@@ -46,6 +46,8 @@ internal static class MenuUpdateChecks
             CreativeCategoryChecks.Graphics(GraphicsDevice,atlas);
             WoolChecks.Graphics(GraphicsDevice,atlas);
             HouseholdChecks.Graphics(GraphicsDevice,atlas);
+            DomesticCableChecks.Graphics(GraphicsDevice,atlas);
+            HouseholdRevisionChecks.Graphics(GraphicsDevice,atlas);
             foreach(var size in new[]{new Point(320,240),new(1280,720)})foreach(string mode in new[]{"inventory","crafting","chest","double","furnace","creative-items","creative-inventory"})
             {
                 session.CloseInterface();session.TryOpenCrafting(mode=="crafting"?3:2);session.ApplySettings(new GameSettings{GameMode=mode.StartsWith("creative")?GameMode.Creative:GameMode.Survival});screen.Open();

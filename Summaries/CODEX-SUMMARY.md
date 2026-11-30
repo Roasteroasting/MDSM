@@ -1130,3 +1130,149 @@ Final model review retains partially exposed diffuser/cap rims while culling onl
 fully covered internal faces. The updated normal build and repeated household
 model/on-off GPU suite passed (exit 0): bin/household-final-models.log. The final
 concealed-port and electrical focused suites also exited 0. No further work remains.
+
+## 2026-11-29: Household cable and wall light switches
+
+Added `mdsm:household_cable` and `mdsm:light_switch` through the existing runtime
+registries. The original industrial Power Switch retains its directed ports and
+five-device limit. Small wall switches instead control household circuits without
+their own device cap; any upstream industrial switch still applies its limit.
+The plate accepts cable at its left terminal and supplies its right terminal,
+viewed from the front, rotated with its mount. A cable behind its one supporting
+wall block can supply the input. Right-click toggles a registered `open` property;
+mount and off/on state survive both finite registered and Infinite saves.
+
+ElectricalNetwork now represents utility and household conductor buses within
+the same topology, reachability and proportional allocation system. Outlets are
+one-way utility-to-household adapters, usable only after an output panel. Cable
+connects to household ports, not copper wire, generators or heavy machines.
+`IElectricalConsumer.HouseholdCompatible` defaults false; fixtures opt in. A
+fixture's utility and household ports never join their conductor domains, and a
+load is allocated once even with overlapping routes. Household power cannot
+backfeed machines through fixtures or another outlet. Output statistics count
+real output panels, not adapters or household switches. Existing direct utility
+fixture wiring remains supported. Concealed mounted connections remain bounded
+to one supporting block and cannot bridge a gate.
+
+Cable geometry is 1/16 block thick, flush with its support, automatically joining
+surface runs and corners. Rendering uses one-texel material strips without
+stretching. Cable and switches have matching targeting and non-solid placement,
+support-loss drops, Creative electrical categorization and shared inventory/held
+models. Worker snapshots include household-compatible consumer ports. Publication,
+retirement and mutation invalidate topology; steady allocation performs no world
+scan or repeated light invalidation. Lamp dimming still uses existing wattage and
+block-light logic.
+
+Eight cables craft from one copper wire and one white wool side by side. Two
+switches craft from copper/iron above a fired ceramic pot/copper wire in a 2x2
+grid. Both work in inventory crafting and ordinary crafting tables. Total recipes
+292, obtainable items 338. Wiki data, atlas copy, catalog notes and circuit guide
+were regenerated/updated. No new machinery, generic components or other gameplay.
+
+The registered finite-save structure validator now recognizes registry extensions
+through RuntimeContent.HasBlock instead of applying byte-era structure rules to
+their schema-owned poses. Historical readers keep their previous strict checks.
+Section palette normalization remains responsible for registered properties.
+
+Original imagegen sources and prompts are in Content/Artwork/domestic-cable-art.md.
+Tools/ImportDomesticCableTextures.ps1 imports terrain tiles 140 and 141. Comparison
+with the starting worktree atlas found exactly 512 changed pixels, all in those
+two tiles, and zero elsewhere. The obsolete blank sign-font strip check now starts
+at tile 142; actual UI-font coverage is retained.
+
+Verification: final dotnet build passed with zero warnings/errors. Focused
+--domestic-cable-test, --household-test and --electrical-test all passed. New
+coverage includes seven lights, household off/on, steady topology/light counters,
+225 W proportional brownout, rejected generator/machine ports and outlet backfeed,
+missing-output shutdown, corner geometry, concealed switch inputs, off-state saves,
+negative streamed seams, worker snapshots, retirement and reload. The full CPU
+aggregate passed 294/294 (exit 0), bin/domestic-final-self-test.log. Its first run
+exposed a stale test treating handle 250 as invalid; cable now owns that handle,
+so the invalid-handle fixture uses int.MaxValue. A build attempted during that
+first running test was temporarily blocked by its DLL lock; rebuilding after
+completion passed normally.
+
+All 11 aggregate graphics suites passed (bin/domestic-graphics.log), and the
+separate --menu-update-test passed new cable/switch models and visibly distinct
+powered/off seven-lamp scenes (bin/domestic-models.log). Inspected
+bin/headless-graphics-artifacts/domestic-cable-on.png. Graphics use headless Mesa
+software rendering; no native-GPU performance claim. Wiki export validates 338
+items and 292 recipes; both new entries and recipe links were checked. Wiki/runtime
+atlas hashes match. git diff --check passed. No publishing, commits or changes to
+installed save originals.
+
+## 2026-11-29: Household circuit usability, portable sprites, storage blocks
+
+This revision supersedes the directional household-switch instructions above.
+Household Light Switches are now circuit controls: branch cable off the lamp's
+household circuit to a wall switch, or attach a switch beside its outlet. There
+are no input/output terminals and no requirement to run power through the switch.
+Concealed cable behind its one full supporting wall still works. Any off switch
+on a household bus disables that bus's fixtures; all switches must be on to run
+the shared circuit. Use separate cable runs for independently controlled rooms.
+The existing industrial Power Switch retains its directed behavior and five-device
+limit. Output-panel requirements, one-way outlet domain adapters, machinery/cable
+isolation and shared proportional power allocation are retained. Direct utility
+feeds cannot defeat an attached household circuit's off control. Switch control
+is derived on topology edits/publication, without per-frame terrain searches.
+
+HouseholdConnections defines the same bounded neighbors for simulation and
+rendering. Outside corners join diagonal cable cells mounted on two faces of the
+same solid block. Inside corners retain the real support-plane coordinates rather
+than averaging face offsets into midair; normal-axis legs require a real supporting
+surface. Thin outside-edge legs meet just beyond the solid corner. Geometry and
+network connectivity agree. Cable edits invalidate diagonal chunk meshes, and
+worker snapshots use the existing one-cell halo. Fixture/outlet/switch cable leads
+follow their wall/ceiling surfaces to the shared cable endpoint, including
+perpendicular mounted fixtures. Existing nine-box targeting budgets merge only
+excess selection bounds; cable remains non-solid and 1/16 block thick.
+
+Doors (wooden plus all stained glass doors/hatches), signs, solar panels, household
+cable, outlets and light switches now use item sprites in inventory, hand and
+drops. Copper wire reuses its preexisting item artwork; first-person selection
+now honors that sprite. Sapling and Bed behavior is retained. Placed models are
+unchanged apart from household cable/lead fixes. Registered item definitions carry
+sprite handles while retaining explicit block placement links. Clear/stained glass
+door/hatch items share two sprite tiles, with dye tint applied in UI, held and
+dropped rendering. Held sprites use existing cached pixel-edge geometry/framing.
+
+Registered mdsm:iron_block, mdsm:coal_block and mdsm:diamond_block are full solid,
+opaque building/storage cubes with original textures. Nine matching ingots/coal/
+diamonds compress at a crafting table; one block decompresses to nine materials
+in either ordinary crafting grid. Pickaxe harvest tiers are stone/wood/iron,
+respectively. Creative categories, self-drops, collision, lighting, batching and
+registered saves use the existing systems. Coal blocks burn for 720 seconds in
+furnaces and coal generators (nine coal); generator UI reserves and save validation
+recognize the larger fuel unit. No extra components or ore generation were added.
+There are 341 obtainable items and 298 crafting recipes. Wiki export, catalog
+notes, storage/circuit guidance and source atlas copies are updated.
+
+Built-in imagegen generated 3 opaque block sources and 8 transparent item sources
+in Content/Artwork. See construction-sprites-art.md for prompts and selected paths.
+Tools/ImportConstructionSprites.ps1 samples terrain tiles 142-144 and item tiles
+110-117 without procedural artwork. Pixel comparison to the starting worktree
+found 768 changed terrain pixels and 639 changed item pixels, zero outside those
+regions. Copper wire artwork and all earlier atlas pixels remain unchanged.
+
+Verification: final dotnet build passed with zero warnings/errors. Focused
+--household-revision-test and --domestic-cable-test passed after the final
+fixture-lead changes. The full --self-test aggregate passed 295/295, exit 0:
+bin/household-revision-final-self-test.log. New tests cover actual right-click
+branch control, outlet-adjacent switches, saved off state, removal, all 24 outside
+and 24 inside edge orientations at chunk boundaries, fixture-lead contact, storage
+crafting/decompression, harvest, meshes, fuel and saves. The existing streamed
+domestic test now saves a branch-mounted switch across negative chunk retirement
+and reload. Old presentation tests were updated to require portable sprites
+instead of Door/Sign cuboids; an initial run exposing the stale expectation was
+stopped before rebuilding and rerunning the complete suite successfully.
+
+All 11 aggregate graphics suites passed (exit 0),
+bin/household-revision-graphics.log. The final --menu-update-test passed (exit 0),
+bin/household-revision-final-models.log, including real item icons/held sprites,
+stained variants, placed material cubes, an energized outside-corner cable and
+visibly different branch-switched lighting. Inspected portable-block-icons.png,
+portable-held-44.png and cable-corner-branch-on.png under
+bin/headless-graphics-artifacts. These are headless Mesa checks, not native-GPU
+performance measurements. Wiki export validates 341 items/298 crafting recipes;
+new entries/recipes were checked and runtime/wiki atlas hashes match. Final
+git diff --check passed. No publishing, commits or installed-save changes.

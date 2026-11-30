@@ -198,6 +198,8 @@ public sealed partial class World
             && _blockChangeRoot!=changedCell && _doorPartnerEdit!=changedCell && !(_plantEdit && Blocks.DoubleGrass(previous)) && !(_bedEdit && Blocks.Bed(previous)))
             Sounds?.Block(SoundKind.Break,previous,Center(changedCell));
         Electricity.Changed(new(x,y,z),previous,block);
+        // Surface cable can wrap diagonally across a chunk corner.
+        if(previous==HouseholdElectrical.Cable||block==HouseholdElectrical.Cable)DirtyDetail(changedCell);
         Containers.Changed(new Point3(x,y,z),block);
         Vegetation.Changed(new Point3(x,y,z),previous,block);
         DetailChanged(new Point3(x,y,z),previous,block);

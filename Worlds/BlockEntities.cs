@@ -15,7 +15,8 @@ public static class Smelting
         new(Items.FromBlock(BlockType.IronOre),Items.IronIngot),new(Items.FromBlock(BlockType.WoodLog),Items.Charcoal),new(Items.RawPorkchop,Items.CookedPorkchop),new(Items.Potato,Items.BakedPotato),
         new(Items.FromBlock(BlockType.CopperOre),Items.CopperIngot),new(Items.ClayBall,Items.Brick),new(Items.UnfiredPot,Items.CeramicPot)};
     public static ItemId Result(ItemId input){foreach(var recipe in Recipes)if(recipe.Input==input)return recipe.Output;return default;}
-    public static bool CoalLike(ItemId item)=>item==Items.Coal || item==Items.Charcoal;
+    public static bool CoalLike(ItemId item)=>item==Items.Coal || item==Items.Charcoal || item==Items.FromBlock(MaterialBlocks.Coal);
+    public static int CoalUnits(ItemId item)=>item==Items.FromBlock(MaterialBlocks.Coal)?9:1;
     public static bool Machine(BlockType block)=>block is BlockType.Furnace or BlockType.Smoker or BlockType.BlastFurnace or BlockType.BrickKiln;
     public static double Speed(BlockType block)=>block is BlockType.Smoker or BlockType.BlastFurnace or BlockType.BrickKiln ? 2 : 1;
     public static ItemId Result(ItemId input,BlockType block) => block switch
@@ -27,7 +28,7 @@ public static class Smelting
         _ => Result(input)
     };
     public static bool Output(ItemId item,BlockType block){foreach(var recipe in Recipes)if(recipe.Output==item && Result(recipe.Input,block)==item)return true;return false;}
-    public static double Fuel(ItemId item)=>item==Items.LavaBucket?1000:CoalLike(item)?80:Items.TryGetBlock(item,out var block)&&block is BlockType.WoodLog or BlockType.WoodenPlanks?15:0;
+    public static double Fuel(ItemId item)=>item==Items.LavaBucket?1000:CoalLike(item)?80*CoalUnits(item):Items.TryGetBlock(item,out var block)&&block is BlockType.WoodLog or BlockType.WoodenPlanks?15:0;
 }
 
 public sealed record BlockEntityState(Point3 Cell,BlockType Block,ItemStack[] Slots,double Progress=0,double Burn=0,double BurnTotal=0,int Recipe=0,ItemId WorkItem=default)
@@ -86,7 +87,7 @@ public sealed partial class BlockContainer
             if(Burn<=1e-9)
             {
                 Burn=0;if(_slots[0].IsEmpty || !Smelting.CoalLike(_slots[0].Item))break;
-                Burn=BurnTotal=ElectricalBalance.CoalBurnSeconds;_slots[0]=_slots[0].WithCount(_slots[0].Count-1);
+                Burn=BurnTotal=ElectricalBalance.CoalBurnSeconds*Smelting.CoalUnits(_slots[0].Item);_slots[0]=_slots[0].WithCount(_slots[0].Count-1);
             }
             double step=Math.Min(time,Burn);Burn-=step;time-=step;produced+=step;
         }
@@ -131,7 +132,7 @@ public sealed partial class BlockContainer
             || (!state.Slots[2].IsEmpty && !Smelting.Output(state.Slots[2].Item,Block))
             || state.Progress>0 && state.Slots[0].IsEmpty))throw new InvalidDataException("Invalid furnace contents/progress.");
         if(Block==BlockType.CoalGenerator && (state.Progress!=0 || !state.Slots[0].IsEmpty&&!Smelting.CoalLike(state.Slots[0].Item)
-            || state.BurnTotal>ElectricalBalance.CoalBurnSeconds))throw new InvalidDataException("Invalid generator state.");
+            || state.BurnTotal>ElectricalBalance.CoalBurnSeconds&&state.BurnTotal!=ElectricalBalance.CoalBurnSeconds*9))throw new InvalidDataException("Invalid generator state.");
         if(Block is BlockType.AccessPanel or BlockType.OutputPanel && (state.Progress!=0||state.Burn!=0||state.BurnTotal!=0))throw new InvalidDataException("Panel contains timers.");
         _extensions=state.Extensions;state.Slots.CopyTo(_slots,0);Progress=state.Progress;Burn=state.Burn;BurnTotal=state.BurnTotal;
         if(AdvancedProcessing.Machine(Block))RestoreElectric(state);

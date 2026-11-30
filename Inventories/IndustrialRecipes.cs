@@ -27,6 +27,8 @@ internal static class IndustrialRecipes
         Shape(3,2,Items.FromBlock(HouseholdElectrical.CeilingLamp),1,CraftingStation.Standard,fixtureIron,fixtureIron,fixtureIron,fixtureGlass,bulb,fixtureGlass);
         Shape(3,3,Items.FromBlock(HouseholdElectrical.Lantern),1,CraftingStation.Standard,default,fixtureIron,default,fixtureIron,bulb,fixtureIron,default,fixtureIron,default);
         Shape(2,2,Items.FromBlock(HouseholdElectrical.Outlet),2,CraftingStation.Standard,Items.CeramicPot,fixtureCopper,fixtureIron,Items.CopperWire);
+        Shape(2,1,Items.FromBlock(HouseholdElectrical.Cable),8,CraftingStation.Standard,Items.CopperWire,Items.FromBlock(BlockType.WhiteWool));
+        Shape(2,2,Items.FromBlock(HouseholdElectrical.LightSwitch),2,CraftingStation.Standard,fixtureCopper,fixtureIron,Items.CeramicPot,Items.CopperWire);
         ItemId bricks=Items.FromBlock(BlockType.BrickBlock), planks=Items.FromBlock(BlockType.WoodenPlanks);
         Shape(2,2,bricks,1,CraftingStation.Standard,Items.Brick,Items.Brick,Items.Brick,Items.Brick);
         Shape(3,3,Items.FromBlock(BlockType.BrickKiln),1,CraftingStation.Standard,
@@ -42,6 +44,11 @@ internal static class IndustrialRecipes
         Array.Fill(ingots,Items.CopperIngot);
         Shape(3,3,copper,1,CraftingStation.Standard,ingots);
         Shape(1,1,Items.CopperIngot,9,CraftingStation.Standard,copper);
+        foreach(var (block,material) in new[]{(MaterialBlocks.Iron,Items.IronIngot),(MaterialBlocks.Coal,Items.Coal),(MaterialBlocks.Diamond,Items.Diamond)}){
+            var compressed=Items.FromBlock(block);var materials=new ItemId[9];Array.Fill(materials,material);
+            Shape(3,3,compressed,1,CraftingStation.Standard,materials);
+            Shape(1,1,material,9,CraftingStation.Standard,compressed);
+        }
         Shape(3,1,Items.CopperWire,6,CraftingStation.Metalworking,Items.CopperIngot,Items.CopperIngot,Items.CopperIngot);
 
         ItemId iron=Items.IronIngot, wire=Items.CopperWire, glass=Items.FromBlock(BlockType.Glass);

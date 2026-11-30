@@ -17,7 +17,7 @@ internal readonly record struct ViewModelSelection(ViewModelKind Kind, ItemId It
         if (state != GameState.Playing) return new(ViewModelKind.Hidden, default);
         ItemStack stack = inventory.Selected;
         if(stack.IsEmpty)return new(ViewModelKind.Arm,default);
-        if (!stack.IsEmpty && Items.IsSprite(stack.Item) && (!Items.TryGetBlock(stack.Item,out var spriteBlock) || spriteBlock==BlockType.Bed)) return new(ViewModelKind.Sprite, stack.Item);
+        if (!stack.IsEmpty && Items.IsSprite(stack.Item) && (!Items.TryGetBlock(stack.Item,out var spriteBlock)||spriteBlock!=BlockType.Sapling)) return new(ViewModelKind.Sprite, stack.Item);
         if (stack.IsEmpty || !Items.TryGetBlock(stack.Item, out BlockType block)) return new(ViewModelKind.Hidden, default);
         return new(Blocks.Get(block).Shape is BlockShape.Cross or BlockShape.Torch ? ViewModelKind.Plant : ViewModelKind.Cube, stack.Item);
     }
@@ -132,7 +132,7 @@ internal sealed class FirstPersonRenderer : IDisposable
             _geometry.Build(selection);
             var vertices=selection.Kind==ViewModelKind.Sprite?_sprites.Get(selection.Item):_geometry.Vertices;
             _drawCount=selection.Kind==ViewModelKind.Sprite?vertices.Length:_geometry.VertexCount;
-            _itemFacing=selection.Kind==ViewModelKind.Sprite&&!Items.TryGetBlock(selection.Item,out _)
+            _itemFacing=selection.Kind==ViewModelKind.Sprite&&selection.Item!=Items.FromBlock(BlockType.Bed)
                 ?HeldItemPose.SpriteFacing(_sprites.FacingVertices(selection.Item),HeldItemPose.World(selection,Matrix.Identity,Matrix.Identity)):null;
             if (_buffer.VertexCount < _drawCount)
             {

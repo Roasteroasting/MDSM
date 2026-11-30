@@ -120,7 +120,7 @@ internal static class PersistenceChecks
             string id = manager.Create(save);
             string path = Path.Combine(root, id, WorldSaveManager.FileName);
             byte[] previous = File.ReadAllBytes(path);
-            Throws<ArgumentException>(()=>save.World.GetChunk(0,0).SetBlock(0,0,0,(BlockType)250));
+            Throws<ArgumentException>(()=>save.World.GetChunk(0,0).SetBlock(0,0,0,(BlockType)int.MaxValue));
             Throws<InvalidDataException>(() => manager.Save(id, save with{Health=21}));
             Require(previous.AsSpan().SequenceEqual(File.ReadAllBytes(path)), "Failed serialization damaged the previous save.");
             save.World.GetChunk(0, 0).SetBlock(0, 0, 0, BlockType.Air);

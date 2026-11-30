@@ -27,7 +27,7 @@ internal static class DecorationChecks
             Require(definition.Solid == (id > 0 && id <= 10), "Collision properties are incorrect.");
             Require(definition.Opaque == (id > 0 && id <= 10 && block != BlockType.Leaves), "Occlusion properties are incorrect.");
         }
-        Require(!Blocks.IsDefined((BlockType)255) && !Blocks.IsRenderable((BlockType)255), "Unknown block ID is usable.");
+        Require(!Blocks.IsDefined((BlockType)int.MaxValue) && !Blocks.IsRenderable((BlockType)int.MaxValue), "Unknown block ID is usable.");
         Require(Blocks.Tile(BlockType.WoodLog, Vector3.Up) == 5 && Blocks.Tile(BlockType.WoodLog, Vector3.Down) == 5
             && Blocks.Tile(BlockType.WoodLog, Vector3.Right) == 4, "Log end and bark textures are incorrect.");
         Inventory inventory = Inventory.CreateStarter();
