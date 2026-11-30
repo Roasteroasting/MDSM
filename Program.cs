@@ -1,4 +1,5 @@
-if(args.Length==1&&args[0]=="--industrial-repair-test"){MDSM.Testing.IndustrialRepairChecks.Run();}
+if(args.Length==1&&args[0]=="--battery-bank-test"){MDSM.Testing.BatteryBankChecks.Run();}
+else if(args.Length==1&&args[0]=="--industrial-repair-test"){MDSM.Testing.IndustrialRepairChecks.Run();}
 else if(args.Length==1&&args[0]=="--industrial-final-graphics-test"){System.Environment.ExitCode=MDSM.Testing.IndustrialFinalChecks.RunGraphics();}
 else if(args.Length==1&&args[0]=="--industrial-final-test"){MDSM.Testing.IndustrialFinalChecks.Run();}
 else if(args.Length==1&&args[0]=="--wooden-trapdoor-test"){MDSM.Testing.WoodenTrapdoorChecks.Run();}

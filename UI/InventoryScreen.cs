@@ -359,7 +359,7 @@ internal sealed partial class InventoryScreen : IDisposable
         if(container!=null)
         {
             for(int slot=0;slot<container.SlotCount;slot++)DrawSlot(container[slot],InventoryLayout.ContainerSlot(viewport,container.Block,slot,false,rows),mouse,false);
-            if(IndustrialContent.Controller(container.Block)||container.Block==IndustrialContent.Battery)DrawIndustrial(session,container,viewport);
+            if(IndustrialContent.Controller(container.Block)||IndustrialContent.Storage(container.Block))DrawIndustrial(session,container,viewport);
             if(AdvancedProcessing.Machine(container.Block))DrawElectricMachine(session,container,viewport);
             if(container.Block is BlockType.CoalGenerator or BlockType.AccessPanel or BlockType.OutputPanel)
                 DrawElectrical(session,container,viewport);

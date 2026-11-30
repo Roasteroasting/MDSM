@@ -22,29 +22,33 @@ public static class IndustrialContent
     static IndustrialContent(){System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(RuntimeContent).TypeHandle);}
     public static BlockType Axle {get;private set;}
     public static BlockType Battery {get;private set;}
+    public static BlockType BatteryPanel {get;private set;}
     public static BlockType SteelSupport {get;private set;}
     public static BlockType TowerBase {get;private set;}
     public static BlockType ArcLamp {get;private set;}
     public static ItemId SteelIngot {get;private set;}
-    public static bool Block(BlockType b)=>b==Axle||b==Battery||b==SteelSupport||b==TowerBase||b==ArcLamp;
+    public static bool Block(BlockType b)=>b==Axle||b==Battery||b==BatteryPanel||b==SteelSupport||b==TowerBase||b==ArcLamp;
     internal static bool Controller(BlockType b)=>b==Axle||b==TowerBase;
     internal static void Register()
     {
-        BlockType Add(string key,string name,int tile,bool opaque,BlockShape shape=BlockShape.Cube,bool facing=false)
+        BlockType Add(string key,string name,int tile,bool opaque,BlockShape shape=BlockShape.Cube,bool facing=false,int front=-1,int top=-1)
         {
             TextureRegistries.Terrain.Alias(new("mdsm:block/"+key+"/side"),tile);
             var schema=facing?new BlockStateSchema(new[]{("facing","north",new[]{"north","east","south","west"})}):null;
-            var b=RuntimeContent.RegisterBlock(new("mdsm:"+key),new(name,true,opaque,shape,tile,MiningSeconds:3,FrontTile:facing?tile:-1),schema);
+            var b=RuntimeContent.RegisterBlock(new("mdsm:"+key),new(name,true,opaque,shape,tile,TopTile:top,BottomTile:top,MiningSeconds:3,FrontTile:front>=0?front:facing?tile:-1),schema);
             RuntimeContent.RegisterItem(new("mdsm:"+key),new(name),b);return b;
         }
         Axle=Add("water_wheel_axle","WATER WHEEL AXLE",117,false,BlockShape.Industrial,true);
-        Battery=Add("electrical_battery","ELECTRICAL BATTERY",118,true);
+        Battery=Add("electrical_battery","ELECTRICAL BATTERY",121,true,facing:true,front:122);
         SteelSupport=Add("steel_support","STEEL SUPPORT",119,false,BlockShape.Industrial);
         TowerBase=Add("moonlight_tower_base","MOONLIGHT TOWER BASE",108,true);
         ArcLamp=Add("tower_arc_lamp","TOWER ARC LAMP",120,false,BlockShape.Industrial);
+        BatteryPanel=Add("battery_output_panel","BATTERY OUTPUT PANEL",106,true,facing:true,front:125,top:124);
+        foreach(var alias in new[]{("electrical_battery/positive",122),("electrical_battery/negative",123),("battery_output_panel/positive",125),("battery_output_panel/negative",126),("battery_output_panel/utility",124)})TextureRegistries.Terrain.Alias(new("mdsm:block/"+alias.Item1),alias.Item2);
         TextureRegistries.Items.Alias(new("mdsm:item/steel_ingot"),119);
         SteelIngot=RuntimeContent.RegisterItem(new("mdsm:steel_ingot"),new("STEEL INGOT",Sprite:119));
     }
+    internal static bool Storage(BlockType block)=>block==Battery||block==BatteryPanel;
     internal static int Boxes(BlockType block,bool east,Span<BoundingBox> boxes)
     {
         if(block==Axle){boxes[0]=east?new(new(0,.3125f,.3125f),new(1,.6875f,.6875f)):new(new(.3125f,.3125f,0),new(.6875f,.6875f,1));return 1;}

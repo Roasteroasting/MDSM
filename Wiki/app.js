@@ -81,7 +81,7 @@ function smeltRows(recipes) {
   return recipes.map(r => `<tr><td>${sprite(items.get(r.input))} ${itemLink(r.input)}</td><td>${sprite(items.get(r.output))} ${itemLink(r.output)}</td><td>${r.machines.map(m => `${blockLink(m.block)} · ${m.seconds}s · ${m.watts?power(m.watts):"fuel"}`).join("<br>")}</td></tr>`).join("");
 }
 function processingTable(recipes) {
-  const table = rows => `<div class="table-scroll"><table class="table"><thead><tr><th>Ingredients</th><th>Selected product</th><th>Machine, full-power time and demand</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.ingredients.map(i=>`${i.count} × ${itemLink(i.id)}`).join(" + ")}</td><td>${sprite(items.get(r.output))} ${itemLink(r.output)} × ${r.count}</td><td>${blockLink(r.block)}<br>${r.seconds}s · ${power(r.watts)}</td></tr>`).join("")}</tbody></table></div>`;
+  const table = rows => `<div class="table-scroll"><table class="table"><thead><tr><th>Ingredients</th><th>Selected product</th><th>Machine, reference time and power</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.ingredients.map(i=>`${i.count} × ${itemLink(i.id)}`).join(" + ")}</td><td>${sprite(items.get(r.output))} ${itemLink(r.output)} × ${r.count}</td><td>${blockLink(r.block)}<br>${r.seconds}s · ${power(r.watts)}</td></tr>`).join("")}</tbody></table></div>`;
   const colored=recipes.filter(r=>blocks.get(r.block).key==="ElectricGlassKiln"&&r.ingredients[0].id!==25);
   const ordinary=recipes.filter(r=>!colored.includes(r));
   return (ordinary.length?table(ordinary):"")+(colored.length?`<details${ordinary.length?"":" open"}><summary>Stained-glass processing (${colored.length} recipes)</summary>${table(colored)}</details>`:"");
@@ -177,7 +177,7 @@ function entry() {
     if (item.lavaResistant) facts.push(["Dropped item survives lava","Yes"]);
   }
   const machine=data.electrical.machines.find(m=>m.block===block?.id);
-  if(machine)facts.push(["Nominal power",power(machine.watts)],["Input slots",machine.inputs],["Output slots",machine.outputs]);
+  if(machine)facts.push(["Minimum power",power(machine.minimumWatts)],["Power cap",power(machine.maximumWatts)],["Maximum speed",`${machine.maximumSpeed}x reference`],["Input slots",machine.inputs],["Output slots",machine.outputs]);
   if(block?.key==="SolarPanel")facts.push(["Maximum generation",power(data.electrical.solarWatts)]);
   if(block?.key==="CoalGenerator")facts.push(["Generation",power(data.electrical.coalWatts)],["Seconds per coal/charcoal",data.electrical.coalBurnSeconds]);
   if(block?.key==="PowerSwitch")facts.push(["Machine limit",data.electrical.switchMachineLimit]);
@@ -193,7 +193,7 @@ function entry() {
   <aside class="box"><h2>Properties</h2><dl class="facts">${facts.map(([key,value])=>`<dt>${html(key)}</dt><dd>${html(value)}</dd>`).join("")}</dl></aside></div>
   ${crafted.length ? `<section class="section"><h2>Crafting recipes</h2><div class="recipe-grid">${crafted.map(recipeCard).join("")}</div></section>` : ""}
   ${smelting.length ? `<section class="section"><h2>Smelting and cooking</h2>${smeltTable(smelting)}</section>` : ""}
-  ${processing.length ? `<section class="section"><h2>Electric processing</h2><p>Choose glass and food products in the machine menu; steel matches furnace ingredients automatically. Times assume full allocated power. <a href="guide.html#machines">Machine guide</a>.</p>${processingTable(processing)}</section>` : ""}
+  ${processing.length ? `<section class="section"><h2>Electric processing</h2><p>Choose glass and food products in the machine menu; steel matches furnace ingredients automatically. Times are reference times at the listed power; speed scales with usable power above the 400 W minimum, up to 4? reference. <a href="guide.html#machines">Machine guide</a>.</p>${processingTable(processing)}</section>` : ""}
   ${used.length ? `<section class="section"><h2>Used in crafting</h2><ul class="links">${used.map(r=>`<li><a href="recipes.html#craft-${r.id}">${html(items.get(r.output).name)} × ${r.count}</a> <span class="metadata">· ${html(station(r))}</span></li>`).join("")}</ul></section>` : ""}`;
 }
 function normalized(value) { return value.trim().toLowerCase().replaceAll("_"," "); }
@@ -205,7 +205,7 @@ const referencePages = [
   {name:"Crafting and processing",url:"recipes.html", words:"recipes kiln furnace smoker crafting glass cooker stew egg"},
   {name:"Electricity and wiring",url:"guide.html#electricity",words:"solar coal generator power electricity watts kilowatts wiring switches panels"},
   {name:"Electric machines",url:"guide.html#machines",words:"electric furnace glass kiln cooker processing batch"},
-  {name:"Water wheels, batteries and steel towers",url:"guide.html#water-wheels",words:"water wheel battery steel moonlight tower arc lamp storage energy"},
+  {name:"Water wheels, batteries and steel towers",url:"guide.html#water-wheels",words:"water wheel battery series parallel polarity positive negative output panel steel moonlight tower arc lamp storage energy"},
   {name:"Glass shapes and vases",url:"guide.html#glass",words:"glass slabs stairs vases flower dye stained"},
   {name:"Terrain generation",url:"world.html",words:"biomes caves ores clay dungeons far lands seas rivers"},
   {name:"Gameplay guide",url:"guide.html",words:"controls commands farming lighting mobs survival seasons"}
@@ -231,7 +231,7 @@ if (document.body.dataset.page==="home") {
 else if (document.body.dataset.page==="recipes") recipes();
 else if (document.body.dataset.page==="entry") entry();
 else if (document.body.dataset.page==="guide") {
-  document.querySelector("#power-rows").innerHTML=data.electrical.machines.map(m=>`<tr><td>${blockLink(m.block)}</td><td>${power(m.watts)}</td><td>${m.inputs} input / ${m.outputs} output</td></tr>`).join("");
+  document.querySelector("#power-rows").innerHTML=data.electrical.machines.map(m=>`<tr><td>${blockLink(m.block)}</td><td>${power(m.minimumWatts)} - ${power(m.maximumWatts)}</td><td>${m.inputs} input / ${m.outputs} output</td></tr>`).join("");
   document.querySelector("#mob-rows").innerHTML=data.mobs.map(m=>`<tr><td>${html(m.name)}</td><td>${m.id}</td><td>${m.hostile?"Hostile":"Passive"}</td><td>${m.health}</td><td>${itemLink(m.drop)} (up to ${m.maximumDrop})</td></tr>`).join("");
 }
 })();

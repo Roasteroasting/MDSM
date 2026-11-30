@@ -220,7 +220,7 @@ public static class Blocks
     public static bool IsOpaque(BlockType block) => Get(block).Opaque;
     public static bool IsRenderable(BlockType block) => Get(block).Renderable;
     public static bool IsPlaceable(BlockType block) => Get(block).Placeable;
-    public static int Tile(BlockType block, Vector3 normal) => Get(block).Tile(normal);
+    public static int Tile(BlockType block, Vector3 normal) => normal.Z>0&&IndustrialContent.Storage(block)?block==IndustrialContent.Battery?123:126:Get(block).Tile(normal);
     internal static bool HasPlacementOrientation(BlockType block) => WoolMaterials.Block(block)||block==BlockType.WoodLog || Get(block).FrontTile>=0;
     public static bool SupportsPlant(BlockType block) => block == BlockType.Grass;
     public static bool SupportsPlant(BlockType ground,BlockType plant) => plant==BlockType.DoubleTallGrassUpper?ground==BlockType.DoubleTallGrassLower

@@ -55,7 +55,7 @@ internal static partial class IndustrialFinalChecks
         int validations=w.Industry.Validations,builds=w.Electricity.TopologyBuilds;Tick(w);Tick(w);C(validations==w.Industry.Validations&&builds==w.Electricity.TopologyBuilds,"Quiet wheel repeatedly scanned structure/topology");
         var rim=p+new Point3(1,1,0);Put(w,rim,BlockType.Air);Tick(w);Near(machine.AllocatedWatts,0,"Broken wheel continued generating");C(!w.Industry.HiddenRim(p+new Point3(-1,0,0)),"Broken wheel retained hidden planks");Put(w,rim,BlockType.WoodenPlanks);Tick(w);Near(machine.AllocatedWatts,400,"Repaired wheel");
         Put(w,p+new Point3(1,0,1),BlockType.ElectricCooker);Tick(w);Near(machine.AllocatedWatts,0,"Wheel powered multiple attached machines");Put(w,p+new Point3(1,0,1),BlockType.Air);
-        Put(w,p+new Point3(-1,0,1),IndustrialContent.Battery);Tick(w);Near(machine.AllocatedWatts,0,"Primitive wheel entered advanced battery network");Put(w,p+new Point3(-1,0,1),BlockType.Air);
+        Put(w,p+new Point3(-1,0,1),IndustrialContent.Battery);w.Structures[p+new Point3(-1,0,1)]=new(p+new Point3(-1,0,1),1,false,new(0,-1,0));Tick(w);Near(machine.AllocatedWatts,0,"Primitive wheel entered advanced battery network");Put(w,p+new Point3(-1,0,1),BlockType.Air);
         Put(w,p+new Point3(0,0,1),BlockType.AccessPanel);Tick(w);Near(machine.AllocatedWatts,0,"Wheel accepted access panel");Put(w,p+new Point3(0,0,1),BlockType.CopperWire);
         for(int t=-3;t<=3;t++)for(int d=-1;d<=1;d+=2)Put(w,p+new Point3(t,-1,d),BlockType.Air);Tick(w);Near(machine.AllocatedWatts,0,"Dry wheel generated");C(w.Industry.At(p).Status.Contains("WATER"),"Dry-wheel feedback");
         for(int t=-1;t<=0;t++)for(int d=-1;d<=1;d+=2)Put(w,p+new Point3(t,-1,d),BlockType.WaterFlow1);Tick(w);Near(machine.AllocatedWatts,400,"Flowing-water channel rejected");
@@ -64,49 +64,8 @@ internal static partial class IndustrialFinalChecks
         var lone=new Point3(45,5,35);Wheel(w,lone);var attached=lone+new Point3(0,0,2);w.Containers.Get(attached).SetSlot(0,default);Put(w,attached,BlockType.Air);Tick(w);C(w.Industry.At(lone).Rotation>0,"Unwired wet wheel did not visibly rotate");Near(w.Electricity.Statistics(lone).Production,400,"Wet wheel did not report generated power");Near(w.Electricity.Statistics(lone).Consumption,0,"Unwired wheel supplied phantom load");
         var mesh=new ChunkMeshBuilder();mesh.AppendInventoryItem(IndustrialContent.Axle);C(mesh.VertexCount>0,"Axle item model missing");
     }
-    private static void Storage()
-    {
-        var w=PigChecks.Flat();var source=new Point3(20,5,20);var output=source+new Point3(1,0,0);var machineCell=source+new Point3(3,0,0);var batteryCell=source+new Point3(0,0,1);
-        Put(w,source,BlockType.CoalGenerator);var generator=w.Containers.Get(source);generator.SetSlot(0,new(Items.Coal,64));
-        Put(w,output,BlockType.OutputPanel);w.Structures[output]=new(output,1,false,new(0,-1,0));Put(w,source+new Point3(2,0,0),BlockType.CopperWire);
-        Put(w,machineCell,BlockType.ElectricFurnace);var machine=w.Containers.Get(machineCell);machine.SetSlot(0,new(B(BlockType.Sand),64));
-        Put(w,batteryCell,IndustrialContent.Battery);var battery=w.Containers.Get(batteryCell);Tick(w);
-        Near(machine.AllocatedWatts,2000,"Generator priority");Near(battery.EnergyWh,2000*.25/3600,"Battery surplus charge Wh");Near(battery.BatteryFlowWatts,2000,"Charge limit");
-        // Parallel copper paths form a loop around the battery; charge remains unique.
-        foreach(var d in new[]{new Point3(-1,0,0),new(-1,0,1),new(-1,0,2),new(0,0,2)})Put(w,source+d,BlockType.CopperWire);
-        double before=battery.EnergyWh;Tick(w);Near(battery.EnergyWh-before,2000*.25/3600,"Wire loop duplicated battery charge");
-        generator.SetSlot(0,default);Put(w,source,BlockType.CopperWire);before=battery.EnergyWh;Tick(w);Near(machine.AllocatedWatts,2000,"Battery backup without generator");Near(before-battery.EnergyWh,2000*.25/3600,"Battery discharge Wh");
-        // A battery cannot bypass an output by charging a downstream peer.
-        var secondCell=machineCell+new Point3(1,0,0);Put(w,secondCell,IndustrialContent.Battery);var second=w.Containers.Get(secondCell);Tick(w);Near(second.EnergyWh,0,"Battery-to-battery cycling");
-        Put(w,output,BlockType.CopperWire);Tick(w);Near(machine.AllocatedWatts,0,"Battery bypassed required output");
-        Put(w,output,BlockType.OutputPanel);w.Structures[output]=new(output,1,false,new(0,-1,0));
-        battery.Restore(battery.Capture() with{EnergyWh=10});Tick(w);Near(machine.AllocatedWatts,2000,"Restored battery dispatch");
-        var sw=source+new Point3(2,0,0);Put(w,sw,BlockType.PowerSwitch);w.Structures[sw]=new(sw,1,true,new(0,-1,0));w.Electricity.Invalidate();before=battery.EnergyWh;Tick(w);Near(machine.AllocatedWatts,0,"Open switch did not interrupt battery");Near(battery.EnergyWh,before,"Open switch consumed stored charge");w.Toggle(sw);Tick(w);
-        using var save=new MemoryStream();WorldSerializer.Write(save,new(w,"Battery",new(40,1,40),0,0));save.Position=0;var loaded=WorldSerializer.Read(save).World;Near(loaded.Containers.Get(batteryCell).EnergyWh,battery.EnergyWh,"Registered battery charge save/load");Tick(loaded);Near(loaded.Containers.Get(machineCell).AllocatedWatts,2000,"Loaded battery source topology");
-        bool rejected=false;try{battery.Restore(battery.Capture() with{EnergyWh=double.NaN});}catch(InvalidDataException){rejected=true;}C(rejected,"Invalid battery energy accepted");
-        // Empty/capacity clamps and seconds-to-hours conversion.
-        var lone=new BlockContainer(default,IndustrialContent.Battery,null);lone.BatteryFlow(2000,3600);Near(lone.EnergyWh,IndustrialBalance.Capacity,"Battery capacity");Near(lone.ChargeLimit(1),0,"Full battery requested charge");lone.BatteryFlow(-4000,3600);Near(lone.EnergyWh,0,"Empty battery clamp");
-        // Two disconnected sources must never share stored energy.
-        var isolated=new Point3(45,5,45);Put(w,isolated,IndustrialContent.Battery);Tick(w);Near(w.Containers.Get(isolated).EnergyWh,0,"Independent network gained energy");
-        Put(w,source,BlockType.SolarPanel);Put(w,source+new Point3(0,0,-1),BlockType.AccessPanel);w.Time.Restore(300);machine.SetSlot(0,default);Tick(w);C(battery.BatteryFlowWatts>0,"Solar surplus did not charge battery");w.Time.Restore(900);machine.SetSlot(0,new(B(BlockType.Sand),64));Tick(w);C(battery.BatteryFlowWatts<0,"Nighttime solar battery backup");
-    }
-    private static void MultipleBatteries()
-    {
-        var w=PigChecks.Flat();var gen=new Point3(20,5,20);var solar=gen+new Point3(0,0,-1);var output=gen+new Point3(1,0,0);
-        Put(w,gen,BlockType.CoalGenerator);w.Containers.Get(gen).SetSlot(0,new(Items.Coal,2));Put(w,solar,BlockType.SolarPanel);Put(w,solar+new Point3(0,0,-1),BlockType.AccessPanel);w.Time.Restore(300);
-        Put(w,output,BlockType.OutputPanel);w.Structures[output]=new(output,1,false,new(0,-1,0));
-        var batteries=new BlockContainer[2];for(int i=0;i<2;i++){var p=gen+new Point3(0,0,1+i);Put(w,p,IndustrialContent.Battery);batteries[i]=w.Containers.Get(p);batteries[i].Restore(batteries[i].Capture() with{EnergyWh=100});}
-        var machines=new BlockContainer[3];for(int i=0;i<3;i++){var p=gen+new Point3(2+i,0,0);Put(w,p,BlockType.ElectricFurnace);machines[i]=w.Containers.Get(p);}
-        machines[0].SetSlot(0,new(B(BlockType.Sand),64));double before=batteries.Sum(b=>b.EnergyWh);Tick(w);
-        Near(batteries.Sum(b=>b.EnergyWh)-before,4000*.25/3600,"Two producers/two batteries surplus conservation");
-        C(batteries.All(b=>b.BatteryFlowWatts<=2000.0001),"Per-battery charge limit");
-        w.Containers.Get(gen).SetSlot(0,default);Put(w,gen,BlockType.CopperWire);Put(w,solar,BlockType.CopperWire);
-        foreach(var machine in machines)machine.SetSlot(0,new(B(BlockType.Sand),64));before=batteries.Sum(b=>b.EnergyWh);Tick(w);
-        Near(machines.Sum(m=>m.AllocatedWatts),6000,"Multiple-battery deficit delivery");Near(before-batteries.Sum(b=>b.EnergyWh),6000*.25/3600,"Multiple-battery deficit conservation");
-        C(batteries.All(b=>b.BatteryFlowWatts>= -4000.0001),"Per-battery discharge limit");
-        foreach(var battery in batteries)battery.Restore(battery.Capture() with{EnergyWh=.001});before=batteries.Sum(b=>b.EnergyWh);Tick(w);
-        C(batteries.All(b=>b.EnergyWh<1e-8),"Near-empty batteries failed to exhaust");Near(machines.Sum(m=>m.AllocatedWatts)*.25/3600,before,"Near-empty batteries created energy");
-    }
+    private static void Storage()=>BatteryBankChecks.Conservation();
+    private static void MultipleBatteries()=>BatteryBankChecks.MultiBanks();
     private static void SteelAndTowers()
     {
         var machine=new BlockContainer(default,BlockType.ElectricFurnace,null);machine.SetSlot(0,new(Items.IronIngot,2));machine.SetSlot(1,new(Items.Coal,1));machine.ReceivePower(1000,4);Near(machine.Progress,2,"Steel partial power speed");
@@ -118,7 +77,7 @@ internal static partial class IndustrialFinalChecks
         var leg=p+new Point3(1,8,1);Put(w,leg,BlockType.Air);Tick(w);C(!w.Industry.At(p).Complete&&w.Industry.At(p).Watts==0,"Broken tower stayed active");Near(w.Electricity.SupplyAt(p,3000),3000,"Incomplete tower hid live supply");Put(w,leg,IndustrialContent.SteelSupport);Tick(w);Near(w.Industry.At(p).Watts,3000,"Repaired tower");
         var output=p+new Point3(-1,0,0);Put(w,output,BlockType.CopperWire);Tick(w);Near(w.Industry.At(p).Watts,0,"Tower bypassed output panel");Put(w,output,BlockType.OutputPanel);w.Structures[output]=new(output,1,false,new(0,-1,0));Tick(w);Near(w.Industry.At(p).Watts,3000,"Tower power restoration");
         using var save=new MemoryStream();WorldSerializer.Write(save,new(w,"Tower",new(40,1,40),0,0));save.Position=0;var loaded=WorldSerializer.Read(save).World;Tick(loaded);C(loaded.Industry.At(p).Complete&&Math.Abs(loaded.Industry.At(p).Watts-3000)<.001,"Saved tower reconstruction");
-        foreach(var b in new[]{IndustrialContent.Axle,IndustrialContent.Battery,IndustrialContent.SteelSupport,IndustrialContent.TowerBase,IndustrialContent.ArcLamp}){
+        foreach(var b in new[]{IndustrialContent.Axle,IndustrialContent.Battery,IndustrialContent.BatteryPanel,IndustrialContent.SteelSupport,IndustrialContent.TowerBase,IndustrialContent.ArcLamp}){
             C(Items.Obtainable.Contains(B(b))&&CraftingRecipes.All.ToArray().Any(r=>r.Output.Item==B(b)),"Survival/Creative registration");
             C(MDSM.Audio.BlockSounds.Material(b)==(b==IndustrialContent.Axle?MDSM.Audio.SoundMaterial.Wood:MDSM.Audio.SoundMaterial.Metal),"Industrial material sounds");
             C(MiningRules.Drop(b,new(Items.Tool(ToolTier.Iron,ToolKind.Pickaxe),1),new Random(1))==B(b),"Industrial self-drop");var mesh=new ChunkMeshBuilder();mesh.AppendInventoryItem(b);C(mesh.VertexCount>0,"Industrial item model");

@@ -13,6 +13,7 @@ public interface IElectricalConsumer
 {
     Point3 Cell { get; }
     double RequestedWatts { get; }
+    double MinimumWatts=>0;
     bool HouseholdCompatible=>false;
     void ReceivePower(double watts, double elapsedSeconds);
 }
@@ -52,6 +53,7 @@ public sealed partial class ElectricalNetwork(World world)
         public readonly List<int> Outgoing = new();
         public bool Access;
         public bool Enabled=true;
+        public bool BatteryOutput;
     }
     private sealed class Gate(Point3 cell, int input, int output, bool enabled, bool isSwitch,bool adapter=false)
     {
@@ -71,7 +73,7 @@ public sealed partial class ElectricalNetwork(World world)
         public readonly HashSet<int> Gates=gates;
         public double Watts;
     }
-    public static bool IsBlock(BlockType b) => b is >= BlockType.CopperWire and <= BlockType.PowerSwitch || b==IndustrialContent.Axle||b==IndustrialContent.Battery||b==HouseholdElectrical.Outlet||b==HouseholdElectrical.Cable||b==HouseholdElectrical.LightSwitch;
+    public static bool IsBlock(BlockType b) => b is >= BlockType.CopperWire and <= BlockType.PowerSwitch || b==IndustrialContent.Axle||IndustrialContent.Storage(b)||b==HouseholdElectrical.Outlet||b==HouseholdElectrical.Cable||b==HouseholdElectrical.LightSwitch;
     public static bool IsGate(BlockType b) => b is BlockType.OutputPanel or BlockType.PowerSwitch;
     public ElectricalStatistics Statistics(Point3 cell) => _statistics.GetValueOrDefault(cell);
     internal void CopyConsumerGeometry(ElectricalNetwork source,Point3 origin)
@@ -128,7 +130,7 @@ public sealed partial class ElectricalNetwork(World world)
         world.Industry.Publish(chunk);
         // Reject ordinary terrain from its small palettes; inspect cells only in chunks
         // containing player-built electrical blocks. Never scan chunks on a tick.
-        if(!chunk.Storage.ContainsTypeRange((int)BlockType.CopperWire,(int)BlockType.ElectricCooker)&&!chunk.Storage.ContainsTypeRange((int)HouseholdElectrical.Bulb,(int)HouseholdElectrical.LightSwitch)&&!chunk.Storage.ContainsTypeRange((int)IndustrialContent.Axle,(int)IndustrialContent.ArcLamp))return;
+        if(!chunk.Storage.ContainsTypeRange((int)BlockType.CopperWire,(int)BlockType.ElectricCooker)&&!chunk.Storage.ContainsTypeRange((int)HouseholdElectrical.Bulb,(int)HouseholdElectrical.LightSwitch)&&!chunk.Storage.ContainsTypeRange((int)IndustrialContent.Axle,(int)IndustrialContent.BatteryPanel))return;
         for(int y=0;y<World.Height;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)
         {var b=chunk.GetBlock(x,y,z);if(IsBlock(b))Add(new(chunk.OriginX+x,y,chunk.OriginZ+z),b);else if(AdvancedProcessing.Machine(b))world.Containers.Get(new(chunk.OriginX+x,y,chunk.OriginZ+z));else if(HouseholdElectrical.IsFixture(b)){var p=new Point3(chunk.OriginX+x,y,chunk.OriginZ+z);if(!_consumers.ContainsKey(p))Register(new HouseholdPower.Fixture(world,p,b));}}
     }
@@ -141,16 +143,22 @@ public sealed partial class ElectricalNetwork(World world)
     internal bool Connects(Point3 cell, Point3 side)
     {
         var b=world.GetBlock(cell.X,cell.Y,cell.Z);
+        if(IndustrialContent.Storage(b)){var front=Front(cell);return side==front||side==new Point3(-front.X,0,-front.Z)||b==IndustrialContent.BatteryPanel&&side.Y!=0;}
         if(b==HouseholdElectrical.Cable||b==HouseholdElectrical.LightSwitch)return false;
         if(IsGate(b))
         {var front=Front(cell);return side==front||side==new Point3(-front.X,0,-front.Z);}
         return b!=HouseholdElectrical.Cable&&b!=HouseholdElectrical.LightSwitch&&(IsBlock(b)||_consumers.ContainsKey(cell)||_meshConsumerPorts?.Contains(cell)==true);
     }
+    private bool UtilityConnects(Point3 p,Point3 side)
+    {
+        var b=world.GetBlock(p.X,p.Y,p.Z);
+        return b!=IndustrialContent.Battery&&(b!=IndustrialContent.BatteryPanel||side.Y!=0)&&Connects(p,side);
+    }
     private void Rebuild()
     {
         _dirty=false;TopologyBuilds++;_buses.Clear();_gates.Clear();_busAt.Clear();_houseAt.Clear();_gateAt.Clear();_sources.Clear();_statistics.Clear();_busSources.Clear();_accessPanels.Clear();
         _loads=_consumers.Values.Where(LoadActive).OrderBy(c=>c.Cell.X).ThenBy(c=>c.Cell.Y).ThenBy(c=>c.Cell.Z).ToArray();
-        var cells=new HashSet<Point3>(_nodes.Where(p=>!IsGate(p.Value)&&p.Value!=HouseholdElectrical.Cable&&p.Value!=HouseholdElectrical.LightSwitch&&world.IsLoaded(p.Key)).Select(p=>p.Key));
+        var cells=new HashSet<Point3>(_nodes.Where(p=>!IsGate(p.Value)&&p.Value!=IndustrialContent.Battery&&p.Value!=HouseholdElectrical.Cable&&p.Value!=HouseholdElectrical.LightSwitch&&world.IsLoaded(p.Key)).Select(p=>p.Key));
         foreach(var load in _loads)cells.Add(load.Cell);
         var house=new HashSet<Point3>(_nodes.Where(p=>(p.Value==HouseholdElectrical.Cable||p.Value==HouseholdElectrical.Outlet||p.Value==HouseholdElectrical.LightSwitch)&&world.IsLoaded(p.Key)).Select(p=>p.Key));
         foreach(var load in _loads)if(load.HouseholdCompatible)house.Add(load.Cell);
@@ -175,7 +183,7 @@ public sealed partial class ElectricalNetwork(World world)
                     if(domestic){
                         if(_nodes.GetValueOrDefault(p)==HouseholdElectrical.LightSwitch&&world.Structure(p).Open)bus.Enabled=false;
                         int count=HouseholdConnections.Neighbors(world,p,neighbors);for(int i=0;i<count;i++){var n=neighbors[i];if(members.Contains(n)&&map.TryAdd(n,index))queue.Enqueue(n);}
-                    }else foreach(var d in Directions){var n=p+d;if(members.Contains(n)&&map.TryAdd(n,index))queue.Enqueue(n);}
+                    }else foreach(var d in Directions){var n=p+d;if(members.Contains(n)&&UtilityConnects(p,d)&&UtilityConnects(n,new(-d.X,-d.Y,-d.Z))&&map.TryAdd(n,index))queue.Enqueue(n);}
                     if(bridges.TryGetValue(p,out var links))foreach(var n in links)if(members.Contains(n)&&map.TryAdd(n,index))queue.Enqueue(n);
                 }
             }
@@ -231,25 +239,26 @@ public sealed partial class ElectricalNetwork(World world)
             for(int i=0;i<_loads.Length;i++)if(HasLoad(buses,i))gate.Downstream.Add(i);
             if(gate.IsSwitch)foreach(int i in gate.Downstream.OrderBy(i=>i).Take(ElectricalBalance.SwitchMachineLimit))gate.Allowed.Add(i);
         }
-        foreach(var pair in _nodes.Where(p=>p.Value is BlockType.SolarPanel or BlockType.CoalGenerator||p.Value==IndustrialContent.Battery||p.Value==IndustrialContent.Axle))
+        BuildBanks();
+        foreach(var pair in _nodes.Where(p=>p.Value is BlockType.SolarPanel or BlockType.CoalGenerator||p.Value==IndustrialContent.BatteryPanel||p.Value==IndustrialContent.Axle))
         {
             if(!_busAt.TryGetValue(pair.Key,out int bus))continue;
             var reachable=new List<int>();var gates=new HashSet<int>();
             for(int i=0;i<_loads.Length;i++)
             {
-                var powered=Reach(bus,true,i,out var traversed);gates.UnionWith(traversed);
+                var powered=Reach(bus,pair.Value!=IndustrialContent.BatteryPanel,i,out var traversed);gates.UnionWith(traversed);
                 if(HasLoad(powered,i))reachable.Add(i);
             }
             if(pair.Value==IndustrialContent.Axle){
                 // A primitive circuit contains copper wire, wheels, and exactly
                 // one real processing machine. No panels, batteries or adapters.
                 var attached=Enumerable.Range(0,_loads.Length).Where(i=>_busAt[_loads[i].Cell]==bus).ToArray();
-                bool direct=attached.Length==1&&AdvancedProcessing.Machine(world.GetBlock(_loads[attached[0]].Cell.X,_loads[attached[0]].Cell.Y,_loads[attached[0]].Cell.Z))
+                bool direct=!_storageLeadBuses.Contains(bus)&&attached.Length==1&&AdvancedProcessing.Machine(world.GetBlock(_loads[attached[0]].Cell.X,_loads[attached[0]].Cell.Y,_loads[attached[0]].Cell.Z))
                     &&!_gates.Any(g=>g.Input==bus||g.Output==bus)&&!_nodes.Any(n=>_busAt.GetValueOrDefault(n.Key,-1)==bus&&n.Value!=BlockType.CopperWire&&n.Value!=IndustrialContent.Axle);
                 reachable.Clear();if(direct)reachable.Add(attached[0]);
             }
             // Panels must report sources even while no real machines exist.
-            Reach(bus,true,-1,out var visible);gates.UnionWith(visible);
+            Reach(bus,pair.Value!=IndustrialContent.BatteryPanel,-1,out var visible);gates.UnionWith(visible);
             _sources.Add(new(pair.Key,bus,reachable.ToArray(),gates));
         }
         foreach(var group in Enumerable.Range(0,_sources.Count).GroupBy(i=>_sources[i].Bus))_busSources[group.Key]=group.ToArray();
@@ -281,14 +290,15 @@ public sealed partial class ElectricalNetwork(World world)
         var queue=new Queue<(int Bus,bool Distributed)>();queue.Enqueue((start,!requireOutput));
         while(queue.TryDequeue(out var next))
         {
-            if(!seen.Add(next)||!_buses[next.Bus].Enabled)continue;
-            if(next.Distributed)result.Add(next.Bus);
+            bool distributed=next.Distributed||_buses[next.Bus].BatteryOutput;
+            if(!seen.Add((next.Bus,distributed))||!_buses[next.Bus].Enabled)continue;
+            if(distributed)result.Add(next.Bus);
             foreach(int index in _buses[next.Bus].Outgoing)
             {
                 var gate=_gates[index];traversed.Add(index);
-                if(gate.Adapter&&(!next.Distributed||consumer>=0&&!_loads[consumer].HouseholdCompatible))continue;
-                if(gate.IsSwitch && (!next.Distributed||!gate.Enabled||consumer>=0&&!gate.Allowed.Contains(consumer)))continue;
-                queue.Enqueue((gate.Output,next.Distributed||gate.Distributes));
+                if(gate.Adapter&&(!distributed||consumer>=0&&!_loads[consumer].HouseholdCompatible))continue;
+                if(gate.IsSwitch && (!distributed||!gate.Enabled||consumer>=0&&!gate.Allowed.Contains(consumer)))continue;
+                queue.Enqueue((gate.Output,distributed||gate.Distributes));
             }
         }
         return result;
@@ -323,7 +333,7 @@ public sealed partial class ElectricalNetwork(World world)
             var s=_sources[i];
             if(!SourceActive(s))s.Watts=0;
             else if(_nodes[s.Cell]==BlockType.SolarPanel)s.Watts=_buses[s.Bus].Access?SolarOutput(s.Cell,true):0;
-            else if(_nodes[s.Cell]==IndustrialContent.Battery)s.Watts=0;
+            else if(_nodes[s.Cell]==IndustrialContent.BatteryPanel)s.Watts=0;
             else if(_nodes[s.Cell]==IndustrialContent.Axle){bool direct=s.Reachable.Length==1;world.Industry.WheelCircuit(s.Cell,direct);double potential=world.Industry.WheelOutput(s.Cell,dt);s.Watts=potential;}
             else
             {

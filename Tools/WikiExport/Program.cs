@@ -109,7 +109,7 @@ var electrical=new {wheelWatts=IndustrialBalance.WheelWatts,batteryCapacityWh=In
     towerWatts=IndustrialBalance.TowerWatts,towerRadius=IndustrialBalance.TowerRadius,solarWatts=ElectricalBalance.SolarWatts,coalWatts=ElectricalBalance.CoalWatts,
     coalBurnSeconds=ElectricalBalance.CoalBurnSeconds,overcastMultiplier=ElectricalBalance.OvercastMultiplier,
     updateSeconds=ElectricalBalance.UpdateSeconds,switchMachineLimit=ElectricalBalance.SwitchMachineLimit,
-    machines=allBlocks.Where(AdvancedProcessing.Machine).Select(block=>new {block=(int)block,watts=AdvancedProcessing.Watts(block),
+    machines=allBlocks.Where(AdvancedProcessing.Machine).Select(block=>new {block=(int)block,watts=AdvancedProcessing.Watts(block),minimumWatts=AdvancedProcessing.MinimumWatts,maximumWatts=AdvancedProcessing.MaximumWatts(block),maximumSpeed=AdvancedProcessing.MaximumSpeed,
         inputs=AdvancedProcessing.Inputs(block),outputs=AdvancedProcessing.Slots(block)-AdvancedProcessing.Inputs(block)}).ToArray()};
 var fuels = Items.Obtainable.ToArray().Where(item=>Smelting.Fuel(item)>0)
     .Select(item=>new {id=(int)item.Value, seconds=Smelting.Fuel(item)}).ToArray();

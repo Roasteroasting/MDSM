@@ -156,7 +156,7 @@ internal static class CollisionGraphicsChecks
                 for(int i=0;i<choice;i++)Click(MDSM.UI.InventoryLayout.ElectricRecipeButton(GraphicsDevice.Viewport,1));
                 Check(machine.SelectedRecipe==choice,"Product selector clicks failed");
                 for(int i=0;i<20;i++)Input();
-                Check(machine.RequestedWatts==0&&machine.AllocatedWatts==0&&session.World.Electricity.SupplyAt(machine.Cell,machine.NominalWatts)==machine.NominalWatts,"Open idle machine did not distinguish live supply from zero usage");
+                Check(machine.RequestedWatts==0&&machine.AllocatedWatts==0&&session.World.Electricity.SupplyAt(machine.Cell,machine.MaximumWatts)==Math.Min(6000,machine.MaximumWatts),"Open idle machine did not distinguish live supply from zero usage");
                 using(var idle=new RenderTarget2D(GraphicsDevice,640,480,false,SurfaceFormat.Color,DepthFormat.Depth24)){
                     GraphicsDevice.SetRenderTarget(idle);GraphicsDevice.Clear(Color.Black);screen.Open();screen.Draw(session,default,GraphicsDevice.Viewport);GraphicsDevice.SetRenderTarget(null);
                     using(var png=File.Create(Path.Combine(AppContext.BaseDirectory,$"advanced-idle-{block}.png")))idle.SaveAsPng(png,idle.Width,idle.Height);GraphicsDevice.Textures[0]=null;GraphicsDevice.Textures[0]=atlas.Texture;
@@ -168,7 +168,7 @@ internal static class CollisionGraphicsChecks
                 }
                 else if(block==BlockType.ElectricGlassKiln)Insert(machine,0,new(Items.FromBlock(DyePalette.Glass(DyeColor.Blue)),6));
                 else {Insert(machine,0,new(Items.Carrot,2));Insert(machine,1,new(Items.Potato,2));Insert(machine,2,new(Items.CeramicPot,2));}
-                for(int i=0;i<60;i++)Input();Check(machine.Progress>0&&machine.AllocatedWatts==machine.NominalWatts,"Open machine did not show live allocated work");
+                for(int i=0;i<30;i++)Input();Check(machine.Progress>0&&machine.AllocatedWatts==Math.Min(6000,machine.MaximumWatts),"Open machine did not show live allocated work");
                 foreach(var size in new[]{(320,240),(1280,720)})
                 {
                     using var surface=new RenderTarget2D(GraphicsDevice,size.Item1,size.Item2,false,SurfaceFormat.Color,DepthFormat.Depth24);

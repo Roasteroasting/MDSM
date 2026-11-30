@@ -6,6 +6,8 @@ namespace MDSM.Worlds;
 public static class AdvancedProcessing
 {
     public const double FurnaceWatts=2000,GlassKilnWatts=2500,CookerWatts=400;
+    public const double MinimumWatts=400,MaximumSpeed=4;
+    public static double MaximumWatts(BlockType block)=>Watts(block)*MaximumSpeed;
     public const double FurnaceSeconds=2.5,CookerSeconds=2;
     public static bool Machine(BlockType b)=>b is BlockType.ElectricFurnace or BlockType.ElectricGlassKiln or BlockType.ElectricCooker;
     public static double Watts(BlockType b)=>b==BlockType.ElectricFurnace?FurnaceWatts:b==BlockType.ElectricGlassKiln?GlassKilnWatts:CookerWatts;

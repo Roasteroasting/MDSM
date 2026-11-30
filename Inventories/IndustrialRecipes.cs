@@ -56,6 +56,7 @@ internal static class IndustrialRecipes
         var steel=IndustrialContent.SteelIngot;var girder=Items.FromBlock(IndustrialContent.SteelSupport);
         Shape(3,3,Items.FromBlock(IndustrialContent.Axle),1,CraftingStation.Standard,planks,iron,planks,planks,wire,planks,planks,iron,planks);
         Shape(3,3,Items.FromBlock(IndustrialContent.Battery),1,CraftingStation.Metalworking,iron,wire,iron,Items.CopperIngot,Items.CeramicPot,Items.CopperIngot,iron,Items.Coal,iron);
+        Shape(3,2,Items.FromBlock(IndustrialContent.BatteryPanel),1,CraftingStation.Metalworking,iron,Items.FromBlock(BlockType.OutputPanel),iron,wire,Items.CopperIngot,wire);
         Shape(3,2,girder,4,CraftingStation.Metalworking,steel,default,steel,steel,steel,steel);
         Shape(3,3,Items.FromBlock(IndustrialContent.TowerBase),1,CraftingStation.Metalworking,steel,girder,steel,wire,Items.FromBlock(BlockType.OutputPanel),wire,steel,girder,steel);
         Shape(3,3,Items.FromBlock(IndustrialContent.ArcLamp),1,CraftingStation.Metalworking,steel,glass,steel,Items.Coal,Items.CeramicPot,Items.Coal,steel,wire,steel);

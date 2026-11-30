@@ -9,8 +9,8 @@ no parallel electricity graph. Towers now extend the existing block-light system
 
 Registered keys are `mdsm:water_wheel_axle`, `mdsm:electrical_battery`,
 `mdsm:steel_support`, `mdsm:moonlight_tower_base`, `mdsm:tower_arc_lamp`, and
-`mdsm:steel_ingot`. Placement links are explicit and numeric handles remain local.
-Five new crafting recipes bring the total to 304; the furnace adds one processing
+`mdsm:steel_ingot`, plus `mdsm:battery_output_panel`. Placement links are explicit and numeric handles remain local.
+Six industrial crafting recipes bring the total to 305; the furnace adds one processing
 recipe, 2 iron ingots + 1 coal -> 2 steel ingots in 8 seconds at 2 kW. Existing
 smelting recipes and primitive stations remain available. No tools, armor, new
 ore, generic components or additional equipment tier were added.
@@ -52,19 +52,34 @@ multiblock inventories or opaque save blobs.
 
 ## Storage and electrical lifecycle
 
-Batteries are unique resident source/storage endpoints in ElectricalNetwork.
-Allocation is three passes through the existing conservation solver:
+Batteries have a registered horizontal facing with exactly one positive terminal
+and one opposite negative terminal. Four insulated faces cannot connect. The new
+battery output panel has matching side leads and top/bottom utility ports. Battery
+terminal wires reuse the existing copper-wire buses; a topology-only reduction
+recognizes directed series/parallel battery edges and exposes one storage source
+at each valid panel. Shorts, reversed/open/nonreducible branches, utility devices
+on terminal leads, multiple panels sharing cells and unloaded boundary neighbors
+inhibit that bank. At most 256 cells belong to one bank. No terrain scan runs on a
+quiet tick, and cells never have simultaneous ownership by multiple bank sources.
 
-1. Real generation supplies ordinary consumers.
-2. Stored energy supplies residual demand.
-3. Only unused real generation charges reachable batteries.
+Series groups add flow ratings and take the smallest capacity; parallel groups
+add capacities and take the smallest flow rating. Four base cells therefore give
+16 kW / 2 kWh in series, or 4 kW / 8 kWh in parallel. Mixed reducible circuits work.
+There are no voltage values. Bank energy is the actual sum of physical-cell Wh.
+Charging/discharging distributes one conserved transaction over available cells,
+subject to both the bank and physical-cell rate/energy limits. Rewiring never
+copies or discards charge: an over-capacity bank cannot charge until below its new
+capacity. Existing cells retain their Wh and default to north-facing positive
+terminals; old all-face wiring needs a battery output panel and both proper leads.
 
-A battery that discharges cannot charge in the same interval, and batteries are
-never charging producers. Thus cycles, parallel ports and battery peers cannot
-multiply energy. Every battery is debited/credited once using W * seconds / 3600.
-Default capacity is 2 kWh, maximum input 2 kW, maximum output 4 kW. These settings,
-wheel output, tower demand and radius are centralized in IndustrialBalance.
-Right-click shows Wh/kWh, capacity, direction and live watts.
+Allocation retains the existing conservation solver: generation first, storage
+for residual demand, and surplus generation for bank charging. A discharging bank
+cannot charge in the same interval. Bank sources cannot charge other banks.
+Runtime bank metadata and combined UI readings are reconstructed rather than
+saved. Each physical cell still uses EnergyWh, the registered state palette and
+the existing dirty callback. Default physical limits remain 2 kWh capacity,
+2 kW input and 4 kW output. Series/parallel wiring combines these limits; panel UI
+reports status, count, energy/capacity, maximum output and actual flow.
 
 An optional `EnergyWh` field extends existing registered BlockEntityState JSON;
 old records default to zero, and historical binary readers/layouts are untouched.
@@ -119,17 +134,22 @@ No forced chunk loading, persistent light payload or parallel save format is add
 
 ## Machine power meters
 
-HAVE is the power a machine could draw at its rated demand while sharing with
-currently working loads; USING is its actual allocated consumption. Idle and
-output-blocked machines retain their live supply reading without requesting work.
-ElectricalNetwork.SupplyAt probes the existing conservation solver using cached
-routes and the latest tick's generation, battery discharge limits and real demand.
-It preserves generation-first/storage-second dispatch and yields battery charging
-to real work. Readings are capped at the caller's rated demand, cached per consumer
-per tick, and never consume energy, fuel, ingredients or simulation time. Directed
-outputs, switches, device caps and resident ownership still constrain each probe.
-Tower bases also show usable supply while incomplete. These readings are derived,
-not saved; actual allocation and battery transactions remain demand-driven.
+All three electric processing machines require 400 W to operate. Their reference
+recipe power/times remain 2 kW/2.5 seconds for ordinary furnace recipes, 2.5 kW for
+kiln reference timings and 400 W/2 seconds for simple cooker recipes. More power
+increases work linearly up to 4x reference speed: 8 kW furnace, 10 kW kiln and
+1.6 kW cooker caps. Empty/blocked machines request zero. Sub-400 W allocations do
+no work and are returned to the existing allocator for remaining consumers.
+Fixture minimums remain zero (normal proportional dimming), and moonlight tower
+demand/99% activation remain unchanged. Saved progress still uses reference-work
+seconds and needs no migration.
+
+HAVE previews usable power at the machine's capped maximum draw while sharing
+with working loads; USING shows actual allocation. The preview reuses the exact
+generation/storage/minimum policy and is cached per consumer per electrical tick.
+It cannot reserve or consume energy, charge storage, burn fuel or advance work.
+MIN 400 W replaces the previous rated-power label. Tower base supply meters keep
+the tower's fixed demand. These data remain transient and are never saved.
 
 ## Material UVs and input
 

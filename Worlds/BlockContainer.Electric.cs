@@ -9,8 +9,11 @@ public sealed partial class BlockContainer : IElectricalConsumer
     public int SelectedRecipe {get;private set;}
     private ItemId _workItem;
     public double AllocatedWatts {get;private set;}
+    // Recipe times and saved progress use reference-power seconds; demand is capped maximum draw.
     public double NominalWatts=>AdvancedProcessing.Machine(Block)?AdvancedProcessing.Watts(Block):0;
-    public double RequestedWatts=>AdvancedProcessing.Machine(Block)&&TryJob(out _,out _)?NominalWatts:0;
+    public double MinimumWatts=>AdvancedProcessing.Machine(Block)?AdvancedProcessing.MinimumWatts:0;
+    public double MaximumWatts=>AdvancedProcessing.Machine(Block)?AdvancedProcessing.MaximumWatts(Block):0;
+    public double RequestedWatts=>AdvancedProcessing.Machine(Block)&&TryJob(out _,out _)?MaximumWatts:0;
     public ProcessingRecipe PreviewRecipe
     {
         get
@@ -77,7 +80,8 @@ public sealed partial class BlockContainer : IElectricalConsumer
     }
     public void ReceivePower(double watts,double elapsedSeconds)
     {
-        AllocatedWatts=double.IsFinite(watts)?Math.Clamp(watts,0,NominalWatts):0;
+        AllocatedWatts=double.IsFinite(watts)?Math.Clamp(watts,0,MaximumWatts):0;
+        if(AllocatedWatts+1e-7<MinimumWatts)AllocatedWatts=0;
         if(!double.IsFinite(elapsedSeconds)||elapsedSeconds<=0||AllocatedWatts<=0)return;
         double work=elapsedSeconds*AllocatedWatts/NominalWatts;
         for(int events=0;events<1024&&work>1e-9&&TryJob(out var recipe,out _);events++)

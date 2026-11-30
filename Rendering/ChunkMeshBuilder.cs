@@ -87,7 +87,7 @@ internal sealed partial class ChunkMeshBuilder
         else
             foreach (Face face in Faces)
                 AddQuad(origin + face.A * size, origin + face.B * size, origin + face.C * size, origin + face.D * size,
-                    definition.Tile(face.Normal), new Color(DyePalette.Tint(block).ToVector3()*face.Shade), false);
+                    Blocks.Tile(block,face.Normal), new Color(DyePalette.Tint(block).ToVector3()*face.Shade), false);
         void Box(Vector3 min,Vector3 max,int tile,bool cropped=false)
         {
             foreach(Face face in Faces)
@@ -267,7 +267,7 @@ internal sealed partial class ChunkMeshBuilder
                         if(face.Normal.Y<=0 && Blocks.IsOpaque(adjacent) || face.Normal.Y==0 && adjacent==BlockType.Snow)continue;
                     }
                     Vector3 size=boxes[i].Max-boxes[i].Min;
-                    AddQuad(boxes[i].Min+face.A*size,boxes[i].Min+face.B*size,boxes[i].Min+face.C*size,boxes[i].Min+face.D*size,definition.Tile(face.Normal),new Color(new Vector3(face.Shade)),false,
+                    AddQuad(boxes[i].Min+face.A*size,boxes[i].Min+face.B*size,boxes[i].Min+face.C*size,boxes[i].Min+face.D*size,Blocks.Tile(block,face.Normal),new Color(new Vector3(face.Shade)),false,
                         definition.Shape==BlockShape.Snow && face.Normal.Y==0?new Rectangle(0,13,16,3):null);
                 }
                 continue;

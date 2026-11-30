@@ -4677,3 +4677,85 @@ WSL/Xvfb Mesa software rendering. README and installed worlds remain untouched.
 Full CPU aggregate passed 299/299, exit 0
 (bin/electrical-supply-self-test.log), including the new supply-meter regression.
 git diff --check passed. No outstanding failures; no publishing or Git commits.
+
+
+2026-11-30: Variable-speed electric machines and polarized battery banks
+----------------------------------------------------------------------
+All electric processing machines now require a minimum allocation of 400 W.
+Recipe times/saved work remain reference-power seconds: furnace 2 kW, glass kiln
+2.5 kW, cooker 400 W. Speed increases linearly to four times reference, with draw
+caps of 8 kW, 10 kW and 1.6 kW respectively. No job or blocked output requests
+nothing. The existing generation-first/storage-second allocation now returns
+unusable sub-400 W shares and re-solves for remaining loads. Household fixtures
+retain zero minima and proportional dimming; tower demand remains 3 kW with its
+existing 99% arc threshold. HAVE previews the capped maximum; USING remains actual
+draw. Machine UI shows MIN 400 W rather than the former rated-power label.
+
+Added mdsm:battery_output_panel, its Metalworking Bench recipe, Creative/inventory/
+mining/drops/interface integration and registered facing. Physical batteries now
+have exactly one positive face and one opposite negative face, four insulated
+faces, and a registered facing defaulting old cells to north-positive. Fronts use
+the existing toward-player placement convention. The panel has matching opposite
+side leads and top/bottom utility sockets. Valid panels distribute ordinary grid
+power and charge from generation; solar still needs an access panel. Existing
+all-face battery hookups must be rewired through a panel, with charge retained.
+
+BatteryBanks reduces directed battery edges over the existing cached copper-wire
+buses when topology changes. Series adds flow ratings and uses the smallest
+capacity; parallel adds capacities and uses the smallest flow rating. Four cells
+therefore report 4 kW/8 kWh parallel or 16 kW/2 kWh series, as requested (output
+uses kW and storage uses kWh). Mixed reducible series/parallel networks also work;
+there is no voltage model. Banks are bounded to 256 physical cells. Shorts,
+reversed/open/nonreducible branches, utility devices touching polarity leads,
+shared panels and unknown boundary chunks prevent bank operation. Pole buses are
+isolated from utility buses and cannot feed primitive wheel networks.
+
+Each valid panel exposes one storage source through the existing allocator.
+Bank energy is the sum of actual physical-cell Wh. Transfers distribute a single
+conserved transaction across available cells under both bank and cell flow/energy
+limits; unequal cells do not strand other available charge. A discharging bank
+cannot charge that interval and bank sources cannot charge other banks. Multiple
+panels sharing cells are invalid, preventing duplicate discharge. Per-cell Wh and
+dirty callbacks remain the existing save representation; bank metadata is derived.
+As explicitly selected by the user, rewiring into a smaller-capacity bank preserves
+all existing charge, displays it even above capacity, and prevents further charging
+until below capacity. Mining still returns an empty cell. No save-version change.
+
+Built-in imagegen generated the six terminal/case/socket faces. Source and prompt
+records are Content/Artwork/battery-terminals-source.png and battery-bank-art.md;
+Tools/ImportBatteryTerminalTextures.ps1 reproduces nearest-neighbor atlas import.
+Allocated reclaimed terrain tiles 121-126 and registered named face aliases. The
+remaining nine reclaimed tiles are documented. Pixel comparison against the
+pre-import wiki atlas found exactly 1,536 changed pixels and zero outside those
+six slots. Existing tile 118 is retained as historical art. Shared block/item/
+held/drop face mapping renders exactly one positive and one negative per cube;
+no partial-model textures or procedural artwork were introduced. Runtime atlas
+asset was already registered in Content.mgcb, so no separate runtime page is needed.
+
+Verification: final build passed with zero warnings/errors
+(bin/battery-banks-final-build.log). Full CPU passed 300/300, exit 0
+(bin/battery-banks-self-test.log). All 12 aggregate graphics suites passed, exit 0
+(bin/battery-banks-full-graphics.log). Focused bank, processing, household and
+industrial checks passed: battery-banks-focused.log, bank-machines-focused.log,
+bank-household-focused.log and the full aggregate's industrial checks. Coverage
+includes minimum/capped speed, 225 W pause and combined generation/storage at
+400 W, reused under-threshold shares, both four-cell examples, mixed banks,
+reversed/short/shared ownership, exact cell energy conservation, charge-preserving
+rewiring, independent banks, meters, facing/UV uniqueness, registered saves and
+negative Infinite chunk retirement/reload. Actual bank world/interface captures
+at 320/1280 and powered/idle machine inputs passed; inspected bank-ui-False-1280.png,
+bank-ui-True-1280.png and bank-False-True.png in bin/headless-graphics-artifacts.
+Graphics used private WSL/Xvfb Mesa software rendering. Wiki export and JSON checks
+validate the new panel, three 400 W minima and caps, 349 inventory entries,
+305 crafting recipes and 125 processing recipes (bin/battery-banks-wiki.log).
+Current technical summary and wiki document wiring, operating ranges and retained
+excess charge. README and installed worlds were not edited; no commits/publishing.
+
+Sustained --infinite-graphics-test passed, exit 0
+(bin/battery-banks-infinite.log): 625 resident chunks/441 meshes initialized;
+1,200 moving exploration frames stayed within the 625-chunk resident bound. Both
+Creative flight-cap fixtures had zero loading-paused frames and matched movement.
+Positive/negative Far Lands and 1e12 rendering, exact F3 coordinates, checkpoints,
+Save and Return, menu reload and GPU disposal passed. These are software-renderer
+checks, not native-GPU performance claims. Final git diff --check passed. No
+outstanding test failures; no publishing or Git commits were performed.

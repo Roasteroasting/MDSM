@@ -55,6 +55,7 @@ internal static partial class IndustrialFinalChecks
             session.CloseInterface();C(session.TryOpenContainer(new(cell,cell,1)),"Industrial right-click interface");screen.Open();device.SetRenderTarget(target);device.Clear(Color.CornflowerBlue);screen.Draw(session,default,device.Viewport);device.SetRenderTarget(null);using var file=File.Create(Path.Combine(AppContext.BaseDirectory,$"industrial-ui-{w.GetBlock(cell.X,cell.Y,cell.Z)}.png"));target.SaveAsPng(file,960,540);
         }
         WheelWaterGraphics(device,atlas);
+        BatteryBankChecks.Graphics(device,atlas);
         StreamingGraphics(device,atlas);
         Console.WriteLine("PASS: Industrial GPU models, moving wheel, powered/off/restored wide-area block lighting in flat/smooth modes and battery/multiblock interfaces.");
     }
