@@ -12,13 +12,13 @@ public static class CreativeCatalog
         System.Array.Sort(items,(a,b)=>Key(a).CompareTo(Key(b)));
         return items;
     }
-    private static int Key(ItemId id)
+    private static (int Group,int Order,int Id) Key(ItemId id)
     {
         ItemDefinition d=Items.Get(id);
-        if(Items.TryGetBlock(id,out var block))return BlockGroup(block)*256+id.Value;
-        if(d.Tool!=ToolKind.None)return 2000+(int)d.Tier*20+(int)d.Tool;
-        if(d.Armor!=ArmorSlot.None)return 3000+(int)((id.Value-304)/4)*10+(int)d.Armor;
-        return 4000+id.Value;
+        if(Items.TryGetBlock(id,out var block))return (0,BlockGroup(block),id.Value);
+        if(d.Tool!=ToolKind.None)return (1,(int)d.Tier*20+(int)d.Tool,id.Value);
+        if(d.Armor!=ArmorSlot.None)return (2,(int)((id.Value-304)/4)*10+(int)d.Armor,id.Value);
+        return (3,0,id.Value);
     }
     private static int BlockGroup(BlockType b)=>b switch
     {

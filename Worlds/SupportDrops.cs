@@ -31,6 +31,7 @@ public sealed partial class World
         {
             _supportLootRandom??=new Random(unchecked(Seed^0x53555050));
             count=MiningRules.Drops(previous,default,_supportLootRandom,loot,Blocks.Crop(previous) && WinterCrop(cell));
+            if(previous==StoneMaterials.Concrete&&count>0)loot[0]=StoneMaterials.Drop(this,cell);
             if(WoolMaterials.Block(previous)){loot[0]=WoolMaterials.Drop(this,cell);count=1;}
         }
         if (!ChangeWithSupportDrops(cell,next,LiveDrops,count,false,true)) return false;
@@ -65,7 +66,7 @@ public sealed partial class World
         bool cactus=above==BlockType.Cactus;for(int i=0;i<4 && !cactus;i++){Point3 d=FacingDirection(i);cactus=GetBlock(cell.X+d.X,cell.Y,cell.Z+d.Z)==BlockType.Cactus;}
         // Most fluid-level/terrain changes cannot remove dependents. No allocation
         // or world scan is needed in that common path.
-        if(!cactus && !cropRemoved && previous is not (BlockType.Door or BlockType.DoorUpper) && !Blocks.DoubleGrass(previous) && !Blocks.Bed(previous)
+        if(!(Water.IsWater(previous)&&!Water.IsWater(next)) && !cactus && !cropRemoved && previous is not (BlockType.Door or BlockType.DoorUpper) && !Blocks.DoubleGrass(previous) && !Blocks.Bed(previous)
             && !(Blocks.IsSolid(previous) && !Blocks.IsSolid(next))
             && !(Blocks.Get(above).NeedsGrass && !Blocks.SupportsPlant(next,above)))return null;
         var changes=new List<SupportChange>{new(cell,previous,next,cropRemoved && !rootHarvested)};
@@ -79,6 +80,7 @@ public sealed partial class World
             {
                 _supportLootRandom??=new Random(unchecked(Seed^0x53555050));
                 int count=MiningRules.Drops(change.Previous,default,_supportLootRandom,loot,Blocks.Crop(change.Previous) && WinterCrop(p));
+                if(change.Previous==StoneMaterials.Concrete&&count>0)loot[0]=StoneMaterials.Drop(this,p);
                 if(WoolMaterials.Block(change.Previous)){loot[0]=WoolMaterials.Drop(this,p);count=1;}
                 for(int i=0;i<count;i++)(drops??=new()).Add(new(p,change.Previous,loot[i]));
             }
@@ -112,6 +114,7 @@ public sealed partial class World
             }
             Point3 upper=p+new Point3(0,1,0);BlockType plant=GetBlock(upper.X,upper.Y,upper.Z);
             if(Blocks.Get(plant).NeedsGrass && !Blocks.SupportsPlant(change.Next,plant))Remove(upper,true);
+            if(Water.IsWater(change.Previous)&&!Water.IsWater(change.Next))for(int i=0;i<4;i++){var cane=p+FacingDirection(i)+new Point3(0,1,0);if(GetBlock(cane.X,cane.Y,cane.Z)==CoastalContent.Sugarcane&&CaneSupport(cane,p,change.Next)==false)Remove(cane,true);}
             foreach(Point3 d in Adjacent){Point3 candidate=p+d;if(GetBlock(candidate.X,candidate.Y,candidate.Z)==BlockType.Cactus && !CanCactus(candidate,p,change.Next))Remove(candidate,true);}
         }
         return drops;

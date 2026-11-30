@@ -72,7 +72,7 @@ public static class BlockStates
         if(p.TryGetValue("rotation_extra",out var extra))facing|=extra=="true"?8:extra=="false"?0:throw new ArgumentException("Invalid rotation.");
         if(p.TryGetValue("open",out var enabled))open=enabled=="true"?true:enabled=="false"?false:throw new ArgumentException("Invalid open state.");
         if(p.ContainsKey("support_x"))support=new(long.Parse(p["support_x"],System.Globalization.CultureInfo.InvariantCulture),int.Parse(p["support_y"],System.Globalization.CultureInfo.InvariantCulture),long.Parse(p["support_z"],System.Globalization.CultureInfo.InvariantCulture));
-        if(p.TryGetValue("color",out var tint)&&WoolMaterials.Block(type))color=Color(tint);
+        if(p.TryGetValue("color",out var tint)&&(WoolMaterials.Block(type)||type==StoneMaterials.Concrete))color=tint=="undyed"?-1:Color(tint);
         return new(state,type,(byte)facing,open,support,color);
     }
     internal static int WithGeometry(int current,StructureState legacy)

@@ -33,6 +33,7 @@ public sealed partial class VegetationSimulation(World world)
     internal void Changed(Point3 p,BlockType previous,BlockType next)
     {
         Point3 key=p;_natural.Remove(key);_saplings.Remove(key);_decay.Remove(key);
+        if(previous==CoastalContent.Sugarcane||next==CoastalContent.Sugarcane)CaneChanged(p);
         if(next==BlockType.Sapling)Schedule(_saplings,_growthQueue,key,MinimumGrowth+_random.NextDouble()*(MaximumGrowth-MinimumGrowth));
         if(previous is not (BlockType.WoodLog or BlockType.Leaves))return;
         for(int dy=-4;dy<=4;dy++)for(int dz=-4;dz<=4;dz++)for(int dx=-4;dx<=4;dx++)
@@ -77,6 +78,7 @@ public sealed partial class VegetationSimulation(World world)
                 deadlines.Remove(key);Point3 p=key;
                 if(growth)
                 {
+                    if(world.GetBlock(p.X,p.Y,p.Z)==CoastalContent.Sugarcane){GrowCane(p);continue;}
                     if(world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Sapling)continue;
                     uint shape=(uint)_random.Next();
                     if(!WorldDecorator.TryTree(world,p.X,p.Y-1,p.Z,4+(int)(shape%3),2,shape,true))
@@ -99,7 +101,7 @@ public sealed partial class VegetationSimulation(World world)
         // Bulk chunk restoration is used by loaders/fixtures; never serialize stale ownership.
         _natural.RemoveWhere(key=>{Point3 p=key;return world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Leaves;});
         foreach(Point3 key in new List<Point3>(_decay.Keys))if(!_natural.Contains(key))_decay.Remove(key);
-        foreach(Point3 key in new List<Point3>(_saplings.Keys)){Point3 p=key;if(world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Sapling)_saplings.Remove(key);}
+        foreach(Point3 key in new List<Point3>(_saplings.Keys)){Point3 p=key;if(world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Sapling&&world.GetBlock(p.X,p.Y,p.Z)!=CoastalContent.Sugarcane)_saplings.Remove(key);}
         int[] leaves=new int[_natural.Count];int leafIndex=0;foreach(var cell in _natural)leaves[leafIndex++]=Key(cell);Array.Sort(leaves);
         VegetationTimer[] Timers(Dictionary<Point3,double> entries)
         {var result=new VegetationTimer[entries.Count];int i=0;foreach(var pair in entries)result[i++]=new(Key(pair.Key),Math.Max(0,pair.Value-_time));Array.Sort(result,(a,b)=>a.Cell.CompareTo(b.Cell));return result;}
@@ -116,7 +118,7 @@ public sealed partial class VegetationSimulation(World world)
             {
                 Point3 p=Cell(timer.Cell);
                 if(timer.Cell<0 || timer.Cell>=world.BlockCount || !double.IsFinite(timer.Remaining) || timer.Remaining<0 || timer.Remaining>(growth?MaximumGrowth:MaximumDecay)
-                    || (growth?world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Sapling:!_natural.Contains(p)) || deadlines.ContainsKey(p))throw new InvalidDataException("Invalid vegetation timer.");
+                    || (growth?world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Sapling&&world.GetBlock(p.X,p.Y,p.Z)!=CoastalContent.Sugarcane:!_natural.Contains(p)) || deadlines.ContainsKey(p))throw new InvalidDataException("Invalid vegetation timer.");
                 Schedule(deadlines,queue,p,timer.Remaining);
             }
         }

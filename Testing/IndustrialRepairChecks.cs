@@ -11,7 +11,7 @@ internal static class IndustrialRepairChecks
 {
     private static void C(bool value,string message){if(!value)throw new Exception(message);}
     private static GameSession Session(World w)=>new("repair-test",new(w,"Repairs",new(40,1,40),0,0));
-    internal static void Run(){Transfers();Density();WheelWater();FarLights();Console.WriteLine("PASS: Shift transfers, atomic crafting, equipment ownership, cropped material density and waterlogged partial wheel geometry.");}
+    internal static void Run(){Transfers();SupportFaces();Density();WheelWater();FarLights();Console.WriteLine("PASS: Shift transfers, atomic crafting, equipment ownership, cropped material density and waterlogged partial wheel geometry.");}
     private static void Transfers()
     {
         var w=PigChecks.Flat();var s=Session(w);var p=new Point3(20,1,20);w.SetBlock(p.X,p.Y,p.Z,BlockType.Chest);w.SetBlock(21,1,20,BlockType.Chest);
@@ -33,6 +33,24 @@ internal static class IndustrialRepairChecks
         s.Inventory.SetSlot(0,new(Items.FromBlock(BlockType.WoodenPlanks),16));C(InventoryTransfers.FromPlayer(s,0)&&s.Crafting[0].Count==16,"Station grid quick insertion");C(InventoryTransfers.FromCrafting(s,0)&&s.Crafting[0].IsEmpty,"Station grid quick extraction");
         s.Crafting.SetSlot(0,new(Items.FromBlock(BlockType.WoodLog),3));C(InventoryTransfers.Craft(s)&&s.Crafting[0].IsEmpty&&Enumerable.Range(0,36).Sum(i=>s.Inventory[i].Item==Items.FromBlock(BlockType.WoodenPlanks)?s.Inventory[i].Count:0)==28,"Shift crafting did not repeat complete recipes");
         for(int i=0;i<36;i++)s.Inventory.SetSlot(i,new(stone,64));s.Inventory.SetSlot(0,new(Items.FromBlock(BlockType.WoodenPlanks),63));s.Crafting.SetSlot(0,new(Items.FromBlock(BlockType.WoodLog),1));C(!InventoryTransfers.Craft(s)&&s.Crafting[0].Count==1&&s.Inventory[0].Count==63,"Partial output space consumed an entire recipe");
+    }
+    private static void SupportFaces()
+    {
+        var mesh=new ChunkMeshBuilder();mesh.AppendIndustrial(IndustrialContent.SteelSupport,Vector3.Zero);
+        for(int i=0;i<mesh.VertexCount;i+=6)for(int j=i+6;j<mesh.VertexCount;j+=6){
+            Vector3 A(int k)=>mesh.Vertices[k].Position;
+            Vector3 Normal(int k)=>Vector3.Normalize(Vector3.Cross(A(k+1)-A(k),A(k+2)-A(k)));
+            var n=Normal(i);if(Vector3.Dot(n,Normal(j))<.999f||Math.Abs(Vector3.Dot(A(j)-A(i),n))>.00001f)continue;
+            Vector3 Min(int k)=>Vector3.Min(Vector3.Min(A(k),A(k+1)),Vector3.Min(A(k+2),A(k+4)));
+            Vector3 Max(int k)=>Vector3.Max(Vector3.Max(A(k),A(k+1)),Vector3.Max(A(k+2),A(k+4)));
+            var overlap=Vector3.Min(Max(i),Max(j))-Vector3.Max(Min(i),Min(j));
+            C(n.X!=0?overlap.Y<=.00001f||overlap.Z<=.00001f:n.Y!=0?overlap.X<=.00001f||overlap.Z<=.00001f:overlap.X<=.00001f||overlap.Y<=.00001f,"Steel support has overlapping coplanar exterior faces");
+        }
+        // The union remains two complete plates and four posts connecting them.
+        Span<BoundingBox> boxes=stackalloc BoundingBox[9];int count=IndustrialContent.Boxes(IndustrialContent.SteelSupport,false,boxes);
+        C(count==6&&boxes[4].Min.Y==0&&boxes[5].Max.Y==1,"Support plate footprint changed");
+        for(int i=0;i<4;i++)C(boxes[i].Min.Y==boxes[4].Max.Y&&boxes[i].Max.Y==boxes[5].Min.Y,"Steel post detached from plates");
+        Console.WriteLine("PASS: Steel support posts meet plates without overlapping coplanar exterior faces.");
     }
     private static void Density()
     {

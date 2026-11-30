@@ -107,6 +107,8 @@ public static class CraftingRecipes
             Add(2,2,Items.FromBlock(material.Item3),4,material.Item1,default,material.Item1,material.Item1);
             Add(2,2,Items.FromBlock(material.Item3),4,default,material.Item1,material.Item1,material.Item1);
         }
+        Add(1,1,CoastalContent.Sugar,1,CoastalContent.Cane);
+        foreach(var material in new[]{(BlockType.Stone,StoneMaterials.StoneSlab,StoneMaterials.StoneStairs),(StoneMaterials.SmoothStone,StoneMaterials.SmoothSlab,StoneMaterials.SmoothStairs)}){var m=Items.FromBlock(material.Item1);Add(3,1,Items.FromBlock(material.Item2),6,m,m,m);Add(2,2,Items.FromBlock(material.Item3),4,m,default,m,m);Add(2,2,Items.FromBlock(material.Item3),4,default,m,m,m);}
         Add(1,1,P,4,Items.FromBlock(BlockType.WoodLog));
         Add(1,2,S,4,P,P);
         Add(3,3,Items.FromBlock(BlockType.Chest),1,P,P,P,P,default,P,P,P,P);
@@ -187,18 +189,18 @@ public sealed class CraftingGrid
     }
     public void Click(int slot, InventoryInteraction interaction, bool right) => _inputs[slot] = interaction.ClickStack(_inputs[slot], right);
     public ItemStack Preview => PreviewFor(CraftingRecipes.All);
-    public ItemStack PreviewFor(ReadOnlySpan<ShapedRecipe> recipes) => (WoolMaterials.DyeRecipe(this)??Find(recipes, out _, out _))?.Output ?? default;
+    public ItemStack PreviewFor(ReadOnlySpan<ShapedRecipe> recipes) => ((StoneMaterials.DyeRecipe(this)??WoolMaterials.DyeRecipe(this))??Find(recipes, out _, out _))?.Output ?? default;
     public bool TryCraft(InventoryInteraction interaction) => TryCraft(interaction, CraftingRecipes.All);
     public bool TryCraft(InventoryInteraction interaction, ReadOnlySpan<ShapedRecipe> recipes)
     {
-        ShapedRecipe recipe = WoolMaterials.DyeRecipe(this);int x=0,y=0;recipe??=Find(recipes,out x,out y);
+        ShapedRecipe recipe = (StoneMaterials.DyeRecipe(this)??WoolMaterials.DyeRecipe(this));int x=0,y=0;recipe??=Find(recipes,out x,out y);
         if (recipe == null || !interaction.TryReceive(recipe.Output.Fresh())) return false;
         recipe.Consume(this, x, y);
         return true;
     }
     internal bool TryCraftToInventory(Inventory inventory)
     {
-        ShapedRecipe recipe=WoolMaterials.DyeRecipe(this);int x=0,y=0;recipe??=Find(CraftingRecipes.All,out x,out y);
+        ShapedRecipe recipe=(StoneMaterials.DyeRecipe(this)??WoolMaterials.DyeRecipe(this));int x=0,y=0;recipe??=Find(CraftingRecipes.All,out x,out y);
         if(recipe==null)return false;var copy=inventory.Clone();
         if(!copy.Add(recipe.Output.Fresh()).IsEmpty)return false;
         recipe.Consume(this,x,y);for(int i=0;i<Inventory.SlotCount;i++)inventory.SetSlot(i,copy[i]);return true;

@@ -38,6 +38,8 @@ public static class SurvivalInteractions
         }
         if(item==Items.Bucket)
         {
+            var cow=EntityRaycaster.Cast(session.World,session.Mobs,session.Camera.Position,session.Camera.Forward);
+            if(cow?.Species==MobSpecies.Cow){if(session.Mobs.TryMilk(cow,session.Inventory))session.Swing.Trigger();return true;}
             var hit=BlockRaycaster.Cast(session.World,session.Camera.Position,session.Camera.Forward,includeFluids:true);
             if(hit is BlockHit fluid && session.World.GetBlock(fluid.Cell.X,fluid.Cell.Y,fluid.Cell.Z) is BlockType.WaterSource or BlockType.LavaSource)
             {UseBucket(session,null);return true;}

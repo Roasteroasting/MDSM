@@ -8,7 +8,7 @@ public enum MiningCategory { Fragile, Earth, Wood, Mineral }
 public readonly record struct MiningProfile(MiningCategory Category, float Hardness, ToolTier Required = ToolTier.None);
 public static class MiningRules
 {
-    public static MiningProfile Profile(BlockType block) => IndustrialContent.Block(block)?new(block==IndustrialContent.Axle?MiningCategory.Wood:MiningCategory.Mineral,3,block==IndustrialContent.Axle?ToolTier.None:ToolTier.Stone):WoodenTrapdoors.Is(block)?new(MiningCategory.Wood,2):block==MaterialBlocks.Iron?new(MiningCategory.Mineral,5,ToolTier.Stone):block==MaterialBlocks.Coal?new(MiningCategory.Mineral,5,ToolTier.Wood):block==MaterialBlocks.Diamond?new(MiningCategory.Mineral,5,ToolTier.Iron):block switch
+    public static MiningProfile Profile(BlockType block) => StoneMaterials.Material(block)?new(MiningCategory.Mineral,2,ToolTier.Wood):IndustrialContent.Block(block)?new(block==IndustrialContent.Axle?MiningCategory.Wood:MiningCategory.Mineral,3,block==IndustrialContent.Axle?ToolTier.None:ToolTier.Stone):WoodenTrapdoors.Is(block)?new(MiningCategory.Wood,2):block==MaterialBlocks.Iron?new(MiningCategory.Mineral,5,ToolTier.Stone):block==MaterialBlocks.Coal?new(MiningCategory.Mineral,5,ToolTier.Wood):block==MaterialBlocks.Diamond?new(MiningCategory.Mineral,5,ToolTier.Iron):block switch
     {
         BlockType.Stone => new(MiningCategory.Mineral,1.5f,ToolTier.Wood),
         BlockType.Sandstone => new(MiningCategory.Mineral,.8f,ToolTier.Wood),
@@ -58,6 +58,7 @@ public static class MiningRules
     public static int Drops(BlockType block,ItemStack held,Random random,Span<ItemId> output,bool winterCrop=false)
     {
         if(GlassProcessing.IsDouble(block)&&Items.Get(held.Item).Tool==ToolKind.GlassCutter){output[0]=output[1]=Items.FromBlock(GlassProcessing.Single(block));return 2;}
+        if(StoneMaterials.IsDouble(block)){if(!Harvests(block,held))return 0;output[0]=output[1]=Items.FromBlock(StoneMaterials.Single(block));return 2;}
         if(block==BlockType.Clay){output[..4].Fill(Items.ClayBall);return 4;}
         if(block==BlockType.Fire)return 0;
         if(block==BlockType.DeadBush)

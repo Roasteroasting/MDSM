@@ -20,7 +20,8 @@ internal static class GraphicsTestSuite
         ("water", WaterGraphicsChecks.Run),
         ("mobs", MobGraphicsChecks.Run),
         ("registered content", RegisteredGraphicsChecks.Run),
-        ("industrial final", IndustrialFinalChecks.RunGraphics)
+        ("industrial final", IndustrialFinalChecks.RunGraphics),
+        ("coastal materials", CoastalChecks.RunGraphics)
     };
 
     internal static int Run(params string[] names)

@@ -195,6 +195,7 @@ internal sealed partial class ChunkMeshBuilder
             if(definition.Shape==BlockShape.Industrial){AppendIndustrial(block,position,(world.Structure(new(worldX,y,worldZ)).Facing&1)!=0);continue;}
             if(HouseholdElectrical.IsBlock(block)){AppendHousehold(world,new(worldX,y,worldZ),block,GeometryOrigin(new(worldX,y,worldZ)));continue;}
             if(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block)){AppendConstruction(world,new(worldX,y,worldZ),block);continue;}
+            if(block==StoneMaterials.Concrete){AppendConcrete(world,new(worldX,y,worldZ));continue;}
             if(WoolMaterials.Block(block)){AppendWool(world,new(worldX,y,worldZ),block);continue;}
             if(definition.Shape is BlockShape.Wire or BlockShape.Solar)
             {var cell=new Point3(worldX,y,worldZ);AppendElectrical(block,position,ElectricalGeometry.Connections(world,cell),raised:ElectricalGeometry.RaisedConnections(world,cell));continue;}
@@ -533,9 +534,9 @@ internal sealed partial class ChunkMeshBuilder
         // Terrain vertex colors hold lighting data. Keep the tint with the UVs
         // for the lit terrain effect, while inventory/held meshes use vertex RGB.
         Vector2 tintOffset=default;
-        if((tile==DyePalette.GlassTile||WoolMaterials.Block(_surfaceBlock)&&tile==15) && _world!=null && !_singleBlock.HasValue)
+        if((tile==DyePalette.GlassTile||WoolMaterials.Block(_surfaceBlock)&&tile==15||_surfaceBlock==StoneMaterials.Concrete&&tile==127) && _world!=null && !_singleBlock.HasValue)
         {
-            Color tint=WoolMaterials.Block(_surfaceBlock)?_surfaceWoolTint:GlassConstruction.Shape(_surfaceBlock)?_constructionTint:DyePalette.Tint(_surfaceBlock);
+            Color tint=_surfaceBlock==StoneMaterials.Concrete?_surfaceWoolTint:WoolMaterials.Block(_surfaceBlock)?_surfaceWoolTint:GlassConstruction.Shape(_surfaceBlock)?_constructionTint:DyePalette.Tint(_surfaceBlock);
             if(tint!=Color.White)tintOffset=new(1+(tint.R>>3)*64+(tint.G>>2),tint.B>>3);
         }
         Vector2 Uv(float u,float v)

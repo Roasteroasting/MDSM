@@ -9,6 +9,7 @@ internal sealed partial class ChunkMeshBuilder
     internal void AppendInventoryItem(ItemId item)
     {
         Items.TryGetBlock(item,out var block);AppendInventoryItem(block);TintWoolItem(item);
+        if(StoneMaterials.ConcreteItem(item)){var tint=StoneMaterials.Tint(StoneMaterials.Color(item)).ToVector3();for(int i=0;i<VertexCount;i++)Vertices[i].Color=new Color(Vertices[i].Color.ToVector3()*tint);}
         if(GlassConstruction.Product(item,out _,out int glassColor)){var tint=GlassConstruction.Tint(glassColor).ToVector3();for(int i=0;i<VertexCount;i++)Vertices[i].Color=new Color(Vertices[i].Color.ToVector3()*tint);}
     }
     internal void TintWoolItem(ItemId item)

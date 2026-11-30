@@ -4759,3 +4759,109 @@ Positive/negative Far Lands and 1e12 rendering, exact F3 coordinates, checkpoint
 Save and Return, menu reload and GPU disposal passed. These are software-renderer
 checks, not native-GPU performance claims. Final git diff --check passed. No
 outstanding test failures; no publishing or Git commits were performed.
+
+
+2026-11-30: Sugarcane, dairy, Scottish shortbread, concrete and finished stone
+---------------------------------------------------------------------------
+Added registered sugarcane plants and separate 2D cane items. Current Infinite
+feature generation occasionally decorates grass/sand beside water with 2-3-high
+stalks using coordinate hashes and registered palettes, preserving the existing
+terrain/feature PRNG and historical generation versions. Plant on grass or sand
+beside source/flowing water, or atop supported cane, to a maximum height of three.
+Crossed alpha-cutout planes remain full-height so stalk artwork joins vertically.
+The existing sparse vegetation deadline queue grows one segment after a random
+540-1620 active seconds (1080 seconds/18 minutes on average), equally on both
+substrates. Growth pauses outside simulation distance; remaining deadlines use
+existing chunk vegetation persistence. Breaking a lower segment, losing soil or
+losing water reserves and drops every affected segment atomically. Unknown chunk
+neighbors preserve plants; activation performs a palette-filtered support check
+and defers unknown foundations. Unsupported-load cleanup includes the base drop.
+
+One cane makes one sugar in either crafting grid. Sugar and butter are Food-tab
+crafting ingredients and cannot be eaten alone. Right-clicking a live cow with an
+empty bucket produces milk, with atomic inventory-capacity checks for stacked
+buckets. Milk heals four health and returns the empty bucket. Electric cooker
+selections preserve old indices and append Butter (5) and Scottish Shortbread (6):
+one milk bucket -> three butter plus empty bucket in four reference seconds;
+one sugar + two butter + three wheat -> one shortbread in eight reference seconds.
+Shortbread restores eight health. Both use the existing 400 W reference, minimum
+and variable-speed cap. Machine output reservation now checks product/remainder
+space together; partial-work restore validates the exact ingredient quantities.
+
+Electric furnaces automatically mix four sand and four gravel into eight concrete
+in eight reference seconds at 2 kW. Partial glass work remains glass even if gravel
+is inserted; concrete selection/progress survives saving. Concrete has one block,
+17 registered color states and explicit inventory aliases. Table-only dye batches
+consume matching concrete/dye quantities up to 64. All colors share base tile 127
+and the existing terrain tint shader; inventory, held, dropped and mined items
+retain tint. Concrete color does not consume the legacy sparse orientation index.
+
+Cobblestone -> stone -> smooth stone now works in all furnace variants, including
+electric furnaces. Existing restrictions for other materials remain intact.
+Stone and smooth stone have matching slabs/stairs, upper/lower placement, stair
+corners and joined slab states which drop two slabs. Existing 3-block patterns
+produce six slabs or four stairs, and all partial material faces use cropped UVs.
+Creative sorting now uses separate tuple groups so new block item handles cannot
+split tools of the same tier. No new tool/armor progression or generic components.
+
+Built-in imagegen artwork is preserved in Content/Artwork/coastal-materials-source.png
+and coastal-items-source.png. Prompts and allocation notes: coastal-art.md;
+Tools/ImportCoastalTextures.ps1 reproduces nearest-neighbor atlas import. Allocated
+terrain tiles 99/127/128 and item tiles 120-124. Pixel comparisons against HEAD
+found 644 terrain and 1254 item pixels changed, zero outside those allocations.
+Inspected actual coastal-world-True.png, coastal-icons.png and coastal-cooker-6.png
+in bin/headless-graphics-artifacts. Complete technical notes are in
+Summaries/COASTAL-FOOD-MATERIALS.md. README and installed saves were not edited.
+
+Verification: dotnet build passed with zero warnings/errors
+(bin/coastal-final-build.log). Focused CPU passed (coastal-final-focused.log).
+Full --self-test passed 301/301, exit 0 (coastal-final-self-test.log). All 13
+--graphics-test suites passed, exit 0 (coastal-full-graphics.log), including the
+new coastal suite and existing electrical/battery/wheel/tower/input coverage.
+Sustained --infinite-graphics-test passed, exit 0 (coastal-infinite-graphics.log):
+625 resident chunks/441 meshes initialized; 1200 exploration frames stayed within
+625 resident chunks; both Creative flight caps had zero loading-paused frames.
+Positive/negative Far Lands, 1e12 rendering, checkpoints, Save and Return, reload
+and GPU disposal passed. Graphics used private WSL/Xvfb Mesa software rendering;
+these results are not native-GPU performance claims.
+
+Wiki export passed (coastal-final-wiki.log): 254 block records, 376 inventory
+entries, 312 crafting patterns, 10 smelting recipes, 128 electric recipes.
+JSON checks verified concrete aliases, exact food/concrete quantities and the
+returned bucket. JavaScript syntax checks passed for app.js, notes.js and data.js.
+The full regression also covers deterministic generation/palette persistence,
+negative chunk boundaries, timers, milking/drinking, atomic cooker remainders,
+concrete batches and all furnace variants. Final git diff --check passed. No
+outstanding test failures; no publishing or Git commits were performed.
+
+
+2026-11-30: More frequent music and steel support Z-fighting repair
+-----------------------------------------------------------------
+WorldSoundtrack now waits exactly 300 active gameplay seconds before the first
+song and between completed songs, replacing its random 300-900-second silence.
+The existing shuffled playlist, end/route fades, pause/focus gates, rain priority
+and volume controls remain in use. CPU coverage checks the five-minute deadline
+and pause/focus gating; the streamed soundtrack regression now asserts exactly
+300 seconds after each completed song.
+
+Steel support corner posts now span Y=1/8 to Y=7/8, meeting the inner surfaces
+of the bottom/top plates rather than passing through them. The union's occupied
+volume is unchanged. Shared IndustrialContent.Boxes supplies placed, inventory,
+held, dropped, collision and targeting geometry, so the repair applies throughout
+the existing model paths. Cropped material UVs still use 16 texels per world block.
+A mesh regression rejects overlapping, coplanar, same-facing exterior quads and
+checks all four posts meet the plates exactly. No depth offset or new artwork.
+
+Verification: final dotnet build passed with zero warnings/errors
+(bin/music-support-final-build.log). Full CPU passed 302/302, exit 0
+(music-support-self-test.log); focused audio passed 7/7 (music-support-audio.log)
+and industrial repair/UV/geometry checks passed (music-support-geometry.log).
+The industrial graphics suite passed, including streamed negative-coordinate tower
+meshes, moving wheels and live power interruptions
+(music-support-industrial-graphics.log). The dedicated --world-soundtrack-test
+passed using real DesktopGL streams: all five songs, exact five-minute completion
+waits, shuffled ordering, end/route fades, rain cooldown preservation, pause/focus,
+independent effects and missing-file handling (music-support-streamed-audio.log).
+Graphics/audio runtime checks used the existing private WSL/Xvfb Mesa/null-audio
+runner. Missing-test-assets warnings are intentional failure-path fixtures.
+Final git diff --check passed. No outstanding failures; no publishing or commits.

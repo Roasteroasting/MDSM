@@ -214,6 +214,13 @@ public sealed partial class PassiveMobPopulation
         }
         return true;
     }
+    public bool TryMilk(PassiveMob mob,Inventory inventory)
+    {
+        if(mob==null||!_mobs.Contains(mob)||mob.IsDead||mob.Species!=MobSpecies.Cow||inventory.Selected.Item!=Items.Bucket)return false;
+        var copy=inventory.Clone();if(copy.Selected.Count==1)copy.SetSlot(copy.SelectedSlot,new(CoastalContent.Milk,1));
+        else {copy.ConsumeSelected();if(!copy.Add(new(CoastalContent.Milk,1)).IsEmpty)return false;}
+        for(int i=0;i<Inventory.SlotCount;i++)inventory.SetSlot(i,copy[i]);_world.Sounds?.At(SoundKind.Scoop,mob.Position);return true;
+    }
     public bool TryShear(PassiveMob mob,Inventory inventory,DroppedItems drops)
     {
         if(mob==null || !_mobs.Contains(mob) || mob.IsDead || mob.Baby || mob.Species!=MobSpecies.Sheep || mob.Sheared

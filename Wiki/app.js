@@ -50,6 +50,7 @@ function describeBlock(block) {
 function describeItem(item) {
   if(item.name === "Glass Cutter") return "Craft with one iron ingot and one copper ingot in a diagonal 2x2 pattern. Its 256 uses recover glass intact, including colored shapes and one item per two-block door. Ordinary mining shatters glass.";
   if(item.glassConstruction) return "Make this glass construction shape in the electric glass kiln from matching clear or stained glass, or dye eight clear shapes around a dye. Recover it with a Glass Cutter; ordinary Survival mining shatters it.";
+  if(item.material==="Concrete")return "A solid concrete building block. An electric furnace turns four sand and four gravel into eight concrete. Dye or re-dye up to 64 concrete at a crafting table with an equal number of one dye color. All variants share the base concrete texture and keep their color when mined.";
   if(item.material)return item.material==="Carpet"?"A solid 1/16-block wool layer that is not replaced when placing blocks against it. Two matching wool blocks side by side make three carpets. Dye or re-dye up to 64 carpets using an equal quantity of one dye color in either crafting grid.":"A colored variant of white wool. Two matching wool blocks make three carpets. Dye or re-dye up to 64 wool using an equal quantity of one dye color in either crafting grid.";
   if (ordinaryItemNotes[item.name]) return ordinaryItemNotes[item.name];
   if (item.armor !== "None") return `Equip in the ${item.armor.toLowerCase()} slot. Its ${item.armorPoints} armor points reduce incoming damage. Right-click while holding it to equip or swap it.`;
@@ -81,7 +82,7 @@ function smeltRows(recipes) {
   return recipes.map(r => `<tr><td>${sprite(items.get(r.input))} ${itemLink(r.input)}</td><td>${sprite(items.get(r.output))} ${itemLink(r.output)}</td><td>${r.machines.map(m => `${blockLink(m.block)} · ${m.seconds}s · ${m.watts?power(m.watts):"fuel"}`).join("<br>")}</td></tr>`).join("");
 }
 function processingTable(recipes) {
-  const table = rows => `<div class="table-scroll"><table class="table"><thead><tr><th>Ingredients</th><th>Selected product</th><th>Machine, reference time and power</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.ingredients.map(i=>`${i.count} × ${itemLink(i.id)}`).join(" + ")}</td><td>${sprite(items.get(r.output))} ${itemLink(r.output)} × ${r.count}</td><td>${blockLink(r.block)}<br>${r.seconds}s · ${power(r.watts)}</td></tr>`).join("")}</tbody></table></div>`;
+  const table = rows => `<div class="table-scroll"><table class="table"><thead><tr><th>Ingredients</th><th>Selected product</th><th>Machine, reference time and power</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.ingredients.map(i=>`${i.count} × ${itemLink(i.id)}`).join(" + ")}</td><td>${sprite(items.get(r.output))} ${itemLink(r.output)} × ${r.count}${r.remainder?`<br>Returns ${r.remainderCount} x ${itemLink(r.remainder)}`:""}</td><td>${blockLink(r.block)}<br>${r.seconds}s · ${power(r.watts)}</td></tr>`).join("")}</tbody></table></div>`;
   const colored=recipes.filter(r=>blocks.get(r.block).key==="ElectricGlassKiln"&&r.ingredients[0].id!==25);
   const ordinary=recipes.filter(r=>!colored.includes(r));
   return (ordinary.length?table(ordinary):"")+(colored.length?`<details${ordinary.length?"":" open"}><summary>Stained-glass processing (${colored.length} recipes)</summary>${table(colored)}</details>`:"");
@@ -141,7 +142,7 @@ function recipes() {
     result.innerHTML = shown.length ? `<h2>Crafting patterns</h2><div class="recipe-grid">${shown.map(recipeCard).join("")}</div>` : "";
     smelt.innerHTML = shownSmelt.length ? `<h2>Smelting and cooking</h2>${smeltTable(shownSmelt)}${value!=="electric"?`
       <h3 class="section">Fuels</h3><p>${data.fuels.map(f=>`${itemLink(f.id)} (${number(f.seconds)}s in an ordinary furnace)`).join(", ")}. Faster fuel-fired machines also use fuel faster. Electric machines use allocated electricity instead.</p>`:""}` : "";
-    electric.innerHTML=shownElectric.length?`<h2>Electric metallurgy, glass shaping and cooking</h2><p>Select glass and food products with the machine's menu arrows; furnace metallurgy matches its ingredients automatically. Times below assume full power; half the rated power takes twice as long. Zero power or a blocked output pauses work without spending its ingredients. <a href="guide.html#electricity">Wiring and power guide</a>.</p>${processingTable(shownElectric)}`:"";
+    electric.innerHTML=shownElectric.length?`<h2>Electric metallurgy, glass shaping and cooking</h2><p>Select glass and food products with the machine's menu arrows; furnace steel and concrete batches match their ingredients automatically. Times below assume full power; half the rated power takes twice as long. Zero power or a blocked output pauses work without spending its ingredients. <a href="guide.html#electricity">Wiring and power guide</a>.</p>${processingTable(shownElectric)}`:"";
     document.querySelector("#no-recipes").hidden = shown.length + shownSmelt.length + shownElectric.length > 0;
   }
   search.addEventListener("input",render);
@@ -185,7 +186,7 @@ function entry() {
   const used = item ? data.recipes.filter(r=>r.cells.some(c=>c.id===item.id)) : [];
   const smelting = data.smelting.filter(r=> item && (r.input===item.id || r.output===item.id) || block && r.machines.some(m=>m.block===block.id));
   const mobDrops = item ? data.mobs.filter(m=>m.drop===item.id) : [];
-  const processing=data.processing.filter(r=>item&&(r.output===item.id||r.ingredients.some(i=>i.id===item.id))||block&&r.block===block.id);
+  const processing=data.processing.filter(r=>item&&(r.output===item.id||r.remainder===item.id||r.ingredients.some(i=>i.id===item.id))||block&&r.block===block.id);
   main.innerHTML = `<p class="breadcrumb"><a href="catalog.html?kind=${block ? "blocks" : "items"}">${block ? "Blocks" : "Items"}</a> / ${html(info.name)}</p>
   <div class="entry-heading">${sprite(info,block ? "block" : "item")}<h1>${html(info.name)}</h1></div>
   <div class="columns"><div class="box"><h2>Overview</h2><p>${html(block ? describeBlock(block) : describeItem(item))}</p>
@@ -193,7 +194,7 @@ function entry() {
   <aside class="box"><h2>Properties</h2><dl class="facts">${facts.map(([key,value])=>`<dt>${html(key)}</dt><dd>${html(value)}</dd>`).join("")}</dl></aside></div>
   ${crafted.length ? `<section class="section"><h2>Crafting recipes</h2><div class="recipe-grid">${crafted.map(recipeCard).join("")}</div></section>` : ""}
   ${smelting.length ? `<section class="section"><h2>Smelting and cooking</h2>${smeltTable(smelting)}</section>` : ""}
-  ${processing.length ? `<section class="section"><h2>Electric processing</h2><p>Choose glass and food products in the machine menu; steel matches furnace ingredients automatically. Times are reference times at the listed power; speed scales with usable power above the 400 W minimum, up to 4? reference. <a href="guide.html#machines">Machine guide</a>.</p>${processingTable(processing)}</section>` : ""}
+  ${processing.length ? `<section class="section"><h2>Electric processing</h2><p>Choose glass and food products in the machine menu; steel and concrete match furnace ingredients automatically. Times are reference times at the listed power; speed scales with usable power above the 400 W minimum, up to 4? reference. <a href="guide.html#machines">Machine guide</a>.</p>${processingTable(processing)}</section>` : ""}
   ${used.length ? `<section class="section"><h2>Used in crafting</h2><ul class="links">${used.map(r=>`<li><a href="recipes.html#craft-${r.id}">${html(items.get(r.output).name)} × ${r.count}</a> <span class="metadata">· ${html(station(r))}</span></li>`).join("")}</ul></section>` : ""}`;
 }
 function normalized(value) { return value.trim().toLowerCase().replaceAll("_"," "); }

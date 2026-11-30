@@ -72,6 +72,7 @@ public sealed class MiningController
         Span<ItemId> loot=stackalloc ItemId[5];
         int lootCount=MiningRules.Drops(block,tool,_random,loot,Blocks.Crop(block) && world.WinterCrop(hit.Cell));
         if(GlassConstruction.Shape(block)&&Items.Get(tool.Item).Tool==ToolKind.GlassCutter){loot[0]=GlassConstruction.Item(block,GlassConstruction.Color(world,hit.Cell));lootCount=1;}
+        if(block==StoneMaterials.Concrete&&lootCount>0)loot[0]=StoneMaterials.Drop(world,hit.Cell);
         if(WoolMaterials.Block(block)){loot[0]=WoolMaterials.Drop(world,hit.Cell);lootCount=1;}
         BlockContainer container=world.Containers.Get(hit.Cell);
         int drops=lootCount;
@@ -129,7 +130,7 @@ public static class BlockPlacement
     {
         ItemStack stack = inventory.Selected;
         if (stack.IsEmpty || !Items.TryGetBlock(stack.Item, out BlockType block)
-            || !(HouseholdElectrical.IsBlock(block)?HouseholdElectrical.Place(world,cell,block,support??new(0,1,0),playerBounds):(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block))?world.PlaceGlass(cell,block,GlassConstruction.Product(stack.Item,out _,out int glassColor)?glassColor:0,frontFacing&3,playerBounds,support,upper:(frontFacing&4)!=0):block==BlockType.Bed?world.PlaceBed(cell,0,playerBounds):block is BlockType.Door or BlockType.FenceGate or BlockType.Torch?world.PlaceStructure(cell,block,0,support??new(0,-1,0),playerBounds):world.TryPlace(cell, block, playerBounds,support,WoolMaterials.Item(stack.Item)?(byte)WoolMaterials.Color(stack.Item):frontFacing))) return false;
+            || !(block==StoneMaterials.Concrete?StoneMaterials.Place(world,cell,stack.Item,playerBounds,support):HouseholdElectrical.IsBlock(block)?HouseholdElectrical.Place(world,cell,block,support??new(0,1,0),playerBounds):(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block))?world.PlaceGlass(cell,block,GlassConstruction.Product(stack.Item,out _,out int glassColor)?glassColor:0,frontFacing&3,playerBounds,support,upper:(frontFacing&4)!=0):block==BlockType.Bed?world.PlaceBed(cell,0,playerBounds):block is BlockType.Door or BlockType.FenceGate or BlockType.Torch?world.PlaceStructure(cell,block,0,support??new(0,-1,0),playerBounds):world.TryPlace(cell, block, playerBounds,support,WoolMaterials.Item(stack.Item)?(byte)WoolMaterials.Color(stack.Item):frontFacing))) return false;
         if (!creative) inventory.ConsumeSelected();
         return true;
     }

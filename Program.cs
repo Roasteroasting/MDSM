@@ -1,4 +1,6 @@
-if(args.Length==1&&args[0]=="--battery-bank-test"){MDSM.Testing.BatteryBankChecks.Run();}
+if(args.Length==1&&args[0]=="--coastal-graphics-test"){System.Environment.ExitCode=MDSM.Testing.CoastalChecks.RunGraphics();}
+else if(args.Length==1&&args[0]=="--coastal-test"){MDSM.Testing.CoastalChecks.Run();}
+else if(args.Length==1&&args[0]=="--battery-bank-test"){MDSM.Testing.BatteryBankChecks.Run();}
 else if(args.Length==1&&args[0]=="--industrial-repair-test"){MDSM.Testing.IndustrialRepairChecks.Run();}
 else if(args.Length==1&&args[0]=="--industrial-final-graphics-test"){System.Environment.ExitCode=MDSM.Testing.IndustrialFinalChecks.RunGraphics();}
 else if(args.Length==1&&args[0]=="--industrial-final-test"){MDSM.Testing.IndustrialFinalChecks.Run();}

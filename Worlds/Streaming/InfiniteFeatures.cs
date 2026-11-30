@@ -1,4 +1,5 @@
 using System;
+using MDSM.ContentModel;
 using System.Collections.Generic;
 using System.Threading;
 using Microsoft.Xna.Framework;
@@ -164,8 +165,22 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             if(Blocks.Falls((BlockType)_blocks[index])&&!Blocks.IsSolid((BlockType)_blocks[Coordinates.Index(x,y-1,z)]))_blocks[index]=(byte)BlockType.Dirt;
             if((BlockType)_blocks[index]==BlockType.Grass&&y<127&&Blocks.IsOpaque((BlockType)_blocks[Coordinates.Index(x,y+1,z)]))_blocks[index]=(byte)BlockType.Dirt;
         }
-        var metadata=new ChunkGameplay{Vegetation=new(_leaves.ToArray(),Array.Empty<CellTimer>(),Array.Empty<CellTimer>()),Containers=_chests.ToArray(),Passive=_animals.ToArray(),Crops=crops};
-        return new(address,terrain.GenerationVersion,_blocks,Metadata:StreamingJson.Encode(metadata));
+        var caneTimers=new List<CellTimer>();var caneData=terrain.GenerationVersion>=5?Sugarcane(caneTimers):null;
+        var metadata=new ChunkGameplay{Vegetation=new(_leaves.ToArray(),Array.Empty<CellTimer>(),caneTimers.ToArray()),Containers=_chests.ToArray(),Passive=_animals.ToArray(),Crops=crops};
+        return new(address,terrain.GenerationVersion,_blocks,Metadata:StreamingJson.Encode(metadata),StateData:caneData);
+    }
+    private PaletteChunk Sugarcane(List<CellTimer> timers)
+    {
+        PaletteChunk data=null;
+        for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+            long wx=address.BlockX+x,wz=address.BlockZ+z;int y=WaterTerrain.Column(wx,wz).Floor;
+            ulong h=Hash(seed^0x43414e45,wx,y,wz);if(h%12!=0||y<1||y>124||At(wx,y,wz) is not (BlockType.Grass or BlockType.Sand))continue;
+            bool water=false;for(int i=0;i<4;i++){var d=World.FacingDirection(i);water|=Water.IsWater(At(wx+d.X,y,wz+d.Z));}if(!water)continue;
+            int height=2+(int)((h>>8)&1);bool clear=true;for(int dy=1;dy<=height;dy++)clear&=At(wx,y+dy,wz)==BlockType.Air;if(!clear)continue;
+            data??=PaletteChunk.FromLegacy(_blocks);for(int dy=1;dy<=height;dy++)data[Coordinates.Index(x,y+dy,z)]=BlockStates.Default(CoastalContent.Sugarcane);
+            if(height==2)timers.Add(new(new(wx,y+height,wz),VegetationSimulation.CaneMinimumGrowth+Unit(h)*1080));
+        }
+        return data;
     }
     private CropState[] ShoreCrops()
     {

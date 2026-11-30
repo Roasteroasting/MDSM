@@ -13,21 +13,22 @@ public static class AdvancedProcessing
     public static double Watts(BlockType b)=>b==BlockType.ElectricFurnace?FurnaceWatts:b==BlockType.ElectricGlassKiln?GlassKilnWatts:CookerWatts;
     public static int Inputs(BlockType b)=>b==BlockType.ElectricFurnace?4:b==BlockType.ElectricGlassKiln?1:3;
     public static int Slots(BlockType b)=>b==BlockType.ElectricFurnace?8:b==BlockType.ElectricGlassKiln?2:6;
-    public static int Choices(BlockType b)=>b==BlockType.ElectricFurnace?1:b==BlockType.ElectricGlassKiln?8:5;
+    public static int Choices(BlockType b)=>b==BlockType.ElectricFurnace?2:b==BlockType.ElectricGlassKiln?8:7;
     public static bool AvailableChoice(BlockType b,int choice)=>choice>=0&&choice<Choices(b)&&!(b==BlockType.ElectricGlassKiln&&choice==3);
     public static int NextChoice(BlockType b,int choice,int direction){do{choice=(choice+direction+Choices(b))%Choices(b);}while(!AvailableChoice(b,choice));return choice;}
     private static readonly string[] GlassNames={"GLASS SLABS","GLASS STAIRS","GLASS PANES","REMOVED PRODUCT","FLOWER VASE","GLASS DOOR","GLASS TRAPDOOR","GLASS RAILING"};
-    private static readonly string[] FoodNames={"COOKED PORK","BAKED POTATO","ROASTED CARROT","FRIED EGG","VEGETABLE STEW"};
+    private static readonly string[] FoodNames={"COOKED PORK","BAKED POTATO","ROASTED CARROT","FRIED EGG","VEGETABLE STEW","BUTTER","SCOTTISH SHORTBREAD"};
     public static string ProductName(BlockType b,int choice)=>(b==BlockType.ElectricGlassKiln?GlassNames:FoodNames)[choice];
     public static bool Input(BlockType b,ItemId item)
     {
-        if(b==BlockType.ElectricFurnace)return item==Items.IronIngot||item==Items.Coal||Smelting.Result(item,BlockType.Furnace)!=default;
+        if(b==BlockType.ElectricFurnace)return item==Items.IronIngot||item==Items.Coal||item==Items.FromBlock(BlockType.Gravel)||Smelting.Result(item,BlockType.Furnace)!=default;
         if(b==BlockType.ElectricGlassKiln)return Items.TryGetBlock(item,out var glass)&&GlassProcessing.BaseGlass(glass)>=0;
-        return item==Items.RawPorkchop||item==Items.Potato||item==Items.Carrot||item==Items.Egg||item==Items.CeramicPot;
+        return item==CoastalContent.Milk||item==CoastalContent.Sugar||item==CoastalContent.Butter||item==Items.Wheat||item==Items.RawPorkchop||item==Items.Potato||item==Items.Carrot||item==Items.Egg||item==Items.CeramicPot;
     }
     public static ProcessingRecipe Recipe(BlockType block,int choice,ItemId input)
     {
         if(!AvailableChoice(block,choice))return default;
+        if(block==BlockType.ElectricFurnace&&choice==1)return input==Items.FromBlock(BlockType.Sand)?new(input,4,Items.FromBlock(BlockType.Gravel),default,Items.FromBlock(StoneMaterials.Concrete),8,8,SecondAmount:4):default;
         if(block==BlockType.ElectricFurnace&&input==Items.IronIngot)return new(input,2,Items.Coal,default,IndustrialContent.SteelIngot,2,8);
         if(block==BlockType.ElectricFurnace)
             return new(input,1,default,default,Smelting.Result(input,BlockType.Furnace),1,FurnaceSeconds);
@@ -49,9 +50,11 @@ public static class AdvancedProcessing
             2=>new(Items.Carrot,1,default,default,Items.RoastedCarrot,1,CookerSeconds),
             3=>new(Items.Egg,1,default,default,Items.FriedEgg,1,CookerSeconds),
             4=>new(Items.Carrot,1,Items.Potato,Items.CeramicPot,Items.VegetableStew,1,4),
+            5=>new(CoastalContent.Milk,1,default,default,CoastalContent.Butter,3,4,Remainder:Items.Bucket),
+            6=>new(CoastalContent.Sugar,1,CoastalContent.Butter,Items.Wheat,CoastalContent.Shortbread,1,8,SecondAmount:2,VesselAmount:3),
             _=>default
         };
     }
 }
 
-public readonly record struct ProcessingRecipe(ItemId Input,int Amount,ItemId Second,ItemId Vessel,ItemId Output,int Quantity,double Seconds);
+public readonly record struct ProcessingRecipe(ItemId Input,int Amount,ItemId Second,ItemId Vessel,ItemId Output,int Quantity,double Seconds,int SecondAmount=1,int VesselAmount=1,ItemId Remainder=default,int RemainderQuantity=1);

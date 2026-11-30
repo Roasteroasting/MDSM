@@ -117,6 +117,7 @@ internal static class InfiniteWaterChecks
         var rock=Fixture(173,(x,_)=>x<0?57:80);
         C(rock.At(-1,rock.Column(-1,500).Floor,500,BlockType.Stone)==BlockType.Stone,"Steep coast was blanketed with sand.");
     }
+    private static bool SameStates(ChunkSnapshot a,ChunkSnapshot b){for(int i=0;i<32768;i++)if((a.StateData?[i]??MDSM.ContentModel.BlockStates.Default((BlockType)a.Blocks[i]))!=(b.StateData?[i]??MDSM.ContentModel.BlockStates.Default((BlockType)b.Blocks[i])))return false;return true;}
     private static void Production()
     {
         foreach(int seed in new[]{173,-907,137})
@@ -130,7 +131,7 @@ internal static class InfiniteWaterChecks
                         && basis[i+256]==(byte)BlockType.Air,"Water update altered density terrain beyond the exposed sea-level grass correction.");
                 var features=new InfiniteFeatures(g,seed,a,default);
                 var first=features.Generate();var second=new BetaDensityGenerator(seed).GenerateComplete(a);
-                C(first.Blocks.SequenceEqual(second.Blocks)&&first.Metadata.SequenceEqual(second.Metadata),"Water features changed with request order/cache state.");
+                C(SameStates(first,second)&&first.Metadata.SequenceEqual(second.Metadata),"Water features changed with request order/cache state.");
                 for(int z=0;z<16;z++)for(int x=0;x<16;x++)
                 {
                     long wx=a.BlockX+x,wz=a.BlockZ+z;var c=features.WaterProfile(wx,wz);
@@ -152,7 +153,7 @@ internal static class InfiniteWaterChecks
                     BlockType block=(BlockType)first.Blocks[Coordinates.Index(x,y,z)];if(Water.IsWater(block))water++;if(block==BlockType.Sand)sand++;
                     if(Blocks.Falls(block))C(Blocks.IsSolid((BlockType)first.Blocks[Coordinates.Index(x,y-1,z)]),"Generated shoreline sediment lacks support.");
                 }
-                var restored=ChunkSnapshot.Decode(a,first.Encode());C(restored.GeneratorVersion==BetaDensityGenerator.Version&&restored.Blocks.SequenceEqual(first.Blocks),"New water snapshot changed on persistence.");
+                var restored=ChunkSnapshot.Decode(a,first.Encode());C(restored.GeneratorVersion==BetaDensityGenerator.Version&&SameStates(restored,first),"New water snapshot changed on persistence.");
                 var legacy=prior.GenerateComplete(a);C(ChunkSnapshot.Decode(a,legacy.Encode()).GeneratorVersion==2,"Version-2 snapshots no longer load.");
             }
             C(water>0&&sand>0&&clock.Elapsed.TotalSeconds<45,"Natural water/sediments absent or generation work unbounded.");

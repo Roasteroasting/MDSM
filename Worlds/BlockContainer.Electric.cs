@@ -19,8 +19,8 @@ public sealed partial class BlockContainer : IElectricalConsumer
         get
         {
             ItemId item=Block==BlockType.ElectricGlassKiln?Items.FromBlock(BlockType.Glass):default;
-            for(int i=0;i<AdvancedProcessing.Inputs(Block);i++)if(!_slots[i].IsEmpty&&AdvancedProcessing.Recipe(Block,SelectedRecipe,_slots[i].Item).Output!=default){item=_slots[i].Item;break;}
-            return AdvancedProcessing.Recipe(Block,SelectedRecipe,item);
+            for(int i=0;i<AdvancedProcessing.Inputs(Block);i++)if(!_slots[i].IsEmpty&&AdvancedProcessing.Recipe(Block,RecipeChoice(_slots[i].Item),_slots[i].Item).Output!=default){item=_slots[i].Item;break;}
+            return AdvancedProcessing.Recipe(Block,RecipeChoice(item),item);
         }
     }
     public double ProcessingSeconds=>TryJob(out var recipe,out _)?recipe.Seconds:
@@ -34,12 +34,19 @@ public sealed partial class BlockContainer : IElectricalConsumer
     {
         int count=0;for(int i=0;i<AdvancedProcessing.Inputs(Block);i++)if(_slots[i].Item==item)count+=_slots[i].Count;return count;
     }
-    private bool OutputFits(ItemId item,int amount)
+    private int RecipeChoice(ItemId input)=>Block==BlockType.ElectricFurnace&&Progress<=0?
+        input==Items.FromBlock(BlockType.Sand)&&CountInput(input)>=4&&CountInput(Items.FromBlock(BlockType.Gravel))>=4?1:0:SelectedRecipe;
+    private bool OutputsFit(ProcessingRecipe recipe)
     {
-        if(item==default)return false;
-        for(int i=AdvancedProcessing.Inputs(Block);i<SlotCount;i++)
-        {var s=_slots[i];if(s.IsEmpty)amount-=Items.StackLimit(item);else if(s.Item==item)amount-=s.Limit-s.Count;}
-        return amount<=0;
+        Span<ItemStack> slots=stackalloc ItemStack[8];int start=AdvancedProcessing.Inputs(Block),n=SlotCount-start;
+        for(int i=0;i<n;i++)slots[i]=_slots[start+i];
+        return Add(recipe.Output,recipe.Quantity,slots[..n])&&(recipe.Remainder==default||Add(recipe.Remainder,recipe.RemainderQuantity,slots[..n]));
+        static bool Add(ItemId item,int amount,Span<ItemStack> output){
+            for(int pass=0;pass<2;pass++)for(int i=0;i<output.Length&&amount>0;i++){
+                var s=output[i];if(pass==0?(s.IsEmpty||s.Item!=item):!s.IsEmpty)continue;
+                int add=Math.Min(amount,Items.StackLimit(item)-s.Count);output[i]=new(item,s.Count+add);amount-=add;
+            }return amount==0;
+        }
     }
     private bool TryJob(out ProcessingRecipe recipe,out int slot)
     {
@@ -48,10 +55,10 @@ public sealed partial class BlockContainer : IElectricalConsumer
         for(int i=0;i<inputs;i++)
         {
             if(_slots[i].IsEmpty||Progress>0&&_workItem!=default&&_slots[i].Item!=_workItem)continue;
-            var candidate=AdvancedProcessing.Recipe(Block,SelectedRecipe,_slots[i].Item);
+            var candidate=AdvancedProcessing.Recipe(Block,RecipeChoice(_slots[i].Item),_slots[i].Item);
             if(candidate.Output==default||candidate.Input!=_slots[i].Item||CountInput(candidate.Input)<candidate.Amount
-                ||candidate.Second!=default&&CountInput(candidate.Second)<1||candidate.Vessel!=default&&CountInput(candidate.Vessel)<1
-                ||!OutputFits(candidate.Output,candidate.Quantity))continue;
+                ||candidate.Second!=default&&CountInput(candidate.Second)<candidate.SecondAmount||candidate.Vessel!=default&&CountInput(candidate.Vessel)<candidate.VesselAmount
+                ||!OutputsFit(candidate))continue;
             recipe=candidate;slot=i;return true;
         }
         return false;
@@ -74,7 +81,7 @@ public sealed partial class BlockContainer : IElectricalConsumer
         if(AdvancedProcessing.Machine(Block)&&slot<AdvancedProcessing.Inputs(Block)&&Progress>0)
         {
             var job=AdvancedProcessing.Recipe(Block,SelectedRecipe,_workItem);
-            if(CountInput(job.Input)<job.Amount||job.Second!=default&&CountInput(job.Second)<1||job.Vessel!=default&&CountInput(job.Vessel)<1)
+            if(CountInput(job.Input)<job.Amount||job.Second!=default&&CountInput(job.Second)<job.SecondAmount||job.Vessel!=default&&CountInput(job.Vessel)<job.VesselAmount)
             {Progress=0;_workItem=default;}
         }
     }
@@ -86,10 +93,10 @@ public sealed partial class BlockContainer : IElectricalConsumer
         double work=elapsedSeconds*AllocatedWatts/NominalWatts;
         for(int events=0;events<1024&&work>1e-9&&TryJob(out var recipe,out _);events++)
         {
-            _workItem=recipe.Input;double step=Math.Min(work,recipe.Seconds-Progress);Progress+=step;work-=step;
+            SelectedRecipe=RecipeChoice(recipe.Input);_workItem=recipe.Input;double step=Math.Min(work,recipe.Seconds-Progress);Progress+=step;work-=step;
             if(Progress+1e-8<recipe.Seconds)break;
-            Consume(recipe.Input,recipe.Amount);if(recipe.Second!=default)Consume(recipe.Second,1);if(recipe.Vessel!=default)Consume(recipe.Vessel,1);
-            Produce(recipe.Output,recipe.Quantity);Progress=0;_workItem=default;_processed?.Invoke();
+            Consume(recipe.Input,recipe.Amount);if(recipe.Second!=default)Consume(recipe.Second,recipe.SecondAmount);if(recipe.Vessel!=default)Consume(recipe.Vessel,recipe.VesselAmount);
+            Produce(recipe.Output,recipe.Quantity);if(recipe.Remainder!=default)Produce(recipe.Remainder,recipe.RemainderQuantity);if(Block==BlockType.ElectricFurnace)SelectedRecipe=0;Progress=0;_workItem=default;_processed?.Invoke();
         }
         _wake?.Invoke();
     }
@@ -106,16 +113,16 @@ public sealed partial class BlockContainer : IElectricalConsumer
         for(int i=AdvancedProcessing.Inputs(Block);i<SlotCount;i++)if(!state.Slots[i].IsEmpty)
         {
             ItemId item=state.Slots[i].Item;
-            bool valid=Block==BlockType.ElectricFurnace?(item==IndustrialContent.SteelIngot||Smelting.Output(item,BlockType.Furnace)):Block==BlockType.ElectricGlassKiln?
+            bool valid=Block==BlockType.ElectricFurnace?(item==Items.FromBlock(StoneMaterials.Concrete)||item==IndustrialContent.SteelIngot||Smelting.Output(item,BlockType.Furnace)):Block==BlockType.ElectricGlassKiln?
                 Items.TryGetBlock(item,out var glass)&&(GlassProcessing.IsGlass(glass)&&!GlassProcessing.IsDouble(glass)||Blocks.GlassPane(glass)||GlassConstruction.Shape(glass)):
-                item==Items.CookedPorkchop||item==Items.BakedPotato||item==Items.RoastedCarrot||item==Items.FriedEgg||item==Items.VegetableStew;
+                item==CoastalContent.Butter||item==CoastalContent.Shortbread||item==Items.Bucket||item==Items.CookedPorkchop||item==Items.BakedPotato||item==Items.RoastedCarrot||item==Items.FriedEgg||item==Items.VegetableStew;
             if(!valid)throw new InvalidDataException("Invalid electric machine output.");
         }
         if(state.Progress>0)
         {
             var recipe=AdvancedProcessing.Recipe(Block,state.Recipe,state.WorkItem);
             if(state.WorkItem==default||recipe.Output==default||state.Progress>=recipe.Seconds
-                ||CountInput(recipe.Input)<recipe.Amount||recipe.Second!=default&&CountInput(recipe.Second)<1||recipe.Vessel!=default&&CountInput(recipe.Vessel)<1)
+                ||CountInput(recipe.Input)<recipe.Amount||recipe.Second!=default&&CountInput(recipe.Second)<recipe.SecondAmount||recipe.Vessel!=default&&CountInput(recipe.Vessel)<recipe.VesselAmount)
                 throw new InvalidDataException("Electric work has no matching ingredients.");
         }
         else if(state.WorkItem!=default)throw new InvalidDataException("Idle machine retained a work item.");

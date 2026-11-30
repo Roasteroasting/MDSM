@@ -283,6 +283,7 @@ public sealed partial class World
         if(block==BlockType.Bed)return PlaceBed(cell,0,playerBounds);
         BlockDefinition definition = Blocks.Get(block);
         if(block==BlockType.Chest&&!Containers.CanPlaceChest(cell))return false;
+        if(block==CoastalContent.Sugarcane&&(CaneSupport(cell)!=true||CaneHeightBelow(cell)>=3||!Vegetation.CanPlant))return false;
         if (!definition.Placeable || !Contains(cell.X, cell.Y, cell.Z)
             || support.HasValue && support.Value.Y>0 && Blocks.RejectsUnderside(block)
             || !(definition.Solid ? Blocks.ReplaceableBySolid(GetBlock(cell.X, cell.Y, cell.Z))

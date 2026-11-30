@@ -91,7 +91,7 @@ internal static class WorldSoundtrackChecks
 
             Step(900);
             double initialWait = soundtrack.SilenceRemaining;
-            Check(soundtrack.CurrentTrack == -1 && initialWait is >= 300 and <= 900, "World entry started immediate music.");
+            Check(soundtrack.CurrentTrack == -1 && initialWait == 300, "World entry started immediate music.");
             Step(900, playing: false);
             Check(soundtrack.CurrentTrack == -1 && soundtrack.SilenceRemaining == initialWait, "Paused time consumed the music delay.");
             Step(initialWait - 1);
@@ -132,12 +132,14 @@ internal static class WorldSoundtrackChecks
             Check(MediaPlayer.State == MediaState.Paused, "Rain kept playing after the window lost focus.");
             Step(.25, rain:true);
             Check(MediaPlayer.State == MediaState.Playing && MediaPlayer.Volume > 0, "Rain did not resume after focus returned.");
+            double beforeRainExit = soundtrack.SilenceRemaining;
             Fade();
             Check(soundtrack.CurrentTrack == -1 && MediaPlayer.State == MediaState.Stopped
-                && soundtrack.SilenceRemaining is >= 295 and <= 900, "Rain exit did not stop playback and preserve song cooldown.");
+                && Math.Abs(soundtrack.SilenceRemaining - Math.Max(0, beforeRainExit - 4.25)) < .0001,
+                "Rain exit did not stop playback and preserve the active-time song cooldown.");
 
             // Force the backend's stopped state at each end so ordering and the
-            // full randomized silence range can be checked without waiting an hour.
+            // five-minute silence interval can be checked without waiting an hour.
             var played = new HashSet<int> { firstTrack };
             int previousTrack = firstTrack;
             for (int i = 0; i < 4; i++)
@@ -148,7 +150,7 @@ internal static class WorldSoundtrackChecks
                 previousTrack = soundtrack.CurrentTrack;
                 MediaPlayer.Stop();
                 Step(0);
-                Check(soundtrack.SilenceRemaining is >= 300 and <= 900, "Song completion skipped the randomized delay.");
+                Check(soundtrack.SilenceRemaining == 300, "Song completion skipped the five-minute delay.");
             }
             Step(soundtrack.SilenceRemaining);
             Check(soundtrack.CurrentTrack >= 0 && soundtrack.CurrentTrack != previousTrack, "The next shuffle repeated the last song.");
@@ -165,7 +167,7 @@ internal static class WorldSoundtrackChecks
                 "Unavailable files left a stream or caused the scheduler to retry every frame.");
 
             SkyPreview();
-            Console.WriteLine("PASS: Real DesktopGL streams, delayed shuffle, 5–15 minute waits, natural-end and state fades, rain exclusivity, independent effects, pause, and world exit.");
+            Console.WriteLine("PASS: Real DesktopGL streams, delayed shuffle, five-minute waits, natural-end and state fades, rain exclusivity, independent effects, pause, and world exit.");
             Exit();
         }
 

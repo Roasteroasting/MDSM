@@ -135,6 +135,7 @@ public sealed partial class World
             }
             finally { _doorPartnerEdit=prior; }
         }
+        if(Water.IsWater(previous)&&!Water.IsWater(next))for(int i=0;i<4;i++){var cane=cell+FacingDirection(i)+new Point3(0,1,0);if(GetBlock(cane.X,cane.Y,cane.Z)==CoastalContent.Sugarcane){var supported=CaneSupport(cane);if(supported==false)SetBlock(cane.X,cane.Y,cane.Z,BlockType.Air);else if(!supported.HasValue)Vegetation.DeferCaneSupport(cane);}}
         // Only adjacent special placements need support invalidation.
         foreach(Point3 direction in Adjacent)
         {

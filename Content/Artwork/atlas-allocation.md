@@ -7,11 +7,9 @@ Coordinates below are inclusive pixel bounds; tile numbers are zero-based.
 
 | Tiles | Pixel bounds | Availability |
 | --- | --- | --- |
-| 99 | (48,96)–(63,111) | Available |
-| 127 | (240,112)-(255,127) | Available |
-| 128–134 | (0,128)–(111,143) | Available: 7 tiles |
+| 129-134 | (16,128)-(111,143) | Available: 6 tiles |
 
-Total: **9 reclaimed tiles**. Their pixels are transparent and current glass
+Total: **6 reclaimed tiles**. Their pixels are transparent and current glass
 and wool rendering uses shared glass tile 18 and wool tile 15 with dye tinting.
 These positions are not reserved for procedurally drawn artwork.
 
@@ -27,10 +25,15 @@ This is an allocation note, not a request to move existing artwork or change
 runtime handles. Item atlas allocations are separate from terrain tile numbers.
 
 Milestone 5 uses reclaimed tiles 117–120 for the water-wheel axle, battery,
-steel support and tower arc lamp. Terrain tiles 99 and 127-134 remain vacant.
+steel support and tower arc lamp. Terrain tiles 99 and 127-128 are now allocated below.
 The tower base shares the existing output-panel artwork (108).
 
 Battery-bank wiring uses reclaimed tiles 121-126: plain battery case, positive
 and negative battery terminals, panel utility socket, positive and negative panel
 terminals. The panel sides share steel case tile 106. Tile 118 is retained as
 historical battery artwork; the new casing has no repeated terminal symbols.
+
+Coastal food/materials allocate tile 99 (cross-plane sugarcane), 127 (neutral
+concrete shared by all dye colors) and 128 (smooth stone and its shapes).
+Stone shapes reuse existing tile 3. Item atlas tiles 120-124 contain sugarcane,
+sugar, milk bucket, butter and Scottish shortbread. Sources/importer: coastal-art.md.

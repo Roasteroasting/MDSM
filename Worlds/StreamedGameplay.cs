@@ -60,6 +60,7 @@ public sealed partial class World
         Vegetation.RestoreChunk(state.Vegetation);Farming.Restore(state.Crops);Farming.RestoreHydration(state.Hydration);Fire.Restore(state.Fire);
         Fluids.RestoreChunk(state.Water);LavaFlow.RestoreChunk(state.Lava);Gravity.RestoreChunk(state.Gravity,state.Falling);
         LiveMobs?.AttachChunk(state.Passive,state.Respawns);LiveHostiles?.AttachChunk(state.Hostile);LiveDrops?.AttachChunk(state.Drops);LiveProjectiles?.AttachChunk(state.Arrows);
+        if(TryGetChunkAt(a.BlockX,a.BlockZ,out var caneChunk))CheckCaneChunk(caneChunk);
     }
     internal void ClearDormantHostiles()
     {foreach(var a in _sleeping.Keys.ToArray())if(_sleeping[a].Hostile.Length>0)_sleeping[a]=_sleeping[a] with{Hostile=Array.Empty<LocatedMob>()};}
@@ -70,7 +71,7 @@ public sealed partial class World
         var a=ChunkAddress.At(cell.X,cell.Z);if(!_sleeping.TryGetValue(a,out var state))return;
         if(Blocks.Crop(before)&&!Blocks.Crop(after))state=state with{Crops=state.Crops.Where(s=>s.Cell!=cell).ToArray()};
         if(before==BlockType.Fire&&after!=BlockType.Fire)state=state with{Fire=state.Fire.Where(s=>s.Cell!=cell).ToArray()};
-        if(before==BlockType.Leaves||after==BlockType.Leaves||before==BlockType.Sapling&&after!=BlockType.Sapling)
+        if(before==BlockType.Leaves||after==BlockType.Leaves||before==BlockType.Sapling&&after!=BlockType.Sapling||before==CoastalContent.Sugarcane&&after!=CoastalContent.Sugarcane)
             state=state with{Vegetation=new(state.Vegetation.Leaves.Where(p=>p!=cell).ToArray(),state.Vegetation.Decay.Where(t=>t.Cell!=cell).ToArray(),state.Vegetation.Saplings.Where(t=>t.Cell!=cell).ToArray())};
         _sleeping[a]=state;
     }

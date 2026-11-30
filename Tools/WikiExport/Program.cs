@@ -56,13 +56,14 @@ var blocks = allBlocks.Select(block =>
 var items = Items.Obtainable.ToArray().Select(item =>
 {
     bool construction=GlassConstruction.Product(item,out _,out int glassColor);
+    bool concrete=StoneMaterials.ConcreteItem(item);int concreteColor=StoneMaterials.Color(item);
     ItemDefinition d = Items.Get(item);
     return new { id=(int)item.Value, name=Name(d.Name), d.StackLimit, d.Durability, d.Sprite,
-        block=(WoolMaterials.Item(item)&&WoolMaterials.Color(item)>0||construction&&glassColor>0)?null:Items.TryGetBlock(item,out var block)?(int?)block:null,
-        tile=construction?18:WoolMaterials.Item(item)?WoolMaterials.Tile(WoolMaterials.Color(item)):-1,
+        block=(WoolMaterials.Item(item)&&WoolMaterials.Color(item)>0||construction&&glassColor>0||concrete&&concreteColor>=0)?null:Items.TryGetBlock(item,out var block)?(int?)block:null,
+        tile=concrete?127:construction?18:WoolMaterials.Item(item)?WoolMaterials.Tile(WoolMaterials.Color(item)):-1,
         glassConstruction=construction,
-        tint=construction&&glassColor>0?$"#{GlassConstruction.Tint(glassColor).R:x2}{GlassConstruction.Tint(glassColor).G:x2}{GlassConstruction.Tint(glassColor).B:x2}":WoolMaterials.Item(item)&&WoolMaterials.Color(item)>0?$"#{WoolMaterials.Tint(WoolMaterials.Color(item)).R:x2}{WoolMaterials.Tint(WoolMaterials.Color(item)).G:x2}{WoolMaterials.Tint(WoolMaterials.Color(item)).B:x2}":null,
-        material=WoolMaterials.Item(item)?WoolMaterials.Carpet(item)?"Carpet":"Wool":null,
+        tint=concrete&&concreteColor>=0?$"#{StoneMaterials.Tint(concreteColor).R:x2}{StoneMaterials.Tint(concreteColor).G:x2}{StoneMaterials.Tint(concreteColor).B:x2}":construction&&glassColor>0?$"#{GlassConstruction.Tint(glassColor).R:x2}{GlassConstruction.Tint(glassColor).G:x2}{GlassConstruction.Tint(glassColor).B:x2}":WoolMaterials.Item(item)&&WoolMaterials.Color(item)>0?$"#{WoolMaterials.Tint(WoolMaterials.Color(item)).R:x2}{WoolMaterials.Tint(WoolMaterials.Color(item)).G:x2}{WoolMaterials.Tint(WoolMaterials.Color(item)).B:x2}":null,
+        material=concrete?"Concrete":WoolMaterials.Item(item)?WoolMaterials.Carpet(item)?"Carpet":"Wool":null,
         tool=d.Tool.ToString(), tier=d.Tier.ToString(), armor=d.Armor.ToString(), d.ArmorPoints, d.AttackDamage,
         lavaResistant=Items.LavaResistant(item) };
 }).ToArray();
@@ -92,10 +93,10 @@ foreach(int choice in Enumerable.Range(0,AdvancedProcessing.Choices(machine)).Wh
     foreach(var input in inputs)
     {
         var recipe=AdvancedProcessing.Recipe(machine,choice,input);
-        var ingredients=new[]{(recipe.Input,recipe.Amount),(recipe.Second,1),(recipe.Vessel,1)}
+        var ingredients=new[]{(recipe.Input,recipe.Amount),(recipe.Second,recipe.SecondAmount),(recipe.Vessel,recipe.VesselAmount)}
             .Where(i=>i.Item1!=default).Select(i=>new {id=(int)i.Item1.Value,count=i.Item2}).ToArray();
         processing.Add(new {block=(int)machine,choice,name=Name(AdvancedProcessing.ProductName(machine,choice)),
-            ingredients,output=(int)recipe.Output.Value,count=recipe.Quantity,seconds=recipe.Seconds,watts=AdvancedProcessing.Watts(machine)});
+            ingredients,output=(int)recipe.Output.Value,count=recipe.Quantity,remainder=recipe.Remainder.Value,remainderCount=recipe.Remainder==default?0:recipe.RemainderQuantity,seconds=recipe.Seconds,watts=AdvancedProcessing.Watts(machine)});
         if(!Items.IsDefined(recipe.Output)||ingredients.Any(i=>!Items.IsDefined(new(i.id))))
             throw new InvalidOperationException("An electric recipe refers to an unknown item.");
     }
@@ -104,6 +105,10 @@ var steelRecipe=AdvancedProcessing.Recipe(BlockType.ElectricFurnace,0,Items.Iron
 processing.Add(new {block=(int)BlockType.ElectricFurnace,choice=0,name="Steel Ingots (Automatic)",
     ingredients=new[]{new {id=Items.IronIngot.Value,count=2},new {id=Items.Coal.Value,count=1}},
     output=steelRecipe.Output.Value,count=steelRecipe.Quantity,seconds=steelRecipe.Seconds,watts=AdvancedProcessing.FurnaceWatts});
+var concreteRecipe=AdvancedProcessing.Recipe(BlockType.ElectricFurnace,1,Items.FromBlock(BlockType.Sand));
+processing.Add(new {block=(int)BlockType.ElectricFurnace,choice=1,name="Concrete (Automatic)",
+    ingredients=new[]{new {id=Items.FromBlock(BlockType.Sand).Value,count=4},new {id=Items.FromBlock(BlockType.Gravel).Value,count=4}},
+    output=concreteRecipe.Output.Value,count=concreteRecipe.Quantity,seconds=concreteRecipe.Seconds,watts=AdvancedProcessing.FurnaceWatts});
 var electrical=new {wheelWatts=IndustrialBalance.WheelWatts,batteryCapacityWh=IndustrialBalance.Capacity,
     batteryChargeWatts=IndustrialBalance.BatteryChargeWatts,batteryDischargeWatts=IndustrialBalance.BatteryDischargeWatts,
     towerWatts=IndustrialBalance.TowerWatts,towerRadius=IndustrialBalance.TowerRadius,solarWatts=ElectricalBalance.SolarWatts,coalWatts=ElectricalBalance.CoalWatts,

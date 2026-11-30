@@ -104,7 +104,8 @@ internal sealed class WorldSoundtrack(string contentRoot, GameSettings settings,
         return _order[_next++];
     }
 
-    private void ResetSilence() => SilenceRemaining = 300 + _random.NextDouble() * 600;
+    // Five minutes of active gameplay between songs (and before the first song).
+    private void ResetSilence() => SilenceRemaining = 300;
 
     private bool Start(int track)
     {

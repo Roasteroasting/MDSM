@@ -51,6 +51,8 @@ public static class RuntimeContent
         MaterialBlocks.Register();
         WoodenTrapdoors.Register();
         IndustrialContent.Register();
+        CoastalContent.Register();
+        StoneMaterials.Register();
         PortableBlockSprites.Register();
         RebuildCatalog();
     }

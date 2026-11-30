@@ -19,6 +19,7 @@ internal static class AudioChecks
 {
     internal static readonly (string Name,Action Check)[] All=
     {
+        ("Five-minute soundtrack gaps, active-time countdown and pause/focus gating",SoundtrackTiming),
         ("Audio asset coverage, WAV signatures and unchanged build content copies",Assets),
         ("Bounded allocation-free audio queue, elapsed rate limits and positional category mixing",Mixing),
         ("Successful mining/placement, paired structures, health, mobs, pickup and weapon sound triggers",Triggers),
@@ -40,6 +41,16 @@ internal static class AudioChecks
     {
         int failures=0;foreach(var test in All)try{test.Check();Console.WriteLine("PASS: "+test.Name);}catch(Exception e){failures++;Console.Error.WriteLine("FAIL: "+test.Name+": "+e);}
         Console.WriteLine($"{All.Length-failures}/{All.Length} audio checks passed.");return failures==0?0:1;
+    }
+    private static void SoundtrackTiming()
+    {
+        using var soundtrack=new WorldSoundtrack(AppContext.BaseDirectory,new GameSettings{MasterVolume=0},new Random(173));
+        soundtrack.Update(0,true,true,false,true);Check(soundtrack.SilenceRemaining==300,"Initial music delay is not five minutes");
+        soundtrack.Update(299,true,true,false,true);Check(soundtrack.SilenceRemaining==1,"Active music countdown");
+        soundtrack.Update(60,true,false,false,true);Check(soundtrack.SilenceRemaining==1,"Paused gameplay advances music countdown");
+        soundtrack.Update(60,true,true,false,false);Check(soundtrack.SilenceRemaining==1,"Unfocused game advances music countdown");
+        soundtrack.Update(1,true,true,false,true);Check(soundtrack.SilenceRemaining==0,"Music not due after five active minutes");
+        soundtrack.Update(0,false,false,false,true);soundtrack.Update(0,true,true,false,true);Check(soundtrack.SilenceRemaining==300,"World entry did not reset music gap");
     }
     public static void LeafDecay()
     {

@@ -54,8 +54,10 @@ public static class IndustrialContent
         if(block==Axle){boxes[0]=east?new(new(0,.3125f,.3125f),new(1,.6875f,.6875f)):new(new(.3125f,.3125f,0),new(.6875f,.6875f,1));return 1;}
         if(block==ArcLamp){boxes[0]=new(new(.125f,.25f,.125f),new(.875f,.875f,.875f));boxes[1]=new(new(.375f,0,.375f),new(.625f,.25f,.625f));return 2;}
         if(block==SteelSupport){
-            boxes[0]=new(new(.125f,0,.125f),new(.25f,1,.25f));boxes[1]=new(new(.75f,0,.125f),new(.875f,1,.25f));
-            boxes[2]=new(new(.125f,0,.75f),new(.25f,1,.875f));boxes[3]=new(new(.75f,0,.75f),new(.875f,1,.875f));
+            // Posts meet the inner plate faces; extending through them duplicates
+            // coplanar exterior faces and causes Z-fighting in every model path.
+            boxes[0]=new(new(.125f,.125f,.125f),new(.25f,.875f,.25f));boxes[1]=new(new(.75f,.125f,.125f),new(.875f,.875f,.25f));
+            boxes[2]=new(new(.125f,.125f,.75f),new(.25f,.875f,.875f));boxes[3]=new(new(.75f,.125f,.75f),new(.875f,.875f,.875f));
             boxes[4]=new(new(.125f,0,.125f),new(.875f,.125f,.875f));boxes[5]=new(new(.125f,.875f,.125f),new(.875f,1,.875f));return 6;
         }
         boxes[0]=new(Vector3.Zero,Vector3.One);return 1;

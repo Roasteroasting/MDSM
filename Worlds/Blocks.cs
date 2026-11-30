@@ -224,22 +224,22 @@ public static class Blocks
     internal static bool HasPlacementOrientation(BlockType block) => WoolMaterials.Block(block)||block==BlockType.WoodLog || Get(block).FrontTile>=0;
     public static bool SupportsPlant(BlockType block) => block == BlockType.Grass;
     public static bool SupportsPlant(BlockType ground,BlockType plant) => plant==BlockType.DoubleTallGrassUpper?ground==BlockType.DoubleTallGrassLower
-        :plant==BlockType.DeadBush?ground is BlockType.Sand or BlockType.Dirt:Crop(plant)?Soil(ground):SupportsPlant(ground) || plant==BlockType.Sapling && ground==BlockType.Dirt;
+        :plant==CoastalContent.Sugarcane?ground==CoastalContent.Sugarcane||ground is BlockType.Grass or BlockType.Sand:plant==BlockType.DeadBush?ground is BlockType.Sand or BlockType.Dirt:Crop(plant)?Soil(ground):SupportsPlant(ground) || plant==BlockType.Sapling && ground==BlockType.Dirt;
     public static bool Soil(BlockType block)=>block is BlockType.FarmlandDry or BlockType.FarmlandWet;
     public static bool Crop(BlockType block)=>block is >=BlockType.Wheat1 and <=BlockType.Wheat7 or >=BlockType.Carrot1 and <=BlockType.Potato7;
     public static bool MatureCrop(BlockType block)=>block is BlockType.Wheat7 or BlockType.Carrot7 or BlockType.Potato7;
     public static int CropStage(BlockType block)=>block>=BlockType.Potato1?(int)block-(int)BlockType.Potato1:block>=BlockType.Carrot1?(int)block-(int)BlockType.Carrot1:(int)block-(int)BlockType.Wheat1;
     public static bool DoubleGrass(BlockType block)=>block is BlockType.DoubleTallGrassLower or BlockType.DoubleTallGrassUpper;
     // Occupied voxel may be replaced, independently of collision/selection bounds.
-    public static bool Replaceable(BlockType block)=>block==BlockType.Air || block==BlockType.Snow || Get(block).Shape==BlockShape.Cross || Crop(block);
+    public static bool Replaceable(BlockType block)=>block==BlockType.Air || block==BlockType.Snow || Get(block).Shape==BlockShape.Cross && block!=CoastalContent.Sugarcane || Crop(block);
     internal static bool ReplaceableBySolid(BlockType block) => Replaceable(block) || Lava.Fluid(block);
-    public static float PlantHeight(BlockType block)=>Crop(block)?(.25f + CropStage(block)*.125f)
+    public static float PlantHeight(BlockType block)=>block==CoastalContent.Sugarcane?1:Crop(block)?(.25f + CropStage(block)*.125f)
         :block==BlockType.Sapling?.8f:Flower(block) || block==BlockType.DeadBush?.7f:.9f;
     public static bool Falls(BlockType block) => block is BlockType.Sand or BlockType.Gravel;
     public static bool Bed(BlockType block)=>block is BlockType.Bed or BlockType.BedHead;
     internal static bool Flower(BlockType block)=>block is BlockType.RedFlower or BlockType.YellowFlower or BlockType.Peony or BlockType.Violet
         or BlockType.Cornflower or BlockType.Daisy or BlockType.Marigold;
-    public static bool RejectsUnderside(BlockType block)=>block is BlockType.Torch or BlockType.TallGrass || Flower(block);
+    public static bool RejectsUnderside(BlockType block)=>block==CoastalContent.Sugarcane||block is BlockType.Torch or BlockType.TallGrass || Flower(block);
     internal static bool GlassCube(BlockType block)=>block==BlockType.Glass || block is >=BlockType.StainedGlassWhite and <=BlockType.StainedGlassBlack || GlassProcessing.IsGlass(block)&&Get(block).Shape==BlockShape.Cube;
     internal static bool GlassPane(BlockType block)=>Get(block).Shape==BlockShape.Pane;
     public static bool ConnectsPane(BlockType block)=>GlassPane(block) || IsSolid(block) && Get(block).Shape==BlockShape.Cube;
