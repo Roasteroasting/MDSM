@@ -10,7 +10,7 @@ namespace MDSM.Worlds;
 // Reconstructible, packed skylight/block-light. Only queried chunks are cached;
 // a fourteen-cell halo makes each result independent of cache/residency order.
 // No full-world light array, initial scan, or time-of-day invalidation is needed.
-public sealed class BlockLighting
+public sealed partial class BlockLighting
 {
     // Covers the normal 1080p mesh region plus a margin, so preparing its distant
     // edge does not evict the light pages needed by nearby spawn/interaction queries.
@@ -54,7 +54,7 @@ public sealed class BlockLighting
     // the same overlapping neighborhood once for each of nine adjacent meshes.
     private readonly Dictionary<int,Rectangle> _edits=new();
     public int CachedChunks=>_pages.Count;
-    public long CachedBytes=>(long)_pages.Count*PageSide*PageSide*World.Height;
+    public long CachedBytes=>(long)_pages.Count*PageSide*PageSide*World.Height+(long)_towerPages.Count*Chunk.BlockCount;
     public int BuiltPages { get; private set; }
     public int IncrementalUpdates {get;private set;}
     internal sealed class Page(long x,long z)
@@ -72,7 +72,7 @@ public sealed class BlockLighting
         var costs=new byte[242];for(int i=0;i<costs.Length;i++)
         {BlockType b=(BlockType)i;costs[i]=(byte)(Blocks.IsOpaque(b)?16:b==BlockType.Leaves || Water.IsWater(b)?1:0);}return costs;
     }
-    public int Emission(Point3 p,BlockType block)=>HouseholdElectrical.IsFixture(block)?_world.Household.Level(p):block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14
+    public int Emission(Point3 p,BlockType block)=>block==IndustrialContent.ArcLamp&&_towerSources.Contains(p)?Maximum:HouseholdElectrical.IsFixture(block)?_world.Household.Level(p):block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14
         :(Smelting.Machine(block)||block==BlockType.CoalGenerator) && _world.Containers.Entries.TryGetValue(p,out var entry) && entry.Burn>0?13:0;
     public byte Packed(Point3 p)
     {
@@ -96,7 +96,7 @@ public sealed class BlockLighting
             byte light=cached.Value.At(p.X,p.Y,p.Z);
             return Math.Max(light&15,Math.Max(0,(light>>4)-(Maximum-_world.Time.SunlightLevel)));
         }
-        return p.Y>_world.SurfaceY(p.X,p.Z) ? _world.Time.SunlightLevel : 0;
+        return Math.Max(TowerLevel(p),p.Y>_world.SurfaceY(p.X,p.Z)?_world.Time.SunlightLevel:0);
     }
     internal bool CopyReadyPage(long cx,long cz,BlockLighting target)
     {
@@ -163,8 +163,9 @@ public sealed class BlockLighting
         {_world.TryGetChunkAt(x*16,z*16,out var source);if(_warmSources[i]!=source||_warmRevisions[i++]!=(source?.BlockRevision??-1))return false;}
         return true;
     }
+    private int CellTransmission(Point3 p,BlockType block)=>block==BlockType.WoodenPlanks&&_world.Industry.HiddenRim(p)?0:Transmission(block);
     internal void Changed(Point3 p,BlockType previous,BlockType next)
-    { if(Transmission(previous)!=Transmission(next) || Emission(p,previous)!=Emission(p,next))Invalidate(p); }
+    { if((Transmission(previous)>=16)!=(Transmission(next)>=16))TowerTerrainChanged();if(Transmission(previous)!=Transmission(next) || Emission(p,previous)!=Emission(p,next))Invalidate(p); }
     internal void Invalidate(Point3 p)
     {
         if(_world.IsInfinite)
@@ -212,7 +213,7 @@ public sealed class BlockLighting
     {
         for(int y=0;y<World.Height;y++)for(int z=0;z<PageSide;z++)
             _light.AsSpan(y*Slice+(z+Halo-1)*Side+Halo-1,PageSide).CopyTo(page.Data.AsSpan((y*PageSide+z)*PageSide));
-        page.Dirty=false;
+        MergeTowerPage(page);page.Dirty=false;
     }
     internal void FlushChanges()=>RefreshEdits();
     private void RefreshEdits()
@@ -243,6 +244,7 @@ public sealed class BlockLighting
                     var previous=page.Data.AsSpan(checked((int)((y*PageSide+row-page.Z+1)*PageSide+area.Left-page.X+1)),area.Width);
                     if(!value.SequenceEqual(previous)){different=true;value.CopyTo(previous);}
                 }
+                MergeTowerPage(page);
                 if(different){_world.GetChunk(x,z).MarkDirty();_world.GetChunk(x,z).MarkWaterDirty();}
             }
         }
@@ -265,9 +267,9 @@ public sealed class BlockLighting
             for(int y=World.Height-1;y>=0;y--)
             {
                 BlockType block=chunk==null?(_world.IsInfinite?BlockType.Bedrock:BlockType.Air):chunk.GetLinear(y*256+offset);
-                int index=y*Slice+column,cost=Transmission(block);_cost[index]=(byte)cost;
+                int index=y*Slice+column,cost=CellTransmission(new(wx,y,wz),block);_cost[index]=(byte)cost;
                 sky=sky==14 && cost==0?14:Math.Max(0,sky-Math.Max(1,cost));
-                int emit=block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14:Smelting.Machine(block)||block==BlockType.CoalGenerator||HouseholdElectrical.IsFixture(block)?Emission(new(wx,y,wz),block):0;
+                int emit=block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14:Smelting.Machine(block)||block==BlockType.CoalGenerator||HouseholdElectrical.IsFixture(block)||block==IndustrialContent.ArcLamp?Emission(new(wx,y,wz),block):0;
                 _base[index]=(byte)((sky<<4)|emit);_light[index]=page==null?(byte)0xe0:page.At(wx,y,wz);
             }
         }
@@ -325,10 +327,10 @@ public sealed class BlockLighting
             {
                 int index=layer+column;Chunk chunk=_columns[column];
                 BlockType block=chunk==null?(_world.IsInfinite?BlockType.Bedrock:BlockType.Air):chunk.GetLinear(chunkLayer+_columnOffsets[column]);
-                int cost=Transmission(block),sky=_direct[column];_cost[index]=(byte)cost;
+                int cost=block==BlockType.WoodenPlanks?CellTransmission(new(_fieldOriginX+column%Side,y,_fieldOriginZ+column/Side),block):Transmission(block),sky=_direct[column];_cost[index]=(byte)cost;
                 sky=sky==14 && cost==0?14:Math.Max(0,sky-Math.Max(1,cost));
                 _direct[column]=(byte)sky;
-                int emit=block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14:Smelting.Machine(block)||block==BlockType.CoalGenerator||HouseholdElectrical.IsFixture(block)?Emission(new(_fieldOriginX+column%Side,y,_fieldOriginZ+column/Side),block):0;
+                int emit=block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14:Smelting.Machine(block)||block==BlockType.CoalGenerator||HouseholdElectrical.IsFixture(block)||block==IndustrialContent.ArcLamp?Emission(new(_fieldOriginX+column%Side,y,_fieldOriginZ+column/Side),block):0;
                 _light[index]=(byte)((sky<<4)|emit);
                 if(emit>1)Enqueue(index);
             }

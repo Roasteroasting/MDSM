@@ -53,6 +53,12 @@ internal static class IndustrialRecipes
         Shape(3,1,Items.CopperWire,6,CraftingStation.Metalworking,Items.CopperIngot,Items.CopperIngot,Items.CopperIngot);
 
         ItemId iron=Items.IronIngot, wire=Items.CopperWire, glass=Items.FromBlock(BlockType.Glass);
+        var steel=IndustrialContent.SteelIngot;var girder=Items.FromBlock(IndustrialContent.SteelSupport);
+        Shape(3,3,Items.FromBlock(IndustrialContent.Axle),1,CraftingStation.Standard,planks,iron,planks,planks,wire,planks,planks,iron,planks);
+        Shape(3,3,Items.FromBlock(IndustrialContent.Battery),1,CraftingStation.Metalworking,iron,wire,iron,Items.CopperIngot,Items.CeramicPot,Items.CopperIngot,iron,Items.Coal,iron);
+        Shape(3,2,girder,4,CraftingStation.Metalworking,steel,default,steel,steel,steel,steel);
+        Shape(3,3,Items.FromBlock(IndustrialContent.TowerBase),1,CraftingStation.Metalworking,steel,girder,steel,wire,Items.FromBlock(BlockType.OutputPanel),wire,steel,girder,steel);
+        Shape(3,3,Items.FromBlock(IndustrialContent.ArcLamp),1,CraftingStation.Metalworking,steel,glass,steel,Items.Coal,Items.CeramicPot,Items.Coal,steel,wire,steel);
         Shape(3,3,Items.FromBlock(BlockType.SolarPanel),1,CraftingStation.Metalworking,
             glass,glass,glass,Items.Dye(DyeColor.Black),Items.CopperIngot,Items.Dye(DyeColor.Black),iron,wire,iron);
         Shape(3,3,Items.FromBlock(BlockType.CoalGenerator),1,CraftingStation.Metalworking,

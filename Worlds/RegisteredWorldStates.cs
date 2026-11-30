@@ -29,6 +29,6 @@ public sealed partial class World
         int handle=BlockStates.Intern(state);var entry=BlockStates.Get(handle);
         if(StateHandle(cell)==handle)return false;
         if(GetBlock(cell.X,cell.Y,cell.Z)!=entry.Type&&!SetBlock(cell.X,cell.Y,cell.Z,entry.Type))return false;
-        SetStateHandle(cell,handle);Structures.IndexCell(cell,entry);DirtyDetail(cell);Lighting.Invalidate(cell);Electricity.Invalidate();Shelters.Invalidate(Streaming.ChunkAddress.At(cell.X,cell.Z));return true;
+        SetStateHandle(cell,handle);Industry.StateChanged(cell);Structures.IndexCell(cell,entry);DirtyDetail(cell);Lighting.Invalidate(cell);Electricity.Invalidate();Shelters.Invalidate(Streaming.ChunkAddress.At(cell.X,cell.Z));return true;
     }
 }

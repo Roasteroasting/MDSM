@@ -16,7 +16,7 @@ public sealed partial class BlockContainer : IElectricalConsumer
         get
         {
             ItemId item=Block==BlockType.ElectricGlassKiln?Items.FromBlock(BlockType.Glass):default;
-            for(int i=0;i<AdvancedProcessing.Inputs(Block);i++)if(!_slots[i].IsEmpty){item=_slots[i].Item;break;}
+            for(int i=0;i<AdvancedProcessing.Inputs(Block);i++)if(!_slots[i].IsEmpty&&AdvancedProcessing.Recipe(Block,SelectedRecipe,_slots[i].Item).Output!=default){item=_slots[i].Item;break;}
             return AdvancedProcessing.Recipe(Block,SelectedRecipe,item);
         }
     }
@@ -102,7 +102,7 @@ public sealed partial class BlockContainer : IElectricalConsumer
         for(int i=AdvancedProcessing.Inputs(Block);i<SlotCount;i++)if(!state.Slots[i].IsEmpty)
         {
             ItemId item=state.Slots[i].Item;
-            bool valid=Block==BlockType.ElectricFurnace?Smelting.Output(item,BlockType.Furnace):Block==BlockType.ElectricGlassKiln?
+            bool valid=Block==BlockType.ElectricFurnace?(item==IndustrialContent.SteelIngot||Smelting.Output(item,BlockType.Furnace)):Block==BlockType.ElectricGlassKiln?
                 Items.TryGetBlock(item,out var glass)&&(GlassProcessing.IsGlass(glass)&&!GlassProcessing.IsDouble(glass)||Blocks.GlassPane(glass)||GlassConstruction.Shape(glass)):
                 item==Items.CookedPorkchop||item==Items.BakedPotato||item==Items.RoastedCarrot||item==Items.FriedEgg||item==Items.VegetableStew;
             if(!valid)throw new InvalidDataException("Invalid electric machine output.");

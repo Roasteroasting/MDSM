@@ -19,13 +19,14 @@ public static class AdvancedProcessing
     public static string ProductName(BlockType b,int choice)=>(b==BlockType.ElectricGlassKiln?GlassNames:FoodNames)[choice];
     public static bool Input(BlockType b,ItemId item)
     {
-        if(b==BlockType.ElectricFurnace)return Smelting.Result(item,BlockType.Furnace)!=default;
+        if(b==BlockType.ElectricFurnace)return item==Items.IronIngot||item==Items.Coal||Smelting.Result(item,BlockType.Furnace)!=default;
         if(b==BlockType.ElectricGlassKiln)return Items.TryGetBlock(item,out var glass)&&GlassProcessing.BaseGlass(glass)>=0;
         return item==Items.RawPorkchop||item==Items.Potato||item==Items.Carrot||item==Items.Egg||item==Items.CeramicPot;
     }
     public static ProcessingRecipe Recipe(BlockType block,int choice,ItemId input)
     {
         if(!AvailableChoice(block,choice))return default;
+        if(block==BlockType.ElectricFurnace&&input==Items.IronIngot)return new(input,2,Items.Coal,default,IndustrialContent.SteelIngot,2,8);
         if(block==BlockType.ElectricFurnace)
             return new(input,1,default,default,Smelting.Result(input,BlockType.Furnace),1,FurnaceSeconds);
         if(block==BlockType.ElectricGlassKiln)

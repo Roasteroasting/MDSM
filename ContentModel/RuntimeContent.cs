@@ -50,6 +50,7 @@ public static class RuntimeContent
         HouseholdElectrical.Register();
         MaterialBlocks.Register();
         WoodenTrapdoors.Register();
+        IndustrialContent.Register();
         PortableBlockSprites.Register();
         RebuildCatalog();
     }

@@ -196,6 +196,13 @@ public sealed class CraftingGrid
         recipe.Consume(this, x, y);
         return true;
     }
+    internal bool TryCraftToInventory(Inventory inventory)
+    {
+        ShapedRecipe recipe=WoolMaterials.DyeRecipe(this);int x=0,y=0;recipe??=Find(CraftingRecipes.All,out x,out y);
+        if(recipe==null)return false;var copy=inventory.Clone();
+        if(!copy.Add(recipe.Output.Fresh()).IsEmpty)return false;
+        recipe.Consume(this,x,y);for(int i=0;i<Inventory.SlotCount;i++)inventory.SetSlot(i,copy[i]);return true;
+    }
     private ShapedRecipe Find(ReadOnlySpan<ShapedRecipe> recipes, out int x, out int y)
     {
         foreach (ShapedRecipe recipe in recipes)

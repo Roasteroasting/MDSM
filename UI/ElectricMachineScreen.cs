@@ -3,13 +3,15 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MDSM.Worlds;
 using MDSM.Inventories;
+using MDSM.Persistence;
 
 namespace MDSM.UI;
 
 internal sealed partial class InventoryScreen
 {
-    private void DrawElectricMachine(BlockContainer machine,Viewport viewport)
+    private void DrawElectricMachine(GameSession session,BlockContainer machine,Viewport viewport)
     {
+        double supply=session.World.Electricity.SupplyAt(machine.Cell,machine.NominalWatts);
         bool furnace=machine.Block==BlockType.ElectricFurnace;
         int left=furnace?49:29,width=furnace?78:116;
         void Label(string text,int y,Color color)
@@ -30,15 +32,15 @@ internal sealed partial class InventoryScreen
                 machine.SelectedRecipe==4?"CARROT+POTATO+POT":machine.SelectedRecipe==0?"1 RAW PORK":machine.SelectedRecipe==1?"1 POTATO":machine.SelectedRecipe==2?"1 CARROT":"1 EGG";
             Label(material,28,MdsmUiStyle.Ink);
             Label("RATED "+ElectricalBalance.Power(machine.NominalWatts),38,MdsmUiStyle.Light);
-            Label("NEED "+ElectricalBalance.Power(machine.RequestedWatts),48,MdsmUiStyle.Ink);
-            Label("HAVE "+ElectricalBalance.Power(machine.AllocatedWatts),58,MdsmUiStyle.Accent);
+            Label("HAVE "+ElectricalBalance.Power(supply),48,MdsmUiStyle.Ink);
+            Label("USING "+ElectricalBalance.Power(machine.AllocatedWatts),58,MdsmUiStyle.Accent);
 
         }
         else
         {
-            Label("RATED "+ElectricalBalance.Power(machine.NominalWatts),18,MdsmUiStyle.Light);
-            Label("NEED "+ElectricalBalance.Power(machine.RequestedWatts),29,MdsmUiStyle.Ink);
-            Label("HAVE "+ElectricalBalance.Power(machine.AllocatedWatts),40,MdsmUiStyle.Accent);
+            Label(machine.PreviewRecipe.Output==IndustrialContent.SteelIngot?"2 IRON + COAL":"AUTO SMELT",18,MdsmUiStyle.Light);
+            Label("HAVE "+ElectricalBalance.Power(supply),29,MdsmUiStyle.Ink);
+            Label("USING "+ElectricalBalance.Power(machine.AllocatedWatts),40,MdsmUiStyle.Accent);
             Label($"{100*machine.Progress/Math.Max(.001,machine.ProcessingSeconds):0}%",59,MdsmUiStyle.Ink);
         }
         int y=furnace?52:69;

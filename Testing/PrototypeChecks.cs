@@ -148,6 +148,8 @@ internal static class PrototypeChecks
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Household power, lighting, outlets and streamed persistence",HouseholdChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Glass cutter and registered construction variants",GlassConstructionChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Wooden trapdoor lifecycle",WoodenTrapdoorChecks.Run)));
+        checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Industrial final milestone lifecycle",IndustrialFinalChecks.Run)));
+        checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Industrial repairs and quick transfers",IndustrialRepairChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Running Boots recipe, armor, movement and persistence",RunningBootsChecks.Boots)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,InventoryIconChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,SandstoneChecks.All));
@@ -199,7 +201,7 @@ internal static class PrototypeChecks
         }
         Require(world.GetBlock(-1, 4, 0) == BlockType.Air, "Outside the world must be empty.");
         Require(!world.SetBlock(world.Width, 5, 0, BlockType.Stone), "Out-of-bounds edit accepted.");
-        Require(!world.SetBlock(0, 5, 0, (BlockType)byte.MaxValue), "Invalid block accepted.");
+        Require(!world.SetBlock(0, 5, 0, (BlockType)int.MaxValue), "Invalid block accepted.");
         Require(world.SetBlock(0, 5, 0, BlockType.Stone) && world.Revision == 1, "Edit revision not updated.");
         Require(!world.SetBlock(0, 5, 0, BlockType.Stone) && world.Revision == 1, "Unchanged edit modified revision.");
     }

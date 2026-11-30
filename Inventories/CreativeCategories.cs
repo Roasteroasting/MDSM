@@ -28,6 +28,7 @@ public static class CreativeCategories
     public static CreativeCategory For(ItemId item)
     {
         if(!Items.IsDefined(item))throw new ArgumentException("Item has no Creative entry.",nameof(item));
+        if(Items.TryGetBlock(item,out var industrial)&&IndustrialContent.Block(industrial))return industrial==IndustrialContent.SteelSupport?CreativeCategory.BuildingBlocks:CreativeCategory.ElectricalBlocks;
         if(Items.TryGetBlock(item,out var household)&&HouseholdElectrical.IsBlock(household))return CreativeCategory.ElectricalBlocks;
         if(GlassConstruction.Product(item,out _,out int glassColor))return glassColor>0?CreativeCategory.ColoredBlocks:CreativeCategory.BuildingBlocks;
         if(WoolMaterials.Item(item))return CreativeCategory.ColoredBlocks;

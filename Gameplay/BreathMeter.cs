@@ -16,7 +16,7 @@ public sealed class BreathMeter
     public static bool HeadInWater(World world, Vector3 head)
     {
         int x = (int)MathF.Floor(head.X), y = (int)MathF.Floor(head.Y), z = (int)MathF.Floor(head.Z);
-        BlockType block = world.GetBlock(x, y, z);
+        BlockType block = world.Industry.WaterAt(world.GlobalCell(x,y,z));
         if (!Water.IsWater(block)) return false;
         float fx = head.X - x, fz = head.Z - z;
         float near = MathHelper.Lerp(Water.CornerHeight(world,x,y,z), Water.CornerHeight(world,x+1,y,z),fx);

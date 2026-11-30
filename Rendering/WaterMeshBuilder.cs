@@ -28,14 +28,14 @@ internal static class WaterMeshBuilder
     public static void Build(World world, Chunk chunk, List<WaterFace> faces)
     {
         faces.Clear();
-        if (chunk.WaterCount == 0) return;
+        if (chunk.WaterCount == 0&&!world.Industry.HasRim(chunk)) return;
         var light=world.Lighting.GetPage(chunk.X,chunk.Z);
         for (int y = 0; y < World.Height; y++)
         for (long z = chunk.OriginZ; z < chunk.OriginZ + Chunk.Size; z++)
         for (long x = chunk.OriginX; x < chunk.OriginX + Chunk.Size; x++)
         {
-            if (!Water.IsWater(world.GetBlock(x, y, z))) continue;
-            bool Visible(long nx, int ny, long nz) => !Water.IsWater(world.GetBlock(nx, ny, nz)) && !Blocks.IsOpaque(world.GetBlock(nx, ny, nz));
+            if (!Water.IsWater(world.Industry.WaterAt(new(x,y,z)))) continue;
+            bool Visible(long nx, int ny, long nz) => !Water.IsWater(world.Industry.WaterAt(new(nx,ny,nz))) && !Blocks.IsOpaque(world.Industry.WaterAt(new(nx,ny,nz)));
             bool top = Visible(x, y + 1, z), bottom = Visible(x, y - 1, z), near = Visible(x, y, z - 1), far = Visible(x, y, z + 1),
                 left = Visible(x - 1, y, z), right = Visible(x + 1, y, z);
             // Deep lakes contain mostly enclosed cells: no corner-height work or geometry for them.

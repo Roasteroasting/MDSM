@@ -1,0 +1,59 @@
+using System;
+using MDSM.ContentModel;
+using MDSM.Inventories;
+using Microsoft.Xna.Framework;
+namespace MDSM.Worlds;
+
+// Central balance/configuration points; energy uses real active gameplay seconds.
+public static class IndustrialBalance
+{
+    public static double WheelWatts {get;set;}=400;
+    public static double BatteryCapacityWh {get;set;}=2000;
+    public static double BatteryChargeWatts {get;set;}=2000;
+    public static double BatteryDischargeWatts {get;set;}=4000;
+    public static double TowerWatts {get;set;}=3000;
+    public static int TowerRadius {get;set;}=160;
+    internal static double Positive(double value,double fallback)=>double.IsFinite(value)&&value>0?value:fallback;
+    public static double Capacity=>Math.Clamp(Positive(BatteryCapacityWh,2000),.001,1e12);
+    public static string Energy(double wh)=>wh>=1000?$"{wh/1000:0.00} KWH":$"{wh:0.0} WH";
+}
+public static class IndustrialContent
+{
+    static IndustrialContent(){System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(RuntimeContent).TypeHandle);}
+    public static BlockType Axle {get;private set;}
+    public static BlockType Battery {get;private set;}
+    public static BlockType SteelSupport {get;private set;}
+    public static BlockType TowerBase {get;private set;}
+    public static BlockType ArcLamp {get;private set;}
+    public static ItemId SteelIngot {get;private set;}
+    public static bool Block(BlockType b)=>b==Axle||b==Battery||b==SteelSupport||b==TowerBase||b==ArcLamp;
+    internal static bool Controller(BlockType b)=>b==Axle||b==TowerBase;
+    internal static void Register()
+    {
+        BlockType Add(string key,string name,int tile,bool opaque,BlockShape shape=BlockShape.Cube,bool facing=false)
+        {
+            TextureRegistries.Terrain.Alias(new("mdsm:block/"+key+"/side"),tile);
+            var schema=facing?new BlockStateSchema(new[]{("facing","north",new[]{"north","east","south","west"})}):null;
+            var b=RuntimeContent.RegisterBlock(new("mdsm:"+key),new(name,true,opaque,shape,tile,MiningSeconds:3,FrontTile:facing?tile:-1),schema);
+            RuntimeContent.RegisterItem(new("mdsm:"+key),new(name),b);return b;
+        }
+        Axle=Add("water_wheel_axle","WATER WHEEL AXLE",117,false,BlockShape.Industrial,true);
+        Battery=Add("electrical_battery","ELECTRICAL BATTERY",118,true);
+        SteelSupport=Add("steel_support","STEEL SUPPORT",119,false,BlockShape.Industrial);
+        TowerBase=Add("moonlight_tower_base","MOONLIGHT TOWER BASE",108,true);
+        ArcLamp=Add("tower_arc_lamp","TOWER ARC LAMP",120,false,BlockShape.Industrial);
+        TextureRegistries.Items.Alias(new("mdsm:item/steel_ingot"),119);
+        SteelIngot=RuntimeContent.RegisterItem(new("mdsm:steel_ingot"),new("STEEL INGOT",Sprite:119));
+    }
+    internal static int Boxes(BlockType block,bool east,Span<BoundingBox> boxes)
+    {
+        if(block==Axle){boxes[0]=east?new(new(0,.3125f,.3125f),new(1,.6875f,.6875f)):new(new(.3125f,.3125f,0),new(.6875f,.6875f,1));return 1;}
+        if(block==ArcLamp){boxes[0]=new(new(.125f,.25f,.125f),new(.875f,.875f,.875f));boxes[1]=new(new(.375f,0,.375f),new(.625f,.25f,.625f));return 2;}
+        if(block==SteelSupport){
+            boxes[0]=new(new(.125f,0,.125f),new(.25f,1,.25f));boxes[1]=new(new(.75f,0,.125f),new(.875f,1,.25f));
+            boxes[2]=new(new(.125f,0,.75f),new(.25f,1,.875f));boxes[3]=new(new(.75f,0,.75f),new(.875f,1,.875f));
+            boxes[4]=new(new(.125f,0,.125f),new(.875f,.125f,.875f));boxes[5]=new(new(.125f,.875f,.125f),new(.875f,1,.875f));return 6;
+        }
+        boxes[0]=new(Vector3.Zero,Vector3.One);return 1;
+    }
+}

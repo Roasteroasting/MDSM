@@ -67,7 +67,7 @@ internal sealed partial class ChunkMeshBuilder
         {
             var min=boxes[i].Min;var extent=boxes[i].Max-min;
             Color shade=new((_world==null||_singleBlock.HasValue?DyePalette.Tint(block).ToVector3():Vector3.One)*face.Shade);
-            AddQuad(origin+(min+face.A*extent)*scale,origin+(min+face.B*extent)*scale,origin+(min+face.C*extent)*scale,origin+(min+face.D*extent)*scale,GlassProcessing.VaseTile,shade,false);
+            AddQuad(origin+(min+face.A*extent)*scale,origin+(min+face.B*extent)*scale,origin+(min+face.C*extent)*scale,origin+(min+face.D*extent)*scale,GlassProcessing.VaseTile,shade,false,MaterialCrop(min,min+extent,face.Normal));
         }
         if(_world==null||cell==null||!_world.Containers.Entries.TryGetValue(cell.Value,out var vase)||vase[0].IsEmpty||!Items.TryGetBlock(vase[0].Item,out var flower))return;
         int tile=Blocks.Get(flower).SideTile;

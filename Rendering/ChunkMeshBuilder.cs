@@ -55,6 +55,7 @@ internal sealed partial class ChunkMeshBuilder
             for(int i=first;i<VertexCount;i++)Vertices[i].Position=origin+Vertices[i].Position*size;
             return;
         }
+        if(definition.Shape==BlockShape.Industrial){AppendIndustrial(block,origin,scale:size);return;}
         if(HouseholdElectrical.IsBlock(block)){AppendHousehold(null,default,block,origin,size);return;}
         if(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block)){AppendConstructionItem(block,origin,size);return;}
         if(definition.Shape==BlockShape.Vase)AppendVase(block,origin,size);
@@ -190,6 +191,8 @@ internal sealed partial class ChunkMeshBuilder
 
             long worldX = chunk.OriginX + x, worldZ = chunk.OriginZ + z;
             Vector3 position = GeometryOrigin(new(worldX,y,worldZ));
+            if(world.Industry.HiddenRim(new(worldX,y,worldZ)))continue;
+            if(definition.Shape==BlockShape.Industrial){AppendIndustrial(block,position,(world.Structure(new(worldX,y,worldZ)).Facing&1)!=0);continue;}
             if(HouseholdElectrical.IsBlock(block)){AppendHousehold(world,new(worldX,y,worldZ),block,GeometryOrigin(new(worldX,y,worldZ)));continue;}
             if(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block)){AppendConstruction(world,new(worldX,y,worldZ),block);continue;}
             if(WoolMaterials.Block(block)){AppendWool(world,new(worldX,y,worldZ),block);continue;}
@@ -301,7 +304,7 @@ internal sealed partial class ChunkMeshBuilder
                 BlockType neighbor=world.GetBlock(worldX+(int)normal.X,y+(int)normal.Y,worldZ+(int)normal.Z);
                 // A thin, non-opaque snow layer must never remove the terrain's
                 // supporting top face (including during asynchronous snow edits).
-                if (Blocks.IsOpaque(neighbor) || Blocks.GlassCube(block) && Blocks.GlassCube(neighbor))
+                if (Blocks.IsOpaque(neighbor)&&!world.Industry.HiddenRim(new(worldX+face.Offset.X,y+face.Offset.Y,worldZ+face.Offset.Z)) || Blocks.GlassCube(block) && Blocks.GlassCube(neighbor))
                     continue;
 
                 int tile = block==BlockType.Grass && face.Normal.Y==0 &&

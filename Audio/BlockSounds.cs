@@ -8,6 +8,7 @@ public static class BlockSounds
 {
     public static SoundMaterial Material(BlockType block)=>block switch
     {
+        _ when IndustrialContent.Block(block)=>block==IndustrialContent.Axle?SoundMaterial.Wood:SoundMaterial.Metal,
         BlockType.Grass=>SoundMaterial.Grass,
         BlockType.Dirt or BlockType.FarmlandDry or BlockType.FarmlandWet or BlockType.Snow=>SoundMaterial.Dirt,
         BlockType.Sand=>SoundMaterial.Sand,BlockType.Gravel=>SoundMaterial.Gravel,

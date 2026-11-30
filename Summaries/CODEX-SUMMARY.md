@@ -4416,3 +4416,264 @@ git diff --check; no build or gameplay tests needed. No commits or publishing.
 Merged the former root CODEX-SUMMARY.md into this canonical summary, retaining
 both development records and relocating root-relative links where applicable.
 Removed the root duplicate after verifying both records were preserved.
+
+## 2026-11-29: Industrialization milestone 5 - water, storage, steel and towers
+
+Completed the final Industrialization stage through the existing electrical graph,
+conservation allocator, machine containers, registered static states, page-aware
+rendering and streamed registered metadata. Six named content entries add a water
+wheel axle, battery, steel ingot/support, tower base and carbon arc lamp. There are
+348 obtainable inventory entries, 304 crafting patterns and 125 electric processing
+recipes. No ore, generic component, tool/armor tier or parallel electricity system
+was introduced. See [INDUSTRIALIZATION-M5.md](./INDUSTRIALIZATION-M5.md) for construction,
+configuration, persistence and rendering details; the existing wiki was regenerated.
+
+Players build a 3x3 vertical wheel from eight existing planks and an oriented axle.
+Its textured rim, paddles and spokes rotate without remeshing; wet wheels rotate
+before wiring too. A seven-cell channel on each lower face accepts natural source
+water (12/14 wet cells), or four wet cells including flow. Up to 400 W powers exactly
+one existing processing machine through copper wire alone. Panels, switches,
+batteries, household nodes and advanced generators invalidate this primitive feed.
+Overlapping rotors cannot share plank cells. Reverse dependencies and bounded
+controller probes validate only on relevant edits/publication/retirement; missing
+chunks stop operation. Right-click reports construction, water and circuit status.
+
+Batteries store 2 kWh by default, charge at up to 2 kW and discharge at up to 4 kW.
+The existing flow solver first allocates generation, then stored energy for deficits,
+then real surplus for charging. Each battery mutates once per electrical interval;
+battery-to-battery charging and simultaneous charge/discharge are excluded. Loops,
+multiple connections and separate circuits cannot create energy. UI shows Wh/kWh,
+capacity, direction and actual watts. Optional EnergyWh in registered block-entity
+JSON defaults old records to zero; historical binary layouts remain unchanged.
+Energy and unrelated timers are validated. Retirement/save capture charge before
+runtime removal; mining recovers an empty battery. No offline catch-up was added.
+
+The electric furnace automatically matches 2 iron ingots + 1 coal -> 2 steel ingots
+in eight full-power seconds. Ordinary smelting and all primitive stations remain
+useful, and a wheel can run this furnace at one-fifth speed. Five steel ingots craft
+four useful lattice supports; steel is required for tower bases and arc lamps.
+All prerequisites are obtainable before steel, avoiding circular progression.
+
+A tower has four corner foundations at base height, four 12-block steel legs,
+a full 3x3 steel platform at +13 and an arc lamp at center +14 (57 placed supports).
+Its base requests 3 kW through an existing output panel and strikes the arc at 99%
+rated allocation. Resident tower supply circuits continue beyond the ordinary
+machine simulation window; normal machines retain that window and fully unloaded
+structures stop. Existing solar/access, coal fuel, battery and switch rules apply.
+
+Tower illumination is a separate nighttime visual layer, initially radius 256.
+Immutable height snapshots and exact grid/supercover horizons conservatively shadow
+hills, thin walls, roofs and caves. Open steel lattices do not cast false solid-roof
+shadows. Overlaps take maximum brightness. Four vertical samples pack per RGBA
+texel: 40.5 KiB per chunk/halo, at most 256 GPU pages (10.125 MiB), two workers and
+resident-only height snapshots. Geometry revisions can retain prior pages during
+asynchronous replacement; changes to active power/radius cannot reuse stale power.
+No block-light flood, gameplay emission or bulk coverage remesh occurs. Hostile
+spawning/crops still require ordinary gameplay lighting. Int64 origins are subtracted
+before float rendering; distant active arc beacons extend past ordinary terrain's
+far plane while preserving foreground depth and cached terrain-horizon occlusion.
+Normal terrain view distance/residency still limits visible coverage.
+
+Creative categories, harvesting/self-drops, wood/metal sounds, collision/targeting,
+held/inventory/drop models, crafting, interfaces and saves use existing paths.
+The built-in imagegen skill supplied original source art in Content/Artwork; prompts
+and importer are documented in industrial-final-art.md. Reclaimed terrain tiles
+117-120 and item tile 119 changed, with zero changed pixels outside those regions.
+The tower base aliases existing output-panel artwork. README.md is untouched.
+
+Verification: the completed ordinary build passed with zero warnings/errors
+(bin/industrial5-delivery-build.log). The full CPU aggregate passed 297/297,
+exit 0 (bin/industrial5-completed-self-test.log), and all 12 aggregate graphics
+suites passed, exit 0 (bin/industrial5-completed-graphics.log). After the final
+animated-wheel illumination refinement, focused CPU and GPU checks passed again,
+both exit 0: bin/industrial5-delivery-focused.log and bin/industrial5-delivery-gpu.log.
+GPU coverage includes flat/smooth powered/off/restored scenes, live interfaces,
+geometry-cache reuse without power reuse, open-lattice/rotor occlusion, an active
+arc visible 174 blocks away beyond the normal far plane, negative streamed seams,
+asynchronous mesh/shadow pages and floating-origin restoration. Construction,
+partial power, capacity/flow limits, multiple batteries/producers, near-empty
+energy conservation, loops, independent networks, steel transactions, malformed
+state rejection, finite registered saves and streamed retirement/reload are covered.
+
+The separate sustained --infinite-graphics-test also passed (exit 0),
+bin/industrial5-final-live.log: 625 chunks/441 meshes initialized; 1,200 exploration
+frames stayed within 625 resident chunks; both flight-cap fixtures had zero
+loading-paused frames and matched requested movement. Actual positive/negative
+Far Lands and 1e12 rendering, F3 teleport coordinates, checkpointing, Save and Return,
+menu reload and GPU disposal passed. These are private WSL/Xvfb Mesa llvmpipe
+software checks, not native-GPU FPS measurements.
+
+The first CPU aggregate exposed a stale byte.MaxValue invalid-block fixture:
+255 now belongs to the previously added wooden trapdoor. It now uses int.MaxValue;
+the final full aggregate has no failures. GPU fixtures explicitly warm both meshes
+and shadow pages; rebasing tolerates bounded texture-edge rounding rather than
+requiring bit-identical pixels. Inspected powered/off tower, wheel and battery UI
+captures under bin/headless-graphics-artifacts.
+
+Wiki export/JSON checks validate 348 items, 304 crafting and 125 electric processing
+recipes, all six milestone entries, the automatic steel recipe and exact runtime/
+wiki atlas copies. Source atlas pixel checks found 1,024 changed terrain pixels
+and 156 changed item pixels, all inside the allocated tiles. git diff --check passed.
+No outstanding test failures; conservative height-field shadows, ordinary terrain
+view/residency limits and visual-only illumination are documented. README and
+installed save originals were not edited. No publishing or Git commits were made.
+
+
+2026-11-30: Industrialization follow-up: actual tower light, wheel repairs and Shift controls
+----------------------------------------------------------------------------------------
+This supersedes the earlier milestone-5 visual-only illumination description.
+Moonlight towers now supply real packed block light over about ten chunks (160
+blocks). Removed TowerIllumination, TowerLightCache and all tower shader uniforms,
+heightfield shadows and distant beacon handling. BlockLighting.Towers propagates
+an extended intermediate source through six neighboring voxels, respects opaque
+barriers, caps stored levels at the ordinary 0..14, and merges into the existing
+block-light pages, mesh workers, water/entity rendering and gameplay rules.
+Light can enter doors and go around corners normally; sealed rooms remain dark.
+Tower light now affects hostile spawning and crops. Normal view distance/fog and
+resident terrain bounds still apply; the feature does not force chunk loading.
+
+One asynchronous worker reads immutable resident palettes/open-rim snapshots.
+Per-chunk pooled fields and indexed neighbor links avoid coordinate-sized arrays
+for disconnected resident islands. Results retain 32 KiB per lit resident chunk,
+reuse unchanged data and invalidate only changed chunks plus the normal halo.
+Power/radius changes discard stale range data, geometry changes keep previous data
+until replacement, and revisions reject obsolete jobs. Existing mesh scheduling
+still budgets uploads. No quiet-frame floods, structure scans or new save format.
+Default radius is 160, currently bounded to 16..224; tower demand remains 3 kW.
+
+A completed plank frame now determines axle orientation, fixing placement-yaw
+mismatches. Wheel menus distinguish generated output (up to 400 W even unwired)
+from delivered watts. Actual Shift-RMB wire placement powers a working cooker in
+the input regression. Assembled rims use partial swept collision/selection geometry,
+reveal adjacent terrain faces correctly and derive water in their open volume from
+neighboring channel water for mesh surfaces, immersion and breath/camera tests.
+Original plank identities remain intact; no virtual bucket source or copied fluid
+state is saved. Worker halos retain the rim centers/axes. Water preparation handles
+rim-only chunks. Removing/rebuilding an axle updates tower transparency too.
+
+Industrial cuboids, thin axle/support/arc faces and the animated wheel now crop
+material art at 16 texels per block and split long faces into repeated sections.
+Affected household and vase cuboids use matching crops. No new texture generation
+was needed. AGENTS.md now explicitly forbids full-tile stretching on partial faces
+and keeps construction/setup reference text in the wiki. Wheel/base menus show
+only Ready/Not Ready and actual output/delivery or received/required power.
+
+Either Shift key plus RMB with a held block bypasses functional interaction and
+places against stations, containers, axle/base, signs, doors and similar targets.
+Shift-left-click supports station/chest transfers, accepted machine input/fuel
+routing, output extraction, partial-capacity remainders, hotbar/backpack movement,
+armor equip/unequip and repeated atomic crafting results. Transfers merge existing
+stacks before empty slots, preserve durability/instance identities and leave an
+occupied cursor alone. Creative catalog grants keep their existing Shift behavior.
+The wiki and Controls screen document these actions; README.md remains untouched.
+
+Verification: final build passed with zero warnings/errors
+(bin/industrial-revision-final-build.log). Full CPU aggregate passed 298/298,
+confirmed exit 0 (bin/industrial-revision-final-self-test.log). All 12 aggregate
+graphics suites passed, exit 0 (bin/industrial-revision-graphics.log), using private
+WSL/Xvfb Mesa software rendering. Inspected above/below-water wheel rotation,
+flat tower on/off/restored lighting and concise status-menu captures under
+bin/headless-graphics-artifacts. Actual left/right Shift placement, paired chest
+transfers and axle-to-cooker production are in the collision graphics suite.
+Final focused repair tests passed after the last geometry invalidation fix:
+disjoint resident islands, +/-1e12 seams, immutable snapshots, retired/restored
+chunks, rotor removal/rebuild, material density and atomic transfers
+(bin/industrial-revision-final-repair.log). The final milestone CPU check also
+passed (bin/industrial-revision-final-focused.log), including battery conservation,
+steel, 160-block real light, enclosure/door propagation, overlapping towers,
+power changes and registered/streamed saves. Wiki export still validates 348
+inventory entries, 304 crafting and 125 electric processing recipes; radius data
+now exports 160 (bin/industrial-revision-wiki.log).
+
+The final --menu-update-test passed, exit 0
+(bin/industrial-revision-controls.log), including responsive reference menus,
+54-slot chests and the existing household/Creative GPU paths. Sustained
+--infinite-graphics-test passed, exit 0 (bin/industrial-revision-infinite.log):
+625 resident chunks/441 meshes initialized, 1,200 exploration frames stayed at
+or below 625 resident chunks, and both flight-cap fixtures had zero loading-paused
+frames and exact requested movement. Actual positive/negative Far Lands and 1e12
+rendering, F3 coordinates, two checkpoints, Save and Return, reload and GPU disposal
+passed. These software-renderer figures are not native-GPU performance claims.
+Wiki JSON/radius validation and git diff --check passed. Temporary patch scripts
+were removed. No outstanding test failures, publishing or Git commits.
+
+
+2026-11-30: Wheel water-surface holes and full-range tower gradient
+-----------------------------------------------------------------
+The reference Content/ContentReferences/2026-11-30_01-13-16_956.png showed two
+missing water top faces beneath the wheel's side rim cells. WaterAt previously
+returned the original opaque plank for dry assembled rim cells. Those cells sit
+above the submerged lower rim and wrongly culled its water surface. Dry assembled
+rim cells now report air to water queries; wet cells still derive adjacent channel
+water. Raw construction blocks, drops, saves and collision remain unchanged.
+The surface regression now requires all three lower-cell top faces, both axes,
+cross-chunk and actual negative Infinite streamed meshes plus immutable snapshots.
+The graphics fixture now includes a gravel river bed and a higher viewing angle
+matching the reported failure; inspected captures show continuous water surfaces.
+
+Tower lighting no longer clamps an oversized intermediate source to level 14 over
+most of its reach. Intermediate strength starts at the configured radius and counts
+down along normal six-neighbor open paths. A lookup maps remaining distance to
+ceil(14 * remaining / radius). At radius 160 this gives level 14 near the lamp,
+13 at distance 12, 12 at 23, 7 at 80, 1 at 159 and zero at 160. Each drop occurs
+after 11 or 12 blocks. The existing opaque barriers, overlap maximum, packed
+gameplay/mesh lighting and asynchronous resident-chunk cache are retained.
+The CPU regression checks every distance from 0 through 160, gameplay agreement,
+a rescaled radius of 140, enclosure/door propagation, overlap and shutdown.
+The wiki and current milestone technical summary document this corrected falloff.
+
+Build passed with zero warnings/errors (bin/industrial-gradient-build.log).
+Focused CPU checks passed, exit 0 (bin/industrial-gradient-final-focused.log,
+bin/industrial-gradient-final-repair.log). Focused industrial graphics passed,
+exit 0 (bin/industrial-gradient-final-gpu.log), including flat/smooth powered,
+off and restored lighting, river-wheel rotations from above/below, actual streamed
+negative seams and origin restoration. Captures are under
+bin/headless-graphics-artifacts/industrial-wheel-water-10-*.png and
+industrial-tower-*.png. The graphics run uses private WSL/Xvfb Mesa software
+rendering. README, the supplied reference image and installed worlds are untouched.
+
+The full CPU aggregate passed 298/298, exit 0
+(bin/industrial-gradient-self-test.log), including the expanded wheel-water and
+tower-gradient checks. git diff --check passed. No outstanding failures; no
+publishing or Git commits were performed.
+
+
+2026-11-30: Idle machine power availability versus actual consumption
+------------------------------------------------------------------
+Generators already produced their normal output while idle; the processing UI
+used AllocatedWatts for HAVE, which correctly becomes zero without an active job
+but incorrectly suggested there was no usable supply. Machine menus now show
+HAVE from ElectricalNetwork.SupplyAt and USING from actual allocated consumption.
+Tower bases likewise show usable supply even when an incomplete structure draws
+nothing. Existing wheel OUTPUT/DELIVERED and battery FLOW retain their actual
+production/delivery/charge semantics.
+
+SupplyAt is a read-only preview through the existing ElectricalAllocation solver,
+using cached directed routes and the latest tick's generation, pre-dispatch battery
+discharge limits and real machine requests. It substitutes the inspected endpoint's
+rated demand, capped at that rating, preserves generation-first/storage-second
+allocation and shares with competing loads. Charging yields to work. Pre-charge
+energy snapshots prevent a charging battery's freshly received energy from being
+counted twice. Queries are cached per consumer/tick and cannot burn fuel, discharge
+storage, reserve watts, advance work or rebuild topology. Inactive, disconnected,
+retired, switched-off and switch-cap-excluded consumers report zero usable supply.
+No save fields or generation behavior changed. The wiki/current milestone summary
+explain the distinction and the normal 0.25-second electrical cadence.
+
+Build passed with zero warnings/errors (bin/electrical-supply-build.log).
+Focused advanced-processing checks passed, exit 0
+(bin/electrical-supply-focused.log): idle/blocked machines, fair brownouts,
+independent networks, solar/night/shade, coal, direct wheel supply, charged/empty/
+near-empty batteries, charging priority, parallel output loops and non-mutating
+repeated reads. Electrical routing/five-device checks and industrial conservation/
+incomplete-tower checks passed, exit 0 (bin/electrical-supply-network.log and
+bin/electrical-supply-industrial.log). Actual collision/interface graphics passed,
+exit 0 (bin/electrical-supply-gpu.log), including empty powered furnaces/kilns/
+cookers before input insertion, their working states and responsive menus.
+Inspected bin/headless-graphics-artifacts/advanced-idle-ElectricFurnace.png:
+HAVE 2.00 KW, USING 0 W, empty input/output inventory. GPU checks use private
+WSL/Xvfb Mesa software rendering. README and installed worlds remain untouched.
+
+Full CPU aggregate passed 299/299, exit 0
+(bin/electrical-supply-self-test.log), including the new supply-meter regression.
+git diff --check passed. No outstanding failures; no publishing or Git commits.

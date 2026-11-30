@@ -96,11 +96,17 @@ foreach(int choice in Enumerable.Range(0,AdvancedProcessing.Choices(machine)).Wh
             .Where(i=>i.Item1!=default).Select(i=>new {id=(int)i.Item1.Value,count=i.Item2}).ToArray();
         processing.Add(new {block=(int)machine,choice,name=Name(AdvancedProcessing.ProductName(machine,choice)),
             ingredients,output=(int)recipe.Output.Value,count=recipe.Quantity,seconds=recipe.Seconds,watts=AdvancedProcessing.Watts(machine)});
-        if(!Items.IsDefined(recipe.Output)||ingredients.Any(i=>!Items.IsDefined(new((ushort)i.id))))
+        if(!Items.IsDefined(recipe.Output)||ingredients.Any(i=>!Items.IsDefined(new(i.id))))
             throw new InvalidOperationException("An electric recipe refers to an unknown item.");
     }
 }
-var electrical=new {solarWatts=ElectricalBalance.SolarWatts,coalWatts=ElectricalBalance.CoalWatts,
+var steelRecipe=AdvancedProcessing.Recipe(BlockType.ElectricFurnace,0,Items.IronIngot);
+processing.Add(new {block=(int)BlockType.ElectricFurnace,choice=0,name="Steel Ingots (Automatic)",
+    ingredients=new[]{new {id=Items.IronIngot.Value,count=2},new {id=Items.Coal.Value,count=1}},
+    output=steelRecipe.Output.Value,count=steelRecipe.Quantity,seconds=steelRecipe.Seconds,watts=AdvancedProcessing.FurnaceWatts});
+var electrical=new {wheelWatts=IndustrialBalance.WheelWatts,batteryCapacityWh=IndustrialBalance.Capacity,
+    batteryChargeWatts=IndustrialBalance.BatteryChargeWatts,batteryDischargeWatts=IndustrialBalance.BatteryDischargeWatts,
+    towerWatts=IndustrialBalance.TowerWatts,towerRadius=IndustrialBalance.TowerRadius,solarWatts=ElectricalBalance.SolarWatts,coalWatts=ElectricalBalance.CoalWatts,
     coalBurnSeconds=ElectricalBalance.CoalBurnSeconds,overcastMultiplier=ElectricalBalance.OvercastMultiplier,
     updateSeconds=ElectricalBalance.UpdateSeconds,switchMachineLimit=ElectricalBalance.SwitchMachineLimit,
     machines=allBlocks.Where(AdvancedProcessing.Machine).Select(block=>new {block=(int)block,watts=AdvancedProcessing.Watts(block),

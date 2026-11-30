@@ -303,6 +303,7 @@ public class Game1 : Game
         string equipmentNotice=_session.TakeEquipmentNotice();
         if(equipmentNotice!=null){_notice=equipmentNotice;_noticeSeconds=3;}
         _selection = BlockRaycaster.Cast(world, camera.Position, camera.Forward);
+        bool placeOnFunctional=(keyboard.IsKeyDown(Keys.LeftShift)||keyboard.IsKeyDown(Keys.RightShift))&&!_session.Inventory.Selected.IsEmpty;
         // Entity interaction takes priority; holding shears never falls through to placement/food.
         if (!_awaitMouseRelease && mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released
             && _session.Inventory.Selected.Item==Items.MortarAndPestle)
@@ -313,7 +314,7 @@ public class Game1 : Game
             return;
         }
         if(!_awaitMouseRelease && mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released
-            && _selection is BlockHit sign && world.GetBlock(sign.Cell.X,sign.Cell.Y,sign.Cell.Z)==BlockType.Sign)
+            && !placeOnFunctional && _selection is BlockHit sign && world.GetBlock(sign.Cell.X,sign.Cell.Y,sign.Cell.Z)==BlockType.Sign)
         {_signEditor.Open(world,sign.Cell);SetState(GameState.SignEditing);return;}
         if(!_awaitMouseRelease && mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released && SurvivalInteractions.BeforeBlocks(_session))return;
         if(!_awaitMouseRelease && mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released
@@ -323,7 +324,7 @@ public class Game1 : Game
             if(target?.Species==MobSpecies.Sheep){_session.Mobs.TryShear(target,_session.Inventory,_session.Items);return;}
         }
         if (!_awaitMouseRelease && mouse.RightButton == ButtonState.Pressed && _previousMouse.RightButton == ButtonState.Released
-            && _selection is BlockHit tableHit && (world.GetBlock(tableHit.Cell.X, tableHit.Cell.Y, tableHit.Cell.Z) is BlockType.CraftingTable or BlockType.MetalworkingBench
+            && !placeOnFunctional && _selection is BlockHit tableHit && (world.GetBlock(tableHit.Cell.X, tableHit.Cell.Y, tableHit.Cell.Z) is BlockType.CraftingTable or BlockType.MetalworkingBench
                 || BlockEntities.HasState(world.GetBlock(tableHit.Cell.X,tableHit.Cell.Y,tableHit.Cell.Z)) && !GlassProcessing.IsVase(world.GetBlock(tableHit.Cell.X,tableHit.Cell.Y,tableHit.Cell.Z))))
         {
             bool opened = world.GetBlock(tableHit.Cell.X,tableHit.Cell.Y,tableHit.Cell.Z) is BlockType.CraftingTable or BlockType.MetalworkingBench
@@ -334,7 +335,7 @@ public class Game1 : Game
         }
         if (!_awaitMouseRelease)
         {
-            if(mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released && SurvivalInteractions.Use(_session,_selection))
+            if(mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released && SurvivalInteractions.Use(_session,_selection,placeOnFunctional))
             {
                 ShowSleepNotice();
                 if(_session.Sleep.IsSleeping)SetState(GameState.Sleeping);

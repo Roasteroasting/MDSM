@@ -209,6 +209,7 @@ internal sealed partial class InventoryScreen : IDisposable
         for (int slot = 0; slot < Inventory.SlotCount; slot++)
             if ((!creative||!_creativeItems||slot<9) && InventoryLayout.Slot(viewport, slot, creative,rows).Contains(mouse.Position))
             {
+                if(shift&&left){if(InventoryTransfers.FromPlayer(session,slot))session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}
                 var before=interaction.Inventory[slot];var cursor=interaction.Cursor;
                 interaction.Click(slot, right && !left);
                 if(before!=interaction.Inventory[slot] || cursor!=interaction.Cursor)session.Sounds.Local(SoundKind.InventoryMove);
@@ -217,7 +218,7 @@ internal sealed partial class InventoryScreen : IDisposable
             }
         CraftingGrid crafting = session.Crafting;BlockContainer container=session.ActiveContainer;
         if(container==null && crafting.Width==2 && crafting.Station==CraftingStation.Standard && (!creative||!_creativeItems))for(int slot=0;slot<4;slot++)if(InventoryLayout.Equipment(viewport,slot,creative).Contains(mouse.Position))
-        {var before=interaction.Inventory.Equipped(slot);var cursor=interaction.Cursor;interaction.Inventory.ClickEquipment(slot,interaction,right && !left);
+        {if(shift&&left){if(InventoryTransfers.FromEquipment(session,slot))session.Sounds.Local(SoundKind.Equip);Message="";return;}var before=interaction.Inventory.Equipped(slot);var cursor=interaction.Cursor;interaction.Inventory.ClickEquipment(slot,interaction,right && !left);
         if(before!=interaction.Inventory.Equipped(slot) || cursor!=interaction.Cursor)session.Sounds.Local(SoundKind.Equip);Message="";return;}
         if(container!=null)
         {
@@ -228,17 +229,17 @@ internal sealed partial class InventoryScreen : IDisposable
                 Message=container.SelectRecipe(choice)?"":"FINISH CURRENT WORK FIRST.";return;
             }
             for(int slot=0;slot<container.SlotCount;slot++)if(InventoryLayout.ContainerSlot(viewport,container.Block,slot,creative,rows).Contains(mouse.Position))
-            {var before=container[slot];var cursor=interaction.Cursor;container.Click(slot,interaction,right && !left);
+            {if(shift&&left){if(InventoryTransfers.FromContainer(session,slot))session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}var before=container[slot];var cursor=interaction.Cursor;container.Click(slot,interaction,right && !left);
             if(before!=container[slot] || cursor!=interaction.Cursor)session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}
         }
         else if(!creative)
         {
         for (int slot = 0; slot < crafting.SlotCount; slot++)
             if (InventoryLayout.CraftingSlot(viewport, crafting.Width, slot, creative).Contains(mouse.Position))
-            { var before=crafting[slot];var cursor=interaction.Cursor;crafting.Click(slot, interaction, right && !left);
+            { if(shift&&left){if(InventoryTransfers.FromCrafting(session,slot))session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}var before=crafting[slot];var cursor=interaction.Cursor;crafting.Click(slot, interaction, right && !left);
             if(before!=crafting[slot] || cursor!=interaction.Cursor)session.Sounds.Local(SoundKind.InventoryMove);Message = ""; return; }
         if (InventoryLayout.Output(viewport, crafting.Width, creative).Contains(mouse.Position))
-        { if(crafting.TryCraft(interaction))session.Sounds.Local(SoundKind.Craft); Message = ""; return; }
+        { if(shift?InventoryTransfers.Craft(session):crafting.TryCraft(interaction))session.Sounds.Local(SoundKind.Craft); Message = ""; return; }
         }
         if (left && !interaction.Cursor.IsEmpty && !InventoryLayout.Panel(viewport, creative,rows).Contains(mouse.Position))
         {bool dropped=session.DropCursor();Message = dropped ? "" : "NO ROOM TO DROP ITEMS.";if(dropped)session.Sounds.Local(SoundKind.Drop);}
@@ -358,7 +359,8 @@ internal sealed partial class InventoryScreen : IDisposable
         if(container!=null)
         {
             for(int slot=0;slot<container.SlotCount;slot++)DrawSlot(container[slot],InventoryLayout.ContainerSlot(viewport,container.Block,slot,false,rows),mouse,false);
-            if(AdvancedProcessing.Machine(container.Block))DrawElectricMachine(container,viewport);
+            if(IndustrialContent.Controller(container.Block)||container.Block==IndustrialContent.Battery)DrawIndustrial(session,container,viewport);
+            if(AdvancedProcessing.Machine(container.Block))DrawElectricMachine(session,container,viewport);
             if(container.Block is BlockType.CoalGenerator or BlockType.AccessPanel or BlockType.OutputPanel)
                 DrawElectrical(session,container,viewport);
             if(Smelting.Machine(container.Block))

@@ -44,14 +44,14 @@ public static class SurvivalInteractions
         }
         return false;
     }
-    public static bool Use(GameSession session,BlockHit? hit)
+    public static bool Use(GameSession session,BlockHit? hit,bool bypassBlockInteraction=false)
     {
         ItemStack held=session.Inventory.Selected;World world=session.World;
-        if(hit is BlockHit vase && world.UseVase(vase.Cell,session.Inventory,session.Player.Creative))return true;
-        if(hit is BlockHit bed && Blocks.Bed(world.GetBlock(bed.Cell.X,bed.Cell.Y,bed.Cell.Z)))
+        if(!bypassBlockInteraction&&hit is BlockHit vase && world.UseVase(vase.Cell,session.Inventory,session.Player.Creative))return true;
+        if(!bypassBlockInteraction&&hit is BlockHit bed && Blocks.Bed(world.GetBlock(bed.Cell.X,bed.Cell.Y,bed.Cell.Z)))
         {session.Sleep.TryBegin(session,bed);return true;}
-        if(hit is BlockHit post && session.Mobs.InteractFence(post.Cell,session.Inventory,session.Items))return true;
-        if(hit is BlockHit structure && world.Toggle(structure.Cell))return true;
+        if(!bypassBlockInteraction&&hit is BlockHit post && session.Mobs.InteractFence(post.Cell,session.Inventory,session.Items))return true;
+        if(!bypassBlockInteraction&&hit is BlockHit structure && world.Toggle(structure.Cell))return true;
         if (session.Inventory.TryEquipSelectedArmor())
         {
             session.Sounds.Local(SoundKind.Equip);

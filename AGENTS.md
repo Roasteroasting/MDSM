@@ -36,6 +36,7 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 ## Graphics and UI
 
 - Maintain the retro voxel aesthetic and match existing menus, inventory interfaces, fonts, controls, and visual conventions.
+- Never stretch a full 16x16 material tile onto a non-full block or model face. Crop atlas regions at 16 texels per world block; subdivide/repeat faces longer than one block at the same density. Apply this to placed, inventory, held, dropped, and animated geometry. Inspect thin sides and partial faces explicitly. Sprite artwork and billboards retain their intentional sprite mapping.
 - Use the existing rendering paths for world blocks, item sprites, 3D inventory models, and held items. Check lighting, transparency, texture atlases, and seasonal coloration where applicable.
 - Use the imagegen skill to create new block and item textures. Add block artwork to `Content/Blocks/terrain.png` and item artwork to `Content/Items/items.png`.
 - Additional named PNG atlas pages may be registered under `Content/Blocks/terrain-*.png` or `Content/Items/items-*.png` when needed. Register source rectangles through `TextureRegistries` before graphics loading, add the assets to `Content.mgcb`, and use page-aware rendering. Preserve existing atlas pixels and share aliases instead of duplicating artwork.
@@ -43,6 +44,7 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 - Store generated source sheets, reference images, and other supporting artwork in `Content/Artwork/`. Keep them out of runtime texture directories such as `Content/Blocks/` and `Content/Items/`; update import scripts and documentation when moving artwork sources.
 - Never draw or synthesize block/item texture artwork procedurally in code; load it from the editable PNG atlases. When migrating existing generated artwork, copy its exact pixels instead of redesigning it.
 - UI remains drawn in code using the existing UI rendering paths.
+- Keep functional-block interfaces focused on live operational status, power, inventories and controls. Put construction patterns, setup instructions and explanatory reference material in the wiki rather than machine menus.
 - Preserve rendering performance in dense chunks and complex terrain.
 
 ## Testing and verification

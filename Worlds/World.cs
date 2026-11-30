@@ -30,6 +30,7 @@ public sealed partial class World
     public BlockEntities Containers { get; }
     public ElectricalNetwork Electricity { get; }
     public HouseholdPower Household {get;}
+    public IndustrialStructures Industry {get;}
     public VegetationSimulation Vegetation { get; }
     public WorldTime Time { get; } = new();
     public BlockLighting Lighting { get; }
@@ -63,7 +64,7 @@ public sealed partial class World
         Farming=new FarmingSimulation(this);
         Vegetation=new VegetationSimulation(this);
         Containers=new BlockEntities(this);
-        Electricity=new(this);Household=new(this);
+        Electricity=new(this);Household=new(this);Industry=new(this);
         Fluids = new FluidSimulation(this);
         LavaFlow=new FluidSimulation(this,true);
         Gravity = new FallingBlockSimulation(this);
@@ -198,6 +199,7 @@ public sealed partial class World
             && _blockChangeRoot!=changedCell && _doorPartnerEdit!=changedCell && !(_plantEdit && Blocks.DoubleGrass(previous)) && !(_bedEdit && Blocks.Bed(previous)))
             Sounds?.Block(SoundKind.Break,previous,Center(changedCell));
         Electricity.Changed(new(x,y,z),previous,block);
+        Industry.Changed(changedCell,previous,block);
         // Surface cable can wrap diagonally across a chunk corner.
         if(previous==HouseholdElectrical.Cable||block==HouseholdElectrical.Cable)DirtyDetail(changedCell);
         Containers.Changed(new Point3(x,y,z),block);
@@ -255,7 +257,7 @@ public sealed partial class World
 
     internal void MarkDirty(long x, long z)
     {
-        if(IsInfinite){if(TryGetChunkAt(x*16,z*16,out var chunk))chunk.MarkDirty();return;}
+        if(IsInfinite){if(TryGetChunkAt(x*16,z*16,out var chunk)){chunk.MarkDirty();chunk.MarkWaterDirty();}return;}
         if (x>=0 && x<ChunksX && z>=0 && z<ChunksZ)
             _chunks[checked((int)(z * ChunksX + x))].MarkDirty();
     }
@@ -271,6 +273,7 @@ public sealed partial class World
         // Default north-facing cubes and vertical logs need no saved metadata.
         if(facing!=0)Structures[cell]=new(cell,(byte)facing,false,new(0,-1,0));
         if(ElectricalNetwork.IsBlock(block)){Electricity.Invalidate();DirtyDetail(cell);}
+        if(IndustrialContent.Controller(block))Industry.StateChanged(cell);
         if(WoolMaterials.Block(block))DirtyDetail(cell);
         return true;
     }

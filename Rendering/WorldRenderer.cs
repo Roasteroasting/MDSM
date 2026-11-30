@@ -45,6 +45,7 @@ public sealed partial class WorldRenderer : IDisposable
         if((x==0||x==15)&&(z==0||z==15))
             _world.MarkDirty(MDSM.Worlds.Streaming.Coordinates.FloorDiv(cell.X,16)+(x==0?-1:1),MDSM.Worlds.Streaming.Coordinates.FloorDiv(cell.Z,16)+(z==0?-1:1));
     }
+    private readonly ChunkMeshBuilder _industrialBuilder=new();
     private readonly BasicEffect _selectionEffect;
     private readonly World _world;
     private readonly DroppedItemRenderer _items;
@@ -79,6 +80,7 @@ public sealed partial class WorldRenderer : IDisposable
     internal long VertexCount { get; private set; }
     internal long DrawnVertices { get { long total = 0; for (int i = 0; i < VisibleChunks; i++) total += _visible[i].VertexCount; return total; } }
     internal WaterRenderer Water => _water;
+    internal bool TowerLightReady=>_world.Lighting.TowerReady;
     internal long DynamicBufferBytes => _items.BufferBytes + _falling.BufferBytes + _water.BufferBytes;
     public bool PrepareInitialMeshes(int budget = MaximumBuildsPerFrame)
     {
@@ -201,6 +203,7 @@ public sealed partial class WorldRenderer : IDisposable
         Matrix projection = camera.Projection(_device.Viewport.AspectRatio);
         _frustum.Matrix = view * projection;
         VisibleChunks = 0;
+        _world.Lighting.UpdateTowers();
         Prepare(camera);
         if(!camera.Underwater)_sky.Draw(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ);
         foreach (int index in _region.Indices)
@@ -223,12 +226,13 @@ public sealed partial class WorldRenderer : IDisposable
             Action<int> bindPage=page=>{if(page==boundPage)return;_terrainEffect.Parameters["Texture"].SetValue(_atlas.TerrainPage(page,_world.Seasons.Current));pass.Apply();boundPage=page;};
             for (int i = 0; i < VisibleChunks; i++)
             {
-                if(_world.IsInfinite)ApplyChunkTransform(_visible[i],camera,pass);
+                if(_world.IsInfinite)ApplyChunkTransform(_visible[i],camera,pass);else pass.Apply();
                 _visible[i].Draw(bindPage);
             }
             if(boundPage!=0){_terrainEffect.Parameters["Texture"].SetValue(terrainTexture);pass.Apply();}
         }
 
+        DrawIndustrial(camera);
         bool signs=false;for(int i=0;i<VisibleChunks;i++)signs|=_visible[i].HasText;
         if(signs)
         {

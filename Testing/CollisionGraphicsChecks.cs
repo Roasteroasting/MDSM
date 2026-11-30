@@ -96,6 +96,7 @@ internal static class CollisionGraphicsChecks
                         VerifyArmorEquip();
                         VerifyIndustrialStations();
                         VerifyElectricalStations();
+                        VerifyShiftInteractions();
                         VerifyAdvancedMachines();
                         VerifyStreamedLiveInterface();
                         VerifyLiveInterfaces();
@@ -105,6 +106,25 @@ internal static class CollisionGraphicsChecks
                 if (_frame > 1) { Verified = true; Exit(); }
             }
             catch (Exception e) { Failure = e; Exit(); }
+        }
+
+        private void VerifyShiftInteractions()
+        {
+            void Check(bool ok,string message){if(!ok)throw new InvalidOperationException(message);}
+            foreach(var shift in new[]{Keys.LeftShift,Keys.RightShift}){
+                var w=PigChecks.Flat();var target=new Point3(20,2,17);w.SetBlock(target.X,target.Y,target.Z,BlockType.Chest);
+                var save=new WorldSave(w,"Shift interactions",new(20.5f,1,20.5f),0,0);string id=Field<WorldSaveManager>("_saves").Create(save);Call("BeginWorld",id,save);var s=Field<GameSession>("_session");s.Player.Settings.Difficulty=Difficulty.Peaceful;
+                s.Inventory.SetSlot(0,new(Items.FromBlock(BlockType.Stone),53));Input();Input(true);Check(State==GameState.Inventory,"Ordinary RMB failed to open chest");Input(false,Keys.Escape);Input();
+                Input(false,shift);Input(true,shift);Check(State==GameState.Playing&&w.GetBlock(20,2,18)==BlockType.Stone,"Shift RMB opened interface instead of placing a block");
+                w.SetBlock(20,2,18,BlockType.Air);w.SetBlock(21,2,17,BlockType.Chest);Input();Input(true);Check(s.ActiveContainer?.SlotCount==54,"Actual paired chest interface");
+                void Click(Rectangle r){Input();Call("ProcessInput",new KeyboardState(shift),new MouseState(r.Center.X,r.Center.Y,0,ButtonState.Pressed,0,0,0,0),false,new GameTime(TimeSpan.Zero,TimeSpan.FromSeconds(1d/60)),Point.Zero);}
+                int count=s.Inventory[0].Count;Click(MDSM.UI.InventoryLayout.Slot(GraphicsDevice.Viewport,0,false,6));Check(s.Inventory[0].IsEmpty&&s.ActiveContainer[0].Count==count&&s.InventoryInteraction.Cursor.IsEmpty,"Actual Shift click did not move player stack to chest");
+                Click(MDSM.UI.InventoryLayout.ContainerSlot(GraphicsDevice.Viewport,BlockType.Chest,0,false,6));Check(s.ActiveContainer[0].IsEmpty&&s.Inventory[9].Count==count&&s.InventoryInteraction.Cursor.IsEmpty,"Actual Shift click did not extract chest stack");Input(false,Keys.Escape);Input();
+            }
+            var world=PigChecks.Flat();var axle=new Point3(20,2,17);IndustrialFinalChecks.Wheel(world,axle);var old=world.Containers.Get(axle+new Point3(0,0,2));old.SetSlot(0,default);IndustrialFinalChecks.Put(world,axle+new Point3(0,0,2),BlockType.Air);IndustrialFinalChecks.Put(world,axle+new Point3(0,0,1),BlockType.Air);
+            var wheelSave=new WorldSave(world,"Shift wheel wiring",new(20.5f,1,20.5f),0,.06f);string wheelId=Field<WorldSaveManager>("_saves").Create(wheelSave);Call("BeginWorld",wheelId,wheelSave);var session=Field<GameSession>("_session");session.Player.Settings.Difficulty=Difficulty.Peaceful;session.Inventory.SetSlot(0,new(Items.CopperWire,4));Input();Input(false,Keys.LeftShift);Input(true,Keys.LeftShift);
+            Check(State==GameState.Playing&&world.GetBlock(20,2,18)==BlockType.CopperWire,"Actual Shift RMB could not wire the axle end");var machine=new Point3(21,2,18);IndustrialFinalChecks.Put(world,machine,BlockType.ElectricCooker);var cooker=world.Containers.Get(machine);cooker.SetSlot(0,new(Items.RawPorkchop,1));world.Electricity.Update(.25);Check(cooker.AllocatedWatts>399.9,"Player-wired wheel did not deliver 400 W");for(int i=0;i<9;i++)world.Electricity.Update(.25);Check(cooker[AdvancedProcessing.Inputs(cooker.Block)].Item==Items.CookedPorkchop,"Player-wired wheel did no useful work");
+            Console.WriteLine("PASS: Actual left/right Shift RMB placement, paired-chest Shift transfers, and axle wire placement powering a working cooker.");
         }
 
         private void VerifyAdvancedMachines()
@@ -135,6 +155,12 @@ internal static class CollisionGraphicsChecks
                 int choice=block==BlockType.ElectricGlassKiln?1:block==BlockType.ElectricCooker?4:0;
                 for(int i=0;i<choice;i++)Click(MDSM.UI.InventoryLayout.ElectricRecipeButton(GraphicsDevice.Viewport,1));
                 Check(machine.SelectedRecipe==choice,"Product selector clicks failed");
+                for(int i=0;i<20;i++)Input();
+                Check(machine.RequestedWatts==0&&machine.AllocatedWatts==0&&session.World.Electricity.SupplyAt(machine.Cell,machine.NominalWatts)==machine.NominalWatts,"Open idle machine did not distinguish live supply from zero usage");
+                using(var idle=new RenderTarget2D(GraphicsDevice,640,480,false,SurfaceFormat.Color,DepthFormat.Depth24)){
+                    GraphicsDevice.SetRenderTarget(idle);GraphicsDevice.Clear(Color.Black);screen.Open();screen.Draw(session,default,GraphicsDevice.Viewport);GraphicsDevice.SetRenderTarget(null);
+                    using(var png=File.Create(Path.Combine(AppContext.BaseDirectory,$"advanced-idle-{block}.png")))idle.SaveAsPng(png,idle.Width,idle.Height);GraphicsDevice.Textures[0]=null;GraphicsDevice.Textures[0]=atlas.Texture;
+                }
                 if(block==BlockType.ElectricFurnace)
                 {
                     Insert(machine,0,new(Items.FromBlock(BlockType.IronOre),4));Insert(machine,1,new(Items.FromBlock(BlockType.Sand),4));

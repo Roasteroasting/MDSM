@@ -1,4 +1,7 @@
-if(args.Length==1&&args[0]=="--wooden-trapdoor-test"){MDSM.Testing.WoodenTrapdoorChecks.Run();}
+if(args.Length==1&&args[0]=="--industrial-repair-test"){MDSM.Testing.IndustrialRepairChecks.Run();}
+else if(args.Length==1&&args[0]=="--industrial-final-graphics-test"){System.Environment.ExitCode=MDSM.Testing.IndustrialFinalChecks.RunGraphics();}
+else if(args.Length==1&&args[0]=="--industrial-final-test"){MDSM.Testing.IndustrialFinalChecks.Run();}
+else if(args.Length==1&&args[0]=="--wooden-trapdoor-test"){MDSM.Testing.WoodenTrapdoorChecks.Run();}
 else if(args.Length==1&&args[0]=="--household-revision-test"){MDSM.Testing.HouseholdRevisionChecks.Run();}
 else if(args.Length==1&&args[0]=="--domestic-cable-test"){MDSM.Testing.DomesticCableChecks.Run();}
 else if(args.Length==1&&args[0]=="--household-test"){MDSM.Testing.HouseholdChecks.Run();}

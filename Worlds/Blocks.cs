@@ -58,7 +58,7 @@ public enum BlockType : int
     DoubleGlassSlab=224, StainedDoubleGlassSlabWhite=225, StainedDoubleGlassSlabBlack=240, Carpet=241
 }
 
-public enum BlockShape { None, Cube, Cross, Fluid, Farmland, Fence, Gate, Door, Torch, Crop, Pane, Bed, Slab, Stairs, Sign, Snow, Fire, Cactus, Wire, Solar, Vase, Carpet, GlassDoor, GlassTrapdoor, GlassRailing, Household, WoodenTrapdoor }
+public enum BlockShape { None, Cube, Cross, Fluid, Farmland, Fence, Gate, Door, Torch, Crop, Pane, Bed, Slab, Stairs, Sign, Snow, Fire, Cactus, Wire, Solar, Vase, Carpet, GlassDoor, GlassTrapdoor, GlassRailing, Household, WoodenTrapdoor, Industrial }
 
 public readonly record struct BlockDefinition(string Name, bool Solid, bool Opaque,
     BlockShape Shape, int SideTile, int TopTile = -1, int BottomTile = -1, bool Placeable = true, float MiningSeconds = 2, int FrontTile = -1)

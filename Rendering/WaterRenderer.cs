@@ -50,7 +50,7 @@ internal sealed class WaterRenderer : IDisposable
     {
         if (!NeedsBuild(index)) return;
         Chunk chunk = _world.ChunkAtSlot(index); _revisions[index] = chunk.WaterRevision;
-        if (chunk.WaterCount == 0) { Evict(index); _revisions[index] = chunk.WaterRevision; return; }
+        if (chunk.WaterCount == 0&&!_world.Industry.HasRim(chunk)) { Evict(index); _revisions[index] = chunk.WaterRevision; return; }
         if (_chunks[index] == null) { _chunks[index] = new List<WaterFace>(); CachedChunks++; }
         CachedFaces -= _chunks[index].Count;
         WaterMeshBuilder.Build(_world, chunk, _chunks[index]);

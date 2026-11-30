@@ -31,7 +31,7 @@ public static class Smelting
     public static double Fuel(ItemId item)=>item==Items.LavaBucket?1000:CoalLike(item)?80*CoalUnits(item):Items.TryGetBlock(item,out var block)&&block is BlockType.WoodLog or BlockType.WoodenPlanks?15:0;
 }
 
-public sealed record BlockEntityState(Point3 Cell,BlockType Block,ItemStack[] Slots,double Progress=0,double Burn=0,double BurnTotal=0,int Recipe=0,ItemId WorkItem=default)
+public sealed record BlockEntityState(Point3 Cell,BlockType Block,ItemStack[] Slots,double Progress=0,double Burn=0,double BurnTotal=0,int Recipe=0,ItemId WorkItem=default,double EnergyWh=0)
 {
     [System.Text.Json.Serialization.JsonExtensionData]
     public System.Collections.Generic.Dictionary<string,System.Text.Json.JsonElement> Extensions {get;init;}
@@ -63,6 +63,15 @@ public sealed partial class BlockContainer
     public bool Active=>Smelting.Machine(Block) && (Burn>0 || CanSmelt && Smelting.Fuel(_slots[1].Item)>0);
     private bool CanSmelt => !_slots[0].IsEmpty && Smelting.Result(_slots[0].Item,Block).Value!=0
         && (_slots[2].IsEmpty || _slots[2].Item==Smelting.Result(_slots[0].Item,Block) && _slots[2].Count<_slots[2].Limit);
+    internal bool CanInsert(int slot,ItemStack stack)
+    {
+        if(stack.IsEmpty||slot<0||slot>=SlotCount)return false;
+        if(Block==BlockType.Chest)return true;
+        if(AdvancedProcessing.Machine(Block))return slot<AdvancedProcessing.Inputs(Block)&&AdvancedProcessing.Input(Block,stack.Item);
+        if(Block==BlockType.CoalGenerator)return Smelting.CoalLike(stack.Item);
+        if(Smelting.Machine(Block))return slot==0?Smelting.Result(stack.Item,Block)!=default:slot==1&&Smelting.Fuel(stack.Item)>0;
+        return false;
+    }
     public void Click(int slot,InventoryInteraction interaction,bool right)
     {
         if(AdvancedProcessing.Machine(Block))
@@ -120,10 +129,10 @@ public sealed partial class BlockContainer
     }
     public bool Wear(Guid id)
     {if(_first!=null)return _first.Wear(id)||_second.Wear(id);for(int i=0;i<_slots.Length;i++)if(id!=Guid.Empty && _slots[i].InstanceId==id){_slots[i]=_slots[i].Wear();return true;}return false;}
-    public BlockEntityState Capture(){var stacks=new ItemStack[SlotCount];for(int i=0;i<stacks.Length;i++)stacks[i]=this[i];return new(Cell,Block,stacks,Progress,Burn,BurnTotal,SelectedRecipe,_workItem){Extensions=_extensions};}
+    public BlockEntityState Capture(){var stacks=new ItemStack[SlotCount];for(int i=0;i<stacks.Length;i++)stacks[i]=this[i];return new(Cell,Block,stacks,Progress,Burn,BurnTotal,SelectedRecipe,_workItem,EnergyWh){Extensions=_extensions};}
     internal void Restore(BlockEntityState state)
     {
-        if(state.Slots.Length!=SlotCount || !double.IsFinite(state.Progress) || state.Progress<0 || state.Progress>=Smelting.Seconds
+        if(state.Slots.Length!=SlotCount || !double.IsFinite(state.Progress) || state.Progress<0 || state.Progress>=(AdvancedProcessing.Machine(Block)?Math.Max(Smelting.Seconds,AdvancedProcessing.Recipe(Block,state.Recipe,state.WorkItem).Seconds):Smelting.Seconds)
             || !double.IsFinite(state.Burn) || state.Burn<0 || state.Burn>Smelting.MaximumBurnSeconds || !double.IsFinite(state.BurnTotal) || state.BurnTotal<state.Burn || state.BurnTotal>Smelting.MaximumBurnSeconds)
             throw new InvalidDataException("Invalid block container state.");
         if(Block==BlockType.Chest && (state.Progress!=0 || state.Burn!=0 || state.BurnTotal!=0))throw new InvalidDataException("Chest contains furnace timers.");
@@ -133,7 +142,9 @@ public sealed partial class BlockContainer
             || state.Progress>0 && state.Slots[0].IsEmpty))throw new InvalidDataException("Invalid furnace contents/progress.");
         if(Block==BlockType.CoalGenerator && (state.Progress!=0 || !state.Slots[0].IsEmpty&&!Smelting.CoalLike(state.Slots[0].Item)
             || state.BurnTotal>ElectricalBalance.CoalBurnSeconds&&state.BurnTotal!=ElectricalBalance.CoalBurnSeconds*9))throw new InvalidDataException("Invalid generator state.");
-        if(Block is BlockType.AccessPanel or BlockType.OutputPanel && (state.Progress!=0||state.Burn!=0||state.BurnTotal!=0))throw new InvalidDataException("Panel contains timers.");
+        if((Block is BlockType.AccessPanel or BlockType.OutputPanel||IndustrialContent.Controller(Block)||Block==IndustrialContent.Battery) && (state.Progress!=0||state.Burn!=0||state.BurnTotal!=0))throw new InvalidDataException("Non-processing electrical block contains timers.");
+        if(!double.IsFinite(state.EnergyWh)||state.EnergyWh<0||state.EnergyWh>1e12||Block!=IndustrialContent.Battery&&state.EnergyWh!=0)throw new InvalidDataException("Invalid battery energy.");
+        EnergyWh=Math.Min(state.EnergyWh,IndustrialBalance.Capacity);
         _extensions=state.Extensions;state.Slots.CopyTo(_slots,0);Progress=state.Progress;Burn=state.Burn;BurnTotal=state.BurnTotal;
         if(AdvancedProcessing.Machine(Block))RestoreElectric(state);
         else if(state.Recipe!=0||state.WorkItem!=default)throw new InvalidDataException("Non-electric container has electric work metadata.");
@@ -164,8 +175,8 @@ public sealed partial class BlockEntities(World world)
     private readonly List<Point3> _sleep=new();
     public IReadOnlyDictionary<Point3,BlockContainer> Entries=>_entries;
     public int LastProcessed { get; private set; }
-    public static bool HasState(BlockType block)=>block is BlockType.Chest or BlockType.CoalGenerator or BlockType.AccessPanel or BlockType.OutputPanel || Smelting.Machine(block) || AdvancedProcessing.Machine(block) || GlassProcessing.IsVase(block);
-    public static int SlotCount(BlockType block)=>AdvancedProcessing.Machine(block)?AdvancedProcessing.Slots(block):GlassProcessing.IsVase(block)?1:block==BlockType.Chest?27:block==BlockType.CoalGenerator?1:block is BlockType.AccessPanel or BlockType.OutputPanel?0:3;
+    public static bool HasState(BlockType block)=>IndustrialContent.Controller(block)||block==IndustrialContent.Battery||block is BlockType.Chest or BlockType.CoalGenerator or BlockType.AccessPanel or BlockType.OutputPanel || Smelting.Machine(block) || AdvancedProcessing.Machine(block) || GlassProcessing.IsVase(block);
+    public static int SlotCount(BlockType block)=>IndustrialContent.Controller(block)||block==IndustrialContent.Battery?0:AdvancedProcessing.Machine(block)?AdvancedProcessing.Slots(block):GlassProcessing.IsVase(block)?1:block==BlockType.Chest?27:block==BlockType.CoalGenerator?1:block is BlockType.AccessPanel or BlockType.OutputPanel?0:3;
     public BlockContainer Get(Point3 cell)
     {
         BlockType block=world.GetBlock(cell.X,cell.Y,cell.Z);if(!HasState(block))return null;

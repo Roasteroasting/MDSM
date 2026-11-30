@@ -141,7 +141,7 @@ function recipes() {
     result.innerHTML = shown.length ? `<h2>Crafting patterns</h2><div class="recipe-grid">${shown.map(recipeCard).join("")}</div>` : "";
     smelt.innerHTML = shownSmelt.length ? `<h2>Smelting and cooking</h2>${smeltTable(shownSmelt)}${value!=="electric"?`
       <h3 class="section">Fuels</h3><p>${data.fuels.map(f=>`${itemLink(f.id)} (${number(f.seconds)}s in an ordinary furnace)`).join(", ")}. Faster fuel-fired machines also use fuel faster. Electric machines use allocated electricity instead.</p>`:""}` : "";
-    electric.innerHTML=shownElectric.length?`<h2>Electric glass shaping and cooking</h2><p>Select the product with the machine's menu arrows. Times below assume full power; half the rated power takes twice as long. Zero power or a blocked output pauses work without spending its ingredients. <a href="guide.html#electricity">Wiring and power guide</a>.</p>${processingTable(shownElectric)}`:"";
+    electric.innerHTML=shownElectric.length?`<h2>Electric metallurgy, glass shaping and cooking</h2><p>Select glass and food products with the machine's menu arrows; furnace metallurgy matches its ingredients automatically. Times below assume full power; half the rated power takes twice as long. Zero power or a blocked output pauses work without spending its ingredients. <a href="guide.html#electricity">Wiring and power guide</a>.</p>${processingTable(shownElectric)}`:"";
     document.querySelector("#no-recipes").hidden = shown.length + shownSmelt.length + shownElectric.length > 0;
   }
   search.addEventListener("input",render);
@@ -193,7 +193,7 @@ function entry() {
   <aside class="box"><h2>Properties</h2><dl class="facts">${facts.map(([key,value])=>`<dt>${html(key)}</dt><dd>${html(value)}</dd>`).join("")}</dl></aside></div>
   ${crafted.length ? `<section class="section"><h2>Crafting recipes</h2><div class="recipe-grid">${crafted.map(recipeCard).join("")}</div></section>` : ""}
   ${smelting.length ? `<section class="section"><h2>Smelting and cooking</h2>${smeltTable(smelting)}</section>` : ""}
-  ${processing.length ? `<section class="section"><h2>Electric processing</h2><p>Choose the product in the powered machine's menu. Times assume full allocated power. <a href="guide.html#machines">Machine guide</a>.</p>${processingTable(processing)}</section>` : ""}
+  ${processing.length ? `<section class="section"><h2>Electric processing</h2><p>Choose glass and food products in the machine menu; steel matches furnace ingredients automatically. Times assume full allocated power. <a href="guide.html#machines">Machine guide</a>.</p>${processingTable(processing)}</section>` : ""}
   ${used.length ? `<section class="section"><h2>Used in crafting</h2><ul class="links">${used.map(r=>`<li><a href="recipes.html#craft-${r.id}">${html(items.get(r.output).name)} × ${r.count}</a> <span class="metadata">· ${html(station(r))}</span></li>`).join("")}</ul></section>` : ""}`;
 }
 function normalized(value) { return value.trim().toLowerCase().replaceAll("_"," "); }
@@ -205,6 +205,7 @@ const referencePages = [
   {name:"Crafting and processing",url:"recipes.html", words:"recipes kiln furnace smoker crafting glass cooker stew egg"},
   {name:"Electricity and wiring",url:"guide.html#electricity",words:"solar coal generator power electricity watts kilowatts wiring switches panels"},
   {name:"Electric machines",url:"guide.html#machines",words:"electric furnace glass kiln cooker processing batch"},
+  {name:"Water wheels, batteries and steel towers",url:"guide.html#water-wheels",words:"water wheel battery steel moonlight tower arc lamp storage energy"},
   {name:"Glass shapes and vases",url:"guide.html#glass",words:"glass slabs stairs vases flower dye stained"},
   {name:"Terrain generation",url:"world.html",words:"biomes caves ores clay dungeons far lands seas rivers"},
   {name:"Gameplay guide",url:"guide.html",words:"controls commands farming lighting mobs survival seasons"}

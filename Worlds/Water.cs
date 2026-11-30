@@ -30,13 +30,13 @@ public static class Water
         for (long z = cornerZ - 1; z <= cornerZ; z++)
         for (long x = cornerX - 1; x <= cornerX; x++)
         {
-            BlockType block = world.GetBlock(x, y, z);
+            BlockType block = world.Industry.WaterAt(new(x,y,z));
             if (!(lava ? Lava.IsLava(block) : IsWater(block)))
             {
                 if (!Blocks.IsSolid(block) && (!world.IsInfinite || world.IsLoaded(new(x,y,z)))) weight++;
                 continue;
             }
-            BlockType above=world.GetBlock(x,y+1,z);
+            BlockType above=world.Industry.WaterAt(new(x,y+1,z));
             if (lava ? Lava.IsLava(above) : IsWater(above)) return 1;
             int level=lava ? Lava.Decay(block) : Decay(block);
             int w = level==0 || level>=8 ? 11 : 1;
@@ -79,14 +79,14 @@ public static class Water
         bool wet = false;
         for (int cz = Math.Max(world.LocalMinZ/16, (int)MathF.Floor(bounds.Min.Z / Chunk.Size)); cz <= Math.Min((world.LocalMaxZ-1)/16, (int)MathF.Floor(bounds.Max.Z / Chunk.Size)); cz++)
         for (int cx = Math.Max(world.LocalMinX/16, (int)MathF.Floor(bounds.Min.X / Chunk.Size)); cx <= Math.Min((world.LocalMaxX-1)/16, (int)MathF.Floor(bounds.Max.X / Chunk.Size)); cx++)
-            wet |= world.TryGetLocalChunk(cx,cz,out var chunk) && chunk.WaterCount != 0;
+            wet |= world.TryGetLocalChunk(cx,cz,out var chunk) && (chunk.WaterCount != 0||world.Industry.HasRim(chunk));
         if (!wet) return false;
         bool intersects=false;
         for (int x = Math.Max(world.LocalMinX, (int)MathF.Floor(bounds.Min.X)); x <= Math.Min(world.LocalMaxX - 1, (int)MathF.Floor(bounds.Max.X)); x++)
         for (int y = Math.Max(0, (int)MathF.Floor(bounds.Min.Y)); y <= Math.Min(World.Height - 1, (int)MathF.Floor(bounds.Max.Y)); y++)
         for (int z = Math.Max(world.LocalMinZ, (int)MathF.Floor(bounds.Min.Z)); z <= Math.Min(world.LocalMaxZ - 1, (int)MathF.Floor(bounds.Max.Z)); z++)
         {
-            BlockType block=world.GetBlock(x,y,z);
+            BlockType block=world.Industry.WaterAt(world.GlobalCell(x,y,z));
             if (!IsWater(block)) continue;
             float height = (CornerHeight(world, x, y, z) + CornerHeight(world, x + 1, y, z)
                 + CornerHeight(world, x, y, z + 1) + CornerHeight(world, x + 1, y, z + 1)) * 0.25f;

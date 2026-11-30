@@ -8,10 +8,10 @@ Coordinates below are inclusive pixel bounds; tile numbers are zero-based.
 | Tiles | Pixel bounds | Availability |
 | --- | --- | --- |
 | 99 | (48,96)–(63,111) | Available |
-| 117–127 | (80,112)–(255,127) | Available: 11 tiles |
+| 121–127 | (144,112)–(255,127) | Available: 7 tiles |
 | 128–134 | (0,128)–(111,143) | Available: 7 tiles |
 
-Total: **19 reclaimed tiles**. Their pixels are transparent and current glass
+Total: **15 reclaimed tiles**. Their pixels are transparent and current glass
 and wool rendering uses shared glass tile 18 and wool tile 15 with dye tinting.
 These positions are not reserved for procedurally drawn artwork.
 
@@ -25,3 +25,7 @@ bulb texture. Do not reclaim that tile. Current adjacent allocations are:
 
 This is an allocation note, not a request to move existing artwork or change
 runtime handles. Item atlas allocations are separate from terrain tile numbers.
+
+Milestone 5 uses reclaimed tiles 117–120 for the water-wheel axle, battery,
+steel support and tower arc lamp. Terrain tiles 99 and 121–134 remain vacant.
+The tower base shares the existing output-panel artwork (108).

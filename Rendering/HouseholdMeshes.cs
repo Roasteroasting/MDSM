@@ -24,7 +24,7 @@ internal sealed partial class ChunkMeshBuilder
             int tile=lead?Blocks.Get(HouseholdElectrical.Cable).SideTile:diffuser||socket?Blocks.Get(block).SideTile:block==HouseholdElectrical.Bulb?Blocks.Get(BlockType.CopperBlock).SideTile:116;
             // Only the diffuser dims. Real block light still illuminates its surroundings.
             float glow=diffuser&&world!=null?.25f+.75f*level/HouseholdElectrical.MaximumLight:1;
-            AddQuad(origin+(box.Min+face.A*extent)*scale,origin+(box.Min+face.B*extent)*scale,origin+(box.Min+face.C*extent)*scale,origin+(box.Min+face.D*extent)*scale,tile,new Color(new Vector3(face.Shade*glow)),false,lead?new Rectangle(0,7,Math.Max(1,(int)MathF.Round(Math.Max(face.Normal.X!=0?extent.Z:extent.X,face.Normal.Y!=0?extent.Z:extent.Y)*16)),1):null,lead&&(face.Normal.Y!=0?extent.Z:extent.Y)>(face.Normal.X!=0?extent.Z:extent.X));
+            AddQuad(origin+(box.Min+face.A*extent)*scale,origin+(box.Min+face.B*extent)*scale,origin+(box.Min+face.C*extent)*scale,origin+(box.Min+face.D*extent)*scale,tile,new Color(new Vector3(face.Shade*glow)),false,lead?new Rectangle(0,7,Math.Max(1,(int)MathF.Round(Math.Max(face.Normal.X!=0?extent.Z:extent.X,face.Normal.Y!=0?extent.Z:extent.Y)*16)),1):MaterialCrop(box.Min,box.Max,face.Normal),lead&&(face.Normal.Y!=0?extent.Z:extent.Y)>(face.Normal.X!=0?extent.Z:extent.X));
         }
     }
 }

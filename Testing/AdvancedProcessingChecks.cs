@@ -19,6 +19,7 @@ internal static class AdvancedProcessingChecks
         ("Electric batches, atomic transactions, zero power, blocked outputs and work restore",Processing),
         ("All glass kiln/dye products, cooker foods, recipes and ceramic pot return",Recipes),
         ("Real electric machines share output/switch power, brownouts and source interruptions",Networks),
+        ("Idle/blocked machine supply meters, fair brownouts, batteries and read-only queries",SupplyMeters),
         ("Glass slabs/stairs culling, placement, tint, vase flowers and binary persistence",Glass),
         ("Infinite electric machine work, products and vase contents survive chunk retirement",Streaming)};
     internal static int Run(){try{foreach(var t in All){t.Check();Console.WriteLine("PASS: "+t.Name);}return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
@@ -122,6 +123,45 @@ internal static class AdvancedProcessingChecks
         w.SetBlock(20,2,20,BlockType.Air);Put(w,new(19,1,20),BlockType.CoalGenerator);w.Containers.Get(new(19,1,20)).SetSlot(0,new(Items.Charcoal,1));Tick(w,8);
         C(machines[0][4].Count==1&&machines[2][3].Count==1,"Power restoration did not complete real products");
     }
+    private static void SupplyMeters()
+    {
+        var w=PigChecks.Flat();w.Time.Restore(300);var source=new Point3(20,1,20);var sw=new Point3(23,1,20);
+        Put(w,source,BlockType.SolarPanel);Put(w,new(20,1,21),BlockType.AccessPanel);Put(w,new(21,1,20),BlockType.OutputPanel,1);Put(w,new(22,1,20),BlockType.CopperWire);Put(w,sw,BlockType.PowerSwitch,1);Put(w,new(24,1,20),BlockType.CopperWire);
+        var cells=new[]{new Point3(25,1,20),new(24,1,21),new(24,1,19)};
+        var blocks=new[]{BlockType.ElectricFurnace,BlockType.ElectricGlassKiln,BlockType.ElectricCooker};
+        for(int i=0;i<3;i++)Put(w,cells[i],blocks[i]);var machines=cells.Select(w.Containers.Get).ToArray();Tick(w);
+        double Supply(BlockContainer machine)=>w.Electricity.SupplyAt(machine.Cell,machine.NominalWatts);
+        foreach(var m in machines){Near(Supply(m),Math.Min(750,m.NominalWatts),"Idle machine hid live solar supply");Near(m.AllocatedWatts,0,"Meter drew idle power");Near(m.RequestedWatts,0,"Meter created work demand");}
+        Near(w.Electricity.Statistics(source).Production,750,"Idle solar stopped generating");Near(w.Electricity.Statistics(source).Consumption,0,"Meter consumed generation");
+        machines[0].SetSlot(0,new(B(BlockType.Sand),64));machines[1].SetSlot(0,new(B(BlockType.Glass),64));machines[2].SetSlot(0,new(Items.Potato,64));machines[2].SelectRecipe(1);Tick(w);
+        foreach(var m in machines)Near(Supply(m),m.AllocatedWatts,"Supply preview disagreed with fair active allocation");
+        foreach(var m in machines)for(int i=0;i<AdvancedProcessing.Inputs(m.Block);i++)m.SetSlot(i,default);Tick(w);
+        Near(Supply(machines[0]),750,"Idle meter retained its previous brownout share");
+        machines[0].SetSlot(0,new(B(BlockType.Sand),1));for(int i=4;i<8;i++)machines[0].SetSlot(i,new(B(BlockType.Glass),64));Tick(w);
+        Near(machines[0].RequestedWatts,0,"Blocked output drew power");Near(machines[0].AllocatedWatts,0,"Blocked output consumed power");Near(Supply(machines[0]),750,"Blocked machine hid its live supply");
+        w.Toggle(sw);Tick(w);Near(Supply(machines[0]),0,"Off switch reported supply");w.Toggle(sw);Tick(w);
+        Put(w,new(20,2,20),BlockType.Stone);Tick(w);Near(Supply(machines[0]),0,"Shaded solar reported live supply");w.SetBlock(20,2,20,BlockType.Air);w.Time.Restore(900);Tick(w);Near(Supply(machines[0]),0,"Night solar reported live supply");
+        w.Time.Restore(300);Put(w,new(40,1,20),BlockType.CoalGenerator);w.Containers.Get(new(40,1,20)).SetSlot(0,new(Items.Coal,1));Tick(w);Near(Supply(machines[0]),750,"Separate network leaked into machine meter");
+        w.Containers.Detach(source);w.SetBlock(source.X,source.Y,source.Z,BlockType.CoalGenerator);var gen=w.Containers.Get(source);gen.SetSlot(0,new(Items.Coal,1));Tick(w);
+        double burn=gen.Burn,progress=machines[0].Progress;var stats=w.Electricity.Statistics(source);int builds=w.Electricity.TopologyBuilds;
+        for(int i=0;i<100;i++)Near(Supply(machines[0]),2000,"Idle coal supply");
+        Near(gen.Burn,burn,"Reading supply consumed fuel");Near(machines[0].Progress,progress,"Reading supply advanced processing");C(stats==w.Electricity.Statistics(source)&&builds==w.Electricity.TopologyBuilds,"Reading supply changed simulation statistics/topology");
+
+        var stored=PigChecks.Flat();var batteryCell=new Point3(20,1,20);var output=new Point3(21,1,20);var target=new Point3(23,1,20);
+        Put(stored,batteryCell,IndustrialContent.Battery);var battery=stored.Containers.Get(batteryCell);battery.Restore(battery.Capture() with{EnergyWh=1});Put(stored,output,BlockType.OutputPanel,1);Put(stored,new(22,1,20),BlockType.CopperWire);Put(stored,target,BlockType.ElectricFurnace);var f=stored.Containers.Get(target);Tick(stored);
+        for(int i=0;i<100;i++)Near(stored.Electricity.SupplyAt(target,2000),2000,"Charged idle battery hid usable supply");
+        Near(battery.EnergyWh,1,"Meter discharged idle battery");Near(battery.BatteryFlowWatts,0,"Meter changed battery flow");Near(f.AllocatedWatts,0,"Idle battery supplied phantom work");
+        Put(stored,output,BlockType.CopperWire);Tick(stored);Near(stored.Electricity.SupplyAt(target,2000),0,"Meter bypassed battery output requirement");Put(stored,output,BlockType.OutputPanel,1);
+        foreach(var p in new[]{new Point3(20,1,21),new(22,1,21),new(23,1,21)})Put(stored,p,BlockType.CopperWire);Put(stored,new(21,1,21),BlockType.OutputPanel,1);Tick(stored);
+        Near(stored.Electricity.SupplyAt(target,2000),2000,"Parallel battery paths duplicated meter supply");
+        f.SetSlot(0,new(B(BlockType.Sand),1));Tick(stored);Near(f.AllocatedWatts,2000,"Meter disturbed real battery dispatch");Near(battery.EnergyWh,1-2000*.25/3600,"Battery energy changed beyond actual usage");f.SetSlot(0,default);
+        battery.Restore(battery.Capture() with{EnergyWh=.001});Tick(stored);Near(stored.Electricity.SupplyAt(target,2000),14.4,"Nearly empty battery ignored its energy limit");Near(battery.EnergyWh,.001,"Preview consumed the last stored energy");
+        battery.Restore(battery.Capture() with{EnergyWh=0});Tick(stored);Near(stored.Electricity.SupplyAt(target,2000),0,"Empty battery reported supply");
+        var solar=new Point3(19,1,20);Put(stored,solar,BlockType.SolarPanel);Put(stored,new(19,1,21),BlockType.AccessPanel);stored.Time.Restore(300);Tick(stored);
+        Near(battery.BatteryFlowWatts,750,"Idle generation failed to charge battery");Near(stored.Electricity.SupplyAt(target,2000),750,"Meter reserved charging power or counted newly charged energy twice");Near(battery.EnergyWh,750*.25/3600,"Reading charging supply changed stored energy");
+        var wheelWorld=PigChecks.Flat();var axle=new Point3(15,5,15);IndustrialFinalChecks.Wheel(wheelWorld,axle);var wheelMachine=wheelWorld.Containers.Get(axle+new Point3(0,0,2));wheelMachine.SetSlot(0,default);Tick(wheelWorld);
+        Near(wheelWorld.Electricity.SupplyAt(wheelMachine.Cell,2000),400,"Idle direct wheel machine hid its 400 W supply");Near(wheelMachine.AllocatedWatts,0,"Idle wheel machine consumed power");
+    }
     private static void Glass()
     {
         var w=PigChecks.Flat();var mesh=new ChunkMeshBuilder();var cell=new Point3(20,5,20);var player=new Player(new(40,1,40));
@@ -169,8 +209,9 @@ internal static class AdvancedProcessingChecks
             Put(w,furnace,BlockType.ElectricFurnace);Put(w,kilnCell,BlockType.ElectricGlassKiln);Put(w,cookerCell,BlockType.ElectricCooker);Put(w,vaseCell,GlassProcessing.Block(GlassProduct.Vase,4));
             var f=w.Containers.Get(furnace);f.SetSlot(0,new(B(BlockType.Sand),64));var k=w.Containers.Get(kilnCell);k.SelectRecipe(1);k.SetSlot(0,new(B(DyePalette.Glass(DyeColor.Blue)),6));
             var c=w.Containers.Get(cookerCell);c.SelectRecipe(4);c.SetSlot(0,new(Items.Carrot,3));c.SetSlot(1,new(Items.Potato,3));c.SetSlot(2,new(Items.CeramicPot,3));w.Containers.Get(vaseCell).SetSlot(0,new(B(BlockType.RedFlower),1));Tick(w,4);
+            Near(w.Electricity.SupplyAt(furnace,2000),2000,"Streamed machine supply meter");
             Near(f.Progress,1,"Streamed electric furnace did not register");Near(k.Progress,1,"Streamed kiln did not register");Near(c.Progress,1,"Streamed cooker did not register");
-            Pump(new(10,10),()=>!w.IsLoaded(source)&&!w.IsLoaded(furnace));Near(f.AllocatedWatts,0,"Retired machine kept allocated power");
+            Pump(new(10,10),()=>!w.IsLoaded(source)&&!w.IsLoaded(furnace));Near(f.AllocatedWatts,0,"Retired machine kept allocated power");Near(w.Electricity.SupplyAt(furnace,2000),0,"Retired machine retained meter supply");
             w.ChunkLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();w=World.OpenStreamed(173,directory,loaded:3,render:1,simulation:1);Pump(center,()=>w.IsLoaded(source)&&w.IsLoaded(vaseCell));
             f=w.Containers.Get(furnace);k=w.Containers.Get(kilnCell);c=w.Containers.Get(cookerCell);
             Near(f.Progress,1,"Loaded furnace work changed");Near(k.Progress,1,"Loaded kiln work changed");Near(c.Progress,1,"Loaded cooker work changed");C(k.SelectedRecipe==1&&c.SelectedRecipe==4,"Loaded selections changed");
@@ -185,7 +226,7 @@ internal static class AdvancedProcessingChecks
             {
                 Near(pair.Item1.Progress,pair.Item2.Progress,"Saved off switch lost partial work");
                 C(pair.Item1.Capture().Slots.SequenceEqual(pair.Item2.Slots),"Completed products or input reserves changed on reload");
-                Near(pair.Item1.AllocatedWatts,0,"Saved off switch resumed production");
+                Near(pair.Item1.AllocatedWatts,0,"Saved off switch resumed production");Near(w.Electricity.SupplyAt(pair.Item1.Cell,pair.Item1.NominalWatts),0,"Reloaded off switch reported supply");
             }
             C(w.Containers.Get(vaseCell)[0].Item==B(BlockType.RedFlower),"Second vase reload lost flower");
             var snapshot=w.MeshSnapshot(w.GetChunk(0L,-1L));var mesh=new ChunkMeshBuilder();mesh.Build(snapshot,snapshot.GetChunk(0L,0L));C(mesh.VertexCount>0,"Async glass/vase/machine snapshot failed");

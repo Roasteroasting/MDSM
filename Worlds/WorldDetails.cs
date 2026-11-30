@@ -77,8 +77,8 @@ public sealed partial class World
     internal void DirtyDetail(Point3 cell)
     {
         if(IsInfinite)
-        {long cx=Streaming.Coordinates.FloorDiv(cell.X,16),cz=Streaming.Coordinates.FloorDiv(cell.Z,16);MarkStreamedDirty(cx,cz);for(long z=cz-1;z<=cz+1;z++)for(long x=cx-1;x<=cx+1;x++)if(TryGetChunkAt(x*16,z*16,out var chunk))chunk.MarkDirty();return;}
-        Revision++;for(long z=Math.Max(0,cell.Z/16-1);z<=Math.Min(ChunksZ-1,cell.Z/16+1);z++)for(long x=Math.Max(0,cell.X/16-1);x<=Math.Min(ChunksX-1,cell.X/16+1);x++)GetChunk(x,z).MarkDirty();
+        {long cx=Streaming.Coordinates.FloorDiv(cell.X,16),cz=Streaming.Coordinates.FloorDiv(cell.Z,16);MarkStreamedDirty(cx,cz);for(long z=cz-1;z<=cz+1;z++)for(long x=cx-1;x<=cx+1;x++)if(TryGetChunkAt(x*16,z*16,out var chunk)){chunk.MarkDirty();chunk.MarkWaterDirty();}return;}
+        Revision++;for(long z=Math.Max(0,cell.Z/16-1);z<=Math.Min(ChunksZ-1,cell.Z/16+1);z++)for(long x=Math.Max(0,cell.X/16-1);x<=Math.Min(ChunksX-1,cell.X/16+1);x++){GetChunk(x,z).MarkDirty();GetChunk(x,z).MarkWaterDirty();}
     }
     public bool PlaceStructure(Point3 cell,BlockType block,byte facing,Point3 support,BoundingBox player)
     {
@@ -156,12 +156,14 @@ public sealed partial class World
     private int ShapeBoxes(Point3 cell,BlockType block,Span<BoundingBox> boxes,bool collision,
         StructureState? proposed=null,Point3? changedNeighbor=null,BlockType replacement=BlockType.Air,StructureState? neighborState=null)
     {
+        if(Industry.HiddenRim(cell))return Industry.RimBoxes(cell,boxes);
         BlockShape shape=Blocks.Get(block).Shape;
         if(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block))return GlassBoxes(cell,block,boxes,collision,proposed,changedNeighbor,replacement);
         if(collision && !Blocks.IsSolid(block))return 0;
         if(collision&&shape==BlockShape.Solar)return ElectricalGeometry.Boxes(LocalPosition(cell),block,0,boxes);
         if(shape is BlockShape.Wire or BlockShape.Solar)return ElectricalGeometry.Boxes(this,cell,block,boxes);
         if(HouseholdElectrical.IsBlock(block)){int fixtureParts=block==HouseholdElectrical.Cable?HouseholdCableGeometry.Boxes(this,cell,HouseholdElectrical.Mount(this,cell),boxes):HouseholdElectrical.Boxes(block,HouseholdElectrical.Mount(this,cell),boxes,out _,Structure(cell).Open);var at=LocalPosition(cell);for(int i=0;i<fixtureParts;i++)boxes[i]=new(boxes[i].Min+at,boxes[i].Max+at);return collision?0:fixtureParts;}
+        if(shape==BlockShape.Industrial){int n=IndustrialContent.Boxes(block,(Structure(cell).Facing&1)!=0,boxes);var at=LocalPosition(cell);for(int i=0;i<n;i++)boxes[i]=new(boxes[i].Min+at,boxes[i].Max+at);return n;}
         if(shape==BlockShape.Vase)
         {
             int parts=GlassProcessing.VaseBoxes(LocalPosition(cell),boxes);

@@ -57,6 +57,9 @@ internal static class ElectricalChecks
         Near(w.Electricity.Statistics(access).Production,750,"Noon solar");
         C(loads.Count(l=>l.Received>0)==5,"Switch did not cap its attached machines at five");
         C(w.Electricity.Statistics(sw).Attached==6,"Switch did not count excess attachments");
+        foreach(var load in loads)load.RequestedWatts=0;Tick(w);
+        C(loads.Count(l=>w.Electricity.SupplyAt(l.Cell,100)>0)==5,"Idle supply meter bypassed five-device switch cap");
+        C(loads.All(l=>l.Received==0),"Idle metering allocated real power");foreach(var load in loads)load.RequestedWatts=100;Tick(w);
         C(w.Toggle(sw),"Switch could not toggle");Tick(w);C(loads.All(l=>l.Received==0),"Off switch leaked power");
         C(w.Toggle(sw),"Switch could not restore");Tick(w);
         w.Time.Restore(900);Tick(w);C(loads.All(l=>l.Received==0),"Night solar produced power");
