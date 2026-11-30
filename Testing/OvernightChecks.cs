@@ -123,8 +123,8 @@ internal static class OvernightChecks
         var atlas=ItemAtlasChecks.Read(Path.Combine(root,"Content/UI/text.png"));
         var terrain=ItemAtlasChecks.Read(Path.Combine(root,"Content/Blocks/terrain.png"));
         // Terrain, seasonal and industrial art now occupy the start of the old
-        // glyph strip, including household tiles 135-144. Its unused portion stays transparent.
-        for(int tile=145;tile<=174;tile++)
+        // glyph strip, including household tiles 135-145. Its unused portion stays transparent.
+        for(int tile=146;tile<=174;tile++)
         {var source=MDSM.Rendering.TextureAtlas.Source(tile);for(int y=0;y<16;y++)for(int x=0;x<16;x++)Check(terrain.Pixels[((source.Y+y)*256+source.X+x)*4+3]==0,"A sign glyph remains in terrain.png.");}
         foreach(char c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@[]<>+?!-.,'")
         {

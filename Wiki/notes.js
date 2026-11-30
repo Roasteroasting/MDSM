@@ -20,6 +20,7 @@ const blockNotes = {
   Carpet: "A solid 1/16-block wool layer, thinner than snow. It is not replaced by blocks placed against it. Two matching wool side by side make three matching carpets in either crafting grid. Dye or re-dye carpets using an equal quantity of one dye color; batches may contain up to 64 carpets.",
   CraftingTable: "Right-click the placed table to use the 3 × 3 crafting grid. Crafting stations, smelting stations and chests face you when placed.",
   GlassDoor: "A two-block transparent hinged door. Right-click either half to open or close it. Recover one door with a Glass Cutter; normal mining shatters both halves.",
+  WoodenTrapdoor: "A solid oak hatch crafted from six wooden planks in two rows at a crafting table, producing two trapdoors. Place as a lower or upper horizontal panel; right-click to swing upright. Harvest normally to recover it. Unlike glass hatches it does not need a Glass Cutter or electricity.",
   GlassTrapdoor: "A transparent skylight or hatch. Right-click to switch between a thin horizontal panel and an upright open panel. Recover with a Glass Cutter.",
   GlassRailing: "Frameless glass balcony panels with small metal base clips. Connects automatically into lines and corners, with 1.5-block fence-like collision. Recover with a Glass Cutter.",
   Glass: "Transparent building block made by smelting sand. Use it for panes, stained glass and greenhouse roofs, or process it in an electric glass kiln for slabs, stairs, vases. Ordinary mining drops nothing.",

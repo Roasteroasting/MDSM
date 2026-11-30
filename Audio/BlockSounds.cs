@@ -15,6 +15,7 @@ public static class BlockSounds
         BlockType.Clay=>SoundMaterial.Dirt,
         BlockType.IronOre or BlockType.CopperOre or BlockType.CopperBlock=>SoundMaterial.Metal,BlockType.WhiteWool or BlockType.Carpet or BlockType.Bed or BlockType.BedHead=>SoundMaterial.Wool,
         BlockType.MetalworkingBench=>SoundMaterial.Wood,
+        var wood when WoodenTrapdoors.Is(wood)=>SoundMaterial.Wood,
         BlockType.WoodLog or BlockType.WoodenPlanks or BlockType.CraftingTable or BlockType.Chest or BlockType.Door or BlockType.DoorUpper or BlockType.Fence or BlockType.FenceGate or BlockType.Torch or BlockType.WoodenSlab or BlockType.DoubleWoodenSlab or BlockType.WoodenStairs or BlockType.Sign=>SoundMaterial.Wood,
         BlockType.Leaves or BlockType.Cactus=>SoundMaterial.Leaves,
         _ when Blocks.Get(block).NeedsGrass=>SoundMaterial.Plant,

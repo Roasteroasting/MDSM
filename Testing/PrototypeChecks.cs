@@ -147,6 +147,7 @@ internal static class PrototypeChecks
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Household branch controls, cable surfaces and portable sprites",HouseholdRevisionChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Household power, lighting, outlets and streamed persistence",HouseholdChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Glass cutter and registered construction variants",GlassConstructionChecks.Run)));
+        checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Wooden trapdoor lifecycle",WoodenTrapdoorChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Running Boots recipe, armor, movement and persistence",RunningBootsChecks.Boots)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,InventoryIconChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,SandstoneChecks.All));

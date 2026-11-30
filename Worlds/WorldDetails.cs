@@ -61,7 +61,7 @@ public sealed partial class World
     {
         BlockType block=GetBlock(cell.X,cell.Y,cell.Z);
         if(HouseholdElectrical.ToggleSwitch(this,cell))return true;
-        if(GlassConstruction.Shape(block))return ToggleGlass(cell);
+        if(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block))return ToggleGlass(cell);
         if(block==BlockType.PowerSwitch)
         {
             var power=Structure(cell);if(!Structures.ContainsKey(cell)&&Structures.Count>=65536)return false;
@@ -157,7 +157,7 @@ public sealed partial class World
         StructureState? proposed=null,Point3? changedNeighbor=null,BlockType replacement=BlockType.Air,StructureState? neighborState=null)
     {
         BlockShape shape=Blocks.Get(block).Shape;
-        if(GlassConstruction.Shape(block))return GlassBoxes(cell,block,boxes,collision,proposed,changedNeighbor,replacement);
+        if(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block))return GlassBoxes(cell,block,boxes,collision,proposed,changedNeighbor,replacement);
         if(collision && !Blocks.IsSolid(block))return 0;
         if(collision&&shape==BlockShape.Solar)return ElectricalGeometry.Boxes(LocalPosition(cell),block,0,boxes);
         if(shape is BlockShape.Wire or BlockShape.Solar)return ElectricalGeometry.Boxes(this,cell,block,boxes);

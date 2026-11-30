@@ -1276,3 +1276,38 @@ bin/headless-graphics-artifacts. These are headless Mesa checks, not native-GPU
 performance measurements. Wiki export validates 341 items/298 crafting recipes;
 new entries/recipes were checked and runtime/wiki atlas hashes match. Final
 git diff --check passed. No publishing, commits or installed-save changes.
+
+## 2026-11-29: Wooden trapdoors
+
+Added mdsm:wooden_trapdoor with registered upper/lower, facing and open states.
+Shares the established hatch placement, toggle and collision implementation with
+glass trapdoors, while retaining a separate wood identity, normal self-drops,
+axe mining, wood sounds and functional Creative category. Six planks in two full
+rows at a crafting table produce two hatches. Closed wooden hatches enclose rooms
+without counting toward greenhouse glass. Inventory/hand uses its own sprite;
+placed hatches use original oak/iron artwork. Named atlas aliases use terrain145
+and item118. Source artwork, prompts and importer are documented in
+Content/Artwork/wooden-trapdoor-art.md. Wiki catalog, recipe data and guide updated
+(342 items, 299 crafting recipes).
+
+Verification: dotnet build passed with zero warnings/errors. Focused wooden hatch
+tests pass all four facings, upper/lower closed/open collision, geometry, drops,
+Creative/sprite registration, registered finite saves and negative-coordinate
+Infinite reload of an open upper hatch. Existing glass construction, crafting,
+and all seven compression/persistence checks passed. Headless --menu-update-test
+passed with the wooden sprite/placed hatch included in its GPU scenes:
+bin/wooden-trapdoor-graphics.log. Final wood-sound addition was rebuilt and the
+hatch lifecycle suite passed again. Full CPU aggregate was not rerun for this
+addition; the new lifecycle check is included for future --self-test runs.
+No publishing or commits.
+
+## 2026-11-29: Reclaimed terrain atlas allocation notes
+
+Marked terrain tile 99 and ranges 117-127 / 128-134 available for future artwork
+in Content/Artwork/atlas-allocation.md, linked from AGENTS.md. Verified all 19
+slots currently have zero painted pixels and checked current glass/wool shared
+texture references. Clarified that the last free range ends at x=111: x=112 is
+occupied bulb tile 135. Existing household/material/hatch allocations 135-145
+are explicitly retained. No PNG, rendering, registration or game behavior changes.
+Documentation-only verification: source/reference inspection, pixel checks and
+git diff --check; no build or gameplay tests needed. No commits or publishing.

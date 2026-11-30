@@ -1,0 +1,27 @@
+# Reclaimed terrain atlas space
+
+The following 16x16 tiles in `Content/Blocks/terrain.png` are vacant and available
+for future block artwork. Prefer these reclaimed slots when adding textures;
+remove allocations from this list when they are used and register named aliases.
+Coordinates below are inclusive pixel bounds; tile numbers are zero-based.
+
+| Tiles | Pixel bounds | Availability |
+| --- | --- | --- |
+| 99 | (48,96)–(63,111) | Available |
+| 117–127 | (80,112)–(255,127) | Available: 11 tiles |
+| 128–134 | (0,128)–(111,143) | Available: 7 tiles |
+
+Total: **19 reclaimed tiles**. Their pixels are transparent and current glass
+and wool rendering uses shared glass tile 18 and wool tile 15 with dye tinting.
+These positions are not reserved for procedurally drawn artwork.
+
+The last range ends at x=111. **x=112 begins occupied tile 135**, the incandescent
+bulb texture. Do not reclaim that tile. Current adjacent allocations are:
+
+- 135–139: bulb, wall lamp, ceiling lamp, electric lantern, outlet.
+- 140–141: household cable and light switch.
+- 142–144: iron, coal and diamond blocks.
+- 145: wooden trapdoor.
+
+This is an allocation note, not a request to move existing artwork or change
+runtime handles. Item atlas allocations are separate from terrain tile numbers.

@@ -41,7 +41,7 @@ public static class CreativeCategories
                 or BlockType.Clay or BlockType.Bedrock or BlockType.WoodLog or BlockType.Leaves or BlockType.Sapling or BlockType.TallGrass
                 or BlockType.Cactus or BlockType.DeadBush or BlockType.Obsidian or BlockType.MossyCobblestone or BlockType.Sandstone
                 or BlockType.CoalOre or BlockType.IronOre or BlockType.DiamondOre or BlockType.CopperOre)return CreativeCategory.NaturalBlocks;
-            if(BlockEntities.HasState(block)||block is BlockType.CraftingTable or BlockType.MetalworkingBench or BlockType.Bed or BlockType.Torch
+            if(WoodenTrapdoors.Is(block)||BlockEntities.HasState(block)||block is BlockType.CraftingTable or BlockType.MetalworkingBench or BlockType.Bed or BlockType.Torch
                 or BlockType.Door or BlockType.FenceGate or BlockType.Sign)return CreativeCategory.FunctionalBlocks;
             return CreativeCategory.BuildingBlocks;
         }

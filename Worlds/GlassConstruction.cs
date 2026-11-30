@@ -58,7 +58,7 @@ public sealed partial class World
         if(Overlaps(bounds,player)||MobOverlaps(bounds))return false;
         if(block==GlassConstruction.Railing){Span<BoundingBox> neighbors=stackalloc BoundingBox[9];foreach(var direction in Adjacent){if(direction.Y!=0)continue;var n=p+direction;if(GetBlock(n.X,n.Y,n.Z)!=block)continue;int parts=GlassBoxes(n,block,neighbors,true,changedNeighbor:p,replacement:block);for(int i=0;i<parts;i++)if(Overlaps(neighbors[i],player)||MobOverlaps(neighbors[i]))return false;}}
         upper=!door&&(upper||support.HasValue&&support.Value.Y>0);
-        if(block==GlassConstruction.Trapdoor&&support is Point3 mount&&mount.Y==0)facing=mount.X<0?3:mount.X>0?1:mount.Z<0?0:2;
+        if((block==GlassConstruction.Trapdoor||WoodenTrapdoors.Is(block))&&support is Point3 mount&&mount.Y==0)facing=mount.X<0?3:mount.X>0?1:mount.Z<0?0:2;
         bool hinge=((facing&1)==0?player.Min.X-(p.X-OriginX):player.Min.Z-(p.Z-OriginZ))<.5f;
         if(!SetBlock(p.X,p.Y,p.Z,block))return false;
         SetBlockState(p,GlassConstruction.State(block,color,facing,upper:upper,hinge:hinge));
@@ -67,7 +67,7 @@ public sealed partial class World
     }
     internal bool ToggleGlass(Point3 p)
     {
-        var b=GetBlock(p.X,p.Y,p.Z);if(b!=GlassConstruction.Door&&b!=GlassConstruction.Trapdoor)return false;
+        var b=GetBlock(p.X,p.Y,p.Z);if(b!=GlassConstruction.Door&&b!=GlassConstruction.Trapdoor&&!WoodenTrapdoors.Is(b))return false;
         var state=BlockState(p);var values=state.Properties.ToDictionary(x=>x.Key,x=>x.Value);values["open"]=values["open"]=="true"?"false":"true";
         SetBlockState(p,new(state.Block,values));
         if(b==GlassConstruction.Door){var other=GlassConstruction.Partner(this,p);if(GetBlock(other.X,other.Y,other.Z)==b){var v=BlockState(other).Properties.ToDictionary(x=>x.Key,x=>x.Value);v["open"]=values["open"];SetBlockState(other,new(state.Block,v));DirtyDetail(other);}}
@@ -87,7 +87,7 @@ public sealed partial class World
             }
             if(!x&&!z)boxes[n++]=new(o+new Vector3(0,0,.46875f),o+new Vector3(1,h,.53125f));return n;
         }
-        if(block==GlassConstruction.Trapdoor&&!open){bool upper=BlockState(p).Properties.TryGetValue("half",out var half)&&half=="top";boxes[0]=new(o+new Vector3(0,upper?.875f:0,0),o+new Vector3(1,upper?1:.125f,1));return 1;}
+        if((block==GlassConstruction.Trapdoor||WoodenTrapdoors.Is(block))&&!open){bool upper=BlockState(p).Properties.TryGetValue("half",out var half)&&half=="top";boxes[0]=new(o+new Vector3(0,upper?.875f:0,0),o+new Vector3(1,upper?1:.125f,1));return 1;}
         bool right=BlockState(p).Properties.TryGetValue("hinge",out var hinge)&&hinge=="right";
         if(open&&block==GlassConstruction.Door)f=(f+(right?1:3))&3;
         boxes[0]=f switch{0=>new(o,o+new Vector3(1,1,.125f)),1=>new(o+new Vector3(.875f,0,0),o+Vector3.One),2=>new(o+new Vector3(0,0,.875f),o+Vector3.One),_=>new(o,o+new Vector3(.125f,1,1))};return 1;

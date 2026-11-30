@@ -74,7 +74,7 @@ internal static class HouseholdRevisionChecks
     }
     internal static void Graphics(GraphicsDevice device,TextureAtlas atlas)
     {
-        var items=new[]{BlockType.Door,BlockType.Sign,BlockType.SolarPanel,BlockType.CopperWire,HouseholdElectrical.Cable,HouseholdElectrical.Outlet,HouseholdElectrical.LightSwitch,GlassConstruction.Door,GlassConstruction.Trapdoor}.Select(Items.FromBlock).Concat(new[]{GlassConstruction.Item(GlassConstruction.Door,15),GlassConstruction.Item(GlassConstruction.Trapdoor,12)}).ToArray();
+        var items=new[]{BlockType.Door,BlockType.Sign,BlockType.SolarPanel,BlockType.CopperWire,HouseholdElectrical.Cable,HouseholdElectrical.Outlet,HouseholdElectrical.LightSwitch,GlassConstruction.Door,GlassConstruction.Trapdoor,WoodenTrapdoors.Block}.Select(Items.FromBlock).Concat(new[]{GlassConstruction.Item(GlassConstruction.Door,15),GlassConstruction.Item(GlassConstruction.Trapdoor,12)}).ToArray();
         using var view=new RenderTarget2D(device,960,540,false,SurfaceFormat.Color,DepthFormat.Depth24);using var batch=new SpriteBatch(device);using var pixel=new Texture2D(device,1,1);pixel.SetData(new[]{Color.White});
         device.SetRenderTarget(view);device.Clear(new Color(35,40,50));batch.Begin(samplerState:SamplerState.PointClamp);
         for(int i=0;i<items.Length;i++){C(!atlas.Icons.IsModel(items[i]),"Portable item still uses icon block model");MDSM.UI.ItemIcons.Draw(batch,atlas,pixel,new(items[i],1),new Rectangle(10+i%6*155,20+i/6*180,135,150),false);}
@@ -84,6 +84,7 @@ internal static class HouseholdRevisionChecks
         for(int y=1;y<=5;y++)for(int x=29;x<=30;x++)Put(x,y,22,BlockType.Stone);
         Put(31,5,22,BlockType.Stone);Put(27,2,21,BlockType.CoalGenerator);w.Containers.Get(new(27,2,21)).SetSlot(0,new(Items.Coal,1));Put(28,2,21,BlockType.OutputPanel);w.Structures[new(28,2,21)]=new(new(28,2,21),1,false,new(0,-1,0));Put(29,2,21,BlockType.CopperWire);Put(30,2,21,BlockType.CopperWire);
         Mount(new(30,2,23),HouseholdElectrical.Outlet,new(0,0,-1));Mount(new(30,3,23),HouseholdElectrical.Cable,new(0,0,-1));Mount(new(31,3,22),HouseholdElectrical.Cable,new(-1,0,0));Mount(new(29,3,23),HouseholdElectrical.LightSwitch,new(0,0,-1));Mount(new(31,4,22),HouseholdElectrical.Bulb,new(0,1,0));
+        C(w.PlaceGlass(new(31,2,24),WoodenTrapdoors.Block,0,0,default),"GPU wooden hatch");
         Put(28,1,24,MaterialBlocks.Iron);Put(29,1,24,MaterialBlocks.Coal);Put(30,1,24,MaterialBlocks.Diamond);
         Tick(w);C(w.Household.Level(new(31,4,22))==14,"Outside edge did not carry power");using var renderer=new WorldRenderer(device,atlas,w);var camera=new Camera{Position=new(33,5.5f,28)};camera.RestoreOrientation(.3f,-.2f);
         Color[] on=null;foreach(bool powered in new[]{true,false}){if(!powered){w.Toggle(new(29,3,23));Tick(w);}device.SetRenderTarget(view);device.Clear(WorldRenderer.SkyColor);RenderingPerformanceChecks.Warm(renderer,camera);renderer.Draw(camera,null);device.SetRenderTarget(null);var pixels=new Color[960*540];view.GetData(pixels);if(powered)on=pixels;else C(pixels.Where((p,i)=>p!=on[i]).Count()>50,"Branch GPU scene did not change");Save("cable-corner-branch-"+(powered?"on":"off")+".png");}

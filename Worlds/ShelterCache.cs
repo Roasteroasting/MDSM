@@ -37,6 +37,7 @@ internal sealed class ShelterCache(World world)
     {
         if(Blocks.GlassCube(block))return 2;
         if(block is BlockType.Door or BlockType.DoorUpper||block==GlassConstruction.Door)return 3;
+        if(WoodenTrapdoors.Is(block))return 6;
         if(block==GlassConstruction.Trapdoor)return 5;
         if(Blocks.GlassPane(block))return 4;
         return (Blocks.Get(block).Shape==BlockShape.Cube && Blocks.IsSolid(block)) || Blocks.Soil(block) ? 1 : 0;
@@ -65,7 +66,7 @@ internal sealed class ShelterCache(World world)
                 if(!world.IsLoaded(next))return ShelterKind.Outdoors;
                 var block=world.GetBlock(next.X,next.Y,next.Z);
                 int boundary=Boundary(block);
-                if(boundary!=0 && (boundary!=3 || !world.Structure(next).Open) && (boundary!=4 || delta.Y==0) && (boundary!=5 || !world.Structure(next).Open && delta.Y!=0))
+                if(boundary!=0 && (boundary!=3 || !world.Structure(next).Open) && (boundary!=4 || delta.Y==0) && (boundary is not (5 or 6) || !world.Structure(next).Open && delta.Y!=0))
                 {
                     if(delta.Y>0){ceiling++;if(boundary is 2 or 5)glass++;}
                     continue;

@@ -121,7 +121,7 @@ public static class BlockPlacement
         }
         // Camera yaw points from the player toward the block, so the front faces back.
         byte front=(byte)(((int)MathF.Round(yaw/MathHelper.PiOver2)+2)&3);
-        if(block==GlassConstruction.Trapdoor&&!replacing&&hit.Normal.Y==0&&hit.Position is Vector3 trapHit&&trapHit.Y-MathF.Floor(trapHit.Y)>.5f)front|=4;
+        if((block==GlassConstruction.Trapdoor||WoodenTrapdoors.Is(block))&&!replacing&&hit.Normal.Y==0&&hit.Position is Vector3 trapHit&&trapHit.Y-MathF.Floor(trapHit.Y)>.5f)front|=4;
         if(block==BlockType.WoodLog)attachment=new(-hit.Normal.X,-hit.Normal.Y,-hit.Normal.Z);
         return TryPlace(world,inventory,destination,playerBounds,creative,attachment,front);
     }
@@ -129,7 +129,7 @@ public static class BlockPlacement
     {
         ItemStack stack = inventory.Selected;
         if (stack.IsEmpty || !Items.TryGetBlock(stack.Item, out BlockType block)
-            || !(HouseholdElectrical.IsBlock(block)?HouseholdElectrical.Place(world,cell,block,support??new(0,1,0),playerBounds):GlassConstruction.Shape(block)?world.PlaceGlass(cell,block,GlassConstruction.Product(stack.Item,out _,out int glassColor)?glassColor:0,frontFacing&3,playerBounds,support,upper:(frontFacing&4)!=0):block==BlockType.Bed?world.PlaceBed(cell,0,playerBounds):block is BlockType.Door or BlockType.FenceGate or BlockType.Torch?world.PlaceStructure(cell,block,0,support??new(0,-1,0),playerBounds):world.TryPlace(cell, block, playerBounds,support,WoolMaterials.Item(stack.Item)?(byte)WoolMaterials.Color(stack.Item):frontFacing))) return false;
+            || !(HouseholdElectrical.IsBlock(block)?HouseholdElectrical.Place(world,cell,block,support??new(0,1,0),playerBounds):(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block))?world.PlaceGlass(cell,block,GlassConstruction.Product(stack.Item,out _,out int glassColor)?glassColor:0,frontFacing&3,playerBounds,support,upper:(frontFacing&4)!=0):block==BlockType.Bed?world.PlaceBed(cell,0,playerBounds):block is BlockType.Door or BlockType.FenceGate or BlockType.Torch?world.PlaceStructure(cell,block,0,support??new(0,-1,0),playerBounds):world.TryPlace(cell, block, playerBounds,support,WoolMaterials.Item(stack.Item)?(byte)WoolMaterials.Color(stack.Item):frontFacing))) return false;
         if (!creative) inventory.ConsumeSelected();
         return true;
     }

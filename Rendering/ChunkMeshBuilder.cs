@@ -56,7 +56,7 @@ internal sealed partial class ChunkMeshBuilder
             return;
         }
         if(HouseholdElectrical.IsBlock(block)){AppendHousehold(null,default,block,origin,size);return;}
-        if(GlassConstruction.Shape(block)){AppendConstructionItem(block,origin,size);return;}
+        if(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block)){AppendConstructionItem(block,origin,size);return;}
         if(definition.Shape==BlockShape.Vase)AppendVase(block,origin,size);
         else if(definition.Shape is BlockShape.Wire or BlockShape.Solar)AppendElectrical(block,origin,3,size);
         else if(definition.Shape==BlockShape.Cactus)AppendCactus(origin,size,null);
@@ -191,7 +191,7 @@ internal sealed partial class ChunkMeshBuilder
             long worldX = chunk.OriginX + x, worldZ = chunk.OriginZ + z;
             Vector3 position = GeometryOrigin(new(worldX,y,worldZ));
             if(HouseholdElectrical.IsBlock(block)){AppendHousehold(world,new(worldX,y,worldZ),block,GeometryOrigin(new(worldX,y,worldZ)));continue;}
-            if(GlassConstruction.Shape(block)){AppendConstruction(world,new(worldX,y,worldZ),block);continue;}
+            if(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block)){AppendConstruction(world,new(worldX,y,worldZ),block);continue;}
             if(WoolMaterials.Block(block)){AppendWool(world,new(worldX,y,worldZ),block);continue;}
             if(definition.Shape is BlockShape.Wire or BlockShape.Solar)
             {var cell=new Point3(worldX,y,worldZ);AppendElectrical(block,position,ElectricalGeometry.Connections(world,cell),raised:ElectricalGeometry.RaisedConnections(world,cell));continue;}

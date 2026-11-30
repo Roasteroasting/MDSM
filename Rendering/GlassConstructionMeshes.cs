@@ -10,8 +10,8 @@ internal sealed partial class ChunkMeshBuilder
     }
     private void AppendConstructionItem(BlockType block,Vector3 origin,float size)
     {
-        Vector3 extent=block==GlassConstruction.Door?new(1,2,.125f):block==GlassConstruction.Trapdoor?new(1,.125f,1):new(1,.875f,.0625f);
-        ConstructionBox(Vector3.Zero,extent*size,origin,Color.White);
+        Vector3 extent=block==GlassConstruction.Door?new(1,2,.125f):(block==GlassConstruction.Trapdoor||WoodenTrapdoors.Is(block))?new(1,.125f,1):new(1,.875f,.0625f);
+        ConstructionBox(Vector3.Zero,extent*size,origin,Color.White,WoodenTrapdoors.Is(block)?145:18);
         if(block==GlassConstruction.Railing)ConstructionBox(new Vector3(.4375f,0,0)*size,new Vector3(.5625f,.125f,.125f)*size,origin,Color.White,116);
     }
     private void AppendConstruction(World world,Point3 cell,BlockType block)
@@ -29,7 +29,7 @@ internal sealed partial class ChunkMeshBuilder
             if(block==GlassConstruction.Railing&&face.Normal.Y==0){var neighbor=cell+face.Offset;if(world.GetBlock(neighbor.X,neighbor.Y,neighbor.Z)==block&&GlassConstruction.Color(world,neighbor)==GlassConstruction.Color(world,cell)){
                 var local=center-world.LocalPosition(cell);if(local.X<.001f||local.X>.999f||local.Z<.001f||local.Z>.999f)continue;
             }}
-            AddQuad(offset+b.Min+face.A*(b.Max-b.Min),offset+b.Min+face.B*(b.Max-b.Min),offset+b.Min+face.C*(b.Max-b.Min),offset+b.Min+face.D*(b.Max-b.Min),18,new Color(tint.ToVector3()*face.Shade),false);
+            AddQuad(offset+b.Min+face.A*(b.Max-b.Min),offset+b.Min+face.B*(b.Max-b.Min),offset+b.Min+face.C*(b.Max-b.Min),offset+b.Min+face.D*(b.Max-b.Min),WoodenTrapdoors.Is(block)?145:18,new Color(tint.ToVector3()*face.Shade),false);
         }
     }
 }

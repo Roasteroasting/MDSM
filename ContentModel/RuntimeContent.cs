@@ -49,6 +49,7 @@ public static class RuntimeContent
         GlassConstruction.Register();
         HouseholdElectrical.Register();
         MaterialBlocks.Register();
+        WoodenTrapdoors.Register();
         PortableBlockSprites.Register();
         RebuildCatalog();
     }
