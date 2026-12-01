@@ -4942,3 +4942,32 @@ Inspected the final menu-style-About-1280.png and menu-style-About-320.png in
 bin/headless-graphics-artifacts: author sentence and quotes are correct, margins
 are clear, and the small layout retains scrolling. Graphics used private WSL/Xvfb
 Mesa rendering. git diff --check passed. No commits, publishing or README edits.
+
+
+2026-11-30: Explicit content manifest and verification-output cleanup
+------------------------------------------------------------------
+MDSM.csproj now sets EnableMGCBItems=false and explicitly includes only
+Content/Content.mgcb as a MonoGameContentReference. The installed MonoGame target's
+recursive **/*.mgcb discovery previously found source-content copies inside bin,
+causing NETSDK1152 duplicate publish destinations. MSBuild CollectContentReferences
+now reports exactly one manifest: D:/MDSM/MDSM/Content/Content.mgcb.
+
+At the owner's explicit request, removed all 80 extra top-level verification build
+folders and their root scratch/log/screenshot/archive files, then removed 104
+leftover test-fixture directories and 255 scratch captures inside Debug/net9.0.
+Every recursive removal was preflighted against the absolute bin path and checked
+for reparse points. Normal Debug and Release build outputs, runtime Content and
+runtimes were preserved. No installed saves, source artwork, reference images or
+project source files were deleted. About 4.4 GiB reclaimed; bin now contains only
+Debug and Release, with 839 files totaling 165.27 MiB after the Release build.
+Historical verification logs/screenshots referenced by earlier summary entries
+were intentionally removed as part of this authorized cleanup; results remain
+recorded in this summary. Do not resume accumulating separate verification builds
+or persistent scratch logs under bin; reuse normal outputs and clean transient
+artifacts after recording their results.
+
+Verification: dotnet msbuild MDSM.csproj -target:CollectContentReferences
+-getItem:MonoGameContentReference confirmed the sole real manifest. dotnet build
+MDSM.csproj -c Release -r win-x64 --self-contained true passed with zero warnings
+and errors. Output was read directly without creating another log. git diff
+--check passed. No publishing commands or Git commits were performed.
