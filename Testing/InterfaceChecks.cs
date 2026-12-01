@@ -95,16 +95,26 @@ internal static class InterfaceChecks
                 Rectangle area = MenuInformation.Content(viewport), back = MenuInformation.Back(viewport);
                 string[] lines = MenuInformation.Lines(state, viewport);
                 Require(area.Bottom + 16 < back.Top && back.Bottom <= size.Y
-                    && MenuInformation.VisibleRows(viewport) * MenuInformation.LineHeight(viewport) <= area.Height,
+                    && MenuInformation.VisibleRows(viewport) * MenuInformation.LineHeight(viewport) <= MenuInformation.TextArea(viewport).Height,
                     "Information text / scrolling hint / Back overlap.");
-                Require(lines.All(line => line.Length * 6 * MenuInformation.Scale(viewport) <= area.Width - 16), "Information text leaves the panel.");
+                Require(lines.All(line => line.Length * 6 * MenuInformation.Scale(viewport) <= MenuInformation.TextArea(viewport).Width), "Information text leaves the panel.");
                 string text = string.Join(' ', lines);
+                Rectangle textArea=MenuInformation.TextArea(viewport);
+                Require(area.Contains(textArea)&&textArea.Top-area.Top>=8*MenuInformation.Scale(viewport)
+                    &&area.Bottom-textArea.Bottom>=8*MenuInformation.Scale(viewport),"Information text overlaps the inset border.");
                 if (state == GameState.About)
-                    foreach (string phrase in new[] { "MDSM (Mojang Don't Sue Me)", "Beta era of Minecraft's history", "continous active development",
-                        "Mark Arnold", "Rusty or Roasteroasting on Github", "GPT-6.1 with heavy human oversight and direction",
-                        "some block textures and all item textures were drawn by hand", "other block textures were AI-generated",
-                        "placeholder art that I aim to replace in the future." })
-                        Require(text.Contains(phrase, StringComparison.Ordinal), "About acknowledgement is missing: " + phrase);
+                {
+                    var paragraphs=new System.Collections.Generic.List<string>();
+                    var current=new System.Collections.Generic.List<string>();
+                    foreach(string line in lines){if(line.Length==0){paragraphs.Add(string.Join(" ",current));current.Clear();}else current.Add(line);}
+                    paragraphs.Add(string.Join(" ",current));
+                    Require(PixelFont.Ink('\"',0,1)&&PixelFont.Ink('\"',0,3)&&!PixelFont.Ink('\"',0,2),"About quotation marks use a missing-glyph fallback.");
+                    Require(paragraphs.SequenceEqual(new[]{
+                        "MDSM (Mojang Don't Sue Me) is a voxel sandbox game, inspired in part by Minecraft's \"golden age\" period of Alpha - Beta, and is still in active development. Though the game undoubtedly takes many of its inspirations from Minecraft, it is not intended to be a simple clone, and is quickly developing its own distinct identity as more content is added.",
+                        "I, Mark Arnold, known as Rusty or Roasteroasting on various platforms, am the project author. ",
+                        "The codebase is a mix of human code, and AI-assisted code with human oversight. Some textures are AI-generated, but these are effectively considered placeholders and will be replaced with human-drawn textures in time."
+                    }),"About text differs from the author's supplied paragraphs.");
+                }
                 else
                     foreach (string phrase in new[] { "W / A / S / D", "Mouse movement", "Left mouse (hold)", "Right mouse", "Space - Jump",
                         "Left Shift (hold)", "E - Open / close inventory", "1-9 or numpad 1-9", "Mouse wheel", "F1", "F2", "F3", "Escape", "F10",

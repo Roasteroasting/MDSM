@@ -122,12 +122,12 @@ var mobs = Enum.GetValues<MobSpecies>().Select(species =>
 {
     var mob=MobDefinitions.Get(species);
     return new {id=(int)species, name=species.ToString(), health=mob.MaximumHealth, speed=mob.WalkSpeed,
-        drop=(int)mob.Drop.Value, mob.MaximumDrop, hostile=species>=MobSpecies.Zombie};
+        drop=(int)mob.Drop.Value, mob.MaximumDrop, meatDrop=MeatContent.Drop(species)==default?(int?)null:MeatContent.Drop(species).Value, maximumMeatDrop=MeatContent.Drop(species)==default?0:2, hostile=species>=MobSpecies.Zombie};
 }).ToArray();
 var itemIds = items.Select(item=>item.id).ToHashSet();
 if (recipes.Any(r=>!itemIds.Contains(r.output)||r.cells.Any(c=>c.id!=0&&!itemIds.Contains(c.id)))
     || smelting.Any(r=>r.machines.Length==0||!itemIds.Contains(r.input)||!itemIds.Contains(r.output))
-    || mobs.Any(m=>!itemIds.Contains(m.drop)))
+    || mobs.Any(m=>!itemIds.Contains(m.drop)||m.meatDrop.HasValue&&!itemIds.Contains(m.meatDrop.Value)))
     throw new InvalidOperationException("A wiki recipe or mob drop refers to an unknown item.");
 
 var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };

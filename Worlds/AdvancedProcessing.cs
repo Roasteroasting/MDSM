@@ -13,17 +13,17 @@ public static class AdvancedProcessing
     public static double Watts(BlockType b)=>b==BlockType.ElectricFurnace?FurnaceWatts:b==BlockType.ElectricGlassKiln?GlassKilnWatts:CookerWatts;
     public static int Inputs(BlockType b)=>b==BlockType.ElectricFurnace?4:b==BlockType.ElectricGlassKiln?1:3;
     public static int Slots(BlockType b)=>b==BlockType.ElectricFurnace?8:b==BlockType.ElectricGlassKiln?2:6;
-    public static int Choices(BlockType b)=>b==BlockType.ElectricFurnace?2:b==BlockType.ElectricGlassKiln?8:7;
+    public static int Choices(BlockType b)=>b==BlockType.ElectricFurnace?2:b==BlockType.ElectricGlassKiln?8:10;
     public static bool AvailableChoice(BlockType b,int choice)=>choice>=0&&choice<Choices(b)&&!(b==BlockType.ElectricGlassKiln&&choice==3);
     public static int NextChoice(BlockType b,int choice,int direction){do{choice=(choice+direction+Choices(b))%Choices(b);}while(!AvailableChoice(b,choice));return choice;}
     private static readonly string[] GlassNames={"GLASS SLABS","GLASS STAIRS","GLASS PANES","REMOVED PRODUCT","FLOWER VASE","GLASS DOOR","GLASS TRAPDOOR","GLASS RAILING"};
-    private static readonly string[] FoodNames={"COOKED PORK","BAKED POTATO","ROASTED CARROT","FRIED EGG","VEGETABLE STEW","BUTTER","SCOTTISH SHORTBREAD"};
+    private static readonly string[] FoodNames={"COOKED PORK","BAKED POTATO","ROASTED CARROT","FRIED EGG","VEGETABLE STEW","BUTTER","SCOTTISH SHORTBREAD","STEAK","COOKED CHICKEN","COOKED MUTTON"};
     public static string ProductName(BlockType b,int choice)=>(b==BlockType.ElectricGlassKiln?GlassNames:FoodNames)[choice];
     public static bool Input(BlockType b,ItemId item)
     {
         if(b==BlockType.ElectricFurnace)return item==Items.IronIngot||item==Items.Coal||item==Items.FromBlock(BlockType.Gravel)||Smelting.Result(item,BlockType.Furnace)!=default;
         if(b==BlockType.ElectricGlassKiln)return Items.TryGetBlock(item,out var glass)&&GlassProcessing.BaseGlass(glass)>=0;
-        return item==CoastalContent.Milk||item==CoastalContent.Sugar||item==CoastalContent.Butter||item==Items.Wheat||item==Items.RawPorkchop||item==Items.Potato||item==Items.Carrot||item==Items.Egg||item==Items.CeramicPot;
+        return MeatContent.Raw(item)||item==CoastalContent.Milk||item==CoastalContent.Sugar||item==CoastalContent.Butter||item==Items.Wheat||item==Items.RawPorkchop||item==Items.Potato||item==Items.Carrot||item==Items.Egg||item==Items.CeramicPot;
     }
     public static ProcessingRecipe Recipe(BlockType block,int choice,ItemId input)
     {
@@ -52,6 +52,9 @@ public static class AdvancedProcessing
             4=>new(Items.Carrot,1,Items.Potato,Items.CeramicPot,Items.VegetableStew,1,4),
             5=>new(CoastalContent.Milk,1,default,default,CoastalContent.Butter,3,4,Remainder:Items.Bucket),
             6=>new(CoastalContent.Sugar,1,CoastalContent.Butter,Items.Wheat,CoastalContent.Shortbread,1,8,SecondAmount:2,VesselAmount:3),
+            7=>new(MeatContent.RawBeef,1,default,default,MeatContent.Steak,1,CookerSeconds),
+            8=>new(MeatContent.RawChicken,1,default,default,MeatContent.CookedChicken,1,CookerSeconds),
+            9=>new(MeatContent.RawMutton,1,default,default,MeatContent.CookedMutton,1,CookerSeconds),
             _=>default
         };
     }

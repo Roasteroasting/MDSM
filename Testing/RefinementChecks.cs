@@ -142,7 +142,7 @@ internal static class RefinementChecks
         double remaining=sheep.WoolSeconds;Require(remaining is >=180 and <=360,"Regrowth not a few active minutes.");
         sheep.Update(world,(float)(remaining-1));Require(sheep.Sheared,"Wool regrew early.");sheep.Update(world,2);Require(!sheep.Sheared,"Wool did not regrow.");
         Require(population.TryShear(sheep,inv,items),"Regrown sheep cannot be sheared.");int before=items.Entities.Sum(d=>d.Count);
-        population.Hit(sheep,20,Vector3.Zero,items);Require(items.Entities.Sum(d=>d.Count)==before && population.Entities.Count==0,"Sheared sheep dropped duplicate wool.");
+        population.Hit(sheep,20,Vector3.Zero,items);Require(items.Entities.Where(d=>d.Item!=MeatContent.RawMutton).Sum(d=>d.Count)==before && population.Entities.Count==0,"Sheared sheep dropped duplicate wool.");
     }
     internal static byte[] Encode(WorldSave save){using var stream=new MemoryStream();WorldSerializer.WriteLegacy(stream,save);return stream.ToArray();} // v10 layout fixtures
     private static WorldSave Decode(byte[] bytes)=>WorldSerializer.Read(new MemoryStream(bytes));

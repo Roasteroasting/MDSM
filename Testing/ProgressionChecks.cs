@@ -144,7 +144,7 @@ internal static class ProgressionChecks
             session.Inventory.SetSlot(0,Stack(Items.Tool(ToolTier.Diamond,ToolKind.Sword)));var clock=new MDSM.Core.SimulationClock();
             for(int frame=0;frame<fps*2;frame++)for(int step=clock.Advance(1.0/fps);step>0;step--)
                 session.Combat.Update(session.World,mobs,session.Items,session.Mining,new Vector3(40.5f,1.5f,40.5f),Vector3.Forward,null,true,(float)MDSM.Core.SimulationClock.StepSeconds,session.Inventory);
-            Require(mobs.Entities.Count==0 && session.Inventory[0].Durability==1559 && session.Items.Entities.Count==1,"Render rate changed successful melee uses or death drops.");
+            Require(mobs.Entities.Count==0 && session.Inventory[0].Durability==1559 && session.Items.Entities.Any(d=>d.Item==Items.Leather)&&session.Items.Entities.Where(d=>d.Item==MeatContent.RawBeef).Sum(d=>d.Count) is >=1 and <=2,"Render rate changed successful melee uses or death drops.");
         }
     }
     private static GameSession Session(World world=null)=>new("survival",new WorldSave(world??PigChecks.Flat(),"Survival",new Vector3(40.5f,1,40.5f),0,0,new Inventory()));

@@ -35,8 +35,8 @@ internal static class WorldUpdateChecks
         int[] targets = Counts(population); PassiveMob[] original = population.Entities.ToArray();
         foreach (PassiveMob mob in original)
         {
-            int before=drops.Entities.Sum(d=>d.Count);Kill(population, mob, drops);
-            Require(drops.Entities.Sum(d=>d.Count)-before is >=1 and <=4,"Death lost its species drops.");
+            int before=drops.Entities.Where(d=>d.Item==mob.Definition.Drop).Sum(d=>d.Count);Kill(population, mob, drops);
+            Require(drops.Entities.Where(d=>d.Item==mob.Definition.Drop).Sum(d=>d.Count)-before >=1 && drops.Entities.Where(d=>d.Item==mob.Definition.Drop).Sum(d=>d.Count)-before<=mob.Definition.MaximumDrop,"Death lost its species drops.");
         }
         int deathDrops=drops.Entities.Count;
         Require(population.Entities.Count == 0 && population.PendingRespawns.Count == states.Length && deathDrops>=states.Length,

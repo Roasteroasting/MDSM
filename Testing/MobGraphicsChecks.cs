@@ -127,10 +127,11 @@ internal static class MobGraphicsChecks
                     Session.Camera.RestoreOrientation(MathF.Atan2(delta.X, -delta.Z), MathF.Atan2(delta.Y, new Vector2(delta.X, delta.Z).Length()));
                     Input(left: true, seconds: 1f / 60);
                 }
-                Require(Session.Mobs.Entities.Count == 0 && Session.Items.Entities.Count == 1 && Session.Items.Entities[0].Item == MobDefinitions.Get(species).Drop
-                    && Session.Items.Entities[0].Count is >= 1 and <= 4, "Real input path failed to kill/drop species " + species);
+                Require(Session.Mobs.Entities.Count == 0 && Session.Items.Entities.Any(d=>d.Item==MobDefinitions.Get(species).Drop&&d.Count is >=1 and <=4)
+                    && Session.Items.Entities.Where(d=>d.Item==MeatContent.Drop(species)).Sum(d=>d.Count) is >=1 and <=2, "Real input path failed to kill/drop species " + species);
+                int meatCount=Session.Items.Entities.Where(d=>d.Item==MeatContent.Drop(species)).Sum(d=>d.Count),resourceCount=Session.Items.Entities.Where(d=>d.Item==MobDefinitions.Get(species).Drop).Sum(d=>d.Count);
                 _store.Save(Session.Id, Session.Capture()); string id = Session.Id; Call("BeginWorld", id, _store.Load(id)); WarmRenderer();
-                Require(Session.Mobs.Entities.Count == 0 && Session.Items.Entities.Count == 1 && Session.Inventory[4].Count == 23 && Session.Player.Health == 11,
+                Require(Session.Mobs.Entities.Count == 0 && Session.Items.Entities.Where(d=>d.Item==MeatContent.Drop(species)).Sum(d=>d.Count)==meatCount && Session.Items.Entities.Where(d=>d.Item==MobDefinitions.Get(species).Drop).Sum(d=>d.Count)==resourceCount && Session.Inventory[4].Count == 23 && Session.Player.Health == 11,
                     "Saved species death changed existing food/health or regenerated entities.");
             }
         }

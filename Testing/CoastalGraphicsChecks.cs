@@ -37,7 +37,7 @@ internal static partial class CoastalChecks
             device.SetRenderTarget(target);device.Clear(w.Time.Sky);renderer.Draw(camera,null,session.Items);renderer.DrawWater(camera);device.SetRenderTarget(null);
             var pixels=new Color[960*540];target.GetData(pixels);C(pixels.Count(c=>c.G>c.R*1.2&&c.G>c.B*1.2)>1000,"Cross-plane cane did not render");C(pixels.Count(c=>c.R>c.B*1.5&&c.R>c.G*1.5)>50,"Dyed concrete did not render");Save(target,$"coastal-world-{smooth}.png");
         }
-        var newItems=new[]{CoastalContent.Cane,CoastalContent.Sugar,CoastalContent.Milk,CoastalContent.Butter,CoastalContent.Shortbread,B(StoneMaterials.SmoothStone),B(StoneMaterials.StoneSlab),B(StoneMaterials.StoneStairs),B(StoneMaterials.SmoothSlab),B(StoneMaterials.SmoothStairs)}.Concat(Enumerable.Range(-1,17).Select(StoneMaterials.ConcreteItem)).ToArray();
+        var newItems=new[]{CoastalContent.Cane,CoastalContent.Sugar,CoastalContent.Milk,CoastalContent.Butter,CoastalContent.Shortbread,B(StoneMaterials.SmoothStone),B(StoneMaterials.StoneSlab),B(StoneMaterials.StoneStairs),B(StoneMaterials.SmoothSlab),B(StoneMaterials.SmoothStairs)}.Concat(MeatChecks.ItemsAll).Concat(Enumerable.Range(-1,17).Select(StoneMaterials.ConcreteItem)).ToArray();
         using var batch=new SpriteBatch(device);using var pixel=new Texture2D(device,1,1);pixel.SetData(new[]{Color.White});
         device.SetRenderTarget(target);device.Clear(new Color(30,35,40));batch.Begin(samplerState:SamplerState.PointClamp);
         for(int i=0;i<newItems.Length;i++)ItemIcons.Draw(batch,atlas,pixel,new(newItems[i],1),new Rectangle(20+i%9*100,20+i/9*100,72,72),false);
@@ -45,7 +45,7 @@ internal static partial class CoastalChecks
         using var held=new FirstPersonRenderer(device,atlas);using var dropped=new DroppedItemRenderer(device,atlas);
         foreach(var item in newItems){session.Inventory.SetSlot(0,new(item,1));device.SetRenderTarget(target);device.Clear(w.Time.Sky);held.Draw(GameState.Playing,session.Inventory);var drops=new DroppedItems(w);drops.Spawn(item,1,new Vector3(18,5,22));dropped.Draw(camera,drops,w);device.SetRenderTarget(null);C(Items.IsSprite(item)||atlas.Icons.IsModel(item),"Missing new inventory model");}
         using var screen=new InventoryScreen(device,atlas);var machine=w.Containers.Get(cookerCell);
-        foreach(int choice in new[]{5,6}){
+        foreach(int choice in new[]{5,6,7,8,9}){
             C(machine.SelectRecipe(choice),"GPU recipe select");session.CloseInterface();C(session.TryOpenContainer(new(cookerCell,default,1)),"Cooker UI open");screen.Open();
             device.SetRenderTarget(target);device.Clear(Color.CornflowerBlue);screen.Draw(session,default,device.Viewport);device.SetRenderTarget(null);Save(target,$"coastal-cooker-{choice}.png");
         }

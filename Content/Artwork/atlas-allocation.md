@@ -37,3 +37,6 @@ Coastal food/materials allocate tile 99 (cross-plane sugarcane), 127 (neutral
 concrete shared by all dye colors) and 128 (smooth stone and its shapes).
 Stone shapes reuse existing tile 3. Item atlas tiles 120-124 contain sugarcane,
 sugar, milk bucket, butter and Scottish shortbread. Sources/importer: coastal-art.md.
+
+Meat items use item atlas slots 125-130: raw beef/steak, raw/cooked chicken,
+raw/cooked mutton. Terrain allocations are unchanged. See meat-art.md.

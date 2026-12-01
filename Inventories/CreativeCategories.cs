@@ -31,7 +31,7 @@ public static class CreativeCategories
         if(Items.TryGetBlock(item,out var industrial)&&IndustrialContent.Block(industrial))return industrial==IndustrialContent.SteelSupport?CreativeCategory.BuildingBlocks:CreativeCategory.ElectricalBlocks;
         if(Items.TryGetBlock(item,out var household)&&HouseholdElectrical.IsBlock(household))return CreativeCategory.ElectricalBlocks;
         if(GlassConstruction.Product(item,out _,out int glassColor))return glassColor>0?CreativeCategory.ColoredBlocks:CreativeCategory.BuildingBlocks;
-        if(CoastalContent.Food(item))return CreativeCategory.Food;
+        if(CoastalContent.Food(item)||MeatContent.Healing(item)>0)return CreativeCategory.Food;
         if(item==CoastalContent.Cane)return CreativeCategory.NaturalBlocks;
         if(StoneMaterials.ConcreteItem(item)&&StoneMaterials.Color(item)>=0)return CreativeCategory.ColoredBlocks;
         if(WoolMaterials.Item(item))return CreativeCategory.ColoredBlocks;

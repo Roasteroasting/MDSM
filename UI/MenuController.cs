@@ -490,10 +490,11 @@ internal sealed class MenuController : IDisposable
             EnsureInformation(viewport);
             Rectangle area = MenuInformation.Content(viewport);
             MenuChrome.Control(_sprites,_pixel,area,inset:true);
+            Rectangle textArea = MenuInformation.TextArea(viewport);
             int rows = MenuInformation.VisibleRows(viewport);
             for (int row = 0; row < rows && row + _informationScroll < _informationLines.Length; row++)
-                Text(_informationLines[row + _informationScroll], area.X + 8,
-                    area.Y + row * MenuInformation.LineHeight(viewport), scale, Color.White);
+                Text(_informationLines[row + _informationScroll], textArea.X,
+                    textArea.Y + row * MenuInformation.LineHeight(viewport), scale, Color.White);
             if (_informationLines.Length > rows)
                 Center("SCROLL: WHEEL / UP / DOWN / PAGE UP / DOWN", viewport, area.Bottom + 8, 1, Color.LightGray);
         }

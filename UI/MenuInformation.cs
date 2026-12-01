@@ -85,11 +85,11 @@ internal static class MenuInformation
 
     private static readonly string[] About =
     {
-        "MDSM (Mojang Don't Sue Me) is a voxel sandbox game inspired by roughly the Beta era of Minecraft's history, and is in continous active development. While nominally a simple Minecraft clone, the long-term intent is for it to grow into a game entirely of its own, with a wealth of sufficiently distinctive and derivative mechanics and features.",
+        "MDSM (Mojang Don't Sue Me) is a voxel sandbox game, inspired in part by Minecraft's \"golden age\" period of Alpha - Beta, and is still in active development. Though the game undoubtedly takes many of its inspirations from Minecraft, it is not intended to be a simple clone, and is quickly developing its own distinct identity as more content is added.",
         "",
-        "The project author is me, Mark Arnold, also known as Rusty or Roasteroasting on Github and other places.",
+        "I, Mark Arnold, known as Rusty or Roasteroasting on various platforms, am the project author. ",
         "",
-        "Most of the codebase has been written by GPT-6.1 with heavy human oversight and direction; some block textures and all item textures were drawn by hand, while a number of other block textures were AI-generated. All existing AI art in the game is considered placeholder art that I aim to replace in the future."
+        "The codebase is a mix of human code, and AI-assisted code with human oversight. Some textures are AI-generated, but these are effectively considered placeholders and will be replaced with human-drawn textures in time."
     };
 
     public static bool IsInformation(GameState state) => state is GameState.Controls or GameState.About;
@@ -101,13 +101,20 @@ internal static class MenuInformation
     public static Rectangle Back(Viewport viewport) => new(
         (viewport.Width - Math.Min(300, viewport.Width - 32)) / 2, viewport.Height - 46,
         Math.Min(300, viewport.Width - 32), 34);
-    public static int VisibleRows(Viewport viewport) => Math.Max(1, Content(viewport).Height / LineHeight(viewport));
+    public static Rectangle TextArea(Viewport viewport)
+    {
+        Rectangle area = Content(viewport);
+        int padding = 8 * Scale(viewport);
+        return new(area.X + padding, area.Y + padding,
+            Math.Max(1, area.Width - 2 * padding), Math.Max(1, area.Height - 2 * padding));
+    }
+    public static int VisibleRows(Viewport viewport) => Math.Max(1, TextArea(viewport).Height / LineHeight(viewport));
 
     // Rebuilt only on menu entry or resize, never once per rendered frame.
     public static string[] Lines(GameState state, Viewport viewport)
     {
         if (!IsInformation(state)) throw new ArgumentException("Expected an information screen.", nameof(state));
-        int width = Math.Max(1, (Content(viewport).Width - 16) / (6 * Scale(viewport)));
+        int width = Math.Max(1, TextArea(viewport).Width / (6 * Scale(viewport)));
         var lines = new List<string>();
         foreach (string paragraph in state == GameState.Controls ? Controls : About)
         {

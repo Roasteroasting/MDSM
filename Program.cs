@@ -1,4 +1,5 @@
-if(args.Length==1&&args[0]=="--coastal-graphics-test"){System.Environment.ExitCode=MDSM.Testing.CoastalChecks.RunGraphics();}
+if(args.Length==1&&args[0]=="--meat-test"){MDSM.Testing.MeatChecks.Run();}
+else if(args.Length==1&&args[0]=="--coastal-graphics-test"){System.Environment.ExitCode=MDSM.Testing.CoastalChecks.RunGraphics();}
 else if(args.Length==1&&args[0]=="--coastal-test"){MDSM.Testing.CoastalChecks.Run();}
 else if(args.Length==1&&args[0]=="--battery-bank-test"){MDSM.Testing.BatteryBankChecks.Run();}
 else if(args.Length==1&&args[0]=="--industrial-repair-test"){MDSM.Testing.IndustrialRepairChecks.Run();}

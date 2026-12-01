@@ -200,9 +200,12 @@ public sealed partial class PassiveMobPopulation
         {
             int count=mob.Baby || mob.Species==MobSpecies.Sheep && mob.Sheared?0:_random.Next(1,mob.Definition.MaximumDrop+1);
             int limit=Items.StackLimit(mob.Definition.Drop),entities=(count+limit-1)/limit;
+            ItemId meat=MeatContent.Drop(mob.Species);int meatCount=mob.Baby||meat==default?0:_random.Next(1,3);
+            entities+=meatCount; // Meat is nonstackable, like existing porkchops.
             if(!items.CanSpawn(entities+(mob.Leash.OwnsLead?1:0)))return false;
             if(mob.Leash.OwnsLead && !TryUnleash(mob,null,items))return false;
             while(count>0){int take=Math.Min(count,limit);items.TrySpawn(new ItemStack(mob.Definition.Drop,take),mob.Position+Vector3.Up*.25f,.35f);count-=take;}
+            for(int i=0;i<meatCount;i++)items.TrySpawn(new ItemStack(meat,1),mob.Position+Vector3.Up*.25f,.35f);
         }
         mob.Damage(damage, mob.Position - attacker,knockback);
         _world.Sounds?.Mob(mob.IsDead?SoundKind.MobDeath:SoundKind.MobHurt,mob);

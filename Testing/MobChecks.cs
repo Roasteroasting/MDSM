@@ -122,8 +122,8 @@ internal static class MobChecks
             for (int i = 0; i < 20; i++) combat.Update(world, population, drops, mining, eye, Vector3.Forward, target, true, Dt);
             Require(mob.Health == health, "Species attack cooldown changed.");
             for (int i = 0; i < 1000 && !mob.IsDead; i++) combat.Update(world, population, drops, mining, eye, Vector3.Forward, target, true, Dt);
-            Require(mob.IsDead && population.Entities.Count == 0 && drops.Entities.All(d=>d.Item==mob.Definition.Drop && d.Count<=Items.StackLimit(d.Item))
-                && drops.Entities.Sum(d=>d.Count) >= 1 && drops.Entities.Sum(d=>d.Count) <= mob.Definition.MaximumDrop && !population.Punch(mob, eye, drops), "Species death/drop missing, wrong, or duplicated.");
+            Require(mob.IsDead && population.Entities.Count == 0 && drops.Entities.All(d=>(d.Item==mob.Definition.Drop||d.Item==MeatContent.Drop(species)) && d.Count<=Items.StackLimit(d.Item))
+                && drops.Entities.Where(d=>d.Item==mob.Definition.Drop).Sum(d=>d.Count) >= 1 && drops.Entities.Where(d=>d.Item==mob.Definition.Drop).Sum(d=>d.Count) <= mob.Definition.MaximumDrop && !population.Punch(mob, eye, drops), "Species death/drop missing, wrong, or duplicated.");
             var harvest=new Inventory();harvest.SetSlot(0,new ItemStack(Items.Tool(ToolTier.Wood,ToolKind.Pickaxe),1));
             for (int i = 0; i < 420; i++) combat.Update(world, population, drops, mining, eye, Vector3.Forward, BlockRaycaster.Cast(world, eye, Vector3.Forward), true, Dt,harvest);
             Require(world.GetBlock(20, y, 18) == BlockType.Air, "Continuous mining did not resume after species death.");
@@ -133,7 +133,7 @@ internal static class MobChecks
                 // Vary world seeds for independent deterministic combat random streams.
                 World seeded = new World(i, WorldSize.Small, false);
                 var wounded = new PassiveMobPopulation(seeded, new[] { State(species, health: 1) }); var items = new DroppedItems(seeded);
-                Require(wounded.Punch(wounded.Entities[0], eye, items), "Fatal hit failed with available drop capacity."); amounts.Add(items.Entities.Sum(d=>d.Count));
+                Require(wounded.Punch(wounded.Entities[0], eye, items), "Fatal hit failed with available drop capacity."); amounts.Add(items.Entities.Where(d=>d.Item==mob.Definition.Drop).Sum(d=>d.Count));
             }
             Require(amounts.Count == mob.Definition.MaximumDrop && amounts.Min() == 1 && amounts.Max() == mob.Definition.MaximumDrop, "Death drop range missing values.");
         }

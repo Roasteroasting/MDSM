@@ -115,7 +115,7 @@ public sealed partial class BlockContainer : IElectricalConsumer
             ItemId item=state.Slots[i].Item;
             bool valid=Block==BlockType.ElectricFurnace?(item==Items.FromBlock(StoneMaterials.Concrete)||item==IndustrialContent.SteelIngot||Smelting.Output(item,BlockType.Furnace)):Block==BlockType.ElectricGlassKiln?
                 Items.TryGetBlock(item,out var glass)&&(GlassProcessing.IsGlass(glass)&&!GlassProcessing.IsDouble(glass)||Blocks.GlassPane(glass)||GlassConstruction.Shape(glass)):
-                item==CoastalContent.Butter||item==CoastalContent.Shortbread||item==Items.Bucket||item==Items.CookedPorkchop||item==Items.BakedPotato||item==Items.RoastedCarrot||item==Items.FriedEgg||item==Items.VegetableStew;
+                MeatContent.Cooked(item)||item==CoastalContent.Butter||item==CoastalContent.Shortbread||item==Items.Bucket||item==Items.CookedPorkchop||item==Items.BakedPotato||item==Items.RoastedCarrot||item==Items.FriedEgg||item==Items.VegetableStew;
             if(!valid)throw new InvalidDataException("Invalid electric machine output.");
         }
         if(state.Progress>0)

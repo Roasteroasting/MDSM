@@ -185,7 +185,7 @@ function entry() {
   const crafted = item ? data.recipes.filter(r=>r.output===item.id) : [];
   const used = item ? data.recipes.filter(r=>r.cells.some(c=>c.id===item.id)) : [];
   const smelting = data.smelting.filter(r=> item && (r.input===item.id || r.output===item.id) || block && r.machines.some(m=>m.block===block.id));
-  const mobDrops = item ? data.mobs.filter(m=>m.drop===item.id) : [];
+  const mobDrops = item ? data.mobs.filter(m=>m.drop===item.id||m.meatDrop===item.id) : [];
   const processing=data.processing.filter(r=>item&&(r.output===item.id||r.remainder===item.id||r.ingredients.some(i=>i.id===item.id))||block&&r.block===block.id);
   main.innerHTML = `<p class="breadcrumb"><a href="catalog.html?kind=${block ? "blocks" : "items"}">${block ? "Blocks" : "Items"}</a> / ${html(info.name)}</p>
   <div class="entry-heading">${sprite(info,block ? "block" : "item")}<h1>${html(info.name)}</h1></div>
@@ -233,6 +233,6 @@ else if (document.body.dataset.page==="recipes") recipes();
 else if (document.body.dataset.page==="entry") entry();
 else if (document.body.dataset.page==="guide") {
   document.querySelector("#power-rows").innerHTML=data.electrical.machines.map(m=>`<tr><td>${blockLink(m.block)}</td><td>${power(m.minimumWatts)} - ${power(m.maximumWatts)}</td><td>${m.inputs} input / ${m.outputs} output</td></tr>`).join("");
-  document.querySelector("#mob-rows").innerHTML=data.mobs.map(m=>`<tr><td>${html(m.name)}</td><td>${m.id}</td><td>${m.hostile?"Hostile":"Passive"}</td><td>${m.health}</td><td>${itemLink(m.drop)} (up to ${m.maximumDrop})</td></tr>`).join("");
+  document.querySelector("#mob-rows").innerHTML=data.mobs.map(m=>`<tr><td>${html(m.name)}</td><td>${m.id}</td><td>${m.hostile?"Hostile":"Passive"}</td><td>${m.health}</td><td>${itemLink(m.drop)} (1-${m.maximumDrop})${m.meatDrop?` + ${itemLink(m.meatDrop)} (1-${m.maximumMeatDrop})`:""}</td></tr>`).join("");
 }
 })();

@@ -4865,3 +4865,80 @@ independent effects and missing-file handling (music-support-streamed-audio.log)
 Graphics/audio runtime checks used the existing private WSL/Xvfb Mesa/null-audio
 runner. Missing-test-assets warnings are intentional failure-path fixtures.
 Final git diff --check passed. No outstanding failures; no publishing or commits.
+
+
+2026-11-30: Beef, chicken and mutton food progression
+--------------------------------------------------
+Added six registered, non-placeable food items: raw beef/steak, raw/cooked chicken,
+and raw/cooked mutton. Raw versions restore 2 HP; steak restores 8 HP, cooked
+chicken/mutton 6 HP. Raw pork remains 2 HP and cooked pork 8 HP. New meat retains
+the existing nonstackable-food convention and uses normal inventory, Creative,
+held, dropped, eating and registered persistence paths.
+
+Adult cows, chickens and sheep now independently drop 1-2 of their raw meat in
+addition to existing leather/feathers/wool. Sheared sheep still give mutton but no
+extra wool; baby animals retain their no-loot behavior. All primary resource,
+meat and leash entities are reserved before applying lethal damage, preventing
+partial death/loot when drop capacity is full. Pig maximum was already 2 in the
+current source; regression verifies the required 1-2 porkchop range.
+
+All three raw meats cook in ordinary furnaces, smokers and electric furnaces.
+Metal/clay-only machine restrictions remain intact. Electric cooker selections
+7/8/9 append Steak/Cooked Chicken/Cooked Mutton, preserving all earlier indices.
+Each consumes one raw meat for one cooked item in two reference seconds at 400 W;
+existing speed limits, output blocking and partial-work save/load are reused.
+
+The owner's edited terrain atlas is byte-identical to its task-start snapshot.
+All pre-existing item pixels are preserved: exactly 1536 changed pixels, all in
+confirmed-empty slots 125-130. Generated source/prompts and reproducible import:
+Content/Artwork/meat-items-source.png, meat-art.md, Tools/ImportMeatTextures.ps1.
+No new terrain art or atlas pages. Inspected actual coastal-icons.png with all
+six foods and updated cooker captures in bin/headless-graphics-artifacts.
+
+Historical single-drop assertions now separately verify resource/meat counts and
+saved drops. The owner-edited flower tiles 85/86 triggered old artwork golden
+checks; updated raw and premultiplied hashes to the current editable PNG pixels,
+retaining exact hash verification and unchanged tile 84. No artwork was reverted.
+Wiki notes, cooking tables and exporter now include the new foods and secondary
+animal meat drops (382 inventory entries, 13 smelting, 131 electric recipes;
+crafting remains 312). Wiki JSON associations and JavaScript syntax checks pass.
+
+Verification: dotnet build passed with zero warnings/errors
+(bin/meat-final-build.log). Focused --meat-test passed (meat-focused.log).
+Full --self-test passed 303/303, exit 0 (meat-verified-self-test.log), including
+resource/meat ranges, sheared/baby rules, lethal-hit capacity reservation, healing,
+all cooking routes, partial jobs, registered inventories and negative Infinite
+container/drop retirement/reload. Wiki export passed (meat-wiki.log).
+
+The full graphics run passed 12 suites; its season/lead suite initially rejected
+the owner's changed flower artwork (meat-full-graphics.log). After updating only
+the expected raw/premultiplied hashes, --season-lead-graphics-test passed, exit 0
+(meat-season-graphics.log), completing verification of all 13 suite cases. The
+focused coastal/food GPU pass also succeeded (meat-graphics.log), including all
+six meat icons/held/dropped sprites and cooker selections 7-9. Actual mob-input
+kills and saved meat/resource drops passed in the full mob graphics suite.
+Graphics used private WSL/Xvfb Mesa software rendering. No unresolved failures.
+Final git diff --check passed; README, installed worlds and user-edited sprite
+pixels were preserved. No publishing or Git commits were performed.
+
+
+2026-11-30: About menu wording and inset padding
+----------------------------------------------
+Replaced About with the author's three supplied paragraphs, including the full
+sentence identifying Mark Arnold / Rusty / Roasteroasting as project author.
+The supplied HTML space entity is represented as an actual trailing space.
+A shared information-screen text rectangle provides eight UI units of padding on
+all sides (16 pixels at scale 2). Wrapping, visible-row counts and text origins
+use that same rectangle, keeping About and Controls off the inset border at all
+supported sizes. Added the missing UI double-quote glyph so the supplied quotes
+around golden age render as quotes instead of missing-character question marks.
+
+Updated the existing responsive interface checks to compare complete paragraphs,
+including the corrected author sentence, and verify padded row/width bounds and
+quotation marks. Final build passed with zero warnings/errors (bin/about-build.log).
+--menu-style-test passed, exit 0 (about-menu-test.log), including CPU layout/copy
+checks at 320/640/801/1280/2560 widths and DesktopGL menu renders at 320/854/1280.
+Inspected the final menu-style-About-1280.png and menu-style-About-320.png in
+bin/headless-graphics-artifacts: author sentence and quotes are correct, margins
+are clear, and the small layout retains scrolling. Graphics used private WSL/Xvfb
+Mesa rendering. git diff --check passed. No commits, publishing or README edits.

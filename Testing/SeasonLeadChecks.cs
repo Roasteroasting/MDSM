@@ -43,12 +43,12 @@ internal static class SeasonLeadChecks
     private static void Require(bool condition,string message)
     {if(!condition)throw new InvalidOperationException(message);}
 
-    // Tile 84 retains its original pixels; 85/86 are the approved refreshed flower PNGs.
+    // Tile 84 retains its original pixels; 85/86 use the owner-edited November 30 artwork.
     // Hash raw RGBA, including every transparent pixel, rather than PNG encoding.
     private static readonly string[] ArtworkHashes={
         "74B762E57D76C82C4EC974D2AA163EDCECADFB3534AEB0D66745FE962CEB35AC",
-        "65AC045987B12889CF8E3BE8F7CCA08C6FE7A5D7E83749AD1E4E9819454B0046",
-        "523676CC58EF1BEAA6E71F711240E3B7B14BABCD3272A699AB155B774F261372"};
+        "F52C52BE6D9262F14A6100680EC25747D493EF5027737D51274383FE20759C1C",
+        "2D178CE65747B2EEE71C739A76861EC4BCB4F855B65D8C4FC3FBC3AA5248B78D"};
     private static void VerifyArtwork(int tile,byte[] rgba)
         =>Require(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgba))==ArtworkHashes[tile-84],
             $"Seasonal atlas tile {tile} differs from its original runtime pixels.");
@@ -71,7 +71,7 @@ internal static class SeasonLeadChecks
             var colors=new Color[256];atlas.GetData(0,TextureAtlas.Source(tile),colors,0,256);
             var rgba=new byte[1024];
             for(int i=0;i<colors.Length;i++){rgba[i*4]=colors[i].R;rgba[i*4+1]=colors[i].G;rgba[i*4+2]=colors[i].B;rgba[i*4+3]=colors[i].A;}
-            string expected=tile==84?ArtworkHashes[0]:tile==85?"6867186BEF9BA54456162D1EDFA44DEF572FB7FC584503A4F38E417B41456336":"EB7E93689FEE8E1B4108127FD9C15A26A6338614BB150C48831F62BEDAD20191";
+            string expected=tile==84?ArtworkHashes[0]:tile==85?"74E3703E004718F715FC1385D69A541915331BE48F80028951DCED07F6C5D5E5":"2657BF24A9C53D4ED7783549AA84C105901526C07AD45FEBD03AE6066836A9D8";
             Require(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgba))==expected,"Premultiplied flower artwork differs at tile "+tile);
         }
     }
