@@ -4971,3 +4971,15 @@ Verification: dotnet msbuild MDSM.csproj -target:CollectContentReferences
 MDSM.csproj -c Release -r win-x64 --self-contained true passed with zero warnings
 and errors. Output was read directly without creating another log. git diff
 --check passed. No publishing commands or Git commits were performed.
+
+
+2026-12-01: Verification artifact housekeeping instructions
+---------------------------------------------------------
+Added an explicit AGENTS.md section requiring normal Debug/Release output reuse,
+justified task-specific temporary verification directories, cleanup on success,
+failure and resumed interrupted work, and a final task-artifact check. Results
+belong in this summary; retained evidence needs an explicit purpose and location.
+The rule also preserves the sole content-manifest registration and requires safe,
+task-scoped cleanup that protects user data and real migration backups.
+Documentation-only change; reviewed the diff and ran git diff --check. No build,
+test artifacts, publishing or commits were created for this instruction update.

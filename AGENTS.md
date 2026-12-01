@@ -53,6 +53,14 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 - Use `dotnet run -- --self-test` for routine CPU regression, `dotnet run -- --graphics-test` for graphics regression, and `dotnet run -- --infinite-graphics-test` for sustained live Infinite profiling.
 - Claim completion or verification only when the relevant checks have succeeded. Report build or test failures, unresolved problems, and important limitations.
 
+## Verification artifact housekeeping
+
+- Reuse the normal `bin/Debug` and `bin/Release` outputs. Do not accumulate named verification builds, copied source trees, baseline archives, browser profiles, logs, or screenshots under `bin`. Keep the explicit `Content/Content.mgcb` registration; do not restore recursive content-manifest discovery.
+- Create a separate verification build or baseline copy only when the check actually requires isolation or comparison. Use one task-specific temporary directory under `obj/verification/`, reuse it during the task, and remove it afterward. Do not relocate permanent clutter from `bin` to another directory.
+- Give test fixtures and runners cleanup paths that run on success and failure, preferably with `try/finally` or the equivalent. Include temporary worlds, test migration/recovery backups, copied assets, screenshots, and helper processes. Check for leftovers from interrupted runs when resuming the same task.
+- Before marking a task complete, inspect and remove its disposable verification artifacts after recording the commands, results, and important findings in `Summaries/CODEX-SUMMARY.md`. Retain only evidence explicitly requested by the user or needed for an unresolved issue; report its location and why it remains. Do not leave hundreds of logs or duplicate builds as a substitute for the summary.
+- Scope cleanup to verified task-owned paths. Resolve absolute paths before recursive removal and check for links/reparse points. Preserve user saves, real migration backups, source/reference artwork, normal build/publish outputs, and unrelated work; do not delete unknown files merely to satisfy this rule.
+
 ## Workflow and Git attribution
 
 - Keep edits within this project unless explicitly authorized to work elsewhere, including in the separate Rust rewrite or any other repository.
