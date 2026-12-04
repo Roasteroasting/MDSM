@@ -50,7 +50,8 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 ## Testing and verification
 
 - Run `dotnet build` and focused checks for the change. Add regression coverage for substantial changes when practical. Cover relevant edge cases, especially chunk boundaries, save/load, world generation, and interactions between gameplay systems.
-- Use `dotnet run --project Testing -- --fast-test` or `--filter <pattern>` for rapid iteration, `--self-test` for full parallel CPU regression, `--graphics-test` for graphics regression (or `Tools/RunHeadlessGraphics.sh`), and `--infinite-graphics-test` for sustained live Infinite profiling.
+- Use `dotnet run --project Testing -- --fast-test` or `--filter <pattern>` for rapid iteration, `--self-test` for full parallel CPU regression, `Tools/RunHeadlessGraphics.sh` for graphics regression (passing specific `--*-graphics-test` / `--menu-style-test` flags when needed), and `--infinite-graphics-test` for sustained live Infinite profiling.
+- Always run graphics tests headlessly through `Tools/RunHeadlessGraphics.sh` (WSL/`xvfb-run`). Do not run MonoGame DesktopGL graphics tests directly via Windows `dotnet`, as that opens visible game windows on the user's Windows desktop/taskbar. If headless WSL execution is unavailable, report that instead of spawning visible Windows windows unless the user explicitly asks for a live windowed run.
 - Claim completion or verification only when the relevant checks have succeeded. Report build or test failures, unresolved problems, and important limitations.
 
 ## Verification artifact housekeeping
