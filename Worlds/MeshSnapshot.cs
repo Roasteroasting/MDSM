@@ -15,9 +15,14 @@ public sealed partial class World
         {block=chunk.GetBlock(Streaming.Coordinates.Mod(p.X,16),p.Y,Streaming.Coordinates.Mod(p.Z,16));return true;}
         block=BlockType.Air;return false; // Only presentation treats unknown samples this way.
     }
+    internal long MeshOriginX, MeshOriginZ;
     internal World MeshSnapshot(Chunk center,bool includeLighting=true)
     {
         var copy=new World(Seed,WorldSize.Infinite,false);
+        copy.Climate.VariedGeneration=Climate.VariedGeneration;
+        copy.Climate.NoiseBiomes=Climate.NoiseBiomes;
+        copy.MeshOriginX=center.OriginX;
+        copy.MeshOriginZ=center.OriginZ;
         for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)
         {
             var chunk=new Chunk(dx,dz);

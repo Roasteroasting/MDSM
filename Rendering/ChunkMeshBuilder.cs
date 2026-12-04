@@ -23,7 +23,9 @@ internal sealed partial class ChunkMeshBuilder
     private World _world;
     private BlockLighting.Page _lightPage;
     private Chunk _buildingChunk;
+    internal static readonly Color SnowyLeafTint = new(248, 250, 255);
     private BlockType _surfaceBlock;
+    private bool _snowyLeaves;
     private Color _surfaceWoolTint=Color.White,_constructionTint=Color.White;
     private int _buildY,_buildZ;
     private Point3? _singleBlock;
@@ -190,6 +192,7 @@ internal sealed partial class ChunkMeshBuilder
                 continue;
 
             long worldX = chunk.OriginX + x, worldZ = chunk.OriginZ + z;
+            _snowyLeaves = block == BlockType.Leaves && world.Climate.At(world.MeshOriginX + worldX, world.MeshOriginZ + worldZ) == Biome.SnowyForest;
             Vector3 position = GeometryOrigin(new(worldX,y,worldZ));
             if(world.Industry.HiddenRim(new(worldX,y,worldZ)))continue;
             if(definition.Shape==BlockShape.Industrial){AppendIndustrial(block,position,(world.Structure(new(worldX,y,worldZ)).Facing&1)!=0);continue;}
@@ -534,10 +537,15 @@ internal sealed partial class ChunkMeshBuilder
         // Terrain vertex colors hold lighting data. Keep the tint with the UVs
         // for the lit terrain effect, while inventory/held meshes use vertex RGB.
         Vector2 tintOffset=default;
-        if((tile==DyePalette.GlassTile||WoolMaterials.Block(_surfaceBlock)&&tile==15||_surfaceBlock==StoneMaterials.Concrete&&tile==127) && _world!=null && !_singleBlock.HasValue)
+        if(_world!=null && !_singleBlock.HasValue)
         {
-            Color tint=_surfaceBlock==StoneMaterials.Concrete?_surfaceWoolTint:WoolMaterials.Block(_surfaceBlock)?_surfaceWoolTint:GlassConstruction.Shape(_surfaceBlock)?_constructionTint:DyePalette.Tint(_surfaceBlock);
-            if(tint!=Color.White)tintOffset=new(1+(tint.R>>3)*64+(tint.G>>2),tint.B>>3);
+            if(_surfaceBlock==BlockType.Leaves && _snowyLeaves)
+                tintOffset=new(1+(SnowyLeafTint.R>>3)*64+(SnowyLeafTint.G>>2),32+(SnowyLeafTint.B>>3));
+            else if(tile==DyePalette.GlassTile||WoolMaterials.Block(_surfaceBlock)&&tile==15||_surfaceBlock==StoneMaterials.Concrete&&tile==127)
+            {
+                Color tint=_surfaceBlock==StoneMaterials.Concrete?_surfaceWoolTint:WoolMaterials.Block(_surfaceBlock)?_surfaceWoolTint:GlassConstruction.Shape(_surfaceBlock)?_constructionTint:DyePalette.Tint(_surfaceBlock);
+                if(tint!=Color.White)tintOffset=new(1+(tint.R>>3)*64+(tint.G>>2),tint.B>>3);
+            }
         }
         Vector2 Uv(float u,float v)
         {

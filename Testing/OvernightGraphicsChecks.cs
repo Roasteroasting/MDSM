@@ -65,7 +65,7 @@ internal static class OvernightGraphicsChecks
             RenderingPerformanceChecks.Warm(F<WorldRenderer>("_renderer"),Session.Camera);
             var arm=Render("arm");C(arm.Count(c=>c.R>c.G*1.2f&&c.G>c.B*1.15f)>100,"Arm skin faces invisible.");
             Session.Inventory.SetSlot(0,new(Items.FromBlock(BlockType.WoodenPlanks),1));var held=Render("held");C(!arm.AsSpan().SequenceEqual(held),"Occupied slot did not replace arm.");
-            Session.Swing.Trigger();Session.Swing.Update(.1f,false);var swing=Render("swing");C(!swing.AsSpan().SequenceEqual(held),"Swing did not render.");Session.Swing.Reset();
+            Session.Swing.Trigger();Session.Swing.Update(.05f,false);Session.Swing.Update(.05f,false);var swing=Render("swing");C(!swing.AsSpan().SequenceEqual(held),"Swing did not render.");Session.Swing.Reset();
             Key(Keys.F1);var hidden=Render("hud-hidden");var repeat=Render("hud-hidden-readback");C(hidden.AsSpan().SequenceEqual(repeat),"Readback changed hidden-HUD world textures.");Key(Keys.F1);
             Key(Keys.E);C(State==GameState.Inventory,"Creative inventory did not open.");
             using(var target=new RenderTarget2D(GraphicsDevice,640,480,false,SurfaceFormat.Color,DepthFormat.Depth24))
@@ -181,6 +181,31 @@ internal static class OvernightGraphicsChecks
             world.SetBlock(64,0,72,BlockType.Sand);world.SetBlock(64,1,72,BlockType.DeadBush);
             Session.Camera.Position=new(65,3,78);Session.Camera.RestoreOrientation(0,-.15f);RenderingPerformanceChecks.Warm(F<WorldRenderer>("_renderer"),Session.Camera);Render("cacti-bush");
             Session.Inventory.SetSlot(0,new(Items.FromBlock(BlockType.Cactus),1));Render("held-cactus");Session.Inventory.SetSlot(0,new(Items.FromBlock(BlockType.DeadBush),1));Render("held-bush");
+            // Render a SnowyForest tree with snow on its canopy and frosted recolored leaves.
+            var snowWorld=PigChecks.Flat();snowWorld.Climate.VariedGeneration=true;
+            int sx=-1,sz=-1;
+            for(int z=16;z<snowWorld.Depth-16 && sx<0;z+=4)for(int x=16;x<snowWorld.Width-16 && sx<0;x+=4)
+                if(snowWorld.Climate.At(x,z)==Biome.SnowyForest && snowWorld.Climate.At(x-2,z)==Biome.SnowyForest && snowWorld.Climate.At(x+2,z)==Biome.SnowyForest && snowWorld.Climate.At(x,z-2)==Biome.SnowyForest && snowWorld.Climate.At(x,z+2)==Biome.SnowyForest){sx=x;sz=z;}
+            C(sx>=0,"Could not locate SnowyForest patch for GPU leaf recolor check.");
+            for(int dz=-4;dz<=4;dz++)for(int dx=-4;dx<=4;dx++)snowWorld.SetBlock(sx+dx,1,sz+dz,BlockType.Snow);
+            for(int y=1;y<=4;y++)snowWorld.SetBlock(sx,y,sz,BlockType.WoodLog);
+            for(int dy=3;dy<=5;dy++)for(int dz=-2;dz<=2;dz++)for(int dx=-2;dx<=2;dx++)
+            {
+                int r=dy==5?1:2;if(Math.Abs(dx)>r||Math.Abs(dz)>r||dx==0&&dz==0&&dy<=4)continue;
+                snowWorld.SetBlock(sx+dx,dy,sz+dz,BlockType.Leaves);
+                if(dy==5 || Math.Abs(dx)==2 || Math.Abs(dz)==2)snowWorld.SetBlock(sx+dx,dy+1,sz+dz,BlockType.Snow);
+            }
+            using(var snowRenderer=new WorldRenderer(GraphicsDevice,F<TextureAtlas>("_atlas"),snowWorld))
+            using(var snowTarget=new RenderTarget2D(GraphicsDevice,854,480,false,SurfaceFormat.Color,DepthFormat.Depth24))
+            {
+                var snowCam=new Camera{Position=new(sx+0.5f,4.5f,sz+7.5f)};snowCam.RestoreOrientation(0,-.2f);
+                RenderingPerformanceChecks.Warm(snowRenderer,snowCam);
+                GraphicsDevice.SetRenderTarget(snowTarget);GraphicsDevice.Clear(snowWorld.Time.Sky);snowRenderer.Draw(snowCam,null);GraphicsDevice.SetRenderTarget(null);
+                var snowyPixels=new Color[854*480];snowTarget.GetData(snowyPixels);
+                using(var file=File.Create(Path.Combine(AppContext.BaseDirectory,"snowy-tree.png")))snowTarget.SaveAsPng(file,854,480);
+                int frosted=snowyPixels.Count(p=>p!=snowWorld.Time.Sky && p.B>110 && p.R>100 && p.G>115 && p.G-p.R<45);
+                C(frosted>1500,$"SnowyForest leaves did not render frosted/snowy on GPU ({frosted} px).");
+            }
             for(int z=1;z<=4;z++)for(int x=1;x<=4;x++)
             {
                 uint hash=unchecked((uint)(x*73856093^z*19349663^world.Seed));hash^=hash>>13;hash*=1274126177;hash^=hash>>16;if(hash%7>2)continue;

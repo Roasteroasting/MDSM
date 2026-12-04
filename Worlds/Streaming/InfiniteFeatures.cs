@@ -174,7 +174,9 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
         PaletteChunk data=null;
         for(int z=0;z<16;z++)for(int x=0;x<16;x++){
             long wx=address.BlockX+x,wz=address.BlockZ+z;int y=WaterTerrain.Column(wx,wz).Floor;
-            ulong h=Hash(seed^0x43414e45,wx,y,wz);if(h%12!=0||y<1||y>124||At(wx,y,wz) is not (BlockType.Grass or BlockType.Sand))continue;
+            // Gate by sparse 12x12 shoreline patches (~1/84 shoreline blocks overall) so cane grows in occasional stands instead of lining every bank.
+            if(Hash(seed^0x43414e46,Coordinates.FloorDiv(wx,12),0,Coordinates.FloorDiv(wz,12))%6!=0)continue;
+            ulong h=Hash(seed^0x43414e45,wx,y,wz);if(h%14!=0||y<1||y>124||At(wx,y,wz) is not (BlockType.Grass or BlockType.Sand))continue;
             bool water=false;for(int i=0;i<4;i++){var d=World.FacingDirection(i);water|=Water.IsWater(At(wx+d.X,y,wz+d.Z));}if(!water)continue;
             int height=2+(int)((h>>8)&1);bool clear=true;for(int dy=1;dy<=height;dy++)clear&=At(wx,y+dy,wz)==BlockType.Air;if(!clear)continue;
             data??=PaletteChunk.FromLegacy(_blocks);for(int dy=1;dy<=height;dy++)data[Coordinates.Index(x,y+dy,z)]=BlockStates.Default(CoastalContent.Sugarcane);
@@ -332,9 +334,14 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
                 if(h%80==0&&ground+4<128){int height=2+(int)((h>>8)%3);bool clear=true;for(int y=1;y<=height&&clear;y++)foreach(var d in new[]{new Point3(1,0,0),new(-1,0,0),new(0,0,1),new(0,0,-1)})if(TerrainAt(wx+d.X,ground+y,wz+d.Z)!=BlockType.Air)clear=false;if(clear)for(int y=1;y<=height;y++)Write(wx,ground+y,wz,BlockType.Cactus);}
                 else if(h%25==0)Write(wx,ground+1,wz,BlockType.DeadBush);continue;
             }
-            if(At(wx,ground,wz)!=BlockType.Grass)continue;
-            if(biome==Biome.SnowyForest)Write(wx,ground+1,wz,BlockType.Snow);
-            else if(season==Season.Spring && h%139==0)Write(wx,ground+1,wz,(h>>16&1)==0?BlockType.Peony:BlockType.Violet);
+            BlockType top=At(wx,ground,wz);
+            if(biome==Biome.SnowyForest && top is BlockType.Grass or BlockType.Leaves or BlockType.WoodLog)
+            {
+                Write(wx,ground+1,wz,BlockType.Snow);
+                continue;
+            }
+            if(top!=BlockType.Grass)continue;
+            if(season==Season.Spring && h%139==0)Write(wx,ground+1,wz,(h>>16&1)==0?BlockType.Peony:BlockType.Violet);
             else if(ForestFlower(wx,wz,h) is BlockType flower)Write(wx,ground+1,wz,flower);
             else if(h%100<36)
             {

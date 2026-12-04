@@ -5566,3 +5566,27 @@ and `--interface-graphics-test` all passed. Temporary preview PNGs removed and
     - `--classic-hud-test`: PASS (Beta HUD + empty hand composite visually verified).
     - `--menu-update-test`: PASS (7/7 sub-suites including portable held sprites and bob/swing/equip composition).
   - Removed disposable headless preview screenshots from `bin/headless-graphics-artifacts/`.
+
+
+## Snowy Biome Trees & Frosted Leaf Recoloring
+
+- **Snow on trees in snow biomes ([Worlds/Streaming/InfiniteFeatures.cs](../Worlds/Streaming/InfiniteFeatures.cs)):**
+  - Updated Infinite `SnowyForest` surface decoration so `BlockType.Snow` is placed on top of exposed tree canopies (`BlockType.Leaves` and `BlockType.WoodLog`) in addition to `BlockType.Grass`. Live snowfall (`Weather.Update`) and Legacy `Climate.SnowCover` already target `World.SurfaceY` (`Blocks.IsSolid`), and `WorldDetails` already clears unsupported snow automatically when a leaf below is broken or decays.
+- **Shader-based snowy leaf recoloring without new textures ([Content/Effects/BlockLighting.fx](../Content/Effects/BlockLighting.fx), [Rendering/ChunkMeshBuilder.cs](../Rendering/ChunkMeshBuilder.cs)):**
+  - Extended the existing RGB565 UV-packed block tinting in `BlockLighting.fx` so `packed.y >= 32` selects luminance-preserving foliage recoloring (preserving leaf texture contrast and alpha cutout while shifting toward frosted snow-white `Color(216, 236, 244)`), keeping `packed.y < 32` 100% identical for existing multiplicative wool/stained-glass/concrete tints.
+  - Updated `ChunkMeshBuilder` to apply the snowy leaf tint for `BlockType.Leaves` located in `Biome.SnowyForest` columns (using absolute `long` world coordinates so Far Lands and multiplayer remote worlds match).
+- **Verification:**
+  - `dotnet build MDSM.sln --no-restore -m:1`: succeeded (0 warnings, 0 errors; recompiled `BlockLighting.fx`).
+  - `dotnet Testing\bin\Debug\net9.0\MDSM.Tests.dll --fast-test`: 251/251 passed (including new `OvernightGameplayChecks.Weather` checks for Infinite `SnowyForest` tree snow, leaf-removal snow clearing, and SnowyForest vs. Temperate leaf tint encoding).
+  - Headless WSL (`Tools/RunHeadlessGraphics.sh --overnight-graphics-test`): PASS (visually verified rendered `snowy-tree.png` with snow on canopy and frosted leaf recoloring).
+  - Removed disposable preview screenshots in `bin/headless-graphics-artifacts/`.
+- **Infinite worker snapshot fix ([Worlds/MeshSnapshot.cs](../Worlds/MeshSnapshot.cs), [Rendering/ChunkMeshBuilder.cs](../Rendering/ChunkMeshBuilder.cs)):**
+  - `World.MeshSnapshot(Chunk)` now copies `Climate.VariedGeneration`, `Climate.NoiseBiomes`, and stores `MeshOriginX`/`MeshOriginZ` for the chunk shifted to `(0, 0)` so background-meshed Infinite chunks evaluate the true world biome for snowy leaf recoloring. Added an Infinite `MeshSnapshot` regression check in `Testing/OvernightGameplayChecks.cs` (`--fast-test` 251/251 passed).
+- **Crisp white snowy leaf palette ([Content/Effects/BlockLighting.fx](../Content/Effects/BlockLighting.fx), [Rendering/ChunkMeshBuilder.cs](../Rendering/ChunkMeshBuilder.cs)):**
+  - Updated `SnowyLeafTint` to `Color(248, 250, 255)` and raised the shader luminance curve/blend (`0.72 + max * 0.42`, `0.94` blend) so snowy biome leaves render bright snow-white instead of grey-blue. Verified visually via headless `--overnight-graphics-test` (`snowy-tree.png`) and cleaned up disposable artifacts.
+
+
+## Sugarcane Generation Density Tuning
+
+- Reduced shoreline sugarcane density in [Worlds/Streaming/InfiniteFeatures.cs](../Worlds/Streaming/InfiniteFeatures.cs) (`Sugarcane`) from 1-in-12 shoreline blocks everywhere to sparse 12×12 shoreline patches (1-in-6 patch gate combined with 1-in-14 per-column roll, ~1-in-84 overall, ~7× rarer) so sugarcane appears in occasional natural stands instead of lining every bank.
+- Verified with `dotnet build MDSM.sln --no-restore -m:1` (0 warnings, 0 errors) and `dotnet Testing\bin\Debug\net9.0\MDSM.Tests.dll --coastal-test` (PASS).

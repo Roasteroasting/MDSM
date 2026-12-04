@@ -146,6 +146,55 @@ internal static class OvernightGameplayChecks
         C(desert>0&&snow>0,"Biome variation missing.");
         w.SetBlock(20,1,20,BlockType.Snow);Span<BoundingBox> boxes=stackalloc BoundingBox[9];C(w.BlockBoxes(new(20,1,20),boxes,true)==0 && w.BlockBoxes(new(20,1,20),boxes)==1 && Math.Abs(boxes[0].Max.Y-1.1875f)<.001,"Snow collision/selection wrong.");
         Span<ItemId> loot=stackalloc ItemId[5];C(MiningRules.Drops(BlockType.Snow,default,new Random(1),loot)==0,"Hand snow mining gave a ball.");C(MiningRules.Drops(BlockType.Snow,new(Items.Tool(ToolTier.Wood,ToolKind.Shovel),1),new Random(1),loot)==1&&loot[0]==Items.Snowball,"Shovel snow drop missing.");
+        // Verify Infinite SnowyForest trees receive snow on their exposed leaves, support clears on leaf removal,
+        // and ChunkMeshBuilder encodes snowy-leaf recoloring only inside SnowyForest columns.
+        var generator=new MDSM.Worlds.Streaming.BetaDensityGenerator(173);
+        var climate=new Climate(173){VariedGeneration=true,NoiseBiomes=true};
+        int snowOnLeaves=0;
+        MDSM.Worlds.Streaming.ChunkAddress snowyAddress=default;
+        MDSM.Worlds.Streaming.ChunkSnapshot snowyGen=null;
+        for(int cz=-40;cz<=40 && snowOnLeaves==0;cz+=4)for(int cx=-40;cx<=40 && snowOnLeaves==0;cx+=4)
+        {
+            if(climate.At(cx*16L+8,cz*16L+8)!=Biome.SnowyForest)continue;
+            var gen=generator.GenerateComplete(new(cx,cz));
+            for(int lz=0;lz<16;lz++)for(int lx=0;lx<16;lx++)for(int ly=2;ly<World.Height-1;ly++)
+            {
+                if((BlockType)gen.Blocks[MDSM.Worlds.Streaming.Coordinates.Index(lx,ly,lz)]==BlockType.Leaves
+                    && (BlockType)gen.Blocks[MDSM.Worlds.Streaming.Coordinates.Index(lx,ly+1,lz)]==BlockType.Snow)
+                    snowOnLeaves++;
+            }
+            if(snowOnLeaves>0){snowyAddress=new(cx,cz);snowyGen=gen;}
+        }
+        C(snowOnLeaves>0,"Infinite SnowyForest trees did not receive snow on their leaves.");
+        // Verify Infinite worker MeshSnapshot preserves climate flags and chunk origin for snowy leaf recoloring.
+        var infiniteWorld=World.OpenRemote(173,render:2);
+        infiniteWorld.ApplyRemoteChunk(snowyAddress,MDSM.ContentModel.PaletteChunk.FromLegacy(snowyGen.Blocks));
+        var infiniteChunk=infiniteWorld.GetChunk(snowyAddress.X,snowyAddress.Z);
+        var snapshot=infiniteWorld.MeshSnapshot(infiniteChunk,false);
+        var snapCenter=snapshot.GetChunk(0L,0L);snapCenter.RebuildCaches();
+        var snapMesh=new ChunkMeshBuilder();snapMesh.Build(snapshot,snapCenter);
+        C(snapMesh.Vertices.Take(snapMesh.VertexCount).Any(v=>v.TextureCoordinate.X>=1f && v.TextureCoordinate.Y>=32f),
+            "Infinite MeshSnapshot lost SnowyForest climate/origin and failed to recolor snowy leaves.");
+        // Support clears snow when leaf below is broken, and mesh builder recolors leaves in SnowyForest.
+        int snowyX=-1,snowyZ=-1,tempX=-1,tempZ=-1;
+        for(int z=16;z<w.Depth-16 && (snowyX<0||tempX<0);z+=4)for(int x=16;x<w.Width-16 && (snowyX<0||tempX<0);x+=4)
+        {
+            var b=w.Climate.At(x,z);
+            if(b==Biome.SnowyForest && snowyX<0){snowyX=x;snowyZ=z;}
+            if(b==Biome.Temperate && tempX<0){tempX=x;tempZ=z;}
+        }
+        C(snowyX>=0 && tempX>=0,"Test world lacked both SnowyForest and Temperate columns.");
+        w.SetBlock(snowyX,2,snowyZ,BlockType.Leaves);w.SetBlock(snowyX,3,snowyZ,BlockType.Snow);
+        C(w.GetBlock(snowyX,3,snowyZ)==BlockType.Snow,"Snow was not supported on Leaves.");
+        var leafMesh=new ChunkMeshBuilder();leafMesh.Build(w,w.GetChunk(snowyX/16,snowyZ/16));
+        C(leafMesh.Vertices.Take(leafMesh.VertexCount).Any(v=>v.TextureCoordinate.X>=1f && v.TextureCoordinate.Y>=32f),
+            "SnowyForest leaves did not encode snowy foliage recoloring in chunk mesh.");
+        w.SetBlock(snowyX,2,snowyZ,BlockType.Air);
+        C(w.GetBlock(snowyX,3,snowyZ)==BlockType.Air,"Removing leaf below snow left floating snow.");
+        w.SetBlock(tempX,2,tempZ,BlockType.Leaves);
+        leafMesh.Build(w,w.GetChunk(tempX/16,tempZ/16));
+        C(!leafMesh.Vertices.Take(leafMesh.VertexCount).Any(v=>v.TextureCoordinate.Y>=32f),
+            "Temperate leaves were erroneously recolored as snowy.");
     }
     public static void Snowballs()
     {
