@@ -4996,3 +4996,67 @@ agent-agnostic Git co-author trailer guidance) and updated stale
 to point to `AGENT-SUMMARY.md`. Preserved historical provenance notes and `README.md`.
 Documentation-only change; verified with `git diff` and `git diff --check`. No build,
 test artifacts, publishing, or commits were created.
+
+
+
+2026-12-03: Right-click inventory drag, scaled tooltips and hotbar item label
+-----------------------------------------------------------------------------
+Added Minecraft-style right-click drag placement in `UI/InventoryScreen.cs`:
+holding RMB while carrying a cursor stack places one item per visited eligible
+slot across player inventory, crafting grids and container input/storage slots
+(`BlockContainer.CanInsert`), visiting each slot at most once per drag and
+ending on RMB release, LMB press, drop, tab switch or empty cursor. Empty-cursor
+RMB stack splitting does not trigger drag painting, and container/crafting
+output and equipment slots keep their single-click behavior.
+
+Scaled inventory hover tooltips (`InventoryLayout.Tooltip` and
+`InventoryScreen.Draw`) to match the active inventory UI scale (`_menuScale`),
+shrinking only if needed on very narrow viewports, with scaled padding and
+viewport clamping.
+
+Added a gameplay-only hotbar selected item name display (`HotbarItemLabel` in
+`UI/Hud.cs` and `ClassicHudLayout.SelectedItemLabel` in `UI/ClassicHudLayout.cs`),
+reset on world load in `Core/Game1.cs`. Selecting a different hotbar slot or
+held item during gameplay shows the item name in white with a pixel shadow
+centered above the hotbar (and above hearts, armor, boots indicator and breath
+bubbles) at the HUD UI scale for 2.0 seconds (1.5 s solid, 0.5 s fade-out). It
+stays hidden while the inventory or menus are open, does not re-trigger on
+count/durability changes of the same item, and hides immediately on empty slots.
+
+Verification: `dotnet build --no-restore` passed with zero warnings/errors.
+`--self-test` passed 301/303 in-sandbox plus 3/3 `--network-test` outside
+sandbox (303/303 total, including new `HotbarItemLabel`, `SelectedItemLabel`,
+and `InventoryLayout.Tooltip` CPU checks). Headless WSL/Xvfb Mesa runs of
+`--classic-hud-test` and `--interface-graphics-test` both passed (exit 0),
+covering real right-click drag across crafting/inventory/incompatible slots,
+split-drag isolation, scaled 1280x720 inventory tooltips, and white hotbar item
+label rendering/hiding. Inspected `classic-hud-label-1280.png` and
+`inventory-tooltip-1280.png`, then removed disposable `bin/headless-graphics-artifacts`.
+`git diff --check` passed. No publishing or Git commits were performed.
+
+
+
+2026-12-03: Double-click inventory stack collection
+---------------------------------------------------
+Added Minecraft-style double-left-click stack collection via
+`InventoryTransfers.CollectToCursor` (`Inventories/InventoryTransfers.cs`) and
+double-click tracking in `UI/InventoryScreen.cs` (using elapsed frame time from
+`Core/Game1.cs`, 0.15 s window).
+
+Double-clicking a compatible item slot in inventory, crafting, chest, or machine
+interfaces gathers matching compatible stacks into a single cursor stack up to
+the item's stack limit (64 for standard blocks/items), leaving any remainder in
+place. Partial stacks are pulled before full stacks, and the clicked region
+(e.g. chest vs. player inventory) is prioritized first before pulling from other
+open interface regions. Non-stackable items, crafting output slots, Shift-clicks,
+right-clicks, incompatible swaps, and slow clicks (> 0.15 s) retain normal
+behavior.
+
+Verification: `dotnet build --no-restore` passed with zero warnings/errors.
+`--self-test` passed 301/303 in-sandbox (same two sandbox-blocked localhost
+network checks as before; `InventoryChecks.MouseOperations` passed with chest
+priority, partial-first, 64 cap, crafting, and non-stackable coverage).
+Headless WSL/Xvfb Mesa `--interface-graphics-test` passed (exit 0), verifying
+real double-click collection with 64-cap remainder and slow-click placement.
+Removed disposable `bin/headless-graphics-artifacts` and ran `git diff --check`.
+No publishing or Git commits were performed.

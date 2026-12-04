@@ -15,6 +15,22 @@ internal static class ClassicHudLayout
         int scale=Scale(v);
         return new(bar.Center.X-4*scale,bar.Y-10*scale,8*scale,8*scale);
     }
+    internal static Rectangle SelectedItemLabel(Viewport v, int characters, bool creative, int armorPoints, bool hasBoots, bool submerged, out int textScale)
+    {
+        Rectangle bar = Bar(v);
+        int s = Scale(v);
+        int top = bar.Top;
+        if (!creative || armorPoints > 0 || hasBoots) top = Math.Min(top, bar.Top - 10 * s);
+        if (armorPoints > 20) top = Math.Min(top, bar.Top - 20 * s);
+        if (!creative && submerged) top = Math.Min(top, BreathHud.Bounds(v, armorPoints).Top);
+        textScale = s;
+        while (textScale > 1 && Math.Max(0, characters * 6 - 1) * textScale + 8 > v.Width) textScale--;
+        int width = Math.Max(0, characters * 6 - 1) * textScale;
+        int height = 7 * textScale;
+        int x = Math.Clamp(bar.Center.X - width / 2, 4, Math.Max(4, v.Width - width - 4));
+        int y = Math.Max(2, top - height - 4 * s);
+        return new(x, y, width, height);
+    }
 }
 // Original procedural hotbar and corner-bracket selection artwork.
 internal sealed class ClassicHudGraphics:IDisposable

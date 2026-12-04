@@ -49,6 +49,19 @@ internal static class InventoryLayout
     internal static Rectangle CreativeTab(Viewport v,bool items)=>CreativeTab(v,items?CreativeCategory.Search:CreativeCategory.Inventory);
     internal static Rectangle CreativeTab(Viewport v,CreativeCategory tab)
     {int index=(int)tab;return At(v,true,8+(index<6?index:index-6)*26,index<6?2:162,24,29);}
+    internal static Rectangle Tooltip(Viewport v, Point mouse, int characters, int scale, out Point textOrigin, out int textScale)
+    {
+        int s = Math.Max(1, scale);
+        while (s > 1 && characters * 6 * s + 6 * s + 4 > v.Width) s--;
+        int padX = 3 * s, padY = 2 * s;
+        int width = characters * 6 * s + padX * 2;
+        int height = 7 * s + padY * 2;
+        int x = Math.Clamp(mouse.X + 8 * s - padX, 2, Math.Max(2, v.Width - width - 2));
+        int y = Math.Clamp(mouse.Y - height - 4 * s, 2, Math.Max(2, v.Height - height - 2));
+        textOrigin = new(x + padX, y + padY);
+        textScale = s;
+        return new(x, y, width, height);
+    }
 
 }
 
@@ -105,6 +118,14 @@ internal sealed partial class InventoryScreen : IDisposable
     private bool _creativeItems=>SelectedCategory!=CreativeCategory.Inventory;
     private int _menuScale=1;
     private int? _scrollGrabOffset;
+    private readonly record struct DragSlot(byte Region, int Index);
+    private bool _rightDragging;
+    private readonly System.Collections.Generic.HashSet<DragSlot> _dragVisited = new();
+    private const double DoubleClickWindowSeconds = 0.15;
+    private DragSlot? _lastLeftClickSlot;
+    private double _doubleClickRemaining;
+    private void EndRightDrag() { _rightDragging = false; _dragVisited.Clear(); }
+    private void ClearDoubleClick() { _lastLeftClickSlot = null; _doubleClickRemaining = 0; }
     private readonly int[] _filtered=new int[CreativeCatalog.All.Length];
     private int _filteredCount;
     public bool SearchFocused {get;private set;}
@@ -143,12 +164,18 @@ internal sealed partial class InventoryScreen : IDisposable
         _pixel.SetData(new[] { Color.White });
         Filter();
     }
-    public void Open() {SelectedCategory=CreativeCategory.Search;Message="";SearchFocused=false;SearchText="";Filter();}
+    public void Open() {SelectedCategory=CreativeCategory.Search;Message="";SearchFocused=false;SearchText="";EndRightDrag();ClearDoubleClick();Filter();}
     public void CannotClose() => Message = "MAKE ROOM FOR HELD ITEMS AND INGREDIENTS.";
-    public void Update(GameSession session, MouseState mouse, MouseState previous, Viewport viewport, bool shift = false, bool dropPressed = false)
+    public void Update(GameSession session, MouseState mouse, MouseState previous, Viewport viewport, bool shift = false, bool dropPressed = false, double elapsedSeconds = 0)
     {
+        if (_doubleClickRemaining > 0 && elapsedSeconds > 0 && double.IsFinite(elapsedSeconds))
+        {
+            _doubleClickRemaining -= elapsedSeconds;
+            if (_doubleClickRemaining <= 0) ClearDoubleClick();
+        }
         if (dropPressed)
         {
+            EndRightDrag(); ClearDoubleClick();
             bool? dropped = TryDropHovered(session, mouse.Position, viewport, shift,_creativeItems);
             if (dropped.HasValue)
             {
@@ -160,6 +187,9 @@ internal sealed partial class InventoryScreen : IDisposable
         InventoryInteraction interaction = session.InventoryInteraction;
         bool left = mouse.LeftButton == ButtonState.Pressed && previous.LeftButton == ButtonState.Released;
         bool right = mouse.RightButton == ButtonState.Pressed && previous.RightButton == ButtonState.Released;
+        bool rightHeld = mouse.RightButton == ButtonState.Pressed;
+        if (!rightHeld || left || interaction.Cursor.IsEmpty) EndRightDrag();
+        if (right) ClearDoubleClick();
         bool creative = session.Player.Creative && session.ActiveContainer==null && session.Crafting.Width==2 && session.Crafting.Station==CraftingStation.Standard;
         if (!creative || !_creativeItems || mouse.LeftButton==ButtonState.Released) _scrollGrabOffset=null;
         if (creative && _creativeItems)
@@ -171,6 +201,7 @@ internal sealed partial class InventoryScreen : IDisposable
                 _scrollGrabOffset=thumb.Contains(mouse.Position) ? mouse.Y-thumb.Top : thumb.Height/2;
             if (_scrollGrabOffset is int grab)
             {
+                EndRightDrag();
                 int travel=track.Height-thumb.Height;
                 _creativeScroll=travel>0 ? (int)Math.Round(Math.Clamp((mouse.Y-track.Top-grab)/(double)travel,0,1)
                     *MaximumScroll(visibleRows)) : 0;
@@ -180,11 +211,12 @@ internal sealed partial class InventoryScreen : IDisposable
         int rows=session.ActiveContainer?.Block==BlockType.Chest?session.ActiveContainer.SlotCount/9:0;
         if(creative&&!_creativeItems&&(left||right)&&InventoryLayout.CreativeDelete(viewport).Contains(mouse.Position))
         {
+            EndRightDrag(); ClearDoubleClick();
             if(interaction.DeleteCursor())session.Sounds.Local(SoundKind.InventoryMove);
             Message="";return;
         }
         if(left&&creative)foreach(var tab in CreativeCategories.Tabs)if(InventoryLayout.CreativeTab(viewport,tab).Contains(mouse.Position))
-        {SelectedCategory=tab;SearchFocused=false;Message="";Filter();return;}
+        {EndRightDrag();ClearDoubleClick();SelectedCategory=tab;SearchFocused=false;Message="";Filter();return;}
         if(left)SearchFocused=creative && SelectedCategory==CreativeCategory.Search && InventoryLayout.BrowserSearch(viewport).Contains(mouse.Position);
         if(creative && SelectedCategory==CreativeCategory.Search && InventoryLayout.BrowserSearch(viewport).Contains(mouse.Position))return;
         if (creative && _creativeItems && InventoryLayout.Browser(viewport).Contains(mouse.Position) && mouse.Y<InventoryLayout.Slot(viewport,0,true).Y)
@@ -195,6 +227,7 @@ internal sealed partial class InventoryScreen : IDisposable
             {
                 int visible=_creativeScroll*9+slot;if(visible>=_filteredCount)break;int index=_filtered[visible];
                 if(!InventoryLayout.BrowserSlot(viewport,slot).Contains(mouse.Position))continue;
+                EndRightDrag(); ClearDoubleClick();
                 if(interaction.DeleteCursor()){session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}
                 if(!left)return;
                 int granted=CreativeCatalog.Grant(interaction.Inventory,CatalogIcons[index].Item,shift);
@@ -205,44 +238,170 @@ internal sealed partial class InventoryScreen : IDisposable
             // Browser clicks never fall through to cursor dropping or ordinary slots.
             return;
         }
+        if (_rightDragging)
+        {
+            TryDragPlace(session, mouse.Position, viewport, creative, rows);
+            return;
+        }
         if (!left && !right) return;
+        CraftingGrid crafting = session.Crafting;BlockContainer container=session.ActiveContainer;
+        if (right && !left && !interaction.Cursor.IsEmpty)
+        {
+            if (container == null && crafting.Width == 2 && crafting.Station == CraftingStation.Standard && (!creative || !_creativeItems))
+                for (int slot = 0; slot < 4; slot++)
+                    if (InventoryLayout.Equipment(viewport, slot, creative).Contains(mouse.Position))
+                    {
+                        var before = interaction.Inventory.Equipped(slot); var cursor = interaction.Cursor;
+                        interaction.Inventory.ClickEquipment(slot, interaction, true);
+                        if (before != interaction.Inventory.Equipped(slot) || cursor != interaction.Cursor) session.Sounds.Local(SoundKind.Equip);
+                        Message = ""; return;
+                    }
+            if (container != null)
+                for (int slot = 0; slot < container.SlotCount; slot++)
+                    if (InventoryLayout.ContainerSlot(viewport, container.Block, slot, creative, rows).Contains(mouse.Position)
+                        && !container.CanInsert(slot, interaction.Cursor))
+                    {
+                        var before = container[slot]; var cursor = interaction.Cursor;
+                        container.Click(slot, interaction, true);
+                        if (before != container[slot] || cursor != interaction.Cursor) session.Sounds.Local(SoundKind.InventoryMove);
+                        Message = ""; return;
+                    }
+            if (!creative && container == null && InventoryLayout.Output(viewport, crafting.Width, creative).Contains(mouse.Position))
+            {
+                if (shift ? InventoryTransfers.Craft(session) : crafting.TryCraft(interaction)) session.Sounds.Local(SoundKind.Craft);
+                Message = ""; return;
+            }
+            _rightDragging = true;
+            _dragVisited.Clear();
+            TryDragPlace(session, mouse.Position, viewport, creative, rows);
+            return;
+        }
         for (int slot = 0; slot < Inventory.SlotCount; slot++)
             if ((!creative||!_creativeItems||slot<9) && InventoryLayout.Slot(viewport, slot, creative,rows).Contains(mouse.Position))
             {
-                if(shift&&left){if(InventoryTransfers.FromPlayer(session,slot))session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}
-                var before=interaction.Inventory[slot];var cursor=interaction.Cursor;
-                interaction.Click(slot, right && !left);
-                if(before!=interaction.Inventory[slot] || cursor!=interaction.Cursor)session.Sounds.Local(SoundKind.InventoryMove);
-                Message = "";
+                if(shift&&left){ClearDoubleClick();if(InventoryTransfers.FromPlayer(session,slot))session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}
+                int captured = slot;
+                HandleSlotClick(session, new DragSlot(0, captured), interaction.Inventory[captured], () => interaction.Inventory[captured],
+                    () => interaction.Click(captured, right && !left), left, right, creative && _creativeItems);
                 return;
             }
-        CraftingGrid crafting = session.Crafting;BlockContainer container=session.ActiveContainer;
         if(container==null && crafting.Width==2 && crafting.Station==CraftingStation.Standard && (!creative||!_creativeItems))for(int slot=0;slot<4;slot++)if(InventoryLayout.Equipment(viewport,slot,creative).Contains(mouse.Position))
-        {if(shift&&left){if(InventoryTransfers.FromEquipment(session,slot))session.Sounds.Local(SoundKind.Equip);Message="";return;}var before=interaction.Inventory.Equipped(slot);var cursor=interaction.Cursor;interaction.Inventory.ClickEquipment(slot,interaction,right && !left);
+        {ClearDoubleClick();if(shift&&left){if(InventoryTransfers.FromEquipment(session,slot))session.Sounds.Local(SoundKind.Equip);Message="";return;}var before=interaction.Inventory.Equipped(slot);var cursor=interaction.Cursor;interaction.Inventory.ClickEquipment(slot,interaction,right && !left);
         if(before!=interaction.Inventory.Equipped(slot) || cursor!=interaction.Cursor)session.Sounds.Local(SoundKind.Equip);Message="";return;}
         if(container!=null)
         {
             if(left&&AdvancedProcessing.Machine(container.Block)&&AdvancedProcessing.Choices(container.Block)>1)
             for(int direction=-1;direction<=1;direction+=2)if(InventoryLayout.ElectricRecipeButton(viewport,direction).Contains(mouse.Position))
             {
+                ClearDoubleClick();
                 int choice=AdvancedProcessing.NextChoice(container.Block,container.SelectedRecipe,direction);
                 Message=container.SelectRecipe(choice)?"":"FINISH CURRENT WORK FIRST.";return;
             }
             for(int slot=0;slot<container.SlotCount;slot++)if(InventoryLayout.ContainerSlot(viewport,container.Block,slot,creative,rows).Contains(mouse.Position))
-            {if(shift&&left){if(InventoryTransfers.FromContainer(session,slot))session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}var before=container[slot];var cursor=interaction.Cursor;container.Click(slot,interaction,right && !left);
-            if(before!=container[slot] || cursor!=interaction.Cursor)session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}
+            {
+                if(shift&&left){ClearDoubleClick();if(InventoryTransfers.FromContainer(session,slot))session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}
+                int captured = slot;
+                HandleSlotClick(session, new DragSlot(2, captured), container[captured], () => container[captured],
+                    () => container.Click(captured, interaction, right && !left), left, right, false);
+                return;
+            }
         }
         else if(!creative)
         {
         for (int slot = 0; slot < crafting.SlotCount; slot++)
             if (InventoryLayout.CraftingSlot(viewport, crafting.Width, slot, creative).Contains(mouse.Position))
-            { if(shift&&left){if(InventoryTransfers.FromCrafting(session,slot))session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}var before=crafting[slot];var cursor=interaction.Cursor;crafting.Click(slot, interaction, right && !left);
-            if(before!=crafting[slot] || cursor!=interaction.Cursor)session.Sounds.Local(SoundKind.InventoryMove);Message = ""; return; }
+            {
+                if(shift&&left){ClearDoubleClick();if(InventoryTransfers.FromCrafting(session,slot))session.Sounds.Local(SoundKind.InventoryMove);Message="";return;}
+                int captured = slot;
+                HandleSlotClick(session, new DragSlot(1, captured), crafting[captured], () => crafting[captured],
+                    () => crafting.Click(captured, interaction, right && !left), left, right, false);
+                return;
+            }
         if (InventoryLayout.Output(viewport, crafting.Width, creative).Contains(mouse.Position))
-        { if(shift?InventoryTransfers.Craft(session):crafting.TryCraft(interaction))session.Sounds.Local(SoundKind.Craft); Message = ""; return; }
+        { ClearDoubleClick(); if(shift?InventoryTransfers.Craft(session):crafting.TryCraft(interaction))session.Sounds.Local(SoundKind.Craft); Message = ""; return; }
         }
+        ClearDoubleClick();
         if (left && !interaction.Cursor.IsEmpty && !InventoryLayout.Panel(viewport, creative,rows).Contains(mouse.Position))
         {bool dropped=session.DropCursor();Message = dropped ? "" : "NO ROOM TO DROP ITEMS.";if(dropped)session.Sounds.Local(SoundKind.Drop);}
+    }
+    private void HandleSlotClick(GameSession session, DragSlot key, ItemStack current, Func<ItemStack> read, Action click, bool left, bool right, bool creativeHotbarOnly)
+    {
+        InventoryInteraction interaction = session.InventoryInteraction;
+        if (left && !right && _lastLeftClickSlot == key && _doubleClickRemaining > 0
+            && (interaction.Cursor.IsEmpty || current.IsEmpty || interaction.Cursor.Compatible(current)))
+        {
+            ClearDoubleClick();
+            var cursorBefore = interaction.Cursor;
+            if (interaction.Cursor.IsEmpty && !current.IsEmpty) click();
+            bool collected = InventoryTransfers.CollectToCursor(session, key.Region, creativeHotbarOnly);
+            if (collected || interaction.Cursor != cursorBefore) session.Sounds.Local(SoundKind.InventoryMove);
+            Message = "";
+            return;
+        }
+        var cursor = interaction.Cursor;
+        click();
+        bool changed = current != read() || cursor != interaction.Cursor;
+        if (changed) session.Sounds.Local(SoundKind.InventoryMove);
+        if (left && !right && changed && (!interaction.Cursor.IsEmpty || !read().IsEmpty))
+        {
+            _lastLeftClickSlot = key;
+            _doubleClickRemaining = DoubleClickWindowSeconds;
+        }
+        else ClearDoubleClick();
+        Message = "";
+    }
+    private void TryDragPlace(GameSession session, Point mouse, Viewport viewport, bool creative, int rows)
+    {
+        InventoryInteraction interaction = session.InventoryInteraction;
+        if (interaction.Cursor.IsEmpty) { EndRightDrag(); return; }
+        for (int slot = 0; slot < Inventory.SlotCount; slot++)
+            if ((!creative || !_creativeItems || slot < 9) && InventoryLayout.Slot(viewport, slot, creative, rows).Contains(mouse))
+            {
+                if (!_dragVisited.Add(new DragSlot(0, slot))) return;
+                var before = interaction.Inventory[slot];
+                var cursor = interaction.Cursor;
+                interaction.Click(slot, true);
+                if (before != interaction.Inventory[slot] || cursor != interaction.Cursor)
+                    session.Sounds.Local(SoundKind.InventoryMove);
+                Message = "";
+                if (interaction.Cursor.IsEmpty) EndRightDrag();
+                return;
+            }
+        BlockContainer container = session.ActiveContainer;
+        if (container != null)
+        {
+            for (int slot = 0; slot < container.SlotCount; slot++)
+                if (InventoryLayout.ContainerSlot(viewport, container.Block, slot, creative, rows).Contains(mouse))
+                {
+                    if (!container.CanInsert(slot, interaction.Cursor)) return;
+                    if (!_dragVisited.Add(new DragSlot(2, slot))) return;
+                    var before = container[slot];
+                    var cursor = interaction.Cursor;
+                    container.Click(slot, interaction, true);
+                    if (before != container[slot] || cursor != interaction.Cursor)
+                        session.Sounds.Local(SoundKind.InventoryMove);
+                    Message = "";
+                    if (interaction.Cursor.IsEmpty) EndRightDrag();
+                    return;
+                }
+        }
+        else if (!creative)
+        {
+            CraftingGrid crafting = session.Crafting;
+            for (int slot = 0; slot < crafting.SlotCount; slot++)
+                if (InventoryLayout.CraftingSlot(viewport, crafting.Width, slot, creative).Contains(mouse))
+                {
+                    if (!_dragVisited.Add(new DragSlot(1, slot))) return;
+                    var before = crafting[slot];
+                    var cursor = interaction.Cursor;
+                    crafting.Click(slot, interaction, true);
+                    if (before != crafting[slot] || cursor != interaction.Cursor)
+                        session.Sounds.Local(SoundKind.InventoryMove);
+                    Message = "";
+                    if (interaction.Cursor.IsEmpty) EndRightDrag();
+                    return;
+                }
+        }
     }
     // Hit-test the current mouse/layout, never the previous rendered tooltip.
     // Null means there is no real stack here (including previews/catalog entries).
@@ -412,8 +571,8 @@ internal sealed partial class InventoryScreen : IDisposable
         if(interaction.Cursor.IsEmpty && !_hovered.IsEmpty)
         {
             if(_tooltipStack!=_hovered){_tooltipStack=_hovered;_tooltip=Items.Name(_hovered.Item)+(_hovered.Durability>0?$" {_hovered.Durability}/{Items.Get(_hovered.Item).Durability}":"");}
-            int x=Math.Clamp(mouse.X+8,4,Math.Max(4,viewport.Width-_tooltip.Length*6-8)),y=Math.Clamp(mouse.Y-15,2,Math.Max(2,viewport.Height-13));
-            Fill(new Rectangle(x-3,y-2,_tooltip.Length*6+6,11),Color.Black*.9f);Text(_tooltip,x,y,1,Color.White);
+            Rectangle box=InventoryLayout.Tooltip(viewport,mouse.Position,_tooltip.Length,_menuScale,out Point origin,out int tooltipScale);
+            Fill(box,Color.Black*.9f);Text(_tooltip,origin.X,origin.Y,tooltipScale,Color.White);
         }
         ItemIcons.Draw(_sprites, _atlas, _pixel, interaction.Cursor, new Rectangle(mouse.X + 8, mouse.Y + 8, 42, 42));
         _sprites.End();

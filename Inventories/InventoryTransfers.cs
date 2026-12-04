@@ -59,4 +59,55 @@ internal static class InventoryTransfers
         for(int i=0;i<1024&&session.Crafting.Preview.Item==item;i++){if(!session.Crafting.TryCraftToInventory(session.Inventory))break;any=true;}
         return any;
     }
+    internal static bool CollectToCursor(GameSession session, byte primaryRegion, bool creativeHotbarOnly = false)
+    {
+        InventoryInteraction interaction = session.InventoryInteraction;
+        if (interaction.Cursor.IsEmpty || interaction.Cursor.Count >= interaction.Cursor.Limit) return false;
+        bool Pull(int count, Func<int, ItemStack> get, Action<int, ItemStack> set, bool fullStacks)
+        {
+            bool moved = false;
+            for (int i = 0; i < count && interaction.Cursor.Count < interaction.Cursor.Limit; i++)
+            {
+                ItemStack source = get(i);
+                if (source.IsEmpty || !interaction.Cursor.Compatible(source)) continue;
+                bool isFull = source.Count >= source.Limit;
+                if (isFull != fullStacks) continue;
+                int take = Math.Min(interaction.Cursor.Limit - interaction.Cursor.Count, source.Count);
+                if (take <= 0 || !interaction.TryReceive(source.WithCount(take))) break;
+                set(i, source.WithCount(source.Count - take));
+                moved = true;
+            }
+            return moved;
+        }
+        bool PullRegion(byte region)
+        {
+            if (region == 0)
+            {
+                int count = creativeHotbarOnly ? Inventory.HotbarSlots : Inventory.SlotCount;
+                bool a = Pull(count, i => session.Inventory[i], session.Inventory.SetSlot, false);
+                bool b = Pull(count, i => session.Inventory[i], session.Inventory.SetSlot, true);
+                return a || b;
+            }
+            if (region == 1 && session.ActiveContainer == null && !creativeHotbarOnly)
+            {
+                CraftingGrid grid = session.Crafting;
+                bool a = Pull(grid.SlotCount, i => grid[i], grid.SetSlot, false);
+                bool b = Pull(grid.SlotCount, i => grid[i], grid.SetSlot, true);
+                return a || b;
+            }
+            if (region == 2 && session.ActiveContainer != null)
+            {
+                BlockContainer container = session.ActiveContainer;
+                bool a = Pull(container.SlotCount, i => container[i], container.SetSlot, false);
+                bool b = Pull(container.SlotCount, i => container[i], container.SetSlot, true);
+                return a || b;
+            }
+            return false;
+        }
+        bool changed = PullRegion(primaryRegion);
+        if (primaryRegion != 2 && session.ActiveContainer != null) changed |= PullRegion(2);
+        if (primaryRegion != 1 && session.ActiveContainer == null && !creativeHotbarOnly) changed |= PullRegion(1);
+        if (primaryRegion != 0) changed |= PullRegion(0);
+        return changed;
+    }
 }

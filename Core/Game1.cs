@@ -246,7 +246,8 @@ public class Game1 : Game
                 else _inventoryScreen.CannotClose();
             }
             else _inventoryScreen.Update(_session, mouse, _previousMouse, GraphicsDevice.Viewport,
-                keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift), !_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.Q));
+                keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift), !_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.Q),
+                gameTime.ElapsedGameTime.TotalSeconds);
         }
         else
             HandleMenuAction(_menu.Update(keyboard, _previousKeyboard, mouse, _previousMouse, GraphicsDevice.Viewport));
@@ -596,6 +597,7 @@ public class Game1 : Game
         _audio?.StopAll();_playerAudio.Reset();
         _saves.SetActiveWorld(id);
         _hud.InvalidateDebug();
+        _hud.ResetSelectionLabel();
         _selection = null;
         _notice = null;
         _commandBar.Reset();

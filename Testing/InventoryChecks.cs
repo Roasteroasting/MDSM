@@ -74,6 +74,42 @@ internal static class InventoryChecks
         mouse.Click(7, true);
         Require(inventory[7].IsEmpty && mouse.Cursor == Stack(Dirt, 1), "Single-item split failed.");
         Require(mouse.TryReturnCursor() && inventory[7] == Stack(Dirt, 1) && mouse.Cursor.IsEmpty, "Cursor did not return to its source.");
+
+        // Double-click stack collection (CollectToCursor): chest priority, partial-first, 64 cap, crafting and non-stackable safety.
+        var collectWorld = new World(0, WorldSize.Small, false);
+        collectWorld.SetBlock(10, 1, 10, BlockType.Chest);
+        var collectSession = new GameSession("collect", new WorldSave(collectWorld, "collect", new Vector3(10, 1, 10), 0, 0));
+        Require(collectSession.TryOpenContainer(new BlockHit(new Point3(10, 1, 10), new Point3(0, 1, 0), 1)), "Could not open chest for collection test.");
+        BlockContainer chest = collectSession.ActiveContainer;
+        chest.SetSlot(0, Stack(Items.Coal, 64));
+        chest.SetSlot(1, Stack(Items.Coal, 10));
+        chest.SetSlot(2, Stack(Items.Coal, 20));
+        chest.SetSlot(3, Stack(Stone, 12));
+        collectSession.Inventory.SetSlot(0, Stack(Items.Coal, 5));
+        chest.Click(1, collectSession.InventoryInteraction, false);
+        Require(InventoryTransfers.CollectToCursor(collectSession, 2), "Chest collect-to-cursor did not move matching items.");
+        Require(collectSession.InventoryInteraction.Cursor == Stack(Items.Coal, 64), "Collect-to-cursor did not cap at 64.");
+        Require(chest[2].IsEmpty && chest[0] == Stack(Items.Coal, 30) && chest[3] == Stack(Stone, 12),
+            "Collect-to-cursor did not prioritize partial chest stacks before full stacks or touched unrelated items.");
+        Require(collectSession.Inventory[0] == Stack(Items.Coal, 5), "Chest overflow collect unexpectedly pulled from player inventory.");
+        // Non-stackable items never collect.
+        collectSession.InventoryInteraction.DeleteCursor();
+        collectSession.Inventory.SetSlot(1, new ItemStack(Items.Tool(ToolTier.Iron, ToolKind.Pickaxe), 1));
+        collectSession.Inventory.SetSlot(2, new ItemStack(Items.Tool(ToolTier.Iron, ToolKind.Pickaxe), 1));
+        collectSession.InventoryInteraction.Click(1, false);
+        Require(!InventoryTransfers.CollectToCursor(collectSession, 0) && collectSession.Inventory[2].Count == 1,
+            "Collect-to-cursor modified non-stackable equipment.");
+        collectSession.InventoryInteraction.DeleteCursor();
+        // Crafting grid + inventory collection when all fit.
+        collectSession.CloseInterface();
+        collectSession.Inventory.SetSlot(3, Stack(Dirt, 10));
+        collectSession.Inventory.SetSlot(4, Stack(Dirt, 15));
+        collectSession.Crafting.SetSlot(0, Stack(Dirt, 12));
+        collectSession.Crafting.Click(0, collectSession.InventoryInteraction, false);
+        Require(InventoryTransfers.CollectToCursor(collectSession, 1)
+            && collectSession.InventoryInteraction.Cursor == Stack(Dirt, 37)
+            && collectSession.Inventory[3].IsEmpty && collectSession.Inventory[4].IsEmpty && collectSession.Crafting[0].IsEmpty,
+            "Crafting + inventory collect-to-cursor failed to gather all matching stacks.");
     }
 
     public static void AccountingAndClosing()

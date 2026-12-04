@@ -17,6 +17,7 @@ public sealed class Hud : IDisposable
     private readonly Texture2D _pixel;
     private readonly TextureAtlas _atlas;
     private readonly ClassicHudGraphics _graphics;
+    private readonly HotbarItemLabel _selectedLabel = new();
     private readonly string[] _debugLines = new string[12];
     private double _fpsElapsed;
     private double _debugElapsed;
@@ -33,12 +34,15 @@ public sealed class Hud : IDisposable
     }
 
     public void InvalidateDebug() => _debugElapsed = 0.2;
+    public void ResetSelectionLabel() => _selectedLabel.Reset();
 
     public void Draw(Viewport viewport, Inventory inventory, bool captured, bool showDebug,
         Vector3 playerPosition, World world, GameTime gameTime, string notification = null, float miningProgress = 0,
         int health = Player.MaximumHealth, bool visible = true, WorldRenderer renderer = null, FrameDiagnostics diagnostics = null,float bowPower=0,bool creative=false,BreathMeter breath=null,WorldPosition? exactPosition=null,bool bootSprint=false)
     {
-        UpdateDebug(showDebug && visible, exactPosition??world.AbsolutePosition(playerPosition), world, gameTime.ElapsedGameTime.TotalSeconds, renderer, diagnostics);
+        double elapsed = gameTime.ElapsedGameTime.TotalSeconds;
+        _selectedLabel.Update(inventory, captured, elapsed);
+        UpdateDebug(showDebug && visible, exactPosition??world.AbsolutePosition(playerPosition), world, elapsed, renderer, diagnostics);
         if (!visible) return;
         int width = viewport.Width, height = viewport.Height;
         _sprites.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
@@ -65,6 +69,17 @@ public sealed class Hud : IDisposable
                 bootSprint ? new Color(168,255,179) : new Color(65,73,76));
         }
         if (!creative && breath?.Submerged == true) BreathHud.Draw(_sprites, _pixel, viewport, inventory.ArmorPoints, breath.Bubbles);
+
+        string selectedName = _selectedLabel.Text;
+        if (selectedName.Length > 0)
+        {
+            float alpha = _selectedLabel.Alpha;
+            bool hasBoots = inventory.Equipped((int)ArmorSlot.Boots).Item == Items.RunningBoots;
+            Rectangle label = ClassicHudLayout.SelectedItemLabel(viewport, selectedName.Length, creative,
+                inventory.ArmorPoints, hasBoots, !creative && breath?.Submerged == true, out int labelScale);
+            Text(selectedName, label.X + labelScale, label.Y + labelScale, labelScale, Color.Black * (alpha * 0.75f));
+            Text(selectedName, label.X, label.Y, labelScale, Color.White * alpha);
+        }
 
         if (captured)
         {
@@ -150,5 +165,65 @@ public sealed class Hud : IDisposable
         _sprites.Dispose();
         _graphics.Dispose();
         _pixel.Dispose();
+    }
+}
+
+internal sealed class HotbarItemLabel
+{
+    public const double DisplaySeconds = 2.0;
+    public const double FadeSeconds = 0.5;
+    private bool _initialized;
+    private int _lastSlot;
+    private ItemId _lastItem;
+    private string _text = "";
+    private double _remaining;
+
+    public string Text => _remaining > 0 ? _text : "";
+    public float Alpha => _remaining <= 0 ? 0f : _remaining >= FadeSeconds ? 1f : (float)(_remaining / FadeSeconds);
+
+    public void Reset()
+    {
+        _initialized = false;
+        _lastSlot = 0;
+        _lastItem = default;
+        _text = "";
+        _remaining = 0;
+    }
+
+    public void Update(Inventory inventory, bool active, double elapsedSeconds)
+    {
+        ItemStack selected = inventory.Selected;
+        int slot = inventory.SelectedSlot;
+        ItemId item = selected.IsEmpty ? default : selected.Item;
+        if (!active || !_initialized)
+        {
+            _initialized = true;
+            _lastSlot = slot;
+            _lastItem = item;
+            _text = "";
+            _remaining = 0;
+            return;
+        }
+        if (slot != _lastSlot || item != _lastItem)
+        {
+            _lastSlot = slot;
+            _lastItem = item;
+            if (!selected.IsEmpty && Items.IsDefined(item))
+            {
+                _text = Items.Name(item);
+                _remaining = DisplaySeconds;
+            }
+            else
+            {
+                _text = "";
+                _remaining = 0;
+            }
+            return;
+        }
+        if (_remaining > 0 && elapsedSeconds > 0 && double.IsFinite(elapsedSeconds))
+        {
+            _remaining = Math.Max(0, _remaining - elapsedSeconds);
+            if (_remaining <= 0) _text = "";
+        }
     }
 }

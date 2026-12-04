@@ -134,6 +134,78 @@ internal static class InterfaceGraphicsChecks
             MouseAt(output);Require(Session.InventoryInteraction.Cursor.Count==2 && Session.Crafting.Preview.IsEmpty,"Release/repress did not craft exactly once.");
             Press(Keys.E);Require(State==GameState.Playing && Session.Inventory[2].Count==2,"Closing table lost cursor output.");
             Press(Keys.E);Require(State==GameState.Inventory && Session.Crafting.Width==2,"E did not open personal 2x2 crafting.");
+            // Right-click drag: holding RMB with a cursor stack places 1 item per visited slot, never twice in one drag.
+            Session.Inventory.SetSlot(4,new ItemStack(Items.FromBlock(BlockType.WoodenPlanks),10));
+            Session.Inventory.SetSlot(6,new ItemStack(Items.RawPorkchop,1));
+            MouseAt(InventoryLayout.Slot(GraphicsDevice.Viewport,4));
+            Require(Session.InventoryInteraction.Cursor.Count==10,"Could not pick up stack for right-click drag.");
+            MouseAt(InventoryLayout.CraftingSlot(GraphicsDevice.Viewport,2,0),true,release:true);
+            MouseAt(InventoryLayout.CraftingSlot(GraphicsDevice.Viewport,2,1),true,release:false);
+            MouseAt(InventoryLayout.CraftingSlot(GraphicsDevice.Viewport,2,2),true,release:false);
+            MouseAt(InventoryLayout.CraftingSlot(GraphicsDevice.Viewport,2,3),true,release:false);
+            MouseAt(InventoryLayout.CraftingSlot(GraphicsDevice.Viewport,2,1),true,release:false);
+            MouseAt(InventoryLayout.Slot(GraphicsDevice.Viewport,5),true,release:false);
+            MouseAt(InventoryLayout.Slot(GraphicsDevice.Viewport,6),true,release:false);
+            MouseAt(InventoryLayout.Slot(GraphicsDevice.Viewport,7),true,release:false);
+            Input();
+            Require(Session.Crafting[0].Count==1&&Session.Crafting[1].Count==1&&Session.Crafting[2].Count==1&&Session.Crafting[3].Count==1,
+                "Right-click drag did not place exactly 1 item in each visited crafting slot.");
+            Require(Session.Inventory[5].Count==1&&Session.Inventory[6].Item==Items.RawPorkchop&&Session.Inventory[7].Count==1&&Session.InventoryInteraction.Cursor.Count==4,
+                "Right-click drag across inventory/incompatible slots produced unexpected counts.");
+            MouseAt(InventoryLayout.Slot(GraphicsDevice.Viewport,4));
+            // Splitting an empty cursor with RMB and dragging while still holding must not paint items.
+            MouseAt(InventoryLayout.Slot(GraphicsDevice.Viewport,4),true,release:true);
+            MouseAt(InventoryLayout.Slot(GraphicsDevice.Viewport,8),true,release:false);
+            Input();
+            Require(Session.InventoryInteraction.Cursor.Count==2&&Session.Inventory[4].Count==2&&Session.Inventory[8].IsEmpty,
+                "RMB split-drag unexpectedly placed items into another slot.");
+            MouseAt(InventoryLayout.Slot(GraphicsDevice.Viewport,4));
+            for(int s=0;s<4;s++)Session.Crafting.SetSlot(s,default);
+            Session.Inventory.SetSlot(4,default);Session.Inventory.SetSlot(5,default);Session.Inventory.SetSlot(6,default);Session.Inventory.SetSlot(7,default);
+            // Double-click item collection in inventory/crafting (with 64 cap) and slow-click non-trigger.
+            void MouseAtTimed(Rectangle bounds, double elapsed)
+            {
+                Call("ProcessInput",default(KeyboardState),default(MouseState),false,new GameTime(TimeSpan.Zero,TimeSpan.FromSeconds(elapsed)),Point.Zero);
+                var mouse = new MouseState(bounds.Center.X,bounds.Center.Y,0,ButtonState.Pressed,ButtonState.Released,ButtonState.Released,ButtonState.Released,ButtonState.Released);
+                Call("ProcessInput",default(KeyboardState),mouse,false,new GameTime(TimeSpan.Zero,TimeSpan.FromSeconds(0.016)),Point.Zero);
+            }
+            Session.Inventory.SetSlot(4,new ItemStack(Items.Coal,20));
+            Session.Inventory.SetSlot(5,new ItemStack(Items.Coal,30));
+            Session.Inventory.SetSlot(6,new ItemStack(Items.Coal,25));
+            Session.Crafting.SetSlot(0,new ItemStack(Items.Coal,10));
+            Rectangle slot4=InventoryLayout.Slot(GraphicsDevice.Viewport,4);
+            MouseAtTimed(slot4,0.5); // Click 1: pick up 20 Coal
+            MouseAtTimed(slot4,0.05); // Click 2 within window: gather up to 64
+            Input();
+            Require(Session.InventoryInteraction.Cursor==new ItemStack(Items.Coal,64)
+                && Session.Inventory[4].IsEmpty && Session.Inventory[5].IsEmpty && Session.Inventory[6]==new ItemStack(Items.Coal,11) && Session.Crafting[0]==new ItemStack(Items.Coal,10),
+                "Double-click collect did not gather matching stacks up to 64.");
+            // Slow second click (>0.15s) puts the stack down instead of double-clicking.
+            MouseAtTimed(slot4,0.2);
+            Input();
+            Require(Session.InventoryInteraction.Cursor.IsEmpty && Session.Inventory[4]==new ItemStack(Items.Coal,64),
+                "Slow second click did not behave as a normal placement click.");
+            Session.Inventory.SetSlot(4,default);Session.Inventory.SetSlot(6,default);Session.Crafting.SetSlot(0,default);
+            // Scaled inventory tooltip at 1280x720 (UI scale 3).
+            using(var tipTarget=new RenderTarget2D(GraphicsDevice,1280,720,false,SurfaceFormat.Color,DepthFormat.Depth24))
+            {
+                var tipViewport=new Viewport(0,0,1280,720);
+                Rectangle hoverSlot=InventoryLayout.Slot(tipViewport,0);
+                var hoverMouse=new MouseState(hoverSlot.Center.X,hoverSlot.Center.Y,0,ButtonState.Released,ButtonState.Released,ButtonState.Released,ButtonState.Released,ButtonState.Released);
+                GraphicsDevice.SetRenderTarget(tipTarget);GraphicsDevice.Clear(Color.Black);
+                InventoryScreen tipScreen=Field<InventoryScreen>("_inventoryScreen");
+                tipScreen.Draw(Session,hoverMouse,tipViewport);
+                GraphicsDevice.SetRenderTarget(null);
+                var tipPixels=new Color[1280*720];tipTarget.GetData(tipPixels);
+                string tipName=Items.Name(Session.Inventory[0].Item);
+                Rectangle tipBox=InventoryLayout.Tooltip(tipViewport,hoverMouse.Position,tipName.Length,ClassicHudLayout.Scale(tipViewport),out _,out int tipScale);
+                Require(tipScale==3,"Expected inventory tooltip scale 3 at 1280x720.");
+                int tipWhite=0;
+                for(int y=tipBox.Top;y<tipBox.Bottom;y++)for(int x=tipBox.Left;x<tipBox.Right;x++)
+                    if(tipPixels[y*1280+x].R>240&&tipPixels[y*1280+x].G>240&&tipPixels[y*1280+x].B>240)tipWhite++;
+                Require(tipWhite>150,"Scaled inventory tooltip text did not render at UI scale.");
+                using(var png=File.Create(Path.Combine(AppContext.BaseDirectory,"inventory-tooltip-1280.png")))tipTarget.SaveAsPng(png,1280,720);
+            }
             void RenderGrid(int width,int w,int h,bool blocked=false)
             {
                 Require(Session.TryOpenCrafting(width),"Could not switch empty crafting grids.");
