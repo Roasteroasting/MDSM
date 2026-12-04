@@ -5186,3 +5186,57 @@ reconnect resume) passed. Headless WSL/Xvfb Mesa `--multiplayer-graphics-test`
 passed (exit 0); inspected `remote-player-avatar.png` confirming voxel avatar
 and `FRIEND` nametag rendering, then removed `bin/headless-graphics-artifacts`.
 `git diff --check` passed. No publishing or Git commits were performed.
+
+
+
+2026-12-03: Multiplayer Phase 2 — chunk streaming and block synchronization
+-------------------------------------------------------------------------
+Implemented Phase 2 of multiplayer (chunk streaming, remote-backed client worlds,
+and authoritative block edit synchronization):
+
+- Wire protocol (`Networking/NetworkProtocol.cs`, `Networking/MultiplayerMessages.cs`,
+  `Networking/ChunkTransfer.cs`):
+  - Enabled `ChunkRequest` (Ch 0, Subscribe/Unsubscribe) and `ChunkData` (Ch 2,
+    sliced Zstd-compressed `RegisteredPaletteCodec` chunk payloads, up to 960 B
+    per slice) while keeping `DiscoveryQuery`/`DiscoveryReply` reserved for Phase 4.
+  - Added `BlockDeltaPacket` (`WorldStateKind.BlockDelta`, carrying full
+    `RegisteredBlockState` keys & properties) and client interaction requests
+    `BlockBreak`, `BlockPlace`, and `BlockUse`.
+  - Added `ChunkWireCodec` (compress/slice/decompress) and bounded
+    `ChunkReassembler` (handles out-of-order and duplicate slices safely).
+- Remote-backed client worlds & edit hooks (`Worlds/StreamedWorld.cs`,
+  `Worlds/StreamedGameplay.cs`, `Worlds/World.cs`, `Worlds/RegisteredWorldStates.cs`,
+  `Rendering/ChunkRegion.cs`, `Rendering/WaterRenderer.cs`,
+  `Rendering/WorldRenderer.cs`, `Rendering/StreamedWorldRenderer.cs`):
+  - Added `World.OpenRemote(...)`, `ApplyRemoteChunk(...)`,
+    `UnloadRemoteChunk(...)`, and `ApplyRemoteBlockState(...)` so joining clients
+    render and collide against host-sent chunks via the existing
+    `StreamedWorldRenderer` with no local terrain generation or disk saves.
+  - Added dynamic slot-capacity resizing in `ChunkRegion`, `WorldRenderer`, and
+    `WaterRenderer` so multi-player chunk bubbles never overrun fixed slot arrays.
+  - Added `World.BlockStateChanged` fired at the end of `SetBlockCore` and
+    `SetBlockState`.
+- Host & client chunk/block sync (`Networking/MultiplayerHost.cs`,
+  `Networking/MultiplayerClient.cs`):
+  - `MultiplayerHost` subscribes to `World.BlockStateChanged` (deduplicated per
+    tick), compresses subscribed resident chunks on background workers (cloning
+    `PaletteChunk` on owner thread), drips slices on Ch 2 with backpressure,
+    broadcasts `BlockDelta` to subscribed peers, and authoritatively validates
+    reach (`<= 6.5` blocks), breakability, overlap against all players, and
+    block toggles (`Toggle` / `ToggleGlass` / `HouseholdElectrical.ToggleSwitch`).
+  - `MultiplayerClient` manages nearest-first chunk subscriptions around the
+    player, reassembles streamed chunks into `World.OpenRemote`, applies
+    `BlockDelta`s, and exposes `SendBlockBreak`, `SendBlockPlace`, and
+    `SendBlockUse`.
+
+Verification: `dotnet build MDSM.sln --no-restore -m:1` passed with 0 warnings/
+errors. `--fast-test` passed 251/251 in 21.0 s (including Phase 2 codecs,
+out-of-order chunk reassembly, and remote world apply/delta/unload).
+`--network-test` (3/3) and `--multiplayer-test` (2/2, real loopback chunk
+streaming, host block delta broadcast, client Wooden Trapdoor place/toggle/break,
+and out-of-reach rejection) passed. Headless WSL/Xvfb Mesa
+`--multiplayer-graphics-test` passed (exit 0); visually inspected
+`remote-world-terrain.png` showing `World.OpenRemote` terrain, replicated
+cobblestone, and `GUEST` avatar + nametag, then removed
+`bin/headless-graphics-artifacts`. `git diff --check` passed. No publishing or
+Git commits were performed.

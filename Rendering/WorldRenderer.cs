@@ -52,8 +52,8 @@ public sealed partial class WorldRenderer : IDisposable
     private readonly FallingBlockRenderer _falling;
     private readonly WaterRenderer _water;
     private readonly ChunkRegion _region;
-    private readonly ChunkMesh[] _meshes;
-    private readonly ChunkMesh[] _visible;
+    private ChunkMesh[] _meshes;
+    private ChunkMesh[] _visible;
     private readonly Queue<ChunkMesh> _retiring=new(2048);
     private long _retiringBytes;
     public int RetiringChunks=>_retiring.Count;

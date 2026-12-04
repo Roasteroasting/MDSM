@@ -33,9 +33,12 @@ public sealed partial class World
     private readonly Dictionary<ChunkAddress,Chunk> _resident=new();
     private Chunk[] _residentChunks=Array.Empty<Chunk>();
     internal StreamingChunks ChunkLifecycle {get;private set;}
-    internal int ChunkSlotCapacity=>IsInfinite?ChunkLifecycle?.MaximumResident??9:ChunkCount;
+    public bool IsRemote {get;private set;}
+    private int _remoteRenderDistance=10;
+    internal int StreamedRenderDistance=>ChunkLifecycle?.RenderDistance??_remoteRenderDistance;
+    internal int ChunkSlotCapacity=>IsInfinite?Math.Max(_slots?.Length??0,ChunkLifecycle?.MaximumResident??9):ChunkCount;
     private Chunk[] _slots;
-    internal Chunk ChunkAtSlot(int index)=>IsInfinite?_slots?[index]:_chunks[index];
+    internal Chunk ChunkAtSlot(int index)=>IsInfinite?(_slots!=null&&index>=0&&index<_slots.Length?_slots[index]:null):_chunks[index];
     internal Microsoft.Xna.Framework.BoundingBox RelativeBounds(Chunk chunk)
     {var p=new Microsoft.Xna.Framework.Vector3(chunk.OriginX-OriginX,0,chunk.OriginZ-OriginZ);return new(p,p+new Microsoft.Xna.Framework.Vector3(16,128,16));}
     public Microsoft.Xna.Framework.BoundingBox LocalBounds(Point3 cell)
@@ -80,7 +83,75 @@ public sealed partial class World
     {if(_resident.Remove(resident.Address,out var chunk))_slots[chunk.Slot]=null;RefreshResidents();Shelters.Invalidate(resident.Address);Revision++;Lighting.Invalidate(new(resident.Address.BlockX,64,resident.Address.BlockZ));}
     private void RefreshResidents()
     {_residentChunks=new Chunk[_resident.Count];_resident.Values.CopyTo(_residentChunks,0);}
-    internal void UpdateStreaming(ChunkAddress center){ChunkLifecycle.Update(center);RefreshSimulationWindow();}
-    internal void UpdateStreamingCenters(ReadOnlySpan<ChunkAddress> centers){ChunkLifecycle.UpdateCenters(centers);RefreshSimulationWindow();}
+    internal static World OpenRemote(int seed,int render=10,SeasonsMode seasons=SeasonsMode.Off)
+    {
+        var world=new World(seed,WorldSize.Infinite,false,seasons);
+        world.IsRemote=true;
+        world._remoteRenderDistance=Math.Clamp(render,2,16);
+        world.Climate.VariedGeneration=true;
+        world.Climate.NoiseBiomes=true;
+        int side=2*(world._remoteRenderDistance+2)+1;
+        world._slots=new Chunk[Math.Max(625,side*side)];
+        return world;
+    }
+    internal void ApplyRemoteChunk(ChunkAddress address,MDSM.ContentModel.PaletteChunk storage)
+    {
+        if(!IsRemote)throw new InvalidOperationException("Remote chunks can only be applied to a remote world.");
+        if(_resident.TryGetValue(address,out var existing))
+        {
+            existing.ShareStorage(storage);existing.RebuildCaches();existing.MarkDirty();existing.MarkWaterDirty();
+            Structures.IndexChunk(existing);
+        }
+        else
+        {
+            var chunk=new Chunk(address.X,address.Z);
+            int slot=Array.FindIndex(_slots,c=>c==null);
+            if(slot<0){slot=_slots.Length;Array.Resize(ref _slots,Math.Max(_slots.Length*2,slot+1));}
+            chunk.Slot=slot;_slots[slot]=chunk;
+            chunk.ShareStorage(storage);chunk.RebuildCaches();_resident.Add(address,chunk);RefreshResidents();
+            Structures.IndexChunk(chunk);
+        }
+        for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)
+            if((dx!=0||dz!=0)&&TryGetChunkAt((address.X+dx)*16,(address.Z+dz)*16,out var n)){n.MarkDirty();n.MarkWaterDirty();}
+        Shelters.Invalidate(address);
+        Revision++;
+        Lighting.Invalidate(new(address.BlockX,64,address.BlockZ));
+    }
+    internal bool UnloadRemoteChunk(ChunkAddress address)
+    {
+        if(!IsRemote||!_resident.Remove(address,out var chunk))return false;
+        _slots[chunk.Slot]=null;RefreshResidents();
+        Shelters.Invalidate(address);Revision++;
+        Lighting.Invalidate(new(address.BlockX,64,address.BlockZ));
+        return true;
+    }
+    internal bool ApplyRemoteBlockState(Point3 cell,MDSM.ContentModel.RegisteredBlockState state)
+    {
+        if(!IsRemote||cell.Y<0||cell.Y>=Height||!TryGetChunkAt(cell.X,cell.Z,out var chunk))return false;
+        int handle=MDSM.ContentModel.BlockStates.Intern(state);
+        var entry=MDSM.ContentModel.BlockStates.Get(handle);
+        long chunkX=Streaming.Coordinates.FloorDiv(cell.X,Chunk.Size),chunkZ=Streaming.Coordinates.FloorDiv(cell.Z,Chunk.Size);
+        int localX=Streaming.Coordinates.Mod(cell.X,Chunk.Size),localZ=Streaming.Coordinates.Mod(cell.Z,Chunk.Size);
+        int idx=(cell.Y*Chunk.Size+localZ)*Chunk.Size+localX;
+        if(chunk.Storage[idx]==handle)return false;
+        BlockType previous=chunk.GetBlock(localX,cell.Y,localZ);
+        chunk.Storage[idx]=handle;
+        chunk.RebuildCaches();
+        Structures.IndexCell(cell,entry);
+        Lighting.Changed(cell,previous,entry.Type);
+        chunk.MarkDirty();chunk.MarkWaterDirty();
+        if(localX==0)MarkDirty(chunkX-1,chunkZ);if(localX==Chunk.Size-1)MarkDirty(chunkX+1,chunkZ);
+        if(localZ==0)MarkDirty(chunkX,chunkZ-1);if(localZ==Chunk.Size-1)MarkDirty(chunkX,chunkZ+1);
+        for(long cz=chunkZ-(localZ==0?1:0);cz<=chunkZ+(localZ==Chunk.Size-1?1:0);cz++)
+        for(long cx=chunkX-(localX==0?1:0);cx<=chunkX+(localX==Chunk.Size-1?1:0);cx++)
+            if(TryGetChunkAt(cx*16,cz*16,out var neighbor))neighbor.MarkWaterDirty();
+        Shelters.Invalidate(new(chunkX,chunkZ));
+        Revision++;
+        if(entry.Type==BlockType.Air&&Blocks.IsRenderable(previous))Sounds?.Block(MDSM.Audio.SoundKind.Break,previous,Center(cell));
+        else if(entry.Type!=BlockType.Air&&previous!=entry.Type)Sounds?.Block(MDSM.Audio.SoundKind.Place,entry.Type,Center(cell));
+        return true;
+    }
+    internal void UpdateStreaming(ChunkAddress center){if(ChunkLifecycle==null)return;ChunkLifecycle.Update(center);RefreshSimulationWindow();}
+    internal void UpdateStreamingCenters(ReadOnlySpan<ChunkAddress> centers){if(ChunkLifecycle==null)return;ChunkLifecycle.UpdateCenters(centers);RefreshSimulationWindow();}
     internal void MarkStreamedDirty(long chunkX,long chunkZ)=>ChunkLifecycle?.Dirty(new(chunkX,chunkZ));
 }

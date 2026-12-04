@@ -14,8 +14,8 @@ internal sealed class WaterRenderer : IDisposable
     private readonly World _world;
     private readonly Effect _effect;
     public float Brightness { get; set; }=.5f;
-    private readonly List<WaterFace>[] _chunks;
-    private readonly int[] _revisions;
+    private List<WaterFace>[] _chunks;
+    private int[] _revisions;
     private readonly BoundingFrustum _frustum = new(Matrix.Identity);
     private List<int> _visible = new(), _nextVisible = new();
     private WaterSortKey[] _order = new WaterSortKey[1024];
@@ -66,6 +66,14 @@ internal sealed class WaterRenderer : IDisposable
         _effect = atlas.LightingEffect.Clone();
     }
 
+    internal void EnsureSlotCapacity(int capacity)
+    {
+        if (capacity <= _chunks.Length) return;
+        int oldLength = _chunks.Length;
+        Array.Resize(ref _chunks, capacity);
+        Array.Resize(ref _revisions, capacity);
+        Array.Fill(_revisions, -1, oldLength, capacity - oldLength);
+    }
     internal void UploadPrepared(int slot,List<WaterFace> faces,int revision)
     {
         Evict(slot);

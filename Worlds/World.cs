@@ -23,6 +23,7 @@ public sealed partial class World
     public int Seed { get; }
     public int Revision { get; private set; }
     internal event Action<Point3> MeshGeometryChanged;
+    internal event Action<Point3> BlockStateChanged;
     internal SoundEvents Sounds { get; set; }
     public FluidSimulation Fluids { get; }
     public FluidSimulation LavaFlow { get; }
@@ -237,6 +238,7 @@ public sealed partial class World
         Gravity.Changed(x, z, previous, block);
         if (!Blocks.SupportsPlant(block,GetBlock(x,y+1,z)) && Blocks.Get(GetBlock(x, y + 1, z)).NeedsGrass)
             SetBlock(x, y + 1, z, BlockType.Air);
+        BlockStateChanged?.Invoke(changedCell);
         return true;
     }
 

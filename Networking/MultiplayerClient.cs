@@ -14,16 +14,26 @@ namespace MDSM.Networking;
 public sealed class MultiplayerClient : IDisposable
 {
     public const double InputSendInterval = 0.05; // 20 Hz
+    public const int MaximumSubscribeRequestsPerUpdate = 8;
 
     private readonly NetworkClient _client;
     private readonly Dictionary<uint, RemotePlayerVisual> _remoteByPeer = new();
     private readonly List<RemotePlayerVisual> _visuals = new();
+    private readonly HashSet<ChunkAddress> _subscribed = new();
+    private readonly List<ChunkAddress> _desiredScratch = new();
+    private readonly List<ChunkAddress> _unsubscribeScratch = new();
+    private readonly ChunkReassembler _reassembler = new();
     private Guid _playerId;
     private string _playerName = "PLAYER";
     private uint _inputSequence;
     private double _inputElapsed;
+    private int _chunkRadius = 6;
     private bool _disposed;
 
+    public int ChunkRadius { get => _chunkRadius; set => _chunkRadius = Math.Clamp(value, 1, 8); }
+    public int SubscribedChunkCount => _subscribed.Count;
+    public int ReceivedChunks { get; private set; }
+    public int ReceivedBlockDeltas { get; private set; }
     public bool IsRunning => _client.IsRunning;
     public bool IsConnected => _client.ConnectedCount > 0;
     public uint LocalPeerId { get; private set; }
@@ -50,8 +60,32 @@ public sealed class MultiplayerClient : IDisposable
         PendingCorrection = null;
         _remoteByPeer.Clear();
         _visuals.Clear();
+        _subscribed.Clear();
+        _reassembler.Clear();
+        ReceivedChunks = 0;
+        ReceivedBlockDeltas = 0;
         if (!_client.IsRunning) _client.Start();
         _client.Connect(endpoint);
+    }
+
+    public bool SendBlockBreak(Point3 cell)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeBlockBreak(new BlockBreakRequestPacket(cell)));
+    }
+
+    public bool SendBlockPlace(Point3 cell, Point3 normal, float yaw, byte hotbarSlot, ItemId item)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        string key = item != default && Items.IsDefined(item) ? RuntimeContent.Key(item).Value : "";
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest,
+            MultiplayerCodec.EncodeBlockPlace(new BlockPlaceRequestPacket(cell, normal, yaw, hotbarSlot, key)));
+    }
+
+    public bool SendBlockUse(Point3 cell)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeBlockUse(new BlockUseRequestPacket(cell)));
     }
 
     public PlayerCorrectionPacket? TakeCorrection()
@@ -73,6 +107,7 @@ public sealed class MultiplayerClient : IDisposable
 
         if (IsConnected && WorldSnapshot.HasValue && localPlayer != null && camera != null)
         {
+            UpdateChunkSubscriptions(localPlayer.AbsolutePosition, localWorld);
             if (double.IsFinite(elapsedSeconds) && elapsedSeconds > 0) _inputElapsed += elapsedSeconds;
             if (_inputElapsed >= InputSendInterval)
             {
@@ -87,6 +122,49 @@ public sealed class MultiplayerClient : IDisposable
                     camera.Yaw, camera.Pitch, walkPhase, flags, held);
                 _client.Send(LocalPeerId, MessageType.PlayerInput, MultiplayerCodec.EncodePlayerInput(packet));
             }
+        }
+    }
+
+    private void UpdateChunkSubscriptions(WorldPosition position, World localWorld)
+    {
+        var center = ChunkAddress.At((long)Math.Floor(position.X), (long)Math.Floor(position.Z));
+        int keep = _chunkRadius + 1;
+        _unsubscribeScratch.Clear();
+        foreach (var addr in _subscribed)
+            if (Math.Abs(addr.X - center.X) > keep || Math.Abs(addr.Z - center.Z) > keep)
+                _unsubscribeScratch.Add(addr);
+        foreach (var addr in _unsubscribeScratch)
+        {
+            if (!_client.Send(LocalPeerId, MessageType.ChunkRequest, MultiplayerCodec.EncodeChunkRequest(new(ChunkRequestAction.Unsubscribe, addr))))
+                break;
+            _subscribed.Remove(addr);
+            _reassembler.Cancel(addr);
+            if (localWorld?.IsRemote == true) localWorld.UnloadRemoteChunk(addr);
+        }
+
+        _desiredScratch.Clear();
+        for (int dz = -_chunkRadius; dz <= _chunkRadius; dz++)
+        for (int dx = -_chunkRadius; dx <= _chunkRadius; dx++)
+        {
+            var addr = new ChunkAddress(center.X + dx, center.Z + dz);
+            if (!_subscribed.Contains(addr) && Coordinates.Valid(addr.BlockX, addr.BlockZ) && Coordinates.Valid(addr.BlockX + 15, addr.BlockZ + 15))
+                _desiredScratch.Add(addr);
+        }
+        if (_desiredScratch.Count == 0) return;
+        _desiredScratch.Sort((a, b) =>
+        {
+            long da = (a.X - center.X) * (a.X - center.X) + (a.Z - center.Z) * (a.Z - center.Z);
+            long db = (b.X - center.X) * (b.X - center.X) + (b.Z - center.Z) * (b.Z - center.Z);
+            return da.CompareTo(db);
+        });
+        int sent = 0;
+        foreach (var addr in _desiredScratch)
+        {
+            if (sent >= MaximumSubscribeRequestsPerUpdate) break;
+            if (!_client.Send(LocalPeerId, MessageType.ChunkRequest, MultiplayerCodec.EncodeChunkRequest(new(ChunkRequestAction.Subscribe, addr))))
+                break;
+            _subscribed.Add(addr);
+            sent++;
         }
     }
 
@@ -105,6 +183,8 @@ public sealed class MultiplayerClient : IDisposable
                 LocalPeerId = 0;
                 _remoteByPeer.Clear();
                 _visuals.Clear();
+                _subscribed.Clear();
+                _reassembler.Clear();
                 break;
             case NetworkEventKind.Message:
                 HandleMessage(localWorld, e.Packet);
@@ -139,6 +219,22 @@ public sealed class MultiplayerClient : IDisposable
                         if (MultiplayerCodec.TryDecodePlayerCorrection(span, out var correction))
                             PendingCorrection = correction;
                         break;
+                    case WorldStateKind.BlockDelta:
+                        if (MultiplayerCodec.TryDecodeBlockDelta(span, out var delta))
+                        {
+                            ReceivedBlockDeltas++;
+                            if (localWorld?.IsRemote == true) localWorld.ApplyRemoteBlockState(delta.Cell, delta.State);
+                        }
+                        break;
+                }
+                break;
+
+            case MessageType.ChunkData:
+                if (!MultiplayerCodec.TryDecodeChunkSlice(span, out var slice)) return;
+                if (_reassembler.Accept(slice, out var completedAddr, out var storage))
+                {
+                    ReceivedChunks++;
+                    if (localWorld?.IsRemote == true) localWorld.ApplyRemoteChunk(completedAddr, storage);
                 }
                 break;
 
@@ -198,6 +294,8 @@ public sealed class MultiplayerClient : IDisposable
         LocalPeerId = 0;
         _remoteByPeer.Clear();
         _visuals.Clear();
+        _subscribed.Clear();
+        _reassembler.Clear();
     }
 
     public void Dispose()

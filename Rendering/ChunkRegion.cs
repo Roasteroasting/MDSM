@@ -10,7 +10,7 @@ namespace MDSM.Rendering;
 internal sealed class ChunkRegion
 {
     private readonly World _world;
-    private readonly bool[] _present;
+    private bool[] _present;
     private int _x = int.MinValue, _z, _radius;
     public List<int> Indices { get; } = new();
     public List<int> Removed { get; } = new();
@@ -19,7 +19,13 @@ internal sealed class ChunkRegion
     public int MaximumCount => (2 * (_radius + 2) + 1) * (2 * (_radius + 2) + 1);
     private Chunk[] _known;
     public ChunkRegion(World world) { _world = world; _present = new bool[world.ChunkSlotCapacity];_known=new Chunk[_present.Length]; }
-    public bool Contains(int index) => _present[index];
+    public bool Contains(int index) => index >= 0 && index < _present.Length && _present[index];
+    private void EnsureCapacity(int capacity)
+    {
+        if (capacity <= _present.Length) return;
+        Array.Resize(ref _present, capacity);
+        Array.Resize(ref _known, capacity);
+    }
     public bool Update(Vector3 position, float aspect)
     {
         if(_world.IsInfinite)return UpdateStreamed(position);
@@ -51,7 +57,8 @@ internal sealed class ChunkRegion
     {
         Removed.Clear();bool changed=false;var center=_world.AbsolutePosition(position);
         long x=MDSM.Worlds.Streaming.Coordinates.FloorDiv((long)Math.Floor(center.X),16),z=MDSM.Worlds.Streaming.Coordinates.FloorDiv((long)Math.Floor(center.Z),16);
-        _radius=_world.ChunkLifecycle.RenderDistance;
+        EnsureCapacity(_world.ChunkSlotCapacity);
+        _radius=_world.StreamedRenderDistance;
         for(int i=Indices.Count-1;i>=0;i--)
         {
             int slot=Indices[i];var c=_world.ChunkAtSlot(slot);

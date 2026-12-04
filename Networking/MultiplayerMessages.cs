@@ -1,6 +1,8 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Text;
+using MDSM.ContentModel;
 using MDSM.Core;
 using MDSM.Worlds;
 using MDSM.Worlds.Streaming;
@@ -17,9 +19,21 @@ public enum PlayerPoseFlags : byte
     Flying = 1 << 3
 }
 
-public enum InteractionKind : byte { PlayerJoin = 1 }
-public enum WorldStateKind : byte { Snapshot = 1, ClockAndWeather = 2, PlayerCorrection = 3 }
+public enum InteractionKind : byte { PlayerJoin = 1, BlockBreak = 2, BlockPlace = 3, BlockUse = 4 }
+public enum WorldStateKind : byte { Snapshot = 1, ClockAndWeather = 2, PlayerCorrection = 3, BlockDelta = 4 }
 public enum EntityLifecycleKind : byte { PlayerJoined = 1, PlayerLeft = 2 }
+public enum ChunkRequestAction : byte { Subscribe = 1, Unsubscribe = 2 }
+
+public readonly record struct ChunkRequestPacket(ChunkRequestAction Action, ChunkAddress Address);
+
+public readonly record struct ChunkSlicePacket(uint TransferId, ChunkAddress Address, int CompressedBytes,
+    int UncompressedBytes, ushort SliceIndex, ushort SliceCount, byte[] Data);
+
+public readonly record struct BlockDeltaPacket(Point3 Cell, RegisteredBlockState State);
+
+public readonly record struct BlockBreakRequestPacket(Point3 Cell);
+public readonly record struct BlockPlaceRequestPacket(Point3 Cell, Point3 Normal, float Yaw, byte HotbarSlot, string ItemKey);
+public readonly record struct BlockUseRequestPacket(Point3 Cell);
 
 public readonly record struct PlayerJoinPacket(Guid PlayerId, string Name);
 
@@ -361,6 +375,220 @@ public static class MultiplayerCodec
         int offset = 45;
         if (!TryReadString(data, ref offset, MaximumKeyBytes, out string key) || offset != data.Length) return false;
         packet = new(tick, peerId, pos, yaw, pitch, walk, flags, key);
+        return true;
+    }
+
+    public static byte[] EncodeChunkRequest(ChunkRequestPacket packet)
+    {
+        if (!Enum.IsDefined(packet.Action)) throw new ArgumentException("Invalid chunk request action.");
+        Coordinates.Validate(packet.Address);
+        var buf = new byte[17];
+        buf[0] = (byte)packet.Action;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(1), packet.Address.X);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(9), packet.Address.Z);
+        return buf;
+    }
+
+    public static bool TryDecodeChunkRequest(ReadOnlySpan<byte> data, out ChunkRequestPacket packet)
+    {
+        packet = default;
+        if (data.Length != 17) return false;
+        var action = (ChunkRequestAction)data[0];
+        if (!Enum.IsDefined(action)) return false;
+        var addr = new ChunkAddress(BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1)), BinaryPrimitives.ReadInt64LittleEndian(data.Slice(9)));
+        if (!Coordinates.Valid(addr.BlockX, addr.BlockZ) || !Coordinates.Valid(addr.BlockX + 15, addr.BlockZ + 15)) return false;
+        packet = new(action, addr);
+        return true;
+    }
+
+    public const int ChunkSliceHeaderBytes = 32;
+    public const int MaximumChunkSliceBytes = NetworkProtocol.MaximumPayloadBytes - ChunkSliceHeaderBytes; // 982 bytes
+    public const int MaximumCompressedChunkBytes = 262144;
+    public const int MaximumUncompressedChunkBytes = 524288;
+    public const int MaximumChunkSlices = 512;
+
+    public static byte[] EncodeChunkSlice(ChunkSlicePacket packet)
+    {
+        if (packet.Data == null || packet.Data.Length == 0 || packet.Data.Length > MaximumChunkSliceBytes
+            || packet.CompressedBytes <= 0 || packet.CompressedBytes > MaximumCompressedChunkBytes
+            || packet.UncompressedBytes <= 0 || packet.UncompressedBytes > MaximumUncompressedChunkBytes
+            || packet.SliceCount == 0 || packet.SliceCount > MaximumChunkSlices || packet.SliceIndex >= packet.SliceCount)
+            throw new ArgumentException("Invalid chunk slice payload.");
+        Coordinates.Validate(packet.Address);
+        var buf = new byte[ChunkSliceHeaderBytes + packet.Data.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0), packet.TransferId);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(4), packet.Address.X);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(12), packet.Address.Z);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(20), packet.CompressedBytes);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(24), packet.UncompressedBytes);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(28), packet.SliceIndex);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(30), packet.SliceCount);
+        packet.Data.CopyTo(buf.AsSpan(ChunkSliceHeaderBytes));
+        return buf;
+    }
+
+    public static bool TryDecodeChunkSlice(ReadOnlySpan<byte> data, out ChunkSlicePacket packet)
+    {
+        packet = default;
+        if (data.Length <= ChunkSliceHeaderBytes || data.Length > NetworkProtocol.MaximumPayloadBytes) return false;
+        uint transferId = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(0));
+        var addr = new ChunkAddress(BinaryPrimitives.ReadInt64LittleEndian(data.Slice(4)), BinaryPrimitives.ReadInt64LittleEndian(data.Slice(12)));
+        int compLen = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(20));
+        int rawLen = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(24));
+        ushort index = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(28));
+        ushort count = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(30));
+        if (!Coordinates.Valid(addr.BlockX, addr.BlockZ) || !Coordinates.Valid(addr.BlockX + 15, addr.BlockZ + 15)
+            || compLen <= 0 || compLen > MaximumCompressedChunkBytes
+            || rawLen <= 0 || rawLen > MaximumUncompressedChunkBytes
+            || count == 0 || count > MaximumChunkSlices || index >= count)
+            return false;
+        packet = new(transferId, addr, compLen, rawLen, index, count, data.Slice(ChunkSliceHeaderBytes).ToArray());
+        return true;
+    }
+
+    public static byte[] EncodeBlockDelta(BlockDeltaPacket packet)
+    {
+        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height
+            || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z) || packet.State == null)
+            throw new ArgumentException("Invalid block delta cell or state.");
+        byte[] blockKey = Utf8Bytes(packet.State.Block.Value, MaximumKeyBytes);
+        var props = new List<(byte[] K, byte[] V)>(packet.State.Properties.Count);
+        int propBytes = 0;
+        foreach (var pair in packet.State.Properties)
+        {
+            byte[] k = Utf8Bytes(pair.Key, 32), v = Utf8Bytes(pair.Value, 32);
+            props.Add((k, v));
+            propBytes += 2 + k.Length + v.Length;
+        }
+        int total = 1 + 20 + 1 + blockKey.Length + 1 + propBytes;
+        if (total > NetworkProtocol.MaximumPayloadBytes || props.Count > 16)
+            throw new ArgumentException("Block state exceeds packet budget.");
+        var buf = new byte[total];
+        int o = 0;
+        buf[o++] = (byte)WorldStateKind.BlockDelta;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(o), packet.Cell.X); o += 8;
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(o), packet.Cell.Y); o += 4;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(o), packet.Cell.Z); o += 8;
+        buf[o++] = (byte)blockKey.Length; blockKey.CopyTo(buf.AsSpan(o)); o += blockKey.Length;
+        buf[o++] = (byte)props.Count;
+        foreach (var (k, v) in props)
+        {
+            buf[o++] = (byte)k.Length; k.CopyTo(buf.AsSpan(o)); o += k.Length;
+            buf[o++] = (byte)v.Length; v.CopyTo(buf.AsSpan(o)); o += v.Length;
+        }
+        return buf;
+    }
+
+    public static bool TryDecodeBlockDelta(ReadOnlySpan<byte> data, out BlockDeltaPacket packet)
+    {
+        packet = default;
+        if (data.Length < 23 || data[0] != (byte)WorldStateKind.BlockDelta) return false;
+        int o = 1;
+        long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
+        int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(o)); o += 4;
+        long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
+        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        if (!TryReadString(data, ref o, MaximumKeyBytes, out string blockKey) || string.IsNullOrEmpty(blockKey) || o >= data.Length) return false;
+        int propCount = data[o++];
+        if (propCount > 16) return false;
+        var props = new KeyValuePair<string, string>[propCount];
+        for (int i = 0; i < propCount; i++)
+        {
+            if (!TryReadString(data, ref o, 32, out string k) || !TryReadString(data, ref o, 32, out string v) || string.IsNullOrEmpty(k))
+                return false;
+            props[i] = new(k, v);
+        }
+        if (o != data.Length) return false;
+        try { packet = new(new Point3(x, y, z), new RegisteredBlockState(new ContentKey(blockKey), props)); return true; }
+        catch (ArgumentException) { return false; }
+    }
+
+    public static byte[] EncodeBlockBreak(BlockBreakRequestPacket packet)
+    {
+        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
+            throw new ArgumentException("Invalid block break cell.");
+        var buf = new byte[21];
+        buf[0] = (byte)InteractionKind.BlockBreak;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(1), packet.Cell.X);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(9), packet.Cell.Y);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(13), packet.Cell.Z);
+        return buf;
+    }
+
+    public static bool TryDecodeBlockBreak(ReadOnlySpan<byte> data, out BlockBreakRequestPacket packet)
+    {
+        packet = default;
+        if (data.Length != 21 || data[0] != (byte)InteractionKind.BlockBreak) return false;
+        long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
+        int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
+        long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
+        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        packet = new(new Point3(x, y, z));
+        return true;
+    }
+
+    public static byte[] EncodeBlockPlace(BlockPlaceRequestPacket packet)
+    {
+        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z)
+            || Math.Abs(packet.Normal.X) + Math.Abs(packet.Normal.Y) + Math.Abs(packet.Normal.Z) != 1
+            || !Finite(packet.Yaw) || packet.HotbarSlot >= 9)
+            throw new ArgumentException("Invalid block place request.");
+        byte[] key = Utf8Bytes(packet.ItemKey ?? "", MaximumKeyBytes);
+        var buf = new byte[30 + key.Length];
+        buf[0] = (byte)InteractionKind.BlockPlace;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(1), packet.Cell.X);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(9), packet.Cell.Y);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(13), packet.Cell.Z);
+        buf[21] = unchecked((byte)(sbyte)packet.Normal.X);
+        buf[22] = unchecked((byte)(sbyte)packet.Normal.Y);
+        buf[23] = unchecked((byte)(sbyte)packet.Normal.Z);
+        BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(24), packet.Yaw);
+        buf[28] = packet.HotbarSlot;
+        buf[29] = (byte)key.Length;
+        key.CopyTo(buf.AsSpan(30));
+        return buf;
+    }
+
+    public static bool TryDecodeBlockPlace(ReadOnlySpan<byte> data, out BlockPlaceRequestPacket packet)
+    {
+        packet = default;
+        if (data.Length < 30 || data[0] != (byte)InteractionKind.BlockPlace) return false;
+        long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
+        int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
+        long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
+        int nx = (sbyte)data[21], ny = (sbyte)data[22], nz = (sbyte)data[23];
+        float yaw = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(24));
+        byte slot = data[28];
+        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z) || Math.Abs(nx) + Math.Abs(ny) + Math.Abs(nz) != 1
+            || !Finite(yaw) || slot >= 9)
+            return false;
+        int o = 29;
+        if (!TryReadString(data, ref o, MaximumKeyBytes, out string key) || o != data.Length) return false;
+        packet = new(new Point3(x, y, z), new Point3(nx, ny, nz), yaw, slot, key);
+        return true;
+    }
+
+    public static byte[] EncodeBlockUse(BlockUseRequestPacket packet)
+    {
+        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
+            throw new ArgumentException("Invalid block use cell.");
+        var buf = new byte[21];
+        buf[0] = (byte)InteractionKind.BlockUse;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(1), packet.Cell.X);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(9), packet.Cell.Y);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(13), packet.Cell.Z);
+        return buf;
+    }
+
+    public static bool TryDecodeBlockUse(ReadOnlySpan<byte> data, out BlockUseRequestPacket packet)
+    {
+        packet = default;
+        if (data.Length != 21 || data[0] != (byte)InteractionKind.BlockUse) return false;
+        long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
+        int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
+        long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
+        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        packet = new(new Point3(x, y, z));
         return true;
     }
 }

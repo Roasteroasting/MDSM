@@ -32,7 +32,8 @@ public static class NetworkProtocol
     };
     public static bool Diagnostic(MessageType type)=>type is MessageType.DiagnosticReliable or MessageType.DiagnosticUnreliable;
     public static bool Implemented(MessageType type)=>Diagnostic(type)
-        || type is MessageType.PlayerInput or MessageType.InteractionRequest or MessageType.WorldState or MessageType.EntityState or MessageType.EntityLifecycle;
+        || type is MessageType.PlayerInput or MessageType.InteractionRequest or MessageType.ChunkRequest
+            or MessageType.ChunkData or MessageType.WorldState or MessageType.EntityState or MessageType.EntityLifecycle;
     public static bool MaySend(MessageType type,bool fromServer)=>type switch
     {
         MessageType.Hello or MessageType.Acknowledge or MessageType.PlayerInput or MessageType.InteractionRequest or MessageType.ChunkRequest or MessageType.DiscoveryQuery=>!fromServer,
@@ -47,10 +48,12 @@ public static class NetworkProtocol
         MessageType.DiagnosticReliable or MessageType.DiagnosticUnreliable=>length<=MaximumPayloadBytes,
         MessageType.PlayerInput=>length is >=42 and <=106,
         MessageType.InteractionRequest=>length is >=1 and <=MaximumPayloadBytes,
+        MessageType.ChunkRequest=>length==17,
+        MessageType.ChunkData=>length is >=33 and <=MaximumPayloadBytes,
         MessageType.WorldState=>length is >=1 and <=MaximumPayloadBytes,
         MessageType.EntityState=>length is >=46 and <=110,
         MessageType.EntityLifecycle=>length is >=5 and <=96,
-        _=>false // Chunk/discovery schemas remain reserved until Phases 2-4.
+        _=>false // Discovery schemas remain reserved until Phase 4.
     };
     public static byte[] Encode(MessageType type,ReadOnlySpan<byte> payload)
     {

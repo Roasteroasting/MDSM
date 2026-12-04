@@ -95,7 +95,7 @@ public sealed partial class World
     {var state=CaptureGameplay(resident.Address);DetachGameplay(resident.Address,true);return StreamingJson.Encode(state);}
     internal void RefreshSimulationWindow()
     {
-        if(!IsInfinite || LiveMobs==null)return;
+        if(!IsInfinite || LiveMobs==null || ChunkLifecycle==null)return;
         // Publication/retirement replaces the resident array; walking across a
         // chunk boundary changes Center. Nothing else changes this ownership
         // window, so avoid hundreds of dictionary probes on every render tick.

@@ -18,8 +18,16 @@ public sealed partial class WorldRenderer
         var translation=Matrix.CreateTranslation(mesh.Chunk.OriginX-_world.OriginX,0,mesh.Chunk.OriginZ-_world.OriginZ);
         _terrainEffect.Parameters["ViewProjection"].SetValue(translation*camera.View*camera.Projection(_device.Viewport.AspectRatio));pass.Apply();
     }
+    private void EnsureSlotCapacity(int capacity)
+    {
+        if (capacity <= _meshes.Length) return;
+        Array.Resize(ref _meshes, capacity);
+        Array.Resize(ref _visible, capacity);
+        _water.EnsureSlotCapacity(capacity);
+    }
     private void PrepareStreamed(Camera camera,int budget)
     {
+        EnsureSlotCapacity(_world.ChunkSlotCapacity);
         long started=Stopwatch.GetTimestamp();RebuiltChunks=0;
         _frustum.Matrix=camera.View*camera.Projection(_device.Viewport.AspectRatio);
         if(_region.Update(camera.Position,_device.Viewport.AspectRatio))foreach(int i in _region.Removed){_meshes[i]?.Dispose();_meshes[i]=null;_water.Evict(i);}

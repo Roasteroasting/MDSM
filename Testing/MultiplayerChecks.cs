@@ -22,8 +22,8 @@ internal static class MultiplayerChecks
 {
     internal static readonly (string Name, Action Check)[] All =
     {
-        ("Multiplayer Phase 1 codecs, identity settings, remote player persistence and multi-center streaming", Offline),
-        ("Multiplayer Phase 1 loopback host and two clients join, sync, correct, save and reconnect", Loopback)
+        ("Multiplayer Phase 1-2 codecs, identity settings, remote player persistence, chunk transfer and multi-center streaming", Offline),
+        ("Multiplayer Phase 1-2 loopback host and clients join, stream chunks, sync blocks, correct, save and reconnect", Loopback)
     };
 
     internal static int Run()
@@ -103,6 +103,62 @@ internal static class MultiplayerChecks
             Check(MultiplayerCodec.TryDecodeEntityState(MultiplayerCodec.EncodeEntityState(state), out var stateOut)
                 && stateOut.Tick == 99 && stateOut.PeerId == 3 && stateOut.HeldItemKey == "mdsm:iron_pickaxe", "EntityState codec failed.");
 
+            // Phase 2 codecs: chunk request, slice, block delta, break/place/use
+            var creq = new ChunkRequestPacket(ChunkRequestAction.Subscribe, new ChunkAddress(-3, 5));
+            Check(MultiplayerCodec.TryDecodeChunkRequest(MultiplayerCodec.EncodeChunkRequest(creq), out var creqOut)
+                && creqOut.Action == ChunkRequestAction.Subscribe && creqOut.Address == new ChunkAddress(-3, 5), "ChunkRequest codec failed.");
+
+            var trapState = new RegisteredBlockState(RuntimeContent.Key(WoodenTrapdoors.Block), new[]
+            {
+                new KeyValuePair<string, string>("color", "clear"),
+                new KeyValuePair<string, string>("facing", "east"),
+                new KeyValuePair<string, string>("open", "true"),
+                new KeyValuePair<string, string>("half", "top"),
+                new KeyValuePair<string, string>("hinge", "left")
+            });
+            var delta = new BlockDeltaPacket(new Point3(-48, 65, 80), trapState);
+            Check(MultiplayerCodec.TryDecodeBlockDelta(MultiplayerCodec.EncodeBlockDelta(delta), out var deltaOut)
+                && deltaOut.Cell == delta.Cell && deltaOut.State.Block == trapState.Block && deltaOut.State.Properties["open"] == "true", "BlockDelta codec failed.");
+
+            var brk = new BlockBreakRequestPacket(new Point3(-10, 64, 12));
+            Check(MultiplayerCodec.TryDecodeBlockBreak(MultiplayerCodec.EncodeBlockBreak(brk), out var brkOut) && brkOut.Cell == brk.Cell, "BlockBreak codec failed.");
+            var plc = new BlockPlaceRequestPacket(new Point3(-10, 64, 12), new Point3(0, 1, 0), 1.5f, 2, "mdsm:cobblestone");
+            Check(MultiplayerCodec.TryDecodeBlockPlace(MultiplayerCodec.EncodeBlockPlace(plc), out var plcOut)
+                && plcOut.Cell == plc.Cell && plcOut.Normal == plc.Normal && plcOut.HotbarSlot == 2 && plcOut.ItemKey == "mdsm:cobblestone", "BlockPlace codec failed.");
+            var use = new BlockUseRequestPacket(new Point3(-10, 65, 12));
+            Check(MultiplayerCodec.TryDecodeBlockUse(MultiplayerCodec.EncodeBlockUse(use), out var useOut) && useOut.Cell == use.Cell, "BlockUse codec failed.");
+
+            // ChunkWireCodec compress -> slice -> out-of-order reassembly -> remote world apply/delta/unload
+            var sourceChunk = new PaletteChunk();
+            int stoneHandle = BlockStates.Default(BlockType.Stone);
+            int trapHandle = BlockStates.Intern(trapState);
+            for (int y = 0; y < 8; y++)
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 16; x++)
+                sourceChunk[(y * 16 + z) * 16 + x] = stoneHandle;
+            sourceChunk[(8 * 16 + 4) * 16 + 3] = trapHandle;
+
+            var (compressed, rawLen) = ChunkWireCodec.Compress(sourceChunk);
+            var slices = ChunkWireCodec.Slice(1, new ChunkAddress(-2, -1), compressed, rawLen);
+            Check(slices.Count >= 1, "Chunk slicing produced no slices.");
+            var reassembler = new ChunkReassembler();
+            PaletteChunk decoded = null;
+            ChunkAddress decodedAddr = default;
+            for (int i = slices.Count - 1; i >= 0; i--) // Reverse order tests out-of-order reassembly
+            {
+                Check(MultiplayerCodec.TryDecodeChunkSlice(slices[i], out var s), "Chunk slice decode failed.");
+                reassembler.Accept(s, out decodedAddr, out decoded);
+            }
+            Check(decoded != null && decodedAddr == new ChunkAddress(-2, -1), "Chunk reassembly did not complete.");
+            var remoteWorld = World.OpenRemote(173, render: 4);
+            remoteWorld.ApplyRemoteChunk(decodedAddr, decoded);
+            Check(remoteWorld.IsLoaded(new Point3(-32, 0, -16)), "Remote chunk not loaded.");
+            Check(remoteWorld.GetBlock(-32 + 3, 8, -16 + 4) == WoodenTrapdoors.Block
+                && remoteWorld.BlockState(new Point3(-32 + 3, 8, -16 + 4)).Properties["open"] == "true", "Remote chunk lost registered block state.");
+            Check(remoteWorld.ApplyRemoteBlockState(new Point3(-32 + 3, 8, -16 + 4), BlockStates.Get(BlockStates.Default(BlockType.Air)).State), "Remote block delta failed.");
+            Check(remoteWorld.GetBlock(-32 + 3, 8, -16 + 4) == BlockType.Air, "Remote block delta did not clear block.");
+            Check(remoteWorld.UnloadRemoteChunk(decodedAddr) && !remoteWorld.IsLoaded(new Point3(-32, 0, -16)), "Remote chunk unload failed.");
+
             // RemotePlayerStore round-trip with keyed items + equipment
             var playerStore = new RemotePlayerStore(root);
             var world = PigChecks.Flat();
@@ -164,8 +220,10 @@ internal static class MultiplayerChecks
             using var host = new MultiplayerHost(new NetworkOptions { BindAddress = IPAddress.Loopback, Port = 0, MaximumClients = 4 }, playerStore);
             host.Start();
 
-            using var alice = new MultiplayerClient();
-            using var bob = new MultiplayerClient();
+            using var alice = new MultiplayerClient { ChunkRadius = 2 };
+            using var bob = new MultiplayerClient { ChunkRadius = 2 };
+            var aliceRemoteWorld = World.OpenRemote(hostWorld.Seed, render: 4);
+            var bobRemoteWorld = World.OpenRemote(hostWorld.Seed, render: 4);
             var endpoint = new IPEndPoint(IPAddress.Loopback, host.LocalPort);
             alice.Connect(endpoint, aliceGuid, "Alice");
             bob.Connect(endpoint, bobGuid, "Bob");
@@ -184,21 +242,50 @@ internal static class MultiplayerChecks
                 while (!done())
                 {
                     host.Update(hostSession, hostGuid, "Host", true, 1.2f, false, 0.05);
-                    alice.Update(alicePlayer, aliceCam, aliceInv, null, true, 0.8f, false, 0.05);
-                    bob.Update(bobPlayer, bobCam, bobInv, null, false, 0f, false, 0.05);
-                    if (sw.Elapsed.TotalSeconds > 8) throw new TimeoutException(failMessage);
+                    alice.Update(alicePlayer, aliceCam, aliceInv, aliceRemoteWorld, true, 0.8f, false, 0.05);
+                    bob.Update(bobPlayer, bobCam, bobInv, bobRemoteWorld, false, 0f, false, 0.05);
+                    if (sw.Elapsed.TotalSeconds > 10) throw new TimeoutException(failMessage);
                     Thread.Sleep(5);
                 }
             }
 
-            // 1. Both friends connect, receive world snapshot + see host & each other.
+            // 1. Both friends connect, receive world snapshot, streamed chunks, and see host & each other.
             PumpUntil(() => host.PlayerCount == 2
                 && alice.WorldSnapshot.HasValue && bob.WorldSnapshot.HasValue
-                && alice.RemoteVisuals.Count == 2 && bob.RemoteVisuals.Count == 2,
-                "Clients did not join and discover host + peer.");
+                && alice.RemoteVisuals.Count == 2 && bob.RemoteVisuals.Count == 2
+                && aliceRemoteWorld.IsLoaded(new Point3(32, 0, 32)) && bobRemoteWorld.IsLoaded(new Point3(32, 0, 32)),
+                "Clients did not join, receive chunks, and discover host + peer.");
 
             Check(alice.WorldSnapshot.Value.WorldName == "LAN Test World" && alice.WorldSnapshot.Value.HostName == "Host",
                 "World snapshot metadata mismatch.");
+            Check(aliceRemoteWorld.GetBlock(32, 0, 32) == BlockType.Grass, "Streamed chunk block did not match host world.");
+
+            // Phase 2: Host block edit replicates to both clients via BlockDelta.
+            hostWorld.SetBlock(34, 1, 32, BlockType.Cobblestone);
+            PumpUntil(() => aliceRemoteWorld.GetBlock(34, 1, 32) == BlockType.Cobblestone
+                && bobRemoteWorld.GetBlock(34, 1, 32) == BlockType.Cobblestone,
+                "Host block edit did not replicate to subscribed clients.");
+
+            // Phase 2: Client places a Wooden Trapdoor, toggles it via BlockUse, and breaks it (while distant break is rejected).
+            foreach (var peer in host.Peers.Values)
+                if (peer.Name == "Alice") peer.Inventory.SetSlot(1, new ItemStack(Items.FromBlock(WoodenTrapdoors.Block), 2));
+            hostWorld.SetBlock(60, 1, 32, BlockType.Stone); // Out of Alice's reach (~28 blocks away)
+            Check(alice.SendBlockPlace(new Point3(34, 1, 32), new Point3(0, 1, 0), 0f, 1, Items.FromBlock(WoodenTrapdoors.Block)), "SendBlockPlace failed.");
+            PumpUntil(() => hostWorld.GetBlock(34, 2, 32) == WoodenTrapdoors.Block
+                && bobRemoteWorld.GetBlock(34, 2, 32) == WoodenTrapdoors.Block,
+                "Client block placement did not apply on host and replicate to Bob.");
+
+            Check(alice.SendBlockUse(new Point3(34, 2, 32)), "SendBlockUse failed.");
+            PumpUntil(() => hostWorld.BlockState(new Point3(34, 2, 32)).Properties["open"] == "true"
+                && bobRemoteWorld.BlockState(new Point3(34, 2, 32)).Properties["open"] == "true",
+                "Client BlockUse toggle did not replicate to Bob.");
+
+            Check(alice.SendBlockBreak(new Point3(60, 1, 32)), "Out-of-reach break send failed.");
+            Check(alice.SendBlockBreak(new Point3(34, 2, 32)), "In-reach break send failed.");
+            PumpUntil(() => hostWorld.GetBlock(34, 2, 32) == BlockType.Air
+                && bobRemoteWorld.GetBlock(34, 2, 32) == BlockType.Air,
+                "Client BlockBreak did not replicate to Bob.");
+            Check(hostWorld.GetBlock(60, 1, 32) == BlockType.Stone, "Host allowed out-of-reach client block break.");
 
             // Apply initial correction to local client players, then move Alice cleanly by 3 blocks.
             var initCorr = alice.TakeCorrection();
@@ -290,6 +377,40 @@ internal static class MultiplayerChecks
             Check(whiteLabelPixels > 40, $"Remote player nametag missing ({whiteLabelPixels} px).");
             using (var png = File.Create(Path.Combine(AppContext.BaseDirectory, "remote-player-avatar.png")))
                 target.SaveAsPng(png, 1280, 720);
+            // Also verify WorldRenderer renders a World.OpenRemote populated via ApplyRemoteChunk + ApplyRemoteBlockState.
+            var atlas = new TextureAtlas(Content);
+            var remoteWorld = World.OpenRemote(173, render: 2);
+            int grass = BlockStates.Default(BlockType.Grass);
+            for (int cz = -1; cz <= 1; cz++)
+            for (int cx = -1; cx <= 1; cx++)
+            {
+                var remoteChunk = new PaletteChunk();
+                for (int z = 0; z < 16; z++)
+                for (int x = 0; x < 16; x++)
+                    remoteChunk[(0 * 16 + z) * 16 + x] = grass;
+                remoteWorld.ApplyRemoteChunk(new ChunkAddress(cx, cz), remoteChunk);
+            }
+            remoteWorld.ApplyRemoteBlockState(new Point3(8, 1, 8), BlockStates.Get(BlockStates.Default(BlockType.Cobblestone)).State);
+            using var worldRenderer = new WorldRenderer(GraphicsDevice, atlas, remoteWorld);
+            var remoteCam = new Camera { Position = new Vector3(8.5f, 3.5f, 13.5f) };
+            remoteCam.RestoreOrientation(0, -0.35f);
+            var warmTimer = Stopwatch.StartNew();
+            while (!worldRenderer.PrepareInitialMeshes(remoteCam))
+            {
+                Check(warmTimer.Elapsed.TotalSeconds < 15, "Remote world initial mesh preparation stalled.");
+                Thread.Sleep(2);
+            }
+            GraphicsDevice.SetRenderTarget(target);
+            GraphicsDevice.Clear(sky);
+            worldRenderer.Draw(remoteCam, null);
+            renderer.Draw(remoteCam, new List<RemotePlayerVisual> { new(2, Guid.NewGuid(), "GUEST", new WorldPosition(8.5, 2.0, 8.5), MathF.PI, 0f) }, remoteWorld, 0.8f, GraphicsDevice.Viewport, drawLabels: true);
+            GraphicsDevice.SetRenderTarget(null);
+            target.GetData(pixels);
+            int terrainPixels = 0;
+            for (int i = 0; i < pixels.Length; i++) if (pixels[i] != sky) terrainPixels++;
+            Check(terrainPixels > 10000, "Remote streamed world terrain + avatar did not render.");
+            using (var png2 = File.Create(Path.Combine(AppContext.BaseDirectory, "remote-world-terrain.png")))
+                target.SaveAsPng(png2, 1280, 720);
             Passed = true;
             Exit();
         }
