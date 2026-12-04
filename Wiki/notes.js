@@ -2,7 +2,10 @@
 
 // Player-facing notes supplement fields and recipe links exported from the game.
 const blockNotes = {
-  Sugarcane: "Occasionally grows two or three blocks tall on grass or sand directly beside water. Plant the sugarcane item on either substrate beside water; both grow equally, one block every 18 minutes on average (randomly 9-27 minutes), to a maximum height of three. No farmland needed. Break with anything: each block drops one sugarcane, including supported blocks above a broken lower stalk. Craft one into one sugar in either grid.",
+  Sugarcane: "Generates in occasional shoreline patches two or three blocks tall on grass or sand directly beside water. Plant the sugarcane item on either substrate beside water; both grow equally, one block every 18 minutes on average (randomly 9-27 minutes), to a maximum height of three. No farmland needed. Break with anything: each block drops one sugarcane, including supported blocks above a broken lower stalk. Craft one into one sugar in either grid.",
+  Brittlebush: "A low silvery-sage desert shrub with golden blossoms. Generates in sandy desert patches, can be replanted on sand or dirt, drops itself when broken, and grinds into yellow dye in a mortar and pestle.",
+  DesertMarigold: "A pale-stemmed desert wildflower with golden blooms. Generates in sandy desert patches, can be replanted on sand or dirt, drops itself when broken, and grinds into yellow dye in a mortar and pestle.",
+  PricklyPear: "A low branching desert cactus that grows edible tuna fruit. Right-click a fruiting prickly pear to harvest 1-2 tuna without breaking the plant; it resets to bare and regrows fruit in 5-10 active minutes. Breaking or undermining a fruiting prickly pear drops both the plant and one tuna. Replants on sand or dirt starting bare, and grinds into green dye in a mortar and pestle.",
   Concrete: "An electric furnace automatically processes four sand plus four gravel into eight concrete, taking eight reference seconds at 2 kW. Dye or re-dye up to 64 concrete at a crafting table using an equal quantity of one dye color. Harvest with a wooden pickaxe or better; the color is retained.",
   SmoothStone: "Smelt stone again in any furnace to obtain smooth stone. Used for building and matching slabs or stairs. Harvest with a wooden pickaxe or better.",
   StoneSlab: "Three stone in a horizontal crafting-table row make six slabs. Supports upper/lower placement and joining matching halves; mining the joined block returns both slabs.",
@@ -16,7 +19,7 @@ const blockNotes = {
   Dirt: "Soil below grass or exposed in some natural deposits. Supports saplings and can be tilled with a hoe.",
   Stone: "The main underground rock. Mining it with a pickaxe yields cobblestone. Smelt cobblestone in any furnace to recover stone; smelt stone again for smooth stone. Stone also makes matching slabs and stairs.",
   WoodLog: "Tree trunk and branch material. The ends align with the face you click when placing it, so placing it against a wall lays it sideways. Craft it into planks, fire it into charcoal, or use it as fuel.",
-  Leaves: "Natural leaves decay when no log is reachable through nearby leaves. Shears collect the block. Ordinary breaking or decay can yield saplings, sticks or apples.",
+  Leaves: "Natural leaves decay when no log is reachable through nearby leaves. In snowy forests, canopies collect snow and take on a frosted snowy tint. Shears collect the block. Ordinary breaking or decay can yield saplings, sticks or apples.",
   WoodenPlanks: "Basic building wood, fuel and a primary crafting ingredient. Make it from wood logs.",
   Cobblestone: "Collected by mining stone. Used for building, stone tools, furnaces, slabs and stairs.",
   Sand: "Found in deserts and on beaches. Falls without support. Smelt it into clear glass or craft sandstone from it.",
@@ -88,7 +91,7 @@ const blockNotes = {
   CobblestoneStairs: "Stone steps for climbing and building. Place upright or upside down. Adjacent stairs can form corners.",
   Sign: "Place on a floor or wall and right-click to edit its text. Floor signs support diagonal placement.",
   MossyCobblestone: "A building stone found in underground dungeon walls mixed with ordinary cobblestone.",
-  Snow: "A thin non-solid layer found in snowy forests. Dig it with a shovel to collect a snowball.",
+  Snow: "A thin non-solid layer found on the ground and tree canopies in snowy forests. Dig it with a shovel to collect a snowball.",
   Fire: "Burns susceptible blocks and can spread. Water, exposed rain and punching the flame can extinguish it.",
   Cactus: "Grows in desert columns. Side contact damages the player. A mortar and pestle grinds it into green dye.",
   DeadBush: "Dry desert vegetation. Breaking it can drop sticks. Shears can collect the bush itself.",
@@ -99,6 +102,7 @@ const blockNotes = {
 };
 
 const ordinaryItemNotes = {
+  Tuna:"Edible magenta prickly pear fruit harvested by right-clicking fruiting prickly pear cacti in deserts (1-2 per harvest) or by breaking a fruiting plant (1). Restores 3 health when eaten and grinds into magenta dye in a mortar and pestle.",
   Sugarcane:"A shoreline plant. Plant beside water on grass or sand; stalks grow to three blocks. One sugarcane crafts into one sugar in either crafting grid.",
   Sugar:"Food crafting ingredient made from one sugarcane in either crafting grid. Cannot be eaten alone. Used in Scottish shortbread.",
   "Milk Bucket":"Right-click a live cow while holding an empty bucket. Drink to restore four health and return the bucket, or select Butter in an electric cooker: one milk bucket produces three butter and returns its empty bucket.",

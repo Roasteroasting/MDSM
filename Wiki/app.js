@@ -208,8 +208,11 @@ const referencePages = [
   {name:"Electric machines",url:"guide.html#machines",words:"electric furnace glass kiln cooker processing batch"},
   {name:"Water wheels, batteries and steel towers",url:"guide.html#water-wheels",words:"water wheel battery series parallel polarity positive negative output panel steel moonlight tower arc lamp storage energy"},
   {name:"Glass shapes and vases",url:"guide.html#glass",words:"glass slabs stairs vases flower dye stained"},
-  {name:"Terrain generation",url:"world.html",words:"biomes caves ores clay dungeons far lands seas rivers"},
-  {name:"Gameplay guide",url:"guide.html",words:"controls commands farming lighting mobs survival seasons"}
+  {name:"Sugarcane, dairy and shortbread",url:"guide.html#coastal-food",words:"sugarcane sugar milk butter shortbread cow bucket coastal"},
+  {name:"Desert flora and prickly pear",url:"guide.html#desert-flora",words:"desert brittlebush marigold prickly pear tuna fruit harvest cactus dye"},
+  {name:"Multiplayer",url:"guide.html#multiplayer",words:"multiplayer lan host join server ip port chat tab op deop pvp players avatar"},
+  {name:"Terrain generation",url:"world.html",words:"biomes caves ores clay dungeons far lands seas rivers desert snowy"},
+  {name:"Gameplay guide",url:"guide.html",words:"controls commands farming lighting mobs survival seasons multiplayer"}
 ];
 navigationSearch.addEventListener("input",()=>{
   const q=normalized(navigationSearch.value);
