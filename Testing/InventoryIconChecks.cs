@@ -40,7 +40,7 @@ internal static class InventoryIconChecks
             C(held.VertexCount==canonical.Length&&canonical.Length==(block==BlockType.Fence?204:180),$"Held fence/gate uses obsolete geometry: {block} {canonical.Length}/{held.VertexCount}.");
             for(int i=0;i<canonical.Length;i++)
             {
-                Vector3 expected=(canonical[i].Position-Vector3.One*.5f)*(MDSM.Entities.DroppedItem.Radius*2)*3.5f;
+                Vector3 expected=canonical[i].Position-Vector3.One*.5f;
                 C(Vector3.Distance(held.Vertices[i].Position,expected)<.00001f&&held.Vertices[i].TextureCoordinate==canonical[i].TextureCoordinate&&held.Vertices[i].Color==canonical[i].Color,"Held geometry/UVs differ from corrected inventory model.");
             }
             var drops=new ChunkMeshBuilder();drops.AppendItem(BlockType.Stone,Vector3.Zero);

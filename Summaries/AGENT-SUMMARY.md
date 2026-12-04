@@ -5542,3 +5542,27 @@ gamemode, `/tp`, 3x consecutive PvP hits, Creative bow, and Host-at-Far-Lands +
 Friend-at-Spawn simulation), `--multiplayer-graphics-test`, `--menu-style-test`,
 and `--interface-graphics-test` all passed. Temporary preview PNGs removed and
 `git diff --check` verified.
+
+
+## Minecraft Beta 1.7.3 First-Person Held-Item & Hand Rendering Overhaul
+
+- Replaced MDSM's ad-hoc first-person held-item, block, plant/torch, and empty-arm presentation with Minecraft Beta 1.7.3's `EntityRenderer.renderHand` / `ItemRenderer.renderItemInFirstPerson` / `ItemRenderer.renderItem` / `renderItemIn2D` pipeline:
+  - **Unified full-viewport 70° FOV rendering (`Rendering/FirstPersonRenderer.cs`, `Rendering/HeldItemPose.cs`):** Removed the cropped 50° FOV sub-viewport for the empty hand, the negative-scale (`CreateScale(-1, 1, 1)`) reflection hack, `RasterizerState.CullClockwise` inversion, and `HeldItemPose.SpriteFacing` perspective-slope shearing. All held blocks, tools, 2D items, plants/torches, and the empty arm now render across the full viewport at 70° FOV with positive-determinant transforms and standard `RasterizerState.CullCounterClockwise`.
+  - **Exact Beta 1.7.3 poses & meshes (`Rendering/HeldItemPose.cs`, `Rendering/HeldSpriteMeshes.cs`, `Rendering/FirstPersonRenderer.cs`):**
+    - 3D blocks normalize to unit `1x1x1` geometry centered at the origin and render at Beta's `(0.56, -0.52, -0.72)` anchor, `45° Y`, and `0.4` scale.
+    - 2D items (tools, swords, bows, food, materials, portable block sprites) AND flat block sprites (`BlockShape.Cross` and `BlockShape.Torch`: torches, flowers, saplings, tall grass, dead bush, sugar cane) render via `HeldSpriteMeshes` as cached 1/16-thick (`0.0625f`) extruded pixel meshes in `[0..1, 0..1, -0.0625..0]` using Beta's exact `T(-0.9375, -0.0625, 0) * Rz(335°) * Ry(50°) * S(1.5) * T(0, -0.3, 0)` local item transform (sampling from `items*.png` or `terrain*.png` as appropriate).
+    - Empty hand uses Beta's exact `ModelBiped.bipedRightArm` (`4x12x4` pixels) and `T(5.6, 0, 0) * Ry(-135°) * Rx(200°) * Rz(120°) * T(-1, 3.6, 3.5)` placement at `(0.64, -0.60, -0.72)` with `45° Y`.
+    - Held bow draw animation (`HeldItemPose.BowDraw`) composes cleanly onto the Beta held bow pose.
+  - **Equip slide transitions & camera look-lag sway (`Gameplay/FirstPersonHand.cs`, `Persistence/WorldSave.cs`, `Core/Game1.cs`, `Gameplay/ExplorationTools.cs`, `Persistence/StreamingSession.cs`):**
+    - Implemented Beta 1.7.3's `equippedProgress` (`8.0/s` slide rate, `-0.6 * (1 - progress)` Y drop, keeping the previous item visible while dipping down and swapping below `0.1` before raising the new item; same-slot count changes do not re-trigger the dip).
+    - Implemented Beta 1.7.3's `renderArmPitch` / `renderArmYaw` damped camera look-lag sway (`0.5` damping per 20 Hz tick, `0.1x` lag rotation with yaw wrap-around safety).
+  - **Authentic Beta 1.7.3 swing curves (`Gameplay/ViewModelSwing.cs`):**
+    - Updated swing duration to Beta's 6 ticks (`0.30s`) with smooth frame interpolation (`InterpolatedProgress`), halfway re-triggering, and distinct Beta item vs. arm trigonometric translation/rotation curves (`-80° X / -20° Z / -20° Y` item chop; `+70° Y / -20° Z` arm punch).
+- **Verification:**
+  - `dotnet build MDSM.sln --no-restore -m:1`: succeeded (0 warnings, 0 errors).
+  - `dotnet Testing\bin\Debug\net9.0\MDSM.Tests.dll --fast-test`: 251/251 passed (including expanded `PresentationChecks.ViewModels` equip/sway/swing tests and `InventoryIconChecks`).
+  - Headless WSL (`xvfb-run`, Mesa `llvmpipe`) via `Tools/RunHeadlessGraphics.sh`:
+    - `--held-item-test`: PASS (full obtainable registry positive-determinant + 1/16 extrusion checks, 14 visually inspected 1280×720 previews covering arm, blocks, sword/pickaxe/axe, mid-swing sword, bow rest/drawn, torch, sapling, coal, apple, and 5 aspect ratios).
+    - `--classic-hud-test`: PASS (Beta HUD + empty hand composite visually verified).
+    - `--menu-update-test`: PASS (7/7 sub-suites including portable held sprites and bob/swing/equip composition).
+  - Removed disposable headless preview screenshots from `bin/headless-graphics-artifacts/`.

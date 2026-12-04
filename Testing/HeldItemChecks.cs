@@ -5,6 +5,7 @@ using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MDSM.Core;
+using MDSM.Gameplay;
 using MDSM.Inventories;
 using MDSM.Rendering;
 using MDSM.Worlds;
@@ -19,90 +20,94 @@ internal static class HeldItemChecks
         {
             PresentationChecks.ViewModels();
             using var atlas=new TextureAtlas(Content);using var renderer=new FirstPersonRenderer(GraphicsDevice,atlas);var inventory=new Inventory();
-            var sprites=new HeldSpriteMeshes(GraphicsDevice,atlas.ItemAtlas);
+            var sprites=new HeldSpriteMeshes(GraphicsDevice,atlas);
+            // Verify empty arm + every obtainable item has positive-determinant Beta 1.7.3 transforms and valid cached meshes.
+            var armSelection=ViewModelSelection.Select(GameState.Playing,inventory);
+            var armPose=HeldItemPose.World(armSelection,Matrix.Identity,Matrix.Identity);
+            if(armPose.Determinant()<=0)throw new Exception("Empty arm transform reversed handedness.");
             foreach(var item in Items.Obtainable)
             {
                 inventory.SetSlot(0,new(item,1));var selection=ViewModelSelection.Select(GameState.Playing,inventory);
                 var pose=HeldItemPose.World(selection,Matrix.Identity,Matrix.Identity);
-                // Reflection changes handedness around the same camera-space
-                // anchor, rather than mirroring the final screen placement.
-                Vector3 anchor=pose.Translation;
-                bool tool=selection.Kind==ViewModelKind.Sprite&&Items.Get(item).Tool!=ToolKind.None;
-                if((pose.Determinant()>0)!=tool||anchor.X<=0)throw new Exception("Held representation has incorrect handedness or anchor.");
-                if(item==Items.Coal&&Vector3.Distance(anchor,new(1.04f,-.55f,-1))>.00001f)
-                    throw new Exception("Mirroring moved the loose-item screen anchor.");
-                if(selection.Kind==ViewModelKind.Sprite&&!Items.TryGetBlock(item,out _))
+                if(pose.Determinant()<=0)throw new Exception($"Held representation {Items.Name(item)} has negative determinant.");
+                if(selection.Kind==ViewModelKind.Cube && Vector3.Distance(pose.Translation,HeldItemPose.ItemAnchor)>0.0001f)
+                    throw new Exception($"Held block {Items.Name(item)} moved off Beta 1.7.3 anchor.");
+                if(selection.Kind is ViewModelKind.Sprite or ViewModelKind.Plant)
                 {
-                    var mesh=sprites.Get(item);var facing=HeldItemPose.SpriteFacing(sprites.FacingVertices(item),pose);
-                    var corrected=HeldItemPose.World(selection,Matrix.Identity,Matrix.Identity,facing);
-                    foreach(var size in new[]{new Point(320,240),new(1280,720),new(3440,1440),new(3440,1369)})
-                    {
-                        var v=new Viewport(0,0,size.X,size.Y);
-                        var projection=Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(70),v.AspectRatio,.05f,10);
-                        float projectedSum=v.Width-facing.M31*projection.M11*v.Width*.5f;
-
-                        for(int i=12;i<mesh.Length;i++)
-                        {
-                            var a=v.Project(mesh[i].Position,projection,Matrix.Identity,pose);var b=v.Project(mesh[i].Position,projection,Matrix.Identity,corrected);
-                            if(Math.Abs(a.X+b.X-projectedSum)>.02f||Math.Abs(a.Y-b.Y)>.02f||Math.Abs(a.Z-b.Z)>.00001f)
-                                throw new Exception("Item was not mirrored around its visible center with height/depth preserved.");
-                        }
-                    }
-                }
-                if(selection.Kind==ViewModelKind.Sprite)
-                {
-                    var mesh=sprites.Get(item);
-                    if(!ReferenceEquals(mesh,sprites.Get(item))||mesh.Length<=12||mesh.Length%6!=0||mesh.Length>6168
-                        ||mesh.Any(v=>!float.IsFinite(v.Position.LengthSquared())||v.TextureCoordinate.X<0||v.TextureCoordinate.X>1||v.TextureCoordinate.Y<0||v.TextureCoordinate.Y>1)
-                        ||mesh.Max(v=>v.Position.Z)-mesh.Min(v=>v.Position.Z)<.05f)throw new Exception("Sprite lost cached pixel extrusion/valid UVs.");
+                    var mesh=sprites.Get(selection);
+                    if(!ReferenceEquals(mesh.Vertices,sprites.Get(selection).Vertices)||mesh.Texture==null||mesh.Vertices.Length<=12||mesh.Vertices.Length%6!=0||mesh.Vertices.Length>6168
+                        ||mesh.Vertices.Any(v=>!float.IsFinite(v.Position.LengthSquared())||v.TextureCoordinate.X<0||v.TextureCoordinate.X>1||v.TextureCoordinate.Y<0||v.TextureCoordinate.Y>1)
+                        ||MathF.Abs((mesh.Vertices.Max(v=>v.Position.Z)-mesh.Vertices.Min(v=>v.Position.Z))-HeldSpriteMeshes.Thickness)>0.001f)
+                        throw new Exception($"2D held sprite {Items.Name(item)} lost Beta 1.7.3 1/16 extrusion or valid UVs.");
                 }
                 GraphicsDevice.Clear(Color.CornflowerBlue);renderer.Draw(GameState.Playing,inventory);
-                if(Items.TryGetBlock(item,out _))
-                {
-                    var effect=(AlphaTestEffect)typeof(FirstPersonRenderer).GetField("_effect",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(renderer);
-                    if(effect.World!=pose)throw new Exception("Held-block pose was changed by the item facing correction.");
-                }
+                var effect=(AlphaTestEffect)typeof(FirstPersonRenderer).GetField("_effect",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(renderer);
+                if(effect.World!=pose)throw new Exception($"Held item {Items.Name(item)} world matrix diverged from HeldItemPose.World.");
             }
-            foreach(var item in new[]{Items.FromBlock(BlockType.Dirt),Items.FromBlock(BlockType.Cobblestone),Items.FromBlock(BlockType.WoodLog),Items.Tool(ToolTier.Stone,ToolKind.Sword),Items.FromBlock(BlockType.Torch),Items.Coal})
+            // Reference previews covering empty arm, full blocks, tools, bow draw, torches, saplings, and loose items.
+            (string Name, ItemId? Item, float BowPower, float? SwingProgress)[] previews =
             {
-                inventory.SetSlot(0,new(item,1));GraphicsDevice.Clear(Color.CornflowerBlue);renderer.Draw(GameState.Playing,inventory);
-                var pixels=new Color[1280*720];GraphicsDevice.GetBackBufferData(pixels);int count=0,minX=1280,minY=720;
-                for(int y=0;y<720;y++)for(int x=0;x<1280;x++)if(pixels[y*1280+x]!=Color.CornflowerBlue){count++;minX=Math.Min(minX,x);minY=Math.Min(minY,y);}
-                Console.WriteLine($"{Items.Name(item)}: pixels {count}; left/top {minX},{minY}");
-                if(count<200||minX<640||minY<180)throw new Exception("Held model missing or obstructing central view.");
-                if(Items.Get(item).Tool==ToolKind.Sword && (minX<1280*.70f||minX>1280*.82f||minY<720*.28f||minY>720*.40f))
-                    throw new Exception("Sword footprint no longer matches the reference's right-edge grip and blade height.");
-                using var image=new Texture2D(GraphicsDevice,1280,720);image.SetData(pixels);using var file=File.Create(Path.Combine(AppContext.BaseDirectory,$"held-reference-{item.Value}.png"));image.SaveAsPng(file,1280,720);
+                ("arm", null, 0f, null),
+                ("dirt", Items.FromBlock(BlockType.Dirt), 0f, null),
+                ("cobblestone", Items.FromBlock(BlockType.Cobblestone), 0f, null),
+                ("wood-log", Items.FromBlock(BlockType.WoodLog), 0f, null),
+                ("stone-sword", Items.Tool(ToolTier.Stone, ToolKind.Sword), 0f, null),
+                ("stone-sword-swing", Items.Tool(ToolTier.Stone, ToolKind.Sword), 0f, 0.25f),
+                ("iron-pickaxe", Items.Tool(ToolTier.Iron, ToolKind.Pickaxe), 0f, null),
+                ("iron-axe", Items.Tool(ToolTier.Iron, ToolKind.Axe), 0f, null),
+                ("bow-rest", Items.Bow, 0f, null),
+                ("bow-drawn", Items.Bow, 1f, null),
+                ("torch", Items.FromBlock(BlockType.Torch), 0f, null),
+                ("sapling", Items.FromBlock(BlockType.Sapling), 0f, null),
+                ("coal", Items.Coal, 0f, null),
+                ("apple", Items.Apple, 0f, null),
+            };
+            string firstError = null;
+            using (var previewTarget = new RenderTarget2D(GraphicsDevice, 1280, 720, false, SurfaceFormat.Color, DepthFormat.Depth24))
+            foreach(var preview in previews)
+            {
+                inventory.SetSlot(0,preview.Item.HasValue?new(preview.Item.Value,1):default);
+                GraphicsDevice.SetRenderTarget(previewTarget);
+                GraphicsDevice.Clear(Color.CornflowerBlue);
+                renderer.Draw(GameState.Playing,inventory,bowPower:preview.BowPower,animationTime:0.5f,swingProgress:preview.SwingProgress);
+                GraphicsDevice.SetRenderTarget(null);
+                var pixels=new Color[1280*720];previewTarget.GetData(pixels);
+                int count=0,minX=1280,minY=720,maxX=0,maxY=0;
+                for(int y=0;y<720;y++)for(int x=0;x<1280;x++)
+                    if(pixels[y*1280+x]!=Color.CornflowerBlue){count++;minX=Math.Min(minX,x);minY=Math.Min(minY,y);maxX=Math.Max(maxX,x);maxY=Math.Max(maxY,y);}
+                Console.WriteLine($"{preview.Name}: pixels {count}; bounds ({minX},{minY})-({maxX},{maxY})");
+                using var file=File.Create(Path.Combine(AppContext.BaseDirectory,$"held-beta-{preview.Name}.png"));
+                previewTarget.SaveAsPng(file,1280,720);
                 GraphicsDevice.Textures[0]=null;GraphicsDevice.Textures[0]=atlas.Texture;
+                if(count<200)firstError??=$"Held model {preview.Name} missing or too small ({count} px).";
+                if(preview.SwingProgress==null && (minX<640 || pixels[360*1280+640]!=Color.CornflowerBlue))
+                    firstError??=$"Resting held model {preview.Name} obstructed central crosshair view (minX={minX}).";
             }
-            foreach(var size in new[]{new Point(320,240),new(1280,720),new(2560,1080),new(3440,1440),new(3440,1369)})
-            foreach(var resizedItem in new[]{Items.FromBlock(BlockType.Dirt),Items.Tool(ToolTier.Stone,ToolKind.Sword),Items.Coal})
+            if(firstError!=null)throw new Exception(firstError);
+            // Verify responsive projection across aspect ratios, bob/swing/equip/look-sway composition, and device state restoration.
+            foreach(var size in new[]{new Point(320,240),new(854,480),new(1280,720),new(2560,1080),new(3440,1440)})
+            foreach(var resizedItem in new ItemId?[]{null,Items.FromBlock(BlockType.Dirt),Items.Tool(ToolTier.Stone,ToolKind.Sword),Items.Coal})
             using(var target=new RenderTarget2D(GraphicsDevice,size.X,size.Y,false,SurfaceFormat.Color,DepthFormat.Depth24))
             {
                 GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(Color.CornflowerBlue);
-                inventory.SetSlot(0,new(resizedItem,1));
-                Matrix bob=Matrix.CreateRotationZ(.015f)*Matrix.CreateTranslation(.025f,-.04f,0),swing=Matrix.CreateRotationX(-.15f),equip=Matrix.CreateTranslation(0,-.05f,0);
-                var viewport=GraphicsDevice.Viewport;var sampler=GraphicsDevice.SamplerStates[0];var blend=GraphicsDevice.BlendState;var depth=GraphicsDevice.DepthStencilState;
-                renderer.Draw(GameState.Playing,inventory,walkingBob:bob,swing:swing,equip:equip);
+                inventory.SetSlot(0,resizedItem.HasValue?new(resizedItem.Value,1):default);
+                Matrix bob=Matrix.CreateRotationZ(.015f)*Matrix.CreateTranslation(.025f,-.04f,0),equip=Matrix.CreateTranslation(0,-.05f,0),sway=Matrix.CreateRotationY(.02f)*Matrix.CreateRotationX(-.01f);
+                var viewport=GraphicsDevice.Viewport;var sampler=GraphicsDevice.SamplerStates[0];var blend=GraphicsDevice.BlendState;var depth=GraphicsDevice.DepthStencilState;var raster=GraphicsDevice.RasterizerState;
+                renderer.Draw(GameState.Playing,inventory,walkingBob:bob,equip:equip,swingProgress:0.2f,lookSway:sway);
                 var effect=(AlphaTestEffect)typeof(FirstPersonRenderer).GetField("_effect",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(renderer);
-                                var selected=ViewModelSelection.Select(GameState.Playing,inventory);
-                Matrix? facing=selected.Kind==ViewModelKind.Sprite&&!Items.TryGetBlock(resizedItem,out _)?HeldItemPose.SpriteFacing(sprites.FacingVertices(resizedItem),HeldItemPose.World(selected,Matrix.Identity,Matrix.Identity)):null;
-                var expected=HeldItemPose.World(selected,swing,equip,facing);
-                if(effect.View!=bob||effect.World!=expected||!GraphicsDevice.Viewport.Equals(viewport)||GraphicsDevice.SamplerStates[0]!=sampler||GraphicsDevice.BlendState!=blend||GraphicsDevice.DepthStencilState!=depth)
-                    throw new Exception("Walking bob was cancelled/doubled, local animation lost, or device state changed.");
-                                if(size.X==3440)
-                {
-                    GraphicsDevice.Clear(Color.Black);renderer.Draw(GameState.Playing,inventory);
-                    GraphicsDevice.SetRenderTarget(null);
-                    using var file=File.Create(Path.Combine(AppContext.BaseDirectory,$"held-facing-{resizedItem.Value}-{size.X}x{size.Y}.png"));target.SaveAsPng(file,size.X,size.Y);
-                    GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(Color.CornflowerBlue);renderer.Draw(GameState.Playing,inventory);
-                }
+                var selected=ViewModelSelection.Select(GameState.Playing,inventory);
+                var expected=HeldItemPose.World(selected,Matrix.Identity,equip,0.2f,sway);
+                if(effect.View!=bob||effect.World!=expected||!GraphicsDevice.Viewport.Equals(viewport)||GraphicsDevice.SamplerStates[0]!=sampler||GraphicsDevice.BlendState!=blend||GraphicsDevice.DepthStencilState!=depth||GraphicsDevice.RasterizerState!=raster)
+                    throw new Exception("Walking bob, Beta swing/equip/sway composition, or device state restoration failed.");
+                // Verify resting render does not cover crosshair and remains visible at every aspect ratio.
+                GraphicsDevice.Clear(Color.CornflowerBlue);
+                renderer.Draw(GameState.Playing,inventory);
                 GraphicsDevice.SetRenderTarget(null);var pixels=new Color[size.X*size.Y];target.GetData(pixels);
-                if(pixels[size.Y/2*size.X+size.X/2]!=Color.CornflowerBlue||pixels.Count(c=>c!=Color.CornflowerBlue)<200)throw new Exception("Resized held model disappeared or covers crosshair.");
+                if(pixels[size.Y/2*size.X+size.X/2]!=Color.CornflowerBlue||pixels.Count(c=>c!=Color.CornflowerBlue)<100)
+                    throw new Exception($"Resized held model disappeared or covered crosshair at {size.X}x{size.Y}.");
             }
-            Console.WriteLine("PASS: Full held registry, cached sprite extrusion, six reference previews, resized projection, bob/swing/equip composition and device state.");
+            Console.WriteLine("PASS: Full Beta 1.7.3 held registry, cached 1/16 sprite/plant extrusion, 14 reference previews, equip/sway/swing composition, and device state.");
             Exit();
         }
     }
 }
-

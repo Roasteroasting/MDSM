@@ -39,6 +39,7 @@ public sealed partial class GameSession
     public BowController Bow { get; }=new();
     public ViewBobbing Bobbing { get; }=new();
     public ViewModelSwing Swing { get; }=new();
+    public FirstPersonHand Hand { get; }=new();
     public BedSleepController Sleep { get; }=new();
     public EnvironmentalHazards Hazards {get;}=new();
     internal Action<Guid> ProjectileWear { get; }
@@ -64,7 +65,7 @@ public sealed partial class GameSession
         World.SavedGameMode=settings.GameMode;
         World.SavedDifficulty=settings.Difficulty;
         World.SuppressSupportDrops=Player.Creative;
-        if (modeChanged) { Player.StopMovement(); Player.Breath.Reset();if(Player.Creative)Player.Burning.Reset(); Mining.Reset(); Bow.Cancel(); Bobbing.Reset(); }
+        if (modeChanged) { Player.StopMovement(); Player.Breath.Reset();if(Player.Creative)Player.Burning.Reset(); Mining.Reset(); Bow.Cancel(); Bobbing.Reset(); Hand.Reset(); }
         _appliedMode = settings.GameMode;
         Hostiles.ApplySettings(settings);
         if(World.IsInfinite&&settings.Difficulty==Difficulty.Peaceful)World.ClearDormantHostiles();

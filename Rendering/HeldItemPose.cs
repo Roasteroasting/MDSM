@@ -1,70 +1,81 @@
+using System;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
-using MDSM.Worlds;
+using MDSM.Gameplay;
+
 namespace MDSM.Rendering;
 
-// Camera-space poses shared by every item in a representation category.
-// Row vectors: shape, local animations, camera placement, then walking bob (View).
+// Minecraft Beta 1.7.3 camera-space first-person poses (ItemRenderer.renderItemInFirstPerson & renderItem).
+// OpenGL column-vector call order is reversed for MonoGame row vectors:
+//   p_cam = p_local * inner * ... * outer * walkingBob (View).
 internal static class HeldItemPose
 {
-    internal static Matrix World(ViewModelSelection selection,Matrix swing,Matrix equip,Matrix? facing=null)
+    // Exact Beta 1.7.3 ItemRenderer.renderItem transform for 2D extruded items/plants/torches:
+    // OpenGL: T(0, -0.3, 0) * S(1.5) * Ry(50°) * Rz(335°) * T(-0.9375, -0.0625, 0)
+    internal static readonly Matrix Beta2DItemLocal =
+        Matrix.CreateTranslation(-0.9375f, -0.0625f, 0f)
+        * Matrix.CreateRotationZ(MathHelper.ToRadians(335f))
+        * Matrix.CreateRotationY(MathHelper.ToRadians(50f))
+        * Matrix.CreateScale(1.5f)
+        * Matrix.CreateTranslation(0f, -0.3f, 0f);
+
+    // Exact Beta 1.7.3 ItemRenderer.renderItemInFirstPerson right-arm placement (ModelBiped.bipedRightArm):
+    // OpenGL: T(-1.0, 3.6, 3.5) * Rz(120°) * Rx(200°) * Ry(-135°) * T(5.6, 0, 0)
+    internal static readonly Matrix BetaArmLocal =
+        Matrix.CreateTranslation(5.6f, 0f, 0f)
+        * Matrix.CreateRotationY(MathHelper.ToRadians(-135f))
+        * Matrix.CreateRotationX(MathHelper.ToRadians(200f))
+        * Matrix.CreateRotationZ(MathHelper.ToRadians(120f))
+        * Matrix.CreateTranslation(-1.0f, 3.6f, 3.5f);
+
+    internal static readonly Vector3 ItemAnchor = new(0.56f, -0.52f, -0.72f); // 0.8 * (0.7, -0.65, -0.9)
+    internal static readonly Vector3 ArmAnchor = new(0.64f, -0.60f, -0.72f);  // 0.8 * (0.8, -0.75, -0.9)
+
+    internal static Matrix World(ViewModelSelection selection, Matrix swing, Matrix equip,
+        float? swingProgress = null, Matrix? lookSway = null, Matrix? bowDraw = null)
     {
-        bool sprite=selection.Kind==ViewModelKind.Sprite||selection.Kind==ViewModelKind.Plant;
-        bool torch=Inventories.Items.TryGetBlock(selection.Item,out var block)&&block==BlockType.Torch;
-        bool tool=sprite&&Inventories.Items.Get(selection.Item).Tool!=Inventories.ToolKind.None;
-        Matrix pose=torch?Matrix.CreateRotationY(-.35f)*Matrix.CreateRotationZ(.30f)*Matrix.CreateScale(.9f)
-            :sprite?Matrix.CreateRotationY(tool?.12f:-.15f)*Matrix.CreateRotationZ(tool?.35f:.25f)*Matrix.CreateScale(tool?1.65f:1.35f)
-            :Matrix.CreateRotationY(-MathHelper.PiOver4)*Matrix.CreateScale(.5f);
-        Vector3 position=torch?new(.85f,-.44f,-1f):sprite?new(tool?1.05f:1.04f,-.55f,-1f):new(.56f,-.52f,-.72f);
-        // Tools' atlas artwork already runs from lower-left grip to upper-right
-        // blade/head. Reflecting that plane reverses the actual grip-to-tip axis.
-        pose*=tool?Matrix.Identity:Matrix.CreateScale(-1,1,1);
-        if(facing.HasValue)
-            return pose*Matrix.CreateTranslation(position)*facing.Value*Matrix.CreateTranslation(-position)*swing*equip*Matrix.CreateTranslation(position);
-        return pose*swing*equip*Matrix.CreateTranslation(position);
+        Matrix sway = lookSway ?? Matrix.Identity;
+        if (selection.Kind == ViewModelKind.Arm)
+        {
+            Matrix swingRot = swingProgress.HasValue ? ViewModelSwing.ArmRotation(swingProgress.Value) : swing;
+            Matrix swingTrans = swingProgress.HasValue ? ViewModelSwing.ArmTranslation(swingProgress.Value) : Matrix.Identity;
+            // OpenGL: LookSway * SwingTrans * T(ArmAnchor) * Equip * Ry(45°) * SwingRot * BetaArmLocal
+            return BetaArmLocal
+                * swingRot
+                * Matrix.CreateRotationY(MathHelper.PiOver4)
+                * equip
+                * Matrix.CreateTranslation(ArmAnchor)
+                * swingTrans
+                * sway;
+        }
+
+        bool is2D = selection.Kind is ViewModelKind.Sprite or ViewModelKind.Plant;
+        Matrix local = is2D ? Beta2DItemLocal : Matrix.Identity;
+        Matrix itemSwingRot = swingProgress.HasValue ? ViewModelSwing.ItemRotation(swingProgress.Value) : swing;
+        Matrix itemSwingTrans = swingProgress.HasValue ? ViewModelSwing.ItemTranslation(swingProgress.Value) : Matrix.Identity;
+
+        // OpenGL: LookSway * SwingTrans * T(ItemAnchor) * Equip * Ry(45°) * SwingRot * S(0.4) * BowDraw * local
+        return local
+            * (bowDraw ?? Matrix.Identity)
+            * Matrix.CreateScale(0.4f)
+            * itemSwingRot
+            * Matrix.CreateRotationY(MathHelper.PiOver4)
+            * equip
+            * Matrix.CreateTranslation(ItemAnchor)
+            * itemSwingTrans
+            * sway;
     }
+
+    // Smooth bow draw-back pose composed onto the Beta 1.7.3 held bow (replaces the old HUD charge bar).
     internal static Matrix BowDraw(float power, float timeSeconds)
     {
         if (!float.IsFinite(power) || power <= 0.001f) return Matrix.Identity;
         float p = MathHelper.Clamp(power, 0f, 1f);
         float ease = 1f - (1f - p) * (1f - p);
-        float shake = p > 0.8f ? System.MathF.Sin(timeSeconds * 60f) * 0.008f * ((p - 0.8f) / 0.2f) : 0f;
-        return Matrix.CreateScale(1f + ease * 0.05f, 1f + ease * 0.16f, 1f)
-            * Matrix.CreateRotationZ(-0.22f * ease)
-            * Matrix.CreateRotationX(0.18f * ease)
-            * Matrix.CreateRotationY(0.24f * ease)
-            * Matrix.CreateTranslation(-0.18f * ease + shake, -0.06f * ease + shake * 0.6f, 0.24f * ease);
-    }
-    // Perspective projects X/-Z. Reflect that ratio about the silhouette center
-    // while preserving depth. A simple X scale about the world anchor cannot do
-    // this when the near and far ends of an angled item have different depths.
-    internal static Matrix SpriteFacing(Vector3[] mesh,Matrix rest)
-    {
-        float min=float.PositiveInfinity,max=float.NegativeInfinity;
-        const float tanHalfFov=.70020754f; // tan(70 degrees / 2)
-        void Include(Vector3 p){float slope=p.X/-p.Z;min=System.MathF.Min(min,slope);max=System.MathF.Max(max,slope);}
-        void Edge(Vector3 a,Vector3 b)
-        {
-            float begin=0,end=1;
-            // Clip to the visible vertical extent before choosing the pivot;
-            // the hidden handle below the screen must not shift the visible item.
-            for(int plane=0;plane<3;plane++)
-            {
-                float fa=plane==0?a.Y+a.Z*tanHalfFov:plane==1?-a.Y+a.Z*tanHalfFov:a.Z+.05f;
-                float fb=plane==0?b.Y+b.Z*tanHalfFov:plane==1?-b.Y+b.Z*tanHalfFov:b.Z+.05f;
-                if(fa>0&&fb>0)return;
-                if((fa>0)!=(fb>0)){float t=fa/(fa-fb);if(fa>0)begin=System.MathF.Max(begin,t);else end=System.MathF.Min(end,t);}
-            }
-            if(begin>end)return;
-            Include(Vector3.Lerp(a,b,begin));Include(Vector3.Lerp(a,b,end));
-        }
-        for(int i=0;i<mesh.Length;i+=3)
-        {
-            Vector3 a=Vector3.Transform(mesh[i],rest),b=Vector3.Transform(mesh[i+1],rest),c=Vector3.Transform(mesh[i+2],rest);
-            Edge(a,b);Edge(b,c);Edge(c,a);
-        }
-        if(!float.IsFinite(min+max))return Matrix.Identity;
-        Matrix mirror=Matrix.Identity;mirror.M11=-1;mirror.M31=-(min+max);
-        return mirror;
+        float shake = p > 0.75f ? MathF.Sin(timeSeconds * 60f) * 0.012f * ((p - 0.75f) / 0.25f) : 0f;
+        return Matrix.CreateScale(1f, 1f + ease * 0.08f, 1f + ease * 0.14f)
+            * Matrix.CreateRotationZ(MathHelper.ToRadians(-10f * ease))
+            * Matrix.CreateRotationY(MathHelper.ToRadians(-14f * ease))
+            * Matrix.CreateRotationX(MathHelper.ToRadians(-6f * ease))
+            * Matrix.CreateTranslation(-0.42f * ease, 0.04f * ease + shake, 0.28f * ease);
     }
 }

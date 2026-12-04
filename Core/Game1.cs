@@ -538,6 +538,7 @@ public partial class Game1 : Game
             world.Fire.UpdatePresentation(camera.Position,dt);
             player.Update(world, movement, _pendingJump || jump, dt, crouch, swimUp, fastFlight);
             _session.Bobbing.Update(player,_settings.ViewBobbing,dt,world);
+            _session.Hand.Update(_session.Inventory,camera,dt);
             _playerAudio.Update(player,world,dt);
             _pendingJump = false;
             camera.Position = player.EyePosition;
@@ -946,6 +947,7 @@ public partial class Game1 : Game
         _session?.Bow.Cancel();
         _session?.Bobbing.Reset();
         _session?.Swing.Reset();
+        _session?.Hand.Reset();
         _simulationClock.Reset();
         _pendingJump = false;
         _hotbarScroll.Reset();
@@ -1066,9 +1068,19 @@ public partial class Game1 : Game
             _diagnostics.FallingBlocks = _session.World.Gravity.Active.Count;
             _diagnostics.DynamicBufferBytes = _renderer.DynamicBufferBytes + _mobRenderer.BufferBytes;
             float bowPower = IsMultiplayerClient ? _remoteBowDraw : _session.Bow.Power;
-            if (_presentation.HudVisible && State==GameState.Playing) _firstPerson.Draw(State, _session.Inventory,
-                BlockLighting.Visibility(_session.World.Lighting.ForRendering(_session.Camera.Position),_settings.Brightness),_session.Swing.Transform,_session.Camera.PresentationTransform,
-                bowPower: bowPower, animationTime: (float)gameTime.TotalGameTime.TotalSeconds);
+            if (_presentation.HudVisible && State==GameState.Playing)
+            {
+                float alpha = _simulationClock.Fraction;
+                _firstPerson.Draw(State, _session.Inventory,
+                    BlockLighting.Visibility(_session.World.Lighting.ForRendering(_session.Camera.Position),_settings.Brightness),
+                    walkingBob: _session.Camera.PresentationTransform,
+                    equip: _session.Hand.EquipTransform(alpha),
+                    bowPower: bowPower,
+                    animationTime: (float)gameTime.TotalGameTime.TotalSeconds,
+                    swingProgress: _session.Swing.InterpolatedProgress(alpha),
+                    lookSway: _session.Hand.LookSway(_session.Camera, alpha),
+                    selectionOverride: _session.Hand.DisplayedSelection(State, _session.Inventory));
+            }
             _renderer.DrawUnderwater(_session.Camera);
             _hud.Draw(GraphicsDevice.Viewport, _session.Inventory, State == GameState.Playing, _presentation.DebugEnabled,
                 _session.Player.Position, _session.World, gameTime, State == GameState.Playing ? _notice : null, progress,

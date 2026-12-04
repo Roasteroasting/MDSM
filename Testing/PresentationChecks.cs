@@ -178,12 +178,53 @@ internal static class PresentationChecks
         foreach (Point size in new[] { new Point(320, 240), new Point(640, 480), new Point(1280, 720), new Point(2560, 1080) })
         {
             var viewport = new Viewport(0, 0, size.X, size.Y);
-            Rectangle bounds = ViewModelLayout.Bounds(viewport), hotbar = InventoryLayout.HotbarSlot(viewport, 0);
-            Rectangle arm=ViewModelLayout.Bounds(viewport,true);
-            Require(arm.Right==viewport.Bounds.Right && arm.Left>size.X/2 && arm.Bottom==(size.X>=640?viewport.Bounds.Bottom:InventoryLayout.HotbarSlot(viewport,0).Top-28)
-                && !arm.Intersects(HealthHud.Bounds(viewport)),"Arm lost its right/bottom framing or covers the crosshair/health area.");
-            Require(bounds==viewport.Bounds, "Held items must use the full camera projection; the ordinary HUD is drawn afterward.");
+            Rectangle bounds = ViewModelLayout.Bounds(viewport);
+            Rectangle arm = ViewModelLayout.Bounds(viewport, true);
+            Require(bounds == viewport.Bounds && arm == viewport.Bounds,
+                "Both held items and the empty arm must use the full 70° camera viewport, matching Minecraft Beta 1.7.3.");
         }
+        // Verify Beta 1.7.3 equip transition, look-lag sway, and swing curves.
+        var hand = new FirstPersonHand();
+        var camera = new Camera();
+        inventory.SetSlot(0, new ItemStack(Items.FromBlock(BlockType.Dirt), 10));
+        inventory.SetSlot(1, new ItemStack(Items.Tool(ToolTier.Iron, ToolKind.Pickaxe), 1));
+        inventory.SelectedSlot = 0;
+        hand.Update(inventory, camera, 1f / 120f);
+        Require(hand.EquipProgress(1f) == 1f && hand.EquipTransform(1f) == Matrix.Identity, "Initial equipped item must start at rest.");
+        Require(hand.DisplayedSelection(GameState.Playing, inventory).Item == Items.FromBlock(BlockType.Dirt), "Initial displayed item mismatch.");
+        // Decrementing the same slot stack must not drop/re-equip the item.
+        inventory.SetSlot(0, new ItemStack(Items.FromBlock(BlockType.Dirt), 9));
+        hand.Update(inventory, camera, 1f / 120f);
+        Require(hand.EquipProgress(1f) == 1f, "Consuming part of a held stack should not trigger an equip swap.");
+        // Switching hotbar slot dips the old item down, swaps below 0.1, then raises the new item.
+        inventory.SelectedSlot = 1;
+        for (int i = 0; i < 6; i++) hand.Update(inventory, camera, 1f / 120f);
+        Require(hand.EquipProgress(1f) < 0.7f && hand.EquipProgress(1f) > 0.1f
+            && hand.DisplayedSelection(GameState.Playing, inventory).Item == Items.FromBlock(BlockType.Dirt),
+            "Equip transition did not keep previous item while dipping down.");
+        for (int i = 0; i < 12; i++) hand.Update(inventory, camera, 1f / 120f);
+        Require(hand.DisplayedSelection(GameState.Playing, inventory).Item == Items.Tool(ToolTier.Iron, ToolKind.Pickaxe),
+            "Equip transition did not swap to the new item at the bottom of the dip.");
+        for (int i = 0; i < 30; i++) hand.Update(inventory, camera, 1f / 120f);
+        Require(hand.EquipProgress(1f) == 1f && hand.EquipTransform(1f) == Matrix.Identity, "Equip transition did not settle back to rest.");
+        // Turning the camera induces bounded look-lag sway that settles back to identity.
+        camera.Look(120, -60);
+        Matrix sway = hand.LookSway(camera, 1f);
+        Require(sway != Matrix.Identity && MathF.Abs(sway.Determinant() - 1f) < 0.001f, "Camera turn did not produce pure look-lag rotation.");
+        for (int i = 0; i < 120; i++) hand.Update(inventory, camera, 1f / 120f);
+        Require(Vector3.Distance(Vector3.Transform(Vector3.Forward, hand.LookSway(camera, 1f)), Vector3.Forward) < 0.001f,
+            "Camera look-lag sway did not damp back to rest.");
+        // Beta 1.7.3 swing timing and distinct item vs arm curves.
+        var swing = new ViewModelSwing();
+        Require(ViewModelSwing.Duration == 0.30f && swing.Transform == Matrix.Identity, "Swing rest/duration mismatch.");
+        swing.Trigger();
+        swing.Update(0.075f, false); // p = 0.25 -> sin(sqrt(0.25)*PI) = 1.0 (peak)
+        Require(ViewModelSwing.ItemRotation(0.25f) != ViewModelSwing.ArmRotation(0.25f)
+            && ViewModelSwing.ItemTranslation(0.25f).Translation.X < -0.39f
+            && ViewModelSwing.ArmTranslation(0.25f).Translation.Z < -0.25f,
+            "Beta 1.7.3 item/arm swing curves do not match expected peaks.");
+        Require(swing.InterpolatedProgress(0.5f) > 0f && swing.InterpolatedProgress(0.5f) < swing.Progress,
+            "Swing progress interpolation did not smooth between steps.");
     }
 
     private static void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }

@@ -85,7 +85,7 @@ internal static class ExplorationTools
         foreach(var mob in session.Mobs.Entities)if(World.Overlaps(bounds,mob.Bounds))return false;
         foreach(var mob in session.Hostiles.Entities)if(World.Overlaps(bounds,mob.Bounds))return false;
         player.Teleport(destination);session.Camera.Position=player.EyePosition;
-        session.Mining.Reset();session.Bow.Cancel();session.Bobbing.Reset();session.Swing.Reset();
+        session.Mining.Reset();session.Bow.Cancel();session.Bobbing.Reset();session.Swing.Reset();session.Hand.Reset();
         return true;
     }
 }
