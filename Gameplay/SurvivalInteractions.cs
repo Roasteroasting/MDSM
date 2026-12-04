@@ -50,6 +50,7 @@ public static class SurvivalInteractions
     {
         ItemStack held=session.Inventory.Selected;World world=session.World;
         if(!bypassBlockInteraction&&hit is BlockHit vase && world.UseVase(vase.Cell,session.Inventory,session.Player.Creative))return true;
+        if(!bypassBlockInteraction&&hit is BlockHit pear && DesertFloraContent.TryHarvest(world,pear.Cell,session.Inventory,session.Items,session.Player.Creative)){session.Swing.Trigger();return true;}
         if(!bypassBlockInteraction&&hit is BlockHit bed && Blocks.Bed(world.GetBlock(bed.Cell.X,bed.Cell.Y,bed.Cell.Z)))
         {session.Sleep.TryBegin(session,bed);return true;}
         if(!bypassBlockInteraction&&hit is BlockHit post && session.Mobs.InteractFence(post.Cell,session.Inventory,session.Items))return true;

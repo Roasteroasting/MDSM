@@ -59,6 +59,7 @@ public static class RuntimeContent
         CoastalContent.Register();
         StoneMaterials.Register();
         MeatContent.Register();
+        DesertFloraContent.Register();
         PortableBlockSprites.Register();
         RebuildCatalog();
     }

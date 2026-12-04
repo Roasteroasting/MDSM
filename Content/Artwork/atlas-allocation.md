@@ -7,9 +7,9 @@ Coordinates below are inclusive pixel bounds; tile numbers are zero-based.
 
 | Tiles | Pixel bounds | Availability |
 | --- | --- | --- |
-| 129-134 | (16,128)-(111,143) | Available: 6 tiles |
+| 133-134 | (80,128)-(111,143) | Available: 2 tiles |
 
-Total: **6 reclaimed tiles**. Their pixels are transparent and current glass
+Total: **2 reclaimed tiles**. Their pixels are transparent and current glass
 and wool rendering uses shared glass tile 18 and wool tile 15 with dye tinting.
 These positions are not reserved for procedurally drawn artwork.
 
@@ -40,3 +40,7 @@ sugar, milk bucket, butter and Scottish shortbread. Sources/importer: coastal-ar
 
 Meat items use item atlas slots 125-130: raw beef/steak, raw/cooked chicken,
 raw/cooked mutton. Terrain allocations are unchanged. See meat-art.md.
+
+Desert flora uses reclaimed terrain tiles 129-132 (brittlebush, desert marigold,
+bare prickly pear, fruiting prickly pear) and item atlas slot 131 (prickly pear
+fruit). Sources/importer: desert-flora-art.md.

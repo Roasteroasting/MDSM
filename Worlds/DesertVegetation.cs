@@ -23,7 +23,7 @@ internal static class DesertVegetation
             if(world.Climate.At(x,z)!=Biome.Desert || Math.Abs(x-world.Width/2)<12 && Math.Abs(z-world.Depth/2)<12)continue;
             uint h=Hash(world.Seed,x,z);int ground=world.SurfaceY(x,z);
             if(world.GetBlock(x,ground,z)!=BlockType.Sand || world.GetBlock(x,ground+1,z)!=BlockType.Air)continue;
-            if(h%200<2)
+            if(h%500==0)
             {
                 int height=2+(int)((h>>10)%3);bool clear=ground+height<World.Height;
                 for(int y=ground+1;clear && y<=ground+height;y++)
@@ -33,7 +33,7 @@ internal static class DesertVegetation
                 }
                 if(clear)for(int y=1;y<=height;y++)world.SetGeneratedBlock(x,ground+y,z,BlockType.Cactus);
             }
-            else if(h%100<4)world.SetGeneratedBlock(x,ground+1,z,BlockType.DeadBush);
+            else if(h%180==0)world.SetGeneratedBlock(x,ground+1,z,BlockType.DeadBush);
         }
     }
     internal static uint Hash(int seed,int x,int z)

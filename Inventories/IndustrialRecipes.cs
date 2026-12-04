@@ -90,8 +90,11 @@ internal static class IndustrialRecipes
             (BlockType.RedFlower,DyeColor.Red),(BlockType.YellowFlower,DyeColor.Yellow),
             (BlockType.Violet,DyeColor.Purple),(BlockType.Peony,DyeColor.Pink),
             (BlockType.Cornflower,DyeColor.Blue),(BlockType.Daisy,DyeColor.White),
-            (BlockType.Marigold,DyeColor.Orange),(BlockType.Cactus,DyeColor.Green)
+            (BlockType.Marigold,DyeColor.Orange),(BlockType.Cactus,DyeColor.Green),
+            (DesertFloraContent.DesertMarigold,DyeColor.Yellow),(DesertFloraContent.Brittlebush,DyeColor.Yellow),
+            (DesertFloraContent.PricklyPear,DyeColor.Green)
         }) Grind(Items.Dye(color),Items.FromBlock(block));
+        Grind(Items.Dye(DyeColor.Magenta),DesertFloraContent.PricklyPearFruit);
         Grind(Items.Dye(DyeColor.Black),Items.Charcoal);
         Blend(DyeColor.Cyan,DyeColor.Blue,DyeColor.Green);
         Blend(DyeColor.Lime,DyeColor.Green,DyeColor.White);

@@ -74,6 +74,7 @@ public sealed class MiningController
         if(GlassConstruction.Shape(block)&&Items.Get(tool.Item).Tool==ToolKind.GlassCutter){loot[0]=GlassConstruction.Item(block,GlassConstruction.Color(world,hit.Cell));lootCount=1;}
         if(block==StoneMaterials.Concrete&&lootCount>0)loot[0]=StoneMaterials.Drop(world,hit.Cell);
         if(WoolMaterials.Block(block)){loot[0]=WoolMaterials.Drop(world,hit.Cell);lootCount=1;}
+        if(DesertFloraContent.IsFruiting(world,hit.Cell)&&lootCount<loot.Length)loot[lootCount++]=DesertFloraContent.PricklyPearFruit;
         BlockContainer container=world.Containers.Get(hit.Cell);
         int drops=lootCount;
         if(container!=null)for(int i=0;i<container.SlotCount;i++)if(!container[i].IsEmpty)drops++;

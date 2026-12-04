@@ -5590,3 +5590,26 @@ and `--interface-graphics-test` all passed. Temporary preview PNGs removed and
 
 - Reduced shoreline sugarcane density in [Worlds/Streaming/InfiniteFeatures.cs](../Worlds/Streaming/InfiniteFeatures.cs) (`Sugarcane`) from 1-in-12 shoreline blocks everywhere to sparse 12×12 shoreline patches (1-in-6 patch gate combined with 1-in-14 per-column roll, ~1-in-84 overall, ~7× rarer) so sugarcane appears in occasional natural stands instead of lining every bank.
 - Verified with `dotnet build MDSM.sln --no-restore -m:1` (0 warnings, 0 errors) and `dotnet Testing\bin\Debug\net9.0\MDSM.Tests.dll --coastal-test` (PASS).
+
+
+## Desert Vegetation Density Tuning
+
+- Reduced desert cacti and dead bush frequency in [Worlds/Streaming/InfiniteFeatures.cs](../Worlds/Streaming/InfiniteFeatures.cs) (from 1/80 cacti & 1/25 dead bushes to 1/500 cacti & 1/180 dead bushes, ~6–7× rarer) and [Worlds/DesertVegetation.cs](../Worlds/DesertVegetation.cs) (from 1/100 cacti & 1/25 dead bushes to 1/500 cacti & 1/180 dead bushes) so deserts have wide open sand dunes with sparse, natural vegetation.
+- Verified with `dotnet build MDSM.sln --no-restore -m:1` (0 warnings, 0 errors) and `dotnet Testing\bin\Debug\net9.0\MDSM.Tests.dll --landscape-update-test` (PASS).
+
+
+## Desert Flora Variety & Harvestable Prickly Pear
+
+- **New registered desert flora ([Worlds/DesertFloraContent.cs](../Worlds/DesertFloraContent.cs), [ContentModel/RuntimeContent.cs](../ContentModel/RuntimeContent.cs)):**
+  - **Brittlebush (`mdsm:brittlebush`, terrain tile 129):** Low silvery-sage desert shrub with golden-yellow blossoms (`BlockShape.Cross`), supported on `Sand`/`Dirt`, drops itself, grinds to Yellow Dye in the Mortar & Pestle.
+  - **Desert Marigold (`mdsm:desert_marigold`, terrain tile 130):** Pale-stemmed golden desert wildflower (`BlockShape.Cross`), supported on `Sand`/`Dirt`, drops itself, grinds to Yellow Dye.
+  - **Prickly Pear (`mdsm:prickly_pear`, terrain tiles 131 bare / 132 fruiting):** Branching low oval-padded cactus (`BlockShape.Cross`) with registered `fruiting=false|true` block state. Right-clicking a fruiting prickly pear (in singleplayer or multiplayer) harvests 1–2 edible **Prickly Pear Fruits**, resets the plant to bare, and schedules a `VegetationSimulation` regrowth timer (300–600 s, persisted across chunk unload/reload). Breaking or undermining a fruiting prickly pear drops both the plant and 1 fruit; grinds to Green Dye.
+  - **Prickly Pear Fruit (`mdsm:prickly_pear_fruit`, item tile 131):** Edible food (`FoodHealing: 3`, stack limit 64, `CreativeCategory.Food`), grinds to Magenta Dye.
+- **Artwork & atlas allocation ([Content/Artwork/desert-flora-art.md](../Content/Artwork/desert-flora-art.md), [Content/Artwork/atlas-allocation.md](../Content/Artwork/atlas-allocation.md), [Tools/ImportDesertFloraTextures.ps1](../Tools/ImportDesertFloraTextures.ps1)):**
+  - Generated crisp 16×16 pixel-art source sheets via `image-generator`, stored transparent editable PNG sources in `Content/Artwork/`, and imported exact pixels into reclaimed terrain tiles 129–132 (leaving 133–134 vacant) and item tile 131.
+- **World generation & integrations ([Worlds/Streaming/InfiniteFeatures.cs](../Worlds/Streaming/InfiniteFeatures.cs), [Worlds/Blocks.cs](../Worlds/Blocks.cs), [Rendering/ChunkMeshBuilder.cs](../Rendering/ChunkMeshBuilder.cs), [Worlds/VegetationSimulation.cs](../Worlds/VegetationSimulation.cs), [Worlds/StreamedGameplay.cs](../Worlds/StreamedGameplay.cs), [Gameplay/SurvivalInteractions.cs](../Gameplay/SurvivalInteractions.cs), [Gameplay/MiningController.cs](../Gameplay/MiningController.cs), [Worlds/SupportDrops.cs](../Worlds/SupportDrops.cs), [Core/Game1.Multiplayer.cs](../Core/Game1.Multiplayer.cs), [Networking/MultiplayerHost.cs](../Networking/MultiplayerHost.cs), [Inventories/IndustrialRecipes.cs](../Inventories/IndustrialRecipes.cs)):**
+  - Populated Infinite deserts (`Biome.Desert` on `Sand`) with natural 12×12 patches of Brittlebush (~3.5/chunk) and Desert Marigold (~2.3/chunk), scattered bare/fruiting Prickly Pear (~2.0/chunk, ~55% fruiting), tall Cacti (~0.57/chunk), and Dead Bushes (~1.6/chunk).
+- **Verification:**
+  - `dotnet build MDSM.sln --no-restore -m:1`: succeeded (0 warnings, 0 errors; compiled updated `terrain.png` and `items.png`).
+  - `dotnet Testing\bin\Debug\net9.0\MDSM.Tests.dll --fast-test`: 251/251 passed (including new `LandscapeUpdateChecks.DesertFlora` checks for registration, Creative catalog, sand/dirt substrate, regrowth, right-click fruit harvesting, eating, fruiting break drops, dyes, and Infinite desert generation; plus updated recipe-count assertions 312 -> 316).
+  - Headless WSL (`Tools/RunHeadlessGraphics.sh`): `--overnight-graphics-test` and `--held-item-test` both PASS; visually verified `overnight-cacti-bush.png` and `overnight-held-prickly-pear-fruit.png` on desert sand and in-hand/hotbar, then removed disposable artifacts in `bin/headless-graphics-artifacts/`.

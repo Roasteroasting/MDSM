@@ -76,7 +76,7 @@ public sealed partial class World
         var a=ChunkAddress.At(cell.X,cell.Z);if(!_sleeping.TryGetValue(a,out var state))return;
         if(Blocks.Crop(before)&&!Blocks.Crop(after))state=state with{Crops=state.Crops.Where(s=>s.Cell!=cell).ToArray()};
         if(before==BlockType.Fire&&after!=BlockType.Fire)state=state with{Fire=state.Fire.Where(s=>s.Cell!=cell).ToArray()};
-        if(before==BlockType.Leaves||after==BlockType.Leaves||before==BlockType.Sapling&&after!=BlockType.Sapling||before==CoastalContent.Sugarcane&&after!=CoastalContent.Sugarcane)
+        if(before==BlockType.Leaves||after==BlockType.Leaves||before==BlockType.Sapling&&after!=BlockType.Sapling||before==CoastalContent.Sugarcane&&after!=CoastalContent.Sugarcane||before==DesertFloraContent.PricklyPear&&after!=DesertFloraContent.PricklyPear)
             state=state with{Vegetation=new(state.Vegetation.Leaves.Where(p=>p!=cell).ToArray(),state.Vegetation.Decay.Where(t=>t.Cell!=cell).ToArray(),state.Vegetation.Saplings.Where(t=>t.Cell!=cell).ToArray())};
         _sleeping[a]=state;
     }

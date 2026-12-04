@@ -293,10 +293,11 @@ internal sealed partial class ChunkMeshBuilder
             if (definition.Shape == BlockShape.Cross)
             {
                 float height=block==BlockType.DeadBush?Blocks.PlantHeight(block):1;
+                int tile=DesertFloraContent.CrossTile(world,new(worldX,y,worldZ),block,definition.SideTile);
                 AddQuad(position + new Vector3(0.1f, 0, 0.1f), position + new Vector3(0.9f, 0, 0.9f),
-                    position + new Vector3(0.9f, height, 0.9f), position + new Vector3(0.1f, height, 0.1f), definition.SideTile, Color.White, true);
+                    position + new Vector3(0.9f, height, 0.9f), position + new Vector3(0.1f, height, 0.1f), tile, Color.White, true);
                 AddQuad(position + new Vector3(0.9f, 0, 0.1f), position + new Vector3(0.1f, 0, 0.9f),
-                    position + new Vector3(0.1f, height, 0.9f), position + new Vector3(0.9f, height, 0.1f), definition.SideTile, Color.White, true);
+                    position + new Vector3(0.1f, height, 0.9f), position + new Vector3(0.9f, height, 0.1f), tile, Color.White, true);
                 continue;
             }
             int orientation=Blocks.HasPlacementOrientation(block) && world.Structures.TryGetValue(new(worldX,y,worldZ),out var placement)

@@ -651,7 +651,8 @@ public partial class Game1
             BlockType useBlock = world.GetBlock(useHit.Cell.X, useHit.Cell.Y, useHit.Cell.Z);
             bool fenceLeash = useBlock == BlockType.Fence && (selected.IsEmpty || selected.Item == Items.Lead);
             if (useBlock is BlockType.Door or BlockType.FenceGate || fenceLeash
-                || WoodenTrapdoors.Is(useBlock) || GlassConstruction.Shape(useBlock) || useBlock == HouseholdElectrical.LightSwitch || GlassProcessing.IsVase(useBlock))
+                || WoodenTrapdoors.Is(useBlock) || GlassConstruction.Shape(useBlock) || useBlock == HouseholdElectrical.LightSwitch
+                || GlassProcessing.IsVase(useBlock) || DesertFloraContent.IsFruiting(world, useHit.Cell))
             {
                 _client.SendBlockUse(useHit.Cell);
                 _session.Swing.Trigger();

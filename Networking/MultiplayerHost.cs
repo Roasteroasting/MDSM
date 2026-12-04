@@ -630,6 +630,7 @@ public sealed partial class MultiplayerHost : IDisposable
         { loot[0] = GlassConstruction.Item(block, GlassConstruction.Color(world, req.Cell)); lootCount = 1; }
         if (block == StoneMaterials.Concrete && lootCount > 0) loot[0] = StoneMaterials.Drop(world, req.Cell);
         if (WoolMaterials.Block(block)) { loot[0] = WoolMaterials.Drop(world, req.Cell); lootCount = 1; }
+        if (DesertFloraContent.IsFruiting(world, req.Cell) && lootCount < loot.Length) loot[lootCount++] = DesertFloraContent.PricklyPearFruit;
 
         BlockContainer container = world.Containers.Get(req.Cell);
         int totalDrops = lootCount;
@@ -795,6 +796,8 @@ public sealed partial class MultiplayerHost : IDisposable
             && session.Mobs.InteractFence(req.Cell, peer.Inventory, session.Items, peer.ConnectionId))
         { peer.InventoryDirty = true; return; }
         if (world.UseVase(req.Cell, peer.Inventory, peer.Player.Settings.GameMode == GameMode.Creative))
+        { peer.InventoryDirty = true; return; }
+        if (DesertFloraContent.TryHarvest(world, req.Cell, peer.Inventory, session.Items, peer.Player.Settings.GameMode == GameMode.Creative, _dropRandom))
         { peer.InventoryDirty = true; return; }
         if (world.Toggle(req.Cell)) return;
         if (world.ToggleGlass(req.Cell)) return;

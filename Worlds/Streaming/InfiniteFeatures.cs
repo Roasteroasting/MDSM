@@ -166,6 +166,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             if((BlockType)_blocks[index]==BlockType.Grass&&y<127&&Blocks.IsOpaque((BlockType)_blocks[Coordinates.Index(x,y+1,z)]))_blocks[index]=(byte)BlockType.Dirt;
         }
         var caneTimers=new List<CellTimer>();var caneData=terrain.GenerationVersion>=5?Sugarcane(caneTimers):null;
+        if(terrain.GenerationVersion>=5)DesertFlora(ref caneData,caneTimers);
         var metadata=new ChunkGameplay{Vegetation=new(_leaves.ToArray(),Array.Empty<CellTimer>(),caneTimers.ToArray()),Containers=_chests.ToArray(),Passive=_animals.ToArray(),Crops=crops};
         return new(address,terrain.GenerationVersion,_blocks,Metadata:StreamingJson.Encode(metadata),StateData:caneData);
     }
@@ -183,6 +184,42 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             if(height==2)timers.Add(new(new(wx,y+height,wz),VegetationSimulation.CaneMinimumGrowth+Unit(h)*1080));
         }
         return data;
+    }
+    private void DesertFlora(ref PaletteChunk data, List<CellTimer> timers)
+    {
+        for(int z=0;z<16;z++)for(int x=0;x<16;x++)
+        {
+            long wx=address.BlockX+x,wz=address.BlockZ+z;
+            if(_climate.At(wx,wz)!=Biome.Desert)continue;
+            int ground=-1;for(int y=126;y>0;y--)if(Blocks.IsSolid(At(wx,y,wz))){ground=y;break;}
+            if(ground<1||ground>=126||At(wx,ground,wz)!=BlockType.Sand||At(wx,ground+1,wz)!=BlockType.Air)continue;
+            int index=Coordinates.Index(x,ground+1,z);
+            if(data!=null&&data.TypeAt(index)!=BlockType.Air)continue;
+
+            ulong h=Hash(seed^0x44464c52,wx,ground,wz);
+            // Prickly pear cacti scattered across dunes (~2 per chunk), ~55% fruiting on generation.
+            if(h%130==0)
+            {
+                bool fruiting=((h>>12)%100)<55;
+                data??=PaletteChunk.FromLegacy(_blocks);
+                data[index]=fruiting?DesertFloraContent.FruitingHandle:DesertFloraContent.BareHandle;
+                if(!fruiting)timers.Add(new(new(wx,ground+1,wz),DesertFloraContent.PricklyPearMinimumGrowth+Unit(h)*300));
+                continue;
+            }
+            // Brittlebush in loose natural 12x12 desert patches (~3.5 per chunk average).
+            if(Hash(seed^0x42524954,Coordinates.FloorDiv(wx,12),0,Coordinates.FloorDiv(wz,12))%3==0 && h%24==1)
+            {
+                data??=PaletteChunk.FromLegacy(_blocks);
+                data[index]=BlockStates.Default(DesertFloraContent.Brittlebush);
+                continue;
+            }
+            // Desert marigolds in golden wildflower 12x12 patches (~2.3 per chunk average).
+            if(Hash(seed^0x444d4152,Coordinates.FloorDiv(wx,12),0,Coordinates.FloorDiv(wz,12))%4==0 && h%28==3)
+            {
+                data??=PaletteChunk.FromLegacy(_blocks);
+                data[index]=BlockStates.Default(DesertFloraContent.DesertMarigold);
+            }
+        }
     }
     private CropState[] ShoreCrops()
     {
@@ -331,8 +368,8 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             if(ground<1||At(wx,ground+1,wz)!=BlockType.Air)continue;ulong h=Hash(seed^0x504c414e,wx,0,wz);var biome=_climate.At(wx,wz);
             if(biome==Biome.Desert&&At(wx,ground,wz)==BlockType.Sand)
             {
-                if(h%80==0&&ground+4<128){int height=2+(int)((h>>8)%3);bool clear=true;for(int y=1;y<=height&&clear;y++)foreach(var d in new[]{new Point3(1,0,0),new(-1,0,0),new(0,0,1),new(0,0,-1)})if(TerrainAt(wx+d.X,ground+y,wz+d.Z)!=BlockType.Air)clear=false;if(clear)for(int y=1;y<=height;y++)Write(wx,ground+y,wz,BlockType.Cactus);}
-                else if(h%25==0)Write(wx,ground+1,wz,BlockType.DeadBush);continue;
+                if(h%450==0&&ground+4<128){int height=2+(int)((h>>8)%3);bool clear=true;for(int y=1;y<=height&&clear;y++)foreach(var d in new[]{new Point3(1,0,0),new(-1,0,0),new(0,0,1),new(0,0,-1)})if(TerrainAt(wx+d.X,ground+y,wz+d.Z)!=BlockType.Air)clear=false;if(clear)for(int y=1;y<=height;y++)Write(wx,ground+y,wz,BlockType.Cactus);}
+                else if(h%160==0)Write(wx,ground+1,wz,BlockType.DeadBush);continue;
             }
             BlockType top=At(wx,ground,wz);
             if(biome==Biome.SnowyForest && top is BlockType.Grass or BlockType.Leaves or BlockType.WoodLog)

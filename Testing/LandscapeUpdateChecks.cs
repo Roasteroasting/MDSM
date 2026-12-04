@@ -110,6 +110,68 @@ internal static class LandscapeUpdateChecks
             totalCacti+=cacti;totalBushes+=bushes;Console.WriteLine($"  Desert {seed}: {cacti} cactus columns, {bushes} bushes.");
         }
         C(totalCacti>10 && totalBushes>20,"Natural desert vegetation is missing.");Console.WriteLine($"  Desert water candidate acceptance {water/(double)desert:P1}.");
+        DesertFlora();
+    }
+    private static void DesertFlora()
+    {
+        // Verify registration, substrate/support rules, harvesting, regrowth, eating, breaking drops, dyes, and Infinite generation.
+        C(CreativeCatalog.All.Contains(DesertFloraContent.BrittlebushItem)
+            && CreativeCatalog.All.Contains(DesertFloraContent.DesertMarigoldItem)
+            && CreativeCatalog.All.Contains(DesertFloraContent.PricklyPearItem)
+            && CreativeCatalog.All.Contains(DesertFloraContent.PricklyPearFruit),
+            "New desert flora items missing from Creative catalog.");
+        var w=PigChecks.Flat();var player=new Player(new(10,1,10));var inv=new Inventory();var drops=new MDSM.Entities.DroppedItems(w);
+        w.SetBlock(20,0,20,BlockType.Sand);w.SetBlock(21,0,20,BlockType.Sand);w.SetBlock(22,0,20,BlockType.Sand);
+        w.SetBlock(23,0,20,BlockType.Stone);
+        C(w.TryPlace(new(20,1,20),DesertFloraContent.Brittlebush,player.Bounds),"Brittlebush refused sand.");
+        C(w.TryPlace(new(21,1,20),DesertFloraContent.DesertMarigold,player.Bounds),"Desert Marigold refused sand.");
+        C(w.TryPlace(new(22,1,20),DesertFloraContent.PricklyPear,player.Bounds),"Prickly Pear refused sand.");
+        C(!w.TryPlace(new(23,1,20),DesertFloraContent.PricklyPear,player.Bounds),"Prickly Pear allowed stone substrate.");
+        // Newly planted Prickly Pear starts bare and regrows fruit on VegetationSimulation.
+        C(!DesertFloraContent.IsFruiting(w,new(22,1,20)),"Newly planted Prickly Pear started fruiting.");
+        w.Vegetation.Update(DesertFloraContent.PricklyPearMaximumGrowth+1,drops);
+        C(DesertFloraContent.IsFruiting(w,new(22,1,20)),"Prickly Pear did not regrow fruit.");
+        // Right-click harvest collects 1-2 edible fruit and resets to bare.
+        C(DesertFloraContent.TryHarvest(w,new(22,1,20),inv,drops,false,new Random(173)),"Fruiting Prickly Pear harvest failed.");
+        C(!DesertFloraContent.IsFruiting(w,new(22,1,20)),"Harvested Prickly Pear remained fruiting.");
+        C(!DesertFloraContent.TryHarvest(w,new(22,1,20),inv,drops,false,new Random(173)),"Bare Prickly Pear harvested fruit.");
+        int fruitCount=Enumerable.Range(0,Inventory.SlotCount).Where(i=>inv[i].Item==DesertFloraContent.PricklyPearFruit).Sum(i=>inv[i].Count);
+        C(fruitCount is 1 or 2,"Harvested Prickly Pear Fruit count out of range.");
+        // Eating Prickly Pear Fruit heals 3 health.
+        player.TakeDamage(6,false);int hpBefore=player.Health;
+        inv.SelectedSlot=0;
+        C(ItemUse.TryConsume(player,inv,true,false) && player.Health==hpBefore+3,"Eating Prickly Pear Fruit did not heal 3 health.");
+        // Breaking a fruiting Prickly Pear drops both the plant and a fruit.
+        DesertFloraContent.SetFruiting(w,new(22,1,20),true);
+        var mining=new MiningController();
+        C(mining.Update(w,drops,new BlockHit(new(22,1,20),new(0,1,0),1),true,1,inv),"Failed to break fruiting Prickly Pear.");
+        C(drops.Entities.Any(d=>d.Item==DesertFloraContent.PricklyPearItem)
+            && drops.Entities.Any(d=>d.Item==DesertFloraContent.PricklyPearFruit),
+            "Breaking fruiting Prickly Pear did not drop both plant and fruit.");
+        // Mortar & Pestle dye recipes.
+        var grid=new CraftingGrid(2,CraftingStation.Mortar);
+        grid.SetSlot(0,new(DesertFloraContent.PricklyPearFruit,1));C(grid.Preview.Item==Items.Dye(DyeColor.Magenta),"Prickly Pear Fruit did not grind to Magenta Dye.");
+        grid.SetSlot(0,new(DesertFloraContent.DesertMarigoldItem,1));C(grid.Preview.Item==Items.Dye(DyeColor.Yellow),"Desert Marigold did not grind to Yellow Dye.");
+        // Infinite desert generation populates all three new desert plants deterministically.
+        var gen=new MDSM.Worlds.Streaming.BetaDensityGenerator(173);
+        var climate=new Climate(173){VariedGeneration=true,NoiseBiomes=true};
+        int brittle=0,marigold=0,pearBare=0,pearFruit=0;
+        for(int cz=-48;cz<=48 && (brittle==0||marigold==0||pearBare==0||pearFruit==0);cz+=3)
+        for(int cx=-48;cx<=48 && (brittle==0||marigold==0||pearBare==0||pearFruit==0);cx+=3)
+        {
+            if(climate.At(cx*16L+8,cz*16L+8)!=Biome.Desert)continue;
+            var snap=gen.GenerateComplete(new(cx,cz));
+            if(snap.StateData==null)continue;
+            for(int i=0;i<32768;i++)
+            {
+                var bt=snap.StateData.TypeAt(i);
+                if(bt==DesertFloraContent.Brittlebush)brittle++;
+                else if(bt==DesertFloraContent.DesertMarigold)marigold++;
+                else if(bt==DesertFloraContent.PricklyPear){if(snap.StateData[i]==DesertFloraContent.FruitingHandle)pearFruit++;else pearBare++;}
+            }
+        }
+        C(brittle>0 && marigold>0 && pearBare>0 && pearFruit>0,
+            $"Infinite desert flora incomplete: brittle={brittle}, marigold={marigold}, barePear={pearBare}, fruitPear={pearFruit}.");
     }
     private static void Mountains()
     {
