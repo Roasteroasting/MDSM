@@ -12,6 +12,7 @@ public sealed class PassiveMob
     public MobSpecies Species { get; }
     public Guid Id { get; internal set; }
     public LeashState Leash {get;internal set;}
+    internal uint LeashOwnerPeerId { get; set; }
     internal uint NetworkId { get; set; }
     public MobDefinition Definition { get; }
     private float HalfWidth => !Baby?Definition.HalfWidth:Species switch{MobSpecies.Cow=>.32f,MobSpecies.Chicken=>.2f,_=>.3f};

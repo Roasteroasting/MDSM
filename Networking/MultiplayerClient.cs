@@ -27,12 +27,17 @@ public sealed class MultiplayerClient : IDisposable
     private readonly List<ChunkAddress> _desiredScratch = new();
     private readonly List<ChunkAddress> _unsubscribeScratch = new();
     private readonly ChunkReassembler _reassembler = new();
-    private readonly Dictionary<uint, byte> _worldEntityKinds = new(); // 1=passive, 2=hostile, 3=drop, 4=projectile
+    private readonly Dictionary<uint, byte> _worldEntityKinds = new(); // 1=passive, 2=hostile, 3=drop, 4=projectile, 5=falling
     private readonly Dictionary<uint, ItemStack> _dropStacks = new();
     private readonly Dictionary<uint, (ProjectileKind Kind, bool Hostile, Vector3 Vel)> _projectileMeta = new();
     private readonly Dictionary<uint, MobSpecies> _mobSpecies = new();
+    private readonly Dictionary<uint, BlockType> _fallingBlocks = new();
     private readonly Dictionary<uint, uint> _worldEntityLastTick = new();
     private readonly Queue<string> _notices = new();
+    private readonly Queue<(string Sender, string Text)> _chatInbox = new();
+    private readonly Dictionary<Point3, MachineStatsPacket> _machineStats = new();
+    private readonly Dictionary<Point3, string> _pendingSigns = new();
+    private SleepStatePacket? _pendingSleep;
     private Guid _playerId;
     private string _playerName = "PLAYER";
     private uint _inputSequence;
@@ -60,6 +65,13 @@ public sealed class MultiplayerClient : IDisposable
     public string DisconnectedReason { get; private set; }
     public IReadOnlyList<RemotePlayerVisual> RemoteVisuals => _visuals;
     public bool TryDequeueNotice(out string notice) => _notices.TryDequeue(out notice);
+    public bool TryDequeueChat(out string sender, out string text)
+    {
+        if (_chatInbox.TryDequeue(out var msg)) { sender = msg.Sender; text = msg.Text; return true; }
+        sender = text = null; return false;
+    }
+    public SleepStatePacket? TakeSleepState() { var v = _pendingSleep; _pendingSleep = null; return v; }
+    public MachineStatsPacket? GetMachineStats(Point3 cell) => _machineStats.TryGetValue(cell, out var s) ? s : null;
     public bool TakePickupSound() { bool v = PendingPickupSound; PendingPickupSound = false; return v; }
 
     public MultiplayerClient(NetworkOptions options = null)
@@ -99,8 +111,13 @@ public sealed class MultiplayerClient : IDisposable
         _dropStacks.Clear();
         _projectileMeta.Clear();
         _mobSpecies.Clear();
+        _fallingBlocks.Clear();
         _worldEntityLastTick.Clear();
         _notices.Clear();
+        _chatInbox.Clear();
+        _machineStats.Clear();
+        _pendingSigns.Clear();
+        _pendingSleep = null;
         _lastInventoryTotal = -1;
         PendingPickupSound = false;
     }
@@ -145,8 +162,38 @@ public sealed class MultiplayerClient : IDisposable
 
     public bool SendAttackEntity(uint entityId, byte hotbarSlot)
     {
-        if (!IsConnected || !WorldSnapshot.HasValue || entityId < MultiplayerCodec.WorldEntityIdStart) return false;
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
         return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeAttackEntity(new AttackEntityRequestPacket(entityId, hotbarSlot)));
+    }
+
+    public bool SendInteractEntity(uint entityId, byte hotbarSlot)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue || entityId < MultiplayerCodec.WorldEntityIdStart) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeInteractEntity(new InteractEntityRequestPacket(entityId, hotbarSlot)));
+    }
+
+    public bool SendBedSleep(bool enter, Point3 cell)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeBedSleep(new BedSleepRequestPacket(enter, cell)));
+    }
+
+    public bool SendSignEdit(Point3 cell, string text)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeSignEdit(new SignEditRequestPacket(cell, text ?? "")));
+    }
+
+    public bool SendChatMessage(string text)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue || string.IsNullOrWhiteSpace(text)) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeChatMessage(new ChatMessageRequestPacket(text.Trim())));
+    }
+
+    public bool SendPickBlock(Point3 cell)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodePickBlock(new PickBlockRequestPacket(cell)));
     }
 
     public bool SendRespawn()
@@ -216,7 +263,8 @@ public sealed class MultiplayerClient : IDisposable
                 var flags = (localPlayer.Crouching ? PlayerPoseFlags.Crouching : PlayerPoseFlags.None)
                     | (walking ? PlayerPoseFlags.Walking : PlayerPoseFlags.None)
                     | (swinging ? PlayerPoseFlags.Swinging : PlayerPoseFlags.None)
-                    | (localPlayer.Flying ? PlayerPoseFlags.Flying : PlayerPoseFlags.None);
+                    | (localPlayer.Flying ? PlayerPoseFlags.Flying : PlayerPoseFlags.None)
+                    | (localPlayer.Grounded ? PlayerPoseFlags.Grounded : PlayerPoseFlags.None);
                 string held = localInventory != null && !localInventory.Selected.IsEmpty
                     ? RuntimeContent.Key(localInventory.Selected.Item).Value : "";
                 var packet = new PlayerInputPacket(++_inputSequence, localPlayer.AbsolutePosition,
@@ -371,6 +419,28 @@ public sealed class MultiplayerClient : IDisposable
                         if (MultiplayerCodec.TryDecodePlayerVitals(span, out var vitals))
                             PendingVitals = vitals;
                         break;
+                    case WorldStateKind.SleepState:
+                        if (MultiplayerCodec.TryDecodeSleepState(span, out var sleep))
+                            _pendingSleep = sleep;
+                        break;
+                    case WorldStateKind.SignSync:
+                        if (MultiplayerCodec.TryDecodeSignSync(span, out var signSync))
+                        {
+                            World w = localWorld ?? session?.World;
+                            if (w == null || !w.EditSign(signSync.Cell, signSync.Text))
+                                _pendingSigns[signSync.Cell] = signSync.Text;
+                            else
+                                _pendingSigns.Remove(signSync.Cell);
+                        }
+                        break;
+                    case WorldStateKind.ChatBroadcast:
+                        if (MultiplayerCodec.TryDecodeChatBroadcast(span, out var chat))
+                            _chatInbox.Enqueue((chat.Sender, chat.Text));
+                        break;
+                    case WorldStateKind.MachineStats:
+                        if (MultiplayerCodec.TryDecodeMachineStats(span, out var mStats))
+                            _machineStats[mStats.Cell] = mStats;
+                        break;
                 }
                 break;
 
@@ -379,7 +449,11 @@ public sealed class MultiplayerClient : IDisposable
                 if (_reassembler.Accept(slice, out var completedAddr, out var storage))
                 {
                     ReceivedChunks++;
-                    if (localWorld?.IsRemote == true) localWorld.ApplyRemoteChunk(completedAddr, storage);
+                    if (localWorld?.IsRemote == true)
+                    {
+                        localWorld.ApplyRemoteChunk(completedAddr, storage);
+                        FlushPendingSigns(localWorld, completedAddr);
+                    }
                 }
                 break;
 
@@ -450,6 +524,16 @@ public sealed class MultiplayerClient : IDisposable
                             session?.Projectiles.UpsertRemote(projSpawn.EntityId, projSpawn.Kind, projSpawn.Position, vel, projSpawn.Hostile);
                         }
                         break;
+                    case EntityLifecycleKind.FallingSpawned:
+                        if (MultiplayerCodec.TryDecodeFallingSpawn(span, out var fallSpawn)
+                            && RuntimeContent.TryBlock(new ContentKey(fallSpawn.BlockKey), out BlockType fbType))
+                        {
+                            _worldEntityKinds[fallSpawn.EntityId] = 5;
+                            _fallingBlocks[fallSpawn.EntityId] = fbType;
+                            (localWorld ?? session?.World)?.Gravity.UpsertRemote(fallSpawn.EntityId, fbType,
+                                (long)Math.Floor(fallSpawn.Position.X), fallSpawn.Position.Y, (long)Math.Floor(fallSpawn.Position.Z));
+                        }
+                        break;
                     case EntityLifecycleKind.EntityRemoved:
                         if (MultiplayerCodec.TryDecodeEntityRemoved(span, out uint removedId))
                         {
@@ -458,6 +542,7 @@ public sealed class MultiplayerClient : IDisposable
                                 _dropStacks.Remove(removedId);
                                 _projectileMeta.Remove(removedId);
                                 _mobSpecies.Remove(removedId);
+                                _fallingBlocks.Remove(removedId);
                                 _worldEntityLastTick.Remove(removedId);
                                 if (session != null)
                                 {
@@ -465,6 +550,7 @@ public sealed class MultiplayerClient : IDisposable
                                     else if (kind == 2) session.Hostiles.RemoveRemote(removedId);
                                     else if (kind == 3) session.Items.RemoveRemote(removedId);
                                     else if (kind == 4) session.Projectiles.RemoveRemote(removedId);
+                                    else if (kind == 5) session.World.Gravity.RemoveRemote(removedId);
                                 }
                             }
                         }
@@ -494,6 +580,9 @@ public sealed class MultiplayerClient : IDisposable
                         }
                         else if (kind == 4 && _projectileMeta.TryGetValue(worldEnt.EntityId, out var meta))
                             session.Projectiles.UpsertRemote(worldEnt.EntityId, meta.Kind, worldEnt.Position, meta.Vel, meta.Hostile);
+                        else if (kind == 5 && _fallingBlocks.TryGetValue(worldEnt.EntityId, out var fb))
+                            session.World.Gravity.UpsertRemote(worldEnt.EntityId, fb,
+                                (long)Math.Floor(worldEnt.Position.X), worldEnt.Position.Y, (long)Math.Floor(worldEnt.Position.Z));
                     }
                     return;
                 }
@@ -505,6 +594,22 @@ public sealed class MultiplayerClient : IDisposable
                 target.ApplyState(state.Position, state.Yaw, state.Pitch, state.WalkPhase, state.Flags, held);
                 break;
         }
+    }
+
+    private void FlushPendingSigns(World world, ChunkAddress chunk)
+    {
+        if (_pendingSigns.Count == 0) return;
+        List<Point3> applied = null;
+        foreach (var pair in _pendingSigns)
+        {
+            if (ChunkAddress.At(pair.Key.X, pair.Key.Z) != chunk) continue;
+            if (world.EditSign(pair.Key, pair.Value))
+            {
+                applied ??= new();
+                applied.Add(pair.Key);
+            }
+        }
+        if (applied != null) foreach (var cell in applied) _pendingSigns.Remove(cell);
     }
 
     private void ApplyInventorySync(Inventory inv, GameSession session, InventorySyncPacket sync)

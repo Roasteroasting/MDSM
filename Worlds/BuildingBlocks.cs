@@ -7,6 +7,7 @@ namespace MDSM.Worlds;
 public sealed partial class World
 {
     public Dictionary<Point3,string> Signs {get;}=new();
+    internal event Action<Point3,string> SignChanged;
     public static bool OrientedBuilding(BlockType b)=>Blocks.Get(b).Shape is BlockShape.Slab or BlockShape.Stairs or BlockShape.Sign;
     // Grid-mounted blocks/falling cubes need a surface at the top of their
     // supporting voxel. A bottom slab is solid, but is not that surface.
@@ -41,7 +42,7 @@ public sealed partial class World
     public bool EditSign(Point3 cell,string text)
     {
         if(GetBlock(cell.X,cell.Y,cell.Z)!=BlockType.Sign || !ValidSignText(text))return false;
-        if(!Signs.TryGetValue(cell,out var prior)||prior!=text){Signs[cell]=text;MarkDirty(Streaming.Coordinates.FloorDiv(cell.X,16),Streaming.Coordinates.FloorDiv(cell.Z,16));if(IsInfinite)MarkStreamedDirty(Streaming.Coordinates.FloorDiv(cell.X,16),Streaming.Coordinates.FloorDiv(cell.Z,16));Revision++;}return true;
+        if(!Signs.TryGetValue(cell,out var prior)||prior!=text){Signs[cell]=text;MarkDirty(Streaming.Coordinates.FloorDiv(cell.X,16),Streaming.Coordinates.FloorDiv(cell.Z,16));if(IsInfinite)MarkStreamedDirty(Streaming.Coordinates.FloorDiv(cell.X,16),Streaming.Coordinates.FloorDiv(cell.Z,16));Revision++;SignChanged?.Invoke(cell,text);}return true;
     }
     public static bool ValidSignText(string text)
     {

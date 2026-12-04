@@ -151,17 +151,30 @@ public sealed partial class PassiveMobPopulation
             if (world.GetBlock(x + dx, y, z + dz) != BlockType.Grass) return false;
         return true;
     }
-    public void Update(float elapsed, Vector3? playerPosition = null, BoundingBox? playerBounds = null, DroppedItems items = null, ItemId heldItem = default)
+    public void Update(float elapsed, Vector3? playerPosition = null, BoundingBox? playerBounds = null, DroppedItems items = null, ItemId heldItem = default,
+        IReadOnlyList<(uint PeerId, Vector3 Position, BoundingBox Bounds, ItemId HeldItem)> extraPlayers = null)
     {
         if (!float.IsFinite(elapsed) || elapsed <= 0) return;
         foreach (PassiveMob mob in _mobs)
         {
             if(!_world.IsSimulated(_world.GlobalCell(mob.Position)))continue;
-            float playerDistanceSquared=playerPosition.HasValue?Vector3.DistanceSquared(mob.Position,playerPosition.Value):float.PositiveInfinity;
-            Vector3? direction=LeashSteering(mob,playerPosition,items);
-            if(!direction.HasValue && heldItem==Items.Wheat && playerDistanceSquared<=WheatFollowRange*WheatFollowRange)
+            float nearestDistSq=playerPosition.HasValue?Vector3.DistanceSquared(mob.Position,playerPosition.Value):float.PositiveInfinity;
+            Vector3? wheatTarget=playerPosition.HasValue&&heldItem==Items.Wheat&&nearestDistSq<=WheatFollowRange*WheatFollowRange?playerPosition:null;
+            float wheatDistSq=wheatTarget.HasValue?nearestDistSq:float.PositiveInfinity;
+            if(extraPlayers!=null)
             {
-                Vector3 toward=playerPosition.Value-mob.Position;toward.Y=0;
+                for(int p=0;p<extraPlayers.Count;p++)
+                {
+                    float d=Vector3.DistanceSquared(mob.Position,extraPlayers[p].Position);
+                    if(d<nearestDistSq)nearestDistSq=d;
+                    if(extraPlayers[p].HeldItem==Items.Wheat&&d<=WheatFollowRange*WheatFollowRange&&d<wheatDistSq)
+                    {wheatDistSq=d;wheatTarget=extraPlayers[p].Position;}
+                }
+            }
+            Vector3? direction=LeashSteering(mob,playerPosition,items,extraPlayers);
+            if(!direction.HasValue && wheatTarget.HasValue)
+            {
+                Vector3 toward=wheatTarget.Value-mob.Position;toward.Y=0;
                 if(toward.LengthSquared()>WheatStopDistance*WheatStopDistance)
                 {
                     float distance=toward.Length(),step=mob.Definition.WalkSpeed*Math.Min(elapsed,.1f);
@@ -174,7 +187,7 @@ public sealed partial class PassiveMobPopulation
             {
                 PassiveMob partner=Partner(mob);if(partner!=null)direction=partner.Position-mob.Position;
             }
-            if(!playerPosition.HasValue || playerDistanceSquared<=32*32 || mob.Leash.Active)mob.Update(_world,elapsed,direction);
+            if(!playerPosition.HasValue && (extraPlayers==null || extraPlayers.Count==0) || nearestDistSq<=32*32 || mob.Leash.Active)mob.Update(_world,elapsed,direction);
             else mob.TickLife(elapsed);
             mob.LayEgg(elapsed,items);
         }

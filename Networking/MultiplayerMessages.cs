@@ -16,24 +16,28 @@ public enum PlayerPoseFlags : byte
     Crouching = 1 << 0,
     Walking = 1 << 1,
     Swinging = 1 << 2,
-    Flying = 1 << 3
+    Flying = 1 << 3,
+    Grounded = 1 << 4
 }
 
 public enum InteractionKind : byte
 {
     PlayerJoin = 1, BlockBreak = 2, BlockPlace = 3, BlockUse = 4,
     InventoryAction = 5, ContainerOpen = 6, EatItem = 7, AttackEntity = 8,
-    RespawnRequest = 9, DropSelected = 10, ProjectileFire = 11
+    RespawnRequest = 9, DropSelected = 10, ProjectileFire = 11,
+    InteractEntity = 12, BedSleep = 13, SignEdit = 14, ChatMessage = 15, PickBlock = 16
 }
 public enum WorldStateKind : byte
 {
     Snapshot = 1, ClockAndWeather = 2, PlayerCorrection = 3, BlockDelta = 4,
-    InventorySync = 5, ContainerSync = 6, ContainerClose = 7, PlayerVitals = 8
+    InventorySync = 5, ContainerSync = 6, ContainerClose = 7, PlayerVitals = 8,
+    SleepState = 9, SignSync = 10, ChatBroadcast = 11, MachineStats = 12
 }
 public enum EntityLifecycleKind : byte
 {
     PlayerJoined = 1, PlayerLeft = 2,
-    MobSpawned = 3, DropSpawned = 4, ProjectileSpawned = 5, EntityRemoved = 6
+    MobSpawned = 3, DropSpawned = 4, ProjectileSpawned = 5, EntityRemoved = 6,
+    FallingSpawned = 7
 }
 public enum ChunkRequestAction : byte { Subscribe = 1, Unsubscribe = 2 }
 

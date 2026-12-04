@@ -12,17 +12,20 @@ internal sealed class SignEditor:IDisposable
     private readonly Texture2D _pixel;
     private readonly string[] _lines={"","","",""};
     private World _world;private Point3 _cell;private int _line;
+    private Action<Point3, string> _onEdit;
     public SignEditor(GraphicsDevice device){_sprites=new(device);_pixel=new(device,1,1);_pixel.SetData(new[]{Color.White});}
-    public void Open(World world,Point3 cell)
-    {_world=world;_cell=cell;_line=0;Array.Fill(_lines,"");if(world.Signs.TryGetValue(cell,out var text)){var lines=text.Split('\n');Array.Copy(lines,_lines,Math.Min(lines.Length,4));}}
-    public void Close(){_world=null;Array.Fill(_lines,"");}
+    public void Open(World world,Point3 cell,Action<Point3, string> onEdit=null)
+    {_world=world;_cell=cell;_line=0;_onEdit=onEdit;Array.Fill(_lines,"");if(world.Signs.TryGetValue(cell,out var text)){var lines=text.Split('\n');Array.Copy(lines,_lines,Math.Min(lines.Length,4));}}
+    public void Close(){_world=null;_onEdit=null;Array.Fill(_lines,"");}
     public void TextInput(char c)
     {
         if(_world==null)return;
         if(c=='\b'){if(_lines[_line].Length>0)_lines[_line]=_lines[_line][..^1];}
         else if(c>=' ' && c<='~' && _lines[_line].Length<24)_lines[_line]+=c;
         else return;
-        _world.EditSign(_cell,string.Join('\n',_lines));
+        string joined = string.Join('\n', _lines);
+        _world.EditSign(_cell, joined);
+        _onEdit?.Invoke(_cell, joined);
     }
     private static Rectangle Done(Viewport v)=>new(v.Width/2-Math.Min(120,v.Width/3),v.Height/2+54,Math.Min(240,v.Width*2/3),30);
     public bool Update(KeyboardState keys,KeyboardState previous,MouseState mouse,MouseState old,Viewport v)

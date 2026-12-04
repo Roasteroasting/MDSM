@@ -22,7 +22,7 @@ public sealed partial class HostilePopulation
     private readonly int[] _rejections = new int[8];
     private sealed class Brain { public double Attack,Look,Memory,AimClock,Jump;public bool Visible;public Vector3 LastSeen,OldAim,CurrentAim; }
     private readonly World _world;private readonly List<PassiveMob> _mobs=new();private readonly Dictionary<PassiveMob,Brain> _brains=new();
-    private readonly Random _random;private double _spawn=5;
+    private readonly Random _random;private double _spawn=5;private int _spawnPlayerIndex;
     public IReadOnlyList<PassiveMob> Entities=>_mobs;
     public int ActiveCount { get; private set; }
     public HostileSpawnSearch LastSpawnSearch { get; private set; }
@@ -94,7 +94,7 @@ public sealed partial class HostilePopulation
         else if (_world.Lighting.Effective(feet)!=0) return SpawnRejection.Torch; // Diagnostics: any light rejection, not a radius approximation.
         return SpawnRejection.None;
     }
-    public void Update(float elapsed,Player player,Projectiles arrows,PassiveMobPopulation passive=null)
+    public void Update(float elapsed,Player player,Projectiles arrows,PassiveMobPopulation passive=null,IReadOnlyList<Player> extraPlayers=null)
     {
         LastSpawnAttempts=0;
         if (player.Settings.Difficulty == Difficulty.Peaceful) { ApplySettings(player.Settings); return; }
@@ -102,20 +102,36 @@ public sealed partial class HostilePopulation
         ActiveCount=0;
         for(int i=_mobs.Count-1;i>=0;i--)
         {
-            PassiveMob mob=_mobs[i];float distance=Vector3.DistanceSquared(mob.Position,player.Position);
+            PassiveMob mob=_mobs[i];
             if(!_world.IsSimulated(_world.GlobalCell(mob.Position)))continue;
-            if(distance>DespawnRadius*DespawnRadius){_brains.Remove(mob);_mobs.RemoveAt(i);continue;}
-            if(distance>ActiveRadius*ActiveRadius){mob.TickLife(elapsed);continue;}
+            float minDistSq=Vector3.DistanceSquared(mob.Position,player.Position);
+            Player target=(!player.Creative && !player.IsDead)?player:null;
+            float targetDistSq=target!=null?minDistSq:float.PositiveInfinity;
+            if(extraPlayers!=null)
+            {
+                for(int p=0;p<extraPlayers.Count;p++)
+                {
+                    Player candidate=extraPlayers[p];
+                    if(candidate==null)continue;
+                    float d=Vector3.DistanceSquared(mob.Position,candidate.Position);
+                    if(d<minDistSq)minDistSq=d;
+                    if(!candidate.Creative && !candidate.IsDead && d<targetDistSq)
+                    {targetDistSq=d;target=candidate;}
+                }
+            }
+            if(minDistSq>DespawnRadius*DespawnRadius){_brains.Remove(mob);_mobs.RemoveAt(i);continue;}
+            if(minDistSq>ActiveRadius*ActiveRadius){mob.TickLife(elapsed);continue;}
             ActiveCount++;
             Brain brain=_brains[mob];brain.Attack=Math.Max(0,brain.Attack-elapsed);brain.Memory=Math.Max(0,brain.Memory-elapsed);brain.AimClock+=elapsed;brain.Jump=Math.Max(0,brain.Jump-elapsed);
-            if (player.Creative)
+            if (target == null || targetDistSq > ActiveRadius * ActiveRadius)
             { brain.Memory = 0; brain.Visible = false; mob.Update(_world, elapsed, Vector3.Zero); continue; }
-            if(brain.AimClock>=.5){brain.AimClock%=.5;brain.OldAim=brain.CurrentAim;brain.CurrentAim=player.Position+Vector3.Up;}
+            float distance = targetDistSq;
+            if(brain.AimClock>=.5){brain.AimClock%=.5;brain.OldAim=brain.CurrentAim;brain.CurrentAim=target.Position+Vector3.Up;}
             if((brain.Look-=elapsed)<=0)
             {
-                brain.Look=.2;Vector3 eye=mob.Position+Vector3.Up*(mob.Definition.Height*.8f),delta=player.EyePosition-eye;
+                brain.Look=.2;Vector3 eye=mob.Position+Vector3.Up*(mob.Definition.Height*.8f),delta=target.EyePosition-eye;
                 float length=delta.Length();brain.Visible=(BlockRaycaster.Cast(_world,eye,delta,length,true)?.Distance??float.MaxValue)>=length;
-                if(brain.Visible){if(brain.Memory<=0)brain.OldAim=brain.CurrentAim=player.Position+Vector3.Up;brain.Memory=3;brain.LastSeen=player.Position;}
+                if(brain.Visible){if(brain.Memory<=0)brain.OldAim=brain.CurrentAim=target.Position+Vector3.Up;brain.Memory=3;brain.LastSeen=target.Position;}
             }
             Vector3 direction=Vector3.Zero;
             if(brain.Memory>0)
@@ -126,19 +142,26 @@ public sealed partial class HostilePopulation
             mob.Update(_world,elapsed,direction);
             if(mob.Species==MobSpecies.Skeleton && brain.Memory>0)mob.Face(brain.LastSeen-mob.Position);
             if(mob.Species==MobSpecies.Spider && brain.Memory>0 && distance<36 && brain.Jump==0){mob.Lunge(direction);brain.Jump=2;}
-            if(!brain.Visible || brain.Attack>0 || player.IsDead)continue;
-            Vector3 attackEye=mob.Position+Vector3.Up*(mob.Definition.Height*.8f),sight=player.EyePosition-attackEye;
+            if(!brain.Visible || brain.Attack>0 || target.IsDead)continue;
+            Vector3 attackEye=mob.Position+Vector3.Up*(mob.Definition.Height*.8f),sight=target.EyePosition-attackEye;
             if((BlockRaycaster.Cast(_world,attackEye,sight,sight.Length(),true)?.Distance??float.MaxValue)<sight.Length())continue;
             if(mob.Species==MobSpecies.Skeleton && distance>9 && distance<400)
             {
-                Vector3 origin=mob.Position+Vector3.Up*1.4f,target=brain.OldAim+new Vector3(_random.NextSingle()-.5f,(_random.NextSingle()-.5f)*.5f,_random.NextSingle()-.5f);
-                Vector3 delta=target-origin;float range=delta.Length();if(range>.01f){Vector3 velocity=delta/range*18;velocity.Y+=Projectiles.Gravity*.5f*range/18;arrows.ShootHostile(origin,velocity);brain.Attack=2.5;}
+                Vector3 origin=mob.Position+Vector3.Up*1.4f,aim=brain.OldAim+new Vector3(_random.NextSingle()-.5f,(_random.NextSingle()-.5f)*.5f,_random.NextSingle()-.5f);
+                Vector3 delta=aim-origin;float range=delta.Length();if(range>.01f){Vector3 velocity=delta/range*18;velocity.Y+=Projectiles.Gravity*.5f*range/18;arrows.ShootHostile(origin,velocity);brain.Attack=2.5;}
             }
             else if(distance<(mob.Species==MobSpecies.Spider?3:2.5f))
-            {if(player.TakeDamage(mob.Species==MobSpecies.Zombie?3:mob.Species==MobSpecies.Spider?2:1))brain.Attack=1.2;}
+            {if(target.TakeDamage(mob.Species==MobSpecies.Zombie?3:mob.Species==MobSpecies.Spider?2:1))brain.Attack=1.2;}
         }
         _spawn-=elapsed;if(_spawn>1e-9 || _mobs.Count>=Maximum)return;
         _spawn=MinimumSpawnSeconds+_random.NextDouble()*(MaximumSpawnSeconds-MinimumSpawnSeconds);
+        Player spawnCenter=player;
+        if(extraPlayers is { Count: > 0 })
+        {
+            int total=1+extraPlayers.Count;
+            int idx=(_spawnPlayerIndex++)%total;
+            if(idx>0 && extraPlayers[idx-1]!=null && !extraPlayers[idx-1].IsDead)spawnCenter=extraPlayers[idx-1];
+        }
         Array.Clear(_rejections); int floorChecks=0, spawned=0;
         for(int attempt=0;attempt<MaximumSpawnAttempts;attempt++)
         {
@@ -146,8 +169,15 @@ public sealed partial class HostilePopulation
             // Uniform annulus sampling avoids wasting most attempts outside the useful AI range.
             float angle=_random.NextSingle()*MathHelper.TwoPi;
             float radius=MathF.Sqrt(MinimumSpawnDistance*MinimumSpawnDistance+_random.NextSingle()*(SpawnRadius*SpawnRadius-MinimumSpawnDistance*MinimumSpawnDistance));
-            int x=(int)MathF.Floor(player.Position.X+MathF.Cos(angle)*radius),z=(int)MathF.Floor(player.Position.Z+MathF.Sin(angle)*radius);
-            SpawnRejection rejection=FindFloor(species,x,z,player.Position,passive,ref floorChecks,out Vector3 p);
+            int x=(int)MathF.Floor(spawnCenter.Position.X+MathF.Cos(angle)*radius),z=(int)MathF.Floor(spawnCenter.Position.Z+MathF.Sin(angle)*radius);
+            SpawnRejection rejection=FindFloor(species,x,z,spawnCenter.Position,passive,ref floorChecks,out Vector3 p);
+            if(rejection==SpawnRejection.None && extraPlayers is { Count: > 0 })
+            {
+                if(Vector3.DistanceSquared(p,player.Position)<MinimumSpawnDistance*MinimumSpawnDistance)rejection=SpawnRejection.Distance;
+                for(int k=0;k<extraPlayers.Count&&rejection==SpawnRejection.None;k++)
+                    if(extraPlayers[k]!=null && Vector3.DistanceSquared(p,extraPlayers[k].Position)<MinimumSpawnDistance*MinimumSpawnDistance)
+                        rejection=SpawnRejection.Distance;
+            }
             if(rejection!=SpawnRejection.None){_rejections[(int)rejection]++;continue;}
             Add(new(species,p,_random.NextSingle()*MathHelper.TwoPi-MathHelper.Pi,MobDefinitions.Get(species).MaximumHealth));
             ActiveCount++;spawned=1;break;

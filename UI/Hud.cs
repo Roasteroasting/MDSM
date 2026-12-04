@@ -41,7 +41,7 @@ public sealed class Hud : IDisposable
         Vector3 playerPosition, World world, GameTime gameTime, string notification = null, float miningProgress = 0,
         int health = Player.MaximumHealth, bool visible = true, WorldRenderer renderer = null, FrameDiagnostics diagnostics = null,
         float bowPower=0,bool creative=false,BreathMeter breath=null,WorldPosition? exactPosition=null,bool bootSprint=false,
-        string multiplayerDebug=null, IReadOnlyList<string> playerList=null)
+        string multiplayerDebug=null, IReadOnlyList<string> playerList=null, IReadOnlyList<(string Text, float Alpha)> chatLines=null)
     {
         double elapsed = gameTime.ElapsedGameTime.TotalSeconds;
         _selectedLabel.Update(inventory, captured, elapsed);
@@ -135,6 +135,25 @@ public sealed class Hud : IDisposable
             for (int i = 0; i < playerList.Count; i++)
                 Text(PixelFont.Fit(playerList[i], maxChars), boxX + 6 * listScale, boxY + 6 * listScale + i * lineH,
                     listScale, i == 0 ? new Color(190, 232, 181) : Color.White);
+        }
+
+        if (chatLines is { Count: > 0 })
+        {
+            int chatScale = width >= 900 ? 2 : 1;
+            int lineH = 10 * chatScale;
+            int maxW = Math.Min(width - 24, 340 * chatScale);
+            int maxChars = Math.Max(12, (maxW - 10 * chatScale) / (6 * chatScale));
+            int bottomY = Math.Max(lineH * chatLines.Count + 12, height - 56 * chatScale);
+            for (int i = 0; i < chatLines.Count; i++)
+            {
+                var (line, alpha) = chatLines[i];
+                if (alpha <= 0.01f || string.IsNullOrEmpty(line)) continue;
+                string fit = PixelFont.Fit(line, maxChars);
+                int y = bottomY - (chatLines.Count - i) * lineH;
+                int w = fit.Length * 6 * chatScale + 8 * chatScale;
+                Fill(new Rectangle(8, y - 2 * chatScale, w, lineH), Color.Black * (0.55f * alpha));
+                Text(fit, 12, y, chatScale, Color.White * alpha);
+            }
         }
 
         _sprites.End();

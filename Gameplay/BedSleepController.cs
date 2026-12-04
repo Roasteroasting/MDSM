@@ -61,6 +61,37 @@ public sealed class BedSleepController
         camera.Position=ReturnCameraPosition;camera.RestoreOrientation(ReturnYaw,ReturnPitch);camera.PresentationOffset=Vector3.Zero;
         IsSleeping=false;Elapsed=0;
     }
+    internal static bool CanSleepAt(GameSession session, Point3 cell, out Point3 foot, out Point3 head, out byte facing, out string error)
+    {
+        error = null;
+        if (!ResolveBed(session.World, cell, out foot, out head, out facing)) return false;
+        Vector3 f = session.World.LocalPosition(foot), h = session.World.LocalPosition(head);
+        var bounds = new BoundingBox(Vector3.Min(f, h), Vector3.Max(f, h) + new Vector3(1, 9f / 16, 1));
+        if (MonstersNearby(session, bounds)) { error = MonsterNotice; return false; }
+        if (!session.World.Time.CanSleep) { error = "YOU CAN ONLY SLEEP AT NIGHT"; return false; }
+        return true;
+    }
+    internal bool EnterRemote(GameSession session, Point3 cell)
+    {
+        if (IsSleeping) return true;
+        if (!ResolveBed(session.World, cell, out Point3 foot, out Point3 head, out byte facing))
+        {
+            foot = head = cell; facing = 0;
+        }
+        _foot = foot; Head = head; _facing = facing;
+        ReturnCameraPosition = session.Camera.Position; ReturnYaw = session.Camera.Yaw; ReturnPitch = session.Camera.Pitch;
+        Elapsed = 0; IsSleeping = true;
+        session.Camera.PresentationOffset = Vector3.Zero;
+        session.Camera.Position = session.World.LocalPosition(head) + new Vector3(.5f, 9f / 16 + .3f, .5f);
+        Point3 towardHead = World.BedDirection(facing);
+        session.Camera.RestoreOrientation(MathF.Atan2(-towardHead.X, towardHead.Z), .08f);
+        return true;
+    }
+    internal void UpdateRemoteFade(double elapsed)
+    {
+        if (!IsSleeping || !double.IsFinite(elapsed) || elapsed <= 0) return;
+        Elapsed = Math.Min(FadeSeconds, Elapsed + elapsed);
+    }
     private static bool ResolveBed(World world,Point3 cell,out Point3 foot,out Point3 head,out byte facing)
     {
         foot=head=default;facing=0;BlockType block=world.GetBlock(cell.X,cell.Y,cell.Z);

@@ -192,7 +192,7 @@ public partial class Game1 : Game
                 Pause();
             else if (Pressed(keyboard, Keys.T))
             {
-                if (_session.World.AllowCheats) { _commandBar.Open(); SetState(GameState.Command); }
+                if (_session.World.AllowCheats || IsHosting || IsMultiplayerClient) { _commandBar.Open(); SetState(GameState.Command); }
                 else { _notice = "COMMANDS ARE DISABLED FOR THIS WORLD."; _noticeSeconds = 3; }
             }
             else if (Pressed(keyboard, Keys.E))
@@ -240,19 +240,43 @@ public partial class Game1 : Game
             if (Pressed(keyboard, Keys.Escape)) SetState(GameState.Playing);
             else if (Pressed(keyboard, Keys.Enter))
             {
-                CommandResult result = _commands.Execute(_commandBar.Input.Submit(), _session, _settings);
-                _commandBar.Show(result);
-                if (result.SettingsChanged) { _settingsDirty = true; _settingsSaveDelay = .5; }
-                if (_session.Player.IsDead) EnterDeath();
+                string submitted = _commandBar.Input.Submit();
+                if (IsMultiplayerClient)
+                {
+                    if (!string.IsNullOrWhiteSpace(submitted)) _client.SendChatMessage(submitted);
+                    SetState(GameState.Playing);
+                }
+                else if (IsHosting && !string.IsNullOrWhiteSpace(submitted) && !submitted.TrimStart().StartsWith('/'))
+                {
+                    _host.SendHostChat(_settings.PlayerName, submitted);
+                    SetState(GameState.Playing);
+                }
+                else if (_session.World.AllowCheats)
+                {
+                    CommandResult result = _commands.Execute(submitted, _session, _settings);
+                    _commandBar.Show(result);
+                    if (result.SettingsChanged) { _settingsDirty = true; _settingsSaveDelay = .5; }
+                    if (_session.Player.IsDead) EnterDeath();
+                }
+                else
+                {
+                    _commandBar.Show(new(false, "COMMANDS ARE DISABLED FOR THIS WORLD."));
+                }
             }
         }
         else if(State==GameState.Sleeping)
         {
+            if (IsHosting || IsMultiplayerClient) UpdateInterfaceWorld(gameTime);
             MenuAction sleepAction=Pressed(keyboard,Keys.E)?MenuAction.LeaveBed:_menu.Update(keyboard,_previousKeyboard,mouse,_previousMouse,GraphicsDevice.Viewport);
             if(sleepAction==MenuAction.LeaveBed)HandleMenuAction(sleepAction);
+            else if (IsMultiplayerClient)
+            {
+                _session.Sleep.UpdateRemoteFade(gameTime.ElapsedGameTime.TotalSeconds);
+            }
             else
             {
-                _session.Sleep.Update(_session,gameTime.ElapsedGameTime.TotalSeconds);
+                if (!IsHosting || _host.PlayerCount == 0 || _host.AllPlayersSleeping(_session))
+                    _session.Sleep.Update(_session, gameTime.ElapsedGameTime.TotalSeconds);
                 ShowSleepNotice();
                 if(!_session.Sleep.IsSleeping)SetState(GameState.Playing);
             }
@@ -288,10 +312,12 @@ public partial class Game1 : Game
             _host.LanDiscoveryEnabled = _menu.HostLanBroadcast;
             _host.Update(_session, _settings.PlayerId, _settings.PlayerName, _session.Bobbing.IsWalking, _session.Bobbing.WalkPhase, _session.Swing.Active, gameTime.ElapsedGameTime.TotalSeconds);
             if (_host.TryDequeueNotice(out string hostNotice)) { _notice = hostNotice; _noticeSeconds = 4; }
+            while (_host.TryDequeueChat(out string sender, out string text)) PushChatLine(sender, text);
             RefreshMenuWorldStatus();
         }
         if (IsMultiplayerClient && _session != null)
             PumpActiveClient(gameTime.ElapsedGameTime.TotalSeconds);
+        TickChatFeed(gameTime.ElapsedGameTime.TotalSeconds);
         _showPlayerList = State == GameState.Playing && (IsHosting || IsMultiplayerClient) && keyboard.IsKeyDown(Keys.Tab);
 
         if (_settingsDirty && (_settingsSaveDelay -= gameTime.ElapsedGameTime.TotalSeconds) <= 0) SaveSettings();
@@ -346,7 +372,12 @@ public partial class Game1 : Game
         _selection = BlockRaycaster.Cast(world, camera.Position, camera.Forward);
         if(!_awaitMouseRelease && mouse.MiddleButton==ButtonState.Pressed && _previousMouse.MiddleButton==ButtonState.Released && player.Creative)
         {
-            if(ExplorationTools.Pick(_session,BlockRaycaster.Cast(world,camera.Position,camera.Forward,includeFluids:true))){_session.Mining.Reset();_session.Bow.Cancel();}
+            BlockHit? pickHit = BlockRaycaster.Cast(world, camera.Position, camera.Forward, includeFluids: true);
+            if (IsMultiplayerClient)
+            {
+                if (pickHit is BlockHit ph) { _client.SendPickBlock(ph.Cell); _session.Mining.Reset(); _session.Bow.Cancel(); }
+            }
+            else if(ExplorationTools.Pick(_session,pickHit)){_session.Mining.Reset();_session.Bow.Cancel();}
             else {_notice="CANNOT PICK BLOCK: NO ITEM OR NO INVENTORY SPACE.";_noticeSeconds=3;}
         }
         bool held = mouse.LeftButton == ButtonState.Pressed;
@@ -364,6 +395,16 @@ public partial class Game1 : Game
         {
             UpdateRemoteGameplayInteractions(keyboard, mouse, gameTime, held);
             return;
+        }
+        if (IsHosting)
+        {
+            _remoteAttackCooldown = Math.Max(0, _remoteAttackCooldown - (float)Math.Clamp(gameTime.ElapsedGameTime.TotalSeconds, 0, 0.1));
+            if (held && _remoteAttackCooldown <= 0 && FindAimedRemotePlayer() is uint pvpPeer && _host.HostAttackRemotePlayer(_session, pvpPeer))
+            {
+                _session.Swing.Trigger();
+                _session.Sounds.At(SoundKind.Swing, camera.Position);
+                _remoteAttackCooldown = CombatController.AttackCooldown;
+            }
         }
         string equipmentNotice=_session.TakeEquipmentNotice();
         if(equipmentNotice!=null){_notice=equipmentNotice;_noticeSeconds=3;}
@@ -493,11 +534,24 @@ public partial class Game1 : Game
             world.Containers.Update(dt);
             world.Electricity.Update(dt);
             world.Vegetation.Update(dt,_session.Items);
-            _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items,_session.Inventory.Selected.Item);
-            _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
-                camera.Position, camera.Forward, _selection, held, dt,_session.Inventory,_session.Hostiles,player.Creative);
-            _session.Hostiles.Update(dt,player,_session.Projectiles,_session.Mobs);
-            _session.Projectiles.Update(dt,_session.Mobs,_session.Items,_session.ProjectileWear,_session.Hostiles,player);
+            if (IsHosting && _host.PlayerCount > 0)
+            {
+                _host.FillRemotePlayers(_hostRemotePlayers);
+                _host.FillRemotePassivePlayers(_hostRemotePassivePlayers);
+                _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items, _session.Inventory.Selected.Item, _hostRemotePassivePlayers);
+                _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
+                    camera.Position, camera.Forward, _selection, held, dt, _session.Inventory, _session.Hostiles, player.Creative);
+                _session.Hostiles.Update(dt, player, _session.Projectiles, _session.Mobs, _hostRemotePlayers);
+                _session.Projectiles.Update(dt, _session.Mobs, _session.Items, _session.ProjectileWear, _session.Hostiles, player, _hostRemotePlayers);
+            }
+            else
+            {
+                _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items,_session.Inventory.Selected.Item);
+                _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
+                    camera.Position, camera.Forward, _selection, held, dt,_session.Inventory,_session.Hostiles,player.Creative);
+                _session.Hostiles.Update(dt,player,_session.Projectiles,_session.Mobs);
+                _session.Projectiles.Update(dt,_session.Mobs,_session.Items,_session.ProjectileWear,_session.Hostiles,player);
+            }
             _session.Items.Update(player, _session.Inventory, dt);
             _session.Hazards.Update(_session,dt);
             if(player.IsDead){EnterDeath();return false;}
@@ -524,6 +578,7 @@ public partial class Game1 : Game
             switch (action)
             {
                 case MenuAction.LeaveBed when State==GameState.Sleeping:
+                    if (IsMultiplayerClient) _client.SendBedSleep(false, default);
                     SetState(GameState.Playing);
                     break;
                 case MenuAction.NewWorld:
@@ -993,8 +1048,11 @@ public partial class Game1 : Game
                 _session.Player.Position, _session.World, gameTime, State == GameState.Playing ? _notice : null, progress,
                 _session.Player.Health, _presentation.HudVisible && State!=GameState.Sleeping, _renderer, _diagnostics, bowPower,
                 _session.Player.Creative, _session.Player.Breath, _session.Player.AbsolutePosition, _session.Player.BootSprintActive,
-                MultiplayerDebugLine(), _showPlayerList ? BuildPlayerListOverlay() : null);
-            if (State == GameState.Inventory) _inventoryScreen.Draw(_session, Mouse.GetState(), GraphicsDevice.Viewport);
+                MultiplayerDebugLine(), _showPlayerList ? BuildPlayerListOverlay() : null,
+                (IsHosting || IsMultiplayerClient) && State is GameState.Playing or GameState.Command ? BuildChatOverlay() : null);
+            if (State == GameState.Inventory)
+                _inventoryScreen.Draw(_session, Mouse.GetState(), GraphicsDevice.Viewport,
+                    IsMultiplayerClient && _session.ActiveContainer != null ? _client.GetMachineStats(_session.ActiveContainer.Cell) : null);
             if (State is GameState.Paused or GameState.HostMultiplayer or GameState.Death or GameState.Settings or GameState.Controls or GameState.About)
                 _menu.Draw(GraphicsDevice.Viewport, _session.Name);
             if(State==GameState.Sleeping)_menu.Draw(GraphicsDevice.Viewport,_session.Name,_session.Sleep.Fade);

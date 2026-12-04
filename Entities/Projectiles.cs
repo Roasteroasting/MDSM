@@ -86,7 +86,7 @@ public sealed partial class Projectiles
     public bool ShootHostile(Vector3 origin,Vector3 velocity)
     {if(_arrows.Count>=Maximum)return false;var arrow=new ArrowState(origin,velocity,0,2,Guid.NewGuid(),true);Validate(arrow,_world);_arrows.Add(arrow);Sounds?.At(SoundKind.BowShoot,origin);return true;}
     internal void RestoreHostileFlag(int index){if(index<0||index>=_arrows.Count)throw new InvalidDataException("Invalid arrow flag.");_arrows[index]=_arrows[index] with {Hostile=true};}
-    public void Update(float elapsed,PassiveMobPopulation mobs,DroppedItems drops,Action<Guid> wear,HostilePopulation hostiles=null,Player player=null)
+    public void Update(float elapsed,PassiveMobPopulation mobs,DroppedItems drops,Action<Guid> wear,HostilePopulation hostiles=null,Player player=null,IReadOnlyList<Player> extraPlayers=null)
     {
         if(!float.IsFinite(elapsed) || elapsed<=0)return;
         for(int i=_arrows.Count-1;i>=0;i--)
@@ -106,8 +106,24 @@ public sealed partial class Projectiles
                 }
                 if(!arrow.Hostile && hostiles!=null)for(int j=0;j<hostiles.Entities.Count;j++)
                 {PassiveMob mob=hostiles.Entities[j];float? hit=ray.Intersects(mob.Bounds);if(hit.HasValue && hit.Value<limit && hit.Value<=length){limit=hit.Value;target=mob;}}
-                float? playerHit=arrow.Hostile && player!=null?ray.Intersects(player.Bounds):null;
-                if(playerHit.HasValue && playerHit.Value<limit && playerHit.Value<=length){player.TakeDamage(arrow.Damage);removed=true;}
+                Player hitPlayer=null;float? playerHit=null;
+                if(arrow.Hostile)
+                {
+                    if(player!=null && !player.IsDead)
+                    {
+                        float? h=ray.Intersects(player.Bounds);
+                        if(h.HasValue && h.Value<limit && h.Value<=length){limit=h.Value;playerHit=h;hitPlayer=player;}
+                    }
+                    if(extraPlayers!=null)
+                        for(int p=0;p<extraPlayers.Count;p++)
+                        {
+                            Player ep=extraPlayers[p];
+                            if(ep==null || ep.IsDead)continue;
+                            float? h=ray.Intersects(ep.Bounds);
+                            if(h.HasValue && h.Value<limit && h.Value<=length){limit=h.Value;playerHit=h;hitPlayer=ep;}
+                        }
+                }
+                if(hitPlayer!=null){hitPlayer.TakeDamage(arrow.Damage);removed=true;}
                 if(target!=null)
                 {
                     if(arrow.Kind==ProjectileKind.Snowball)target.Knockback(arrow.Position-arrow.Velocity);

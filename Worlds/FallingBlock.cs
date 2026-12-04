@@ -15,6 +15,7 @@ public sealed class FallingBlock
     public double DownwardSpeed { get; internal set; }
     internal double PreviousY;
     internal int Index;
+    internal uint NetworkId { get; set; }
     internal FallingBlock(FallingBlockState state)
     { Block = state.Block; X = state.X; Z = state.Z; Y = PreviousY = state.Y; DownwardSpeed = state.DownwardSpeed; }
     public Vector3 RenderPosition(float fraction) => new(X, (float)(PreviousY + (Y - PreviousY) * Math.Clamp(fraction, 0, 1)), Z);

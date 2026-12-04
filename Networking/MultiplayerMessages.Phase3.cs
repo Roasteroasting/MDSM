@@ -24,7 +24,8 @@ public enum InventoryActionKind : byte
     SelectRecipe = 9,
     OpenCrafting = 10,
     CloseInterface = 11,
-    SelectHotbar = 12
+    SelectHotbar = 12,
+    EquipSelected = 13
 }
 
 [Flags]
@@ -47,6 +48,19 @@ public readonly record struct AttackEntityRequestPacket(uint EntityId, byte Hotb
 public readonly record struct DropSelectedRequestPacket(byte HotbarSlot, bool WholeStack);
 public readonly record struct ProjectileFireRequestPacket(ProjectileKind Kind, byte HotbarSlot, WorldPosition Origin,
     float DirX, float DirY, float DirZ, float Power);
+public readonly record struct InteractEntityRequestPacket(uint EntityId, byte HotbarSlot);
+public readonly record struct BedSleepRequestPacket(bool Enter, Point3 Cell);
+public readonly record struct SignEditRequestPacket(Point3 Cell, string Text);
+public readonly record struct ChatMessageRequestPacket(string Text);
+public readonly record struct PickBlockRequestPacket(Point3 Cell);
+
+public readonly record struct SleepStatePacket(bool Sleeping, Point3 BedCell, string Notice);
+public readonly record struct SignSyncPacket(Point3 Cell, string Text);
+public readonly record struct ChatBroadcastPacket(string Sender, string Text);
+public readonly record struct MachineStatsPacket(Point3 Cell, double Production, double Consumption, double Available,
+    double Requested, int Sources, int Outputs, int Consumers, double Supply, double Allocated, double FlowWatts,
+    double CapacityWh, int BatteryCount, bool Ready, string Status);
+public readonly record struct FallingSpawnPacket(uint EntityId, string BlockKey, WorldPosition Position);
 
 public readonly record struct InventorySyncPacket(byte StartSlot, ItemStack[] Slots, bool HasExtras, byte SelectedSlot,
     ItemStack Cursor, ItemStack[] Armor, byte CraftWidth, byte CraftStation, ItemStack[] CraftingSlots);
@@ -199,7 +213,7 @@ public static partial class MultiplayerCodec
 
     public static byte[] EncodeAttackEntity(AttackEntityRequestPacket packet)
     {
-        if (packet.EntityId == 0 || packet.HotbarSlot >= Inventory.HotbarSlots) throw new ArgumentException("Invalid attack target.");
+        if (packet.HotbarSlot >= Inventory.HotbarSlots) throw new ArgumentException("Invalid attack target.");
         var buf = new byte[6];
         buf[0] = (byte)InteractionKind.AttackEntity;
         BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(1), packet.EntityId);
@@ -213,7 +227,7 @@ public static partial class MultiplayerCodec
         if (data.Length != 6 || data[0] != (byte)InteractionKind.AttackEntity) return false;
         uint id = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(1));
         byte slot = data[5];
-        if (id == 0 || slot >= Inventory.HotbarSlots) return false;
+        if (slot >= Inventory.HotbarSlots) return false;
         packet = new(id, slot);
         return true;
     }
@@ -710,6 +724,298 @@ public static partial class MultiplayerCodec
         byte count = data[43];
         if (!ValidPosition(pos) || !Finite(yaw) || !Finite(walk) || health < 0) return false;
         packet = new(tick, id, pos, yaw, walk, flags, health, count);
+        return true;
+    }
+
+    public static byte[] EncodeInteractEntity(InteractEntityRequestPacket packet)
+    {
+        if (packet.EntityId < WorldEntityIdStart || packet.HotbarSlot >= Inventory.HotbarSlots)
+            throw new ArgumentException("Invalid interact entity request.");
+        var buf = new byte[6];
+        buf[0] = (byte)InteractionKind.InteractEntity;
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(1), packet.EntityId);
+        buf[5] = packet.HotbarSlot;
+        return buf;
+    }
+
+    public static bool TryDecodeInteractEntity(ReadOnlySpan<byte> data, out InteractEntityRequestPacket packet)
+    {
+        packet = default;
+        if (data.Length != 6 || data[0] != (byte)InteractionKind.InteractEntity) return false;
+        uint id = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(1));
+        byte slot = data[5];
+        if (id < WorldEntityIdStart || slot >= Inventory.HotbarSlots) return false;
+        packet = new(id, slot);
+        return true;
+    }
+
+    public static byte[] EncodeBedSleep(BedSleepRequestPacket packet)
+    {
+        if (packet.Enter && (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z)))
+            throw new ArgumentException("Invalid bed cell.");
+        var buf = new byte[22];
+        buf[0] = (byte)InteractionKind.BedSleep;
+        buf[1] = (byte)(packet.Enter ? 1 : 0);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(2), packet.Cell.X);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(10), packet.Cell.Y);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(14), packet.Cell.Z);
+        return buf;
+    }
+
+    public static bool TryDecodeBedSleep(ReadOnlySpan<byte> data, out BedSleepRequestPacket packet)
+    {
+        packet = default;
+        if (data.Length != 22 || data[0] != (byte)InteractionKind.BedSleep || data[1] > 1) return false;
+        bool enter = data[1] == 1;
+        long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(2));
+        int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(10));
+        long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(14));
+        if (enter && (y < 0 || y >= World.Height || !Coordinates.Valid(x, z))) return false;
+        packet = new(enter, new Point3(x, y, z));
+        return true;
+    }
+
+    public static byte[] EncodeSignEdit(SignEditRequestPacket packet)
+    {
+        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
+            throw new ArgumentException("Invalid sign cell.");
+        byte[] text = Utf8Bytes(packet.Text ?? "", 128);
+        var buf = new byte[22 + text.Length];
+        buf[0] = (byte)InteractionKind.SignEdit;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(1), packet.Cell.X);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(9), packet.Cell.Y);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(13), packet.Cell.Z);
+        buf[21] = (byte)text.Length;
+        text.CopyTo(buf.AsSpan(22));
+        return buf;
+    }
+
+    public static bool TryDecodeSignEdit(ReadOnlySpan<byte> data, out SignEditRequestPacket packet)
+    {
+        packet = default;
+        if (data.Length < 22 || data[0] != (byte)InteractionKind.SignEdit) return false;
+        long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
+        int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
+        long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
+        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        int o = 21;
+        if (!TryReadString(data, ref o, 128, out string text) || o != data.Length) return false;
+        packet = new(new Point3(x, y, z), text);
+        return true;
+    }
+
+    public static byte[] EncodeSignSync(SignSyncPacket packet)
+    {
+        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
+            throw new ArgumentException("Invalid sign sync cell.");
+        byte[] text = Utf8Bytes(packet.Text ?? "", 128);
+        var buf = new byte[22 + text.Length];
+        buf[0] = (byte)WorldStateKind.SignSync;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(1), packet.Cell.X);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(9), packet.Cell.Y);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(13), packet.Cell.Z);
+        buf[21] = (byte)text.Length;
+        text.CopyTo(buf.AsSpan(22));
+        return buf;
+    }
+
+    public static bool TryDecodeSignSync(ReadOnlySpan<byte> data, out SignSyncPacket packet)
+    {
+        packet = default;
+        if (data.Length < 22 || data[0] != (byte)WorldStateKind.SignSync) return false;
+        long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
+        int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
+        long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
+        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        int o = 21;
+        if (!TryReadString(data, ref o, 128, out string text) || o != data.Length) return false;
+        packet = new(new Point3(x, y, z), text);
+        return true;
+    }
+
+    public static byte[] EncodeChatMessage(ChatMessageRequestPacket packet)
+    {
+        byte[] text = Utf8Bytes((packet.Text ?? "").Trim(), 120);
+        if (text.Length == 0) throw new ArgumentException("Chat message cannot be empty.");
+        var buf = new byte[2 + text.Length];
+        buf[0] = (byte)InteractionKind.ChatMessage;
+        buf[1] = (byte)text.Length;
+        text.CopyTo(buf.AsSpan(2));
+        return buf;
+    }
+
+    public static bool TryDecodeChatMessage(ReadOnlySpan<byte> data, out ChatMessageRequestPacket packet)
+    {
+        packet = default;
+        if (data.Length < 3 || data[0] != (byte)InteractionKind.ChatMessage) return false;
+        int o = 1;
+        if (!TryReadString(data, ref o, 120, out string text) || o != data.Length || string.IsNullOrWhiteSpace(text)) return false;
+        packet = new(text.Trim());
+        return true;
+    }
+
+    public static byte[] EncodeChatBroadcast(ChatBroadcastPacket packet)
+    {
+        byte[] sender = Utf8Bytes(packet.Sender ?? "", MaximumNameBytes);
+        byte[] text = Utf8Bytes(packet.Text ?? "", 160);
+        var buf = new byte[3 + sender.Length + text.Length];
+        int o = 0;
+        buf[o++] = (byte)WorldStateKind.ChatBroadcast;
+        buf[o++] = (byte)sender.Length; sender.CopyTo(buf.AsSpan(o)); o += sender.Length;
+        buf[o++] = (byte)text.Length; text.CopyTo(buf.AsSpan(o));
+        return buf;
+    }
+
+    public static bool TryDecodeChatBroadcast(ReadOnlySpan<byte> data, out ChatBroadcastPacket packet)
+    {
+        packet = default;
+        if (data.Length < 3 || data[0] != (byte)WorldStateKind.ChatBroadcast) return false;
+        int o = 1;
+        if (!TryReadString(data, ref o, MaximumNameBytes, out string sender) || !TryReadString(data, ref o, 160, out string text) || o != data.Length)
+            return false;
+        packet = new(sender, text);
+        return true;
+    }
+
+    public static byte[] EncodePickBlock(PickBlockRequestPacket packet)
+    {
+        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
+            throw new ArgumentException("Invalid pick block cell.");
+        var buf = new byte[21];
+        buf[0] = (byte)InteractionKind.PickBlock;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(1), packet.Cell.X);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(9), packet.Cell.Y);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(13), packet.Cell.Z);
+        return buf;
+    }
+
+    public static bool TryDecodePickBlock(ReadOnlySpan<byte> data, out PickBlockRequestPacket packet)
+    {
+        packet = default;
+        if (data.Length != 21 || data[0] != (byte)InteractionKind.PickBlock) return false;
+        long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
+        int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
+        long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
+        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        packet = new(new Point3(x, y, z));
+        return true;
+    }
+
+    public static byte[] EncodeSleepState(SleepStatePacket packet)
+    {
+        byte[] notice = Utf8Bytes(packet.Notice ?? "", 96);
+        var buf = new byte[23 + notice.Length];
+        int o = 0;
+        buf[o++] = (byte)WorldStateKind.SleepState;
+        buf[o++] = (byte)(packet.Sleeping ? 1 : 0);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(o), packet.BedCell.X); o += 8;
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(o), packet.BedCell.Y); o += 4;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(o), packet.BedCell.Z); o += 8;
+        buf[o++] = (byte)notice.Length;
+        notice.CopyTo(buf.AsSpan(o));
+        return buf;
+    }
+
+    public static bool TryDecodeSleepState(ReadOnlySpan<byte> data, out SleepStatePacket packet)
+    {
+        packet = default;
+        if (data.Length < 23 || data[0] != (byte)WorldStateKind.SleepState || data[1] > 1) return false;
+        bool sleeping = data[1] == 1;
+        long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(2));
+        int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(10));
+        long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(14));
+        int o = 22;
+        if (!TryReadString(data, ref o, 96, out string notice) || o != data.Length) return false;
+        packet = new(sleeping, new Point3(x, y, z), notice);
+        return true;
+    }
+
+    public static byte[] EncodeMachineStats(MachineStatsPacket packet)
+    {
+        byte[] status = Utf8Bytes(packet.Status ?? "", 48);
+        var buf = new byte[103 + status.Length];
+        int o = 0;
+        buf[o++] = (byte)WorldStateKind.MachineStats;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(o), packet.Cell.X); o += 8;
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(o), packet.Cell.Y); o += 4;
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(o), packet.Cell.Z); o += 8;
+        BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), Finite(packet.Production) ? packet.Production : 0); o += 8;
+        BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), Finite(packet.Consumption) ? packet.Consumption : 0); o += 8;
+        BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), Finite(packet.Available) ? packet.Available : 0); o += 8;
+        BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), Finite(packet.Requested) ? packet.Requested : 0); o += 8;
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(o), packet.Sources); o += 4;
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(o), packet.Outputs); o += 4;
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(o), packet.Consumers); o += 4;
+        BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), Finite(packet.Supply) ? packet.Supply : 0); o += 8;
+        BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), Finite(packet.Allocated) ? packet.Allocated : 0); o += 8;
+        BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), Finite(packet.FlowWatts) ? packet.FlowWatts : 0); o += 8;
+        BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), Finite(packet.CapacityWh) ? packet.CapacityWh : 0); o += 8;
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(o), packet.BatteryCount); o += 4;
+        buf[o++] = (byte)(packet.Ready ? 1 : 0);
+        buf[o++] = (byte)status.Length;
+        status.CopyTo(buf.AsSpan(o));
+        return buf;
+    }
+
+    public static bool TryDecodeMachineStats(ReadOnlySpan<byte> data, out MachineStatsPacket packet)
+    {
+        packet = default;
+        if (data.Length < 103 || data[0] != (byte)WorldStateKind.MachineStats) return false;
+        int o = 1;
+        long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
+        int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(o)); o += 4;
+        long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
+        double prod = BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o)); o += 8;
+        double cons = BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o)); o += 8;
+        double avail = BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o)); o += 8;
+        double req = BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o)); o += 8;
+        int sources = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(o)); o += 4;
+        int outputs = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(o)); o += 4;
+        int consumers = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(o)); o += 4;
+        double supply = BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o)); o += 8;
+        double alloc = BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o)); o += 8;
+        double flow = BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o)); o += 8;
+        double cap = BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o)); o += 8;
+        int batCount = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(o)); o += 4;
+        byte ready = data[o++];
+        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z) || ready > 1
+            || !Finite(prod) || !Finite(cons) || !Finite(avail) || !Finite(req)
+            || !Finite(supply) || !Finite(alloc) || !Finite(flow) || !Finite(cap))
+            return false;
+        if (!TryReadString(data, ref o, 48, out string status) || o != data.Length) return false;
+        packet = new(new Point3(x, y, z), prod, cons, avail, req, sources, outputs, consumers, supply, alloc, flow, cap, batCount, ready == 1, status);
+        return true;
+    }
+
+    public static byte[] EncodeFallingSpawn(FallingSpawnPacket packet)
+    {
+        if (packet.EntityId < WorldEntityIdStart || string.IsNullOrEmpty(packet.BlockKey) || !ValidPosition(packet.Position))
+            throw new ArgumentException("Invalid falling block spawn.");
+        byte[] key = Utf8Bytes(packet.BlockKey, MaximumKeyBytes);
+        var buf = new byte[30 + key.Length];
+        buf[0] = (byte)EntityLifecycleKind.FallingSpawned;
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(1), packet.EntityId);
+        BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(5), packet.Position.X);
+        BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(13), packet.Position.Y);
+        BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(21), packet.Position.Z);
+        buf[29] = (byte)key.Length;
+        key.CopyTo(buf.AsSpan(30));
+        return buf;
+    }
+
+    public static bool TryDecodeFallingSpawn(ReadOnlySpan<byte> data, out FallingSpawnPacket packet)
+    {
+        packet = default;
+        if (data.Length < 31 || data[0] != (byte)EntityLifecycleKind.FallingSpawned) return false;
+        uint id = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(1));
+        var pos = new WorldPosition(
+            BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(5)),
+            BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(13)),
+            BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(21)));
+        if (id < WorldEntityIdStart || !ValidPosition(pos)) return false;
+        int o = 29;
+        if (!TryReadString(data, ref o, MaximumKeyBytes, out string key) || string.IsNullOrEmpty(key) || o != data.Length) return false;
+        packet = new(id, key, pos);
         return true;
     }
 }

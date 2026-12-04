@@ -585,16 +585,20 @@ internal sealed partial class InventoryScreen : IDisposable
                 }
         return null;
     }
-    private void DrawElectrical(GameSession session,BlockContainer container,Viewport viewport)
+    private void DrawElectrical(GameSession session,BlockContainer container,Viewport viewport,MachineStatsPacket? remoteStats=null)
     {
-        var stats=session.World.Electricity.Statistics(container.Cell);
+        double prod, cons, avail, req; int sources, outputs, consumers;
+        if (remoteStats is MachineStatsPacket rs)
+        { prod = rs.Production; cons = rs.Consumption; avail = rs.Available; req = rs.Requested; sources = rs.Sources; outputs = rs.Outputs; consumers = rs.Consumers; }
+        else
+        { var stats = session.World.Electricity.Statistics(container.Cell); prod = stats.Production; cons = stats.Consumption; avail = stats.Available; req = stats.Requested; sources = stats.Sources; outputs = stats.Outputs; consumers = stats.Consumers; }
         bool generator=container.Block==BlockType.CoalGenerator;
         int x=generator?33:7;
         void Label(string text,int y,Color color)
         {var at=InventoryLayout.At(viewport,false,x,y,138,8);Text(text,at.X,at.Y,_menuScale,color);}
-        Label("PROD "+ElectricalBalance.Power(stats.Production),19,MdsmUiStyle.Ink);
-        Label("USED "+ElectricalBalance.Power(stats.Consumption),30,MdsmUiStyle.Ink);
-        Label("FREE "+ElectricalBalance.Power(stats.Available),41,MdsmUiStyle.Accent);
+        Label("PROD "+ElectricalBalance.Power(prod),19,MdsmUiStyle.Ink);
+        Label("USED "+ElectricalBalance.Power(cons),30,MdsmUiStyle.Ink);
+        Label("FREE "+ElectricalBalance.Power(avail),41,MdsmUiStyle.Accent);
         if(generator)
         {
             double reserves=container.Burn+(container[0].IsEmpty?0:container[0].Count*ElectricalBalance.CoalBurnSeconds*Smelting.CoalUnits(container[0].Item));
@@ -605,12 +609,12 @@ internal sealed partial class InventoryScreen : IDisposable
         }
         else
         {
-            Label($"{stats.Sources} SOURCES / {stats.Outputs} OUT",52,MdsmUiStyle.Ink);
-            Label($"{stats.Consumers} LOADS / "+ElectricalBalance.Power(stats.Requested),63,MdsmUiStyle.Ink);
+            Label($"{sources} SOURCES / {outputs} OUT",52,MdsmUiStyle.Ink);
+            Label($"{consumers} LOADS / "+ElectricalBalance.Power(req),63,MdsmUiStyle.Ink);
         }
     }
 
-    public void Draw(GameSession session, MouseState mouse, Viewport viewport)
+    public void Draw(GameSession session, MouseState mouse, Viewport viewport, MachineStatsPacket? remoteStats = null)
     {
         _hovered=default;
         bool creative=session.Player.Creative&&session.ActiveContainer==null&&session.Crafting.Width==2 && session.Crafting.Station==CraftingStation.Standard;
@@ -652,10 +656,10 @@ internal sealed partial class InventoryScreen : IDisposable
         if(container!=null)
         {
             for(int slot=0;slot<container.SlotCount;slot++)DrawSlot(container[slot],InventoryLayout.ContainerSlot(viewport,container.Block,slot,false,rows),mouse,false);
-            if(IndustrialContent.Controller(container.Block)||IndustrialContent.Storage(container.Block))DrawIndustrial(session,container,viewport);
-            if(AdvancedProcessing.Machine(container.Block))DrawElectricMachine(session,container,viewport);
+            if(IndustrialContent.Controller(container.Block)||IndustrialContent.Storage(container.Block))DrawIndustrial(session,container,viewport,remoteStats);
+            if(AdvancedProcessing.Machine(container.Block))DrawElectricMachine(session,container,viewport,remoteStats);
             if(container.Block is BlockType.CoalGenerator or BlockType.AccessPanel or BlockType.OutputPanel)
-                DrawElectrical(session,container,viewport);
+                DrawElectrical(session,container,viewport,remoteStats);
             if(Smelting.Machine(container.Block))
             {
                 int progress=(int)(24*container.Progress/Smelting.Seconds);

@@ -58,6 +58,8 @@ public sealed class Player
     public MDSM.Worlds.Streaming.WorldPosition AbsolutePosition=>_pose.Absolute;
     internal void Bind(World world)=>_pose.Bind(world);
     internal void SetAbsolute(MDSM.Worlds.Streaming.WorldPosition position){_pose.SetAbsolute(position);StopMovement();Breath.Reset();}
+    internal void SetRemotePose(MDSM.Worlds.Streaming.WorldPosition position, bool crouching) { _pose.SetAbsolute(position); Crouching = crouching; }
+    internal void TickInvulnerability(double elapsed) { if (double.IsFinite(elapsed) && elapsed > 0) _invulnerable = Math.Max(0, _invulnerable - elapsed); }
     public Vector3 EyePosition => Position + new Vector3(0, Crouching ? CrouchingEyeHeight : StandingEyeHeight, 0);
     public bool Grounded { get; private set; }
     public BoundingBox Bounds => BoundsAt(Position);

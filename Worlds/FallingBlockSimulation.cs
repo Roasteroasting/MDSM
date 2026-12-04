@@ -34,6 +34,44 @@ public sealed partial class FallingBlockSimulation
         _active.Clear(); _fallingColumns.Clear(); _emptyColumns.Clear();
         return count;
     }
+    internal void UpsertRemote(uint networkId, BlockType block, long x, double y, long z)
+    {
+        for (int i = 0; i < _active.Count; i++)
+        {
+            if (_active[i].NetworkId == networkId)
+            {
+                _active[i].PreviousY = _active[i].Y;
+                _active[i].Y = Math.Clamp(y, 0, World.Height - 1);
+                return;
+            }
+        }
+        if (_active.Count >= MaximumActiveBlocks || !Blocks.Falls(block)) return;
+        var state = new FallingBlockState(block, x, z, Math.Clamp(y, 0, World.Height - 1), 0);
+        var item = new FallingBlock(state) { Index = _active.Count, NetworkId = networkId };
+        _active.Add(item);
+        Point3 column = new(x, 0, z);
+        if (!_fallingColumns.TryGetValue(column, out List<FallingBlock> stack))
+            _fallingColumns.Add(column, stack = new List<FallingBlock>());
+        stack.Add(item);
+    }
+    internal bool RemoveRemote(uint networkId)
+    {
+        for (int i = 0; i < _active.Count; i++)
+        {
+            if (_active[i].NetworkId != networkId) continue;
+            var block = _active[i];
+            int last = _active.Count - 1;
+            _active[i] = _active[last]; _active[i].Index = i; _active.RemoveAt(last);
+            Point3 column = new(block.X, 0, block.Z);
+            if (_fallingColumns.TryGetValue(column, out var stack))
+            {
+                stack.Remove(block);
+                if (stack.Count == 0) _fallingColumns.Remove(column);
+            }
+            return true;
+        }
+        return false;
+    }
     internal FallingBlockSimulation(World world) => _world = world;
 
     private void Enqueue(Point3 column)

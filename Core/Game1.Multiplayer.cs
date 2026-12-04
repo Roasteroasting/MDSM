@@ -32,8 +32,67 @@ public partial class Game1
     private float _remoteBowDraw;
     private bool _remoteBowSoundPlayed;
     private bool _showPlayerList;
+    private Point3? _pendingSignEditCell;
     private readonly List<string> _playerListScratch = new();
+    private readonly List<Player> _hostRemotePlayers = new();
+    private readonly List<(uint PeerId, Vector3 Position, BoundingBox Bounds, ItemId HeldItem)> _hostRemotePassivePlayers = new();
+    private readonly List<(string Text, double Remaining)> _chatFeed = new();
+    private readonly List<(string Text, float Alpha)> _chatOverlayScratch = new();
     private string _cachedHostLanIp = "127.0.0.1";
+
+    private void PushChatLine(string sender, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        string formatted = string.IsNullOrWhiteSpace(sender) ? text.Trim() : $"<{sender}> {text.Trim()}";
+        _chatFeed.Add((formatted, 10.0));
+        while (_chatFeed.Count > 6) _chatFeed.RemoveAt(0);
+    }
+
+    private void TickChatFeed(double elapsedSeconds)
+    {
+        if (_chatFeed.Count == 0 || !double.IsFinite(elapsedSeconds) || elapsedSeconds <= 0) return;
+        for (int i = _chatFeed.Count - 1; i >= 0; i--)
+        {
+            double next = _chatFeed[i].Remaining - elapsedSeconds;
+            if (next <= 0) _chatFeed.RemoveAt(i);
+            else _chatFeed[i] = (_chatFeed[i].Text, next);
+        }
+    }
+
+    private IReadOnlyList<(string Text, float Alpha)> BuildChatOverlay()
+    {
+        _chatOverlayScratch.Clear();
+        for (int i = 0; i < _chatFeed.Count; i++)
+        {
+            float alpha = State == GameState.Command ? 1f : (float)Math.Clamp(_chatFeed[i].Remaining / 2.0, 0, 1);
+            _chatOverlayScratch.Add((_chatFeed[i].Text, alpha));
+        }
+        return _chatOverlayScratch;
+    }
+
+    private uint? FindAimedRemotePlayer()
+    {
+        var remotes = ActiveRemotePlayers;
+        if (remotes == null || remotes.Count == 0 || _session == null) return null;
+        World world = _session.World;
+        Camera cam = _session.Camera;
+        float limit = BlockRaycaster.Cast(world, cam.Position, cam.Forward, BlockRaycaster.Reach, solidOnly: true)?.Distance ?? BlockRaycaster.Reach + 0.001f;
+        var ray = new Ray(cam.Position, cam.Forward);
+        uint? best = null;
+        for (int i = 0; i < remotes.Count; i++)
+        {
+            var r = remotes[i];
+            Vector3 feet = world.LocalPosition(r.Position);
+            var box = new BoundingBox(feet + new Vector3(-Player.HalfWidth, 0, -Player.HalfWidth), feet + new Vector3(Player.HalfWidth, Player.BodyHeight, Player.HalfWidth));
+            float? hit = ray.Intersects(box);
+            if (hit.HasValue && hit.Value <= BlockRaycaster.Reach && hit.Value < limit)
+            {
+                limit = hit.Value;
+                best = r.PeerId;
+            }
+        }
+        return best;
+    }
 
     private float RemoteMiningProgress => _remoteMiningTarget.HasValue && _remoteMiningDuration > 0
         ? Math.Clamp(_remoteMiningElapsed / _remoteMiningDuration, 0f, 1f) : 0f;
@@ -292,6 +351,9 @@ public partial class Game1
             double before = _session.Player.HealthValue;
             _session.Player.RestoreFraction(vitals.Health);
             _session.Player.Breath.RestoreRemote(vitals.Breath);
+            if (vitals.BurningSeconds > 0.01f)
+                _session.Player.Burning.Restore(new BurningState(Math.Clamp(vitals.BurningSeconds, 0, BurningStatus.Duration), 0));
+            else _session.Player.Burning.Reset();
             if (!vitals.Respawned && vitals.Health < before - 1e-4)
                 _session.Sounds.Local(vitals.Dead ? SoundKind.PlayerDeath : SoundKind.PlayerHurt);
             if (vitals.Respawned)
@@ -306,6 +368,21 @@ public partial class Game1
             }
         }
 
+        if (_client.TakeSleepState() is SleepStatePacket sleep)
+        {
+            if (!string.IsNullOrEmpty(sleep.Notice)) { _notice = sleep.Notice; _noticeSeconds = 4; }
+            if (sleep.Sleeping)
+            {
+                _session.Sleep.EnterRemote(_session, sleep.BedCell);
+                if (State != GameState.Sleeping) SetState(GameState.Sleeping);
+            }
+            else if (State == GameState.Sleeping)
+            {
+                _session.Sleep.Cancel(_session.Camera);
+                SetState(GameState.Playing);
+            }
+        }
+
         if (_client.TakePickupSound())
             _session.Sounds.Local(SoundKind.Pickup);
 
@@ -313,6 +390,17 @@ public partial class Game1
         {
             _notice = clientNotice;
             _noticeSeconds = 4;
+        }
+
+        while (_client.TryDequeueChat(out string sender, out string text))
+            PushChatLine(sender, text);
+
+        if (_pendingSignEditCell is Point3 signCell && State == GameState.Playing
+            && _session.World.GetBlock(signCell.X, signCell.Y, signCell.Z) == BlockType.Sign)
+        {
+            _pendingSignEditCell = null;
+            _signEditor.Open(_session.World, signCell, (c, t) => _client.SendSignEdit(c, t));
+            SetState(GameState.SignEditing);
         }
 
         if (_client.TakeContainerOpen() is Point3 openCell && State == GameState.Playing)
@@ -339,9 +427,24 @@ public partial class Game1
         byte slot = (byte)_session.Inventory.SelectedSlot;
         ItemStack selected = _session.Inventory.Selected;
 
-        // 1. Left-click: attack mob or mine block on host.
-        PassiveMob aimMob = EntityRaycaster.Cast(world, _session.Mobs, camera.Position, camera.Forward, hostiles: _session.Hostiles);
-        if (aimMob != null)
+        // 1. Left-click: PvP attack remote player, attack mob, or mine block on host.
+        uint? aimPeer = FindAimedRemotePlayer();
+        PassiveMob aimMob = aimPeer.HasValue ? null : EntityRaycaster.Cast(world, _session.Mobs, camera.Position, camera.Forward, hostiles: _session.Hostiles);
+        if (aimPeer.HasValue)
+        {
+            _selection = null;
+            _remoteMiningTarget = null;
+            _remoteMiningElapsed = 0;
+            _remoteMiningDuration = 0;
+            if (held && _remoteAttackCooldown <= 0)
+            {
+                _client.SendAttackEntity(aimPeer.Value, slot);
+                _session.Swing.Trigger();
+                _session.Sounds.At(SoundKind.Swing, camera.Position);
+                _remoteAttackCooldown = CombatController.AttackCooldown;
+            }
+        }
+        else if (aimMob != null)
         {
             _selection = null;
             _remoteMiningTarget = null;
@@ -439,6 +542,38 @@ public partial class Game1
             return;
         }
 
+        // 3b. Sign editing when right-clicking an existing Sign.
+        if (!placeOnFunctional && _selection is BlockHit signHit && world.GetBlock(signHit.Cell.X, signHit.Cell.Y, signHit.Cell.Z) == BlockType.Sign)
+        {
+            _signEditor.Open(world, signHit.Cell, (c, t) => _client.SendSignEdit(c, t));
+            SetState(GameState.SignEditing);
+            return;
+        }
+
+        // 3c. Passive mob interactions (shearing sheep, milking cows, feeding/breeding, leashing/unleashing).
+        PassiveMob interactMob = EntityRaycaster.Cast(world, _session.Mobs, camera.Position, camera.Forward);
+        if (interactMob != null && interactMob.NetworkId >= MultiplayerCodec.WorldEntityIdStart)
+        {
+            bool canInteract = (selected.Item == Items.Shears && interactMob.Species == MobSpecies.Sheep)
+                || (selected.Item == Items.Bucket && interactMob.Species == MobSpecies.Cow)
+                || (PassiveMobPopulation.IsBreedingFood(selected.Item) && PassiveMobPopulation.BreedingFood(interactMob.Species, selected.Item))
+                || selected.Item == Items.Lead
+                || (selected.IsEmpty && interactMob.Leash.OwnsLead);
+            if (canInteract)
+            {
+                _client.SendInteractEntity(interactMob.NetworkId, slot);
+                _session.Swing.Trigger();
+                return;
+            }
+        }
+
+        // 3d. Bed sleep request.
+        if (!placeOnFunctional && _selection is BlockHit bedHit && Blocks.Bed(world.GetBlock(bedHit.Cell.X, bedHit.Cell.Y, bedHit.Cell.Z)))
+        {
+            _client.SendBedSleep(true, bedHit.Cell);
+            return;
+        }
+
         // 4. Container / Crafting Table / Metalworking Bench open request.
         if (!placeOnFunctional && _selection is BlockHit openHit)
         {
@@ -472,17 +607,26 @@ public partial class Game1
             return;
         }
 
-        // 7. Interactive blocks (doors, trapdoors, gates, switches, glass, vases).
+        // 7. Interactive blocks (doors, trapdoors, gates, switches, glass, vases, fence leash posts).
         if (!placeOnFunctional && _selection is BlockHit useHit)
         {
             BlockType useBlock = world.GetBlock(useHit.Cell.X, useHit.Cell.Y, useHit.Cell.Z);
-            if (useBlock is BlockType.Door or BlockType.FenceGate
+            bool fenceLeash = useBlock == BlockType.Fence && (selected.IsEmpty || selected.Item == Items.Lead);
+            if (useBlock is BlockType.Door or BlockType.FenceGate || fenceLeash
                 || WoodenTrapdoors.Is(useBlock) || GlassConstruction.Shape(useBlock) || useBlock == HouseholdElectrical.LightSwitch || GlassProcessing.IsVase(useBlock))
             {
                 _client.SendBlockUse(useHit.Cell);
                 _session.Swing.Trigger();
                 return;
             }
+        }
+
+        // 7b. Wearable armor right-click quick-equip.
+        if (!selected.IsEmpty && Items.Get(selected.Item).Armor is >= ArmorSlot.Helmet and <= ArmorSlot.Boots)
+        {
+            _client.SendInventoryAction(new(InventoryActionKind.EquipSelected, Slot: slot));
+            _session.Sounds.Local(SoundKind.Equip);
+            return;
         }
 
         // 8. Empty bucket fluid scoop raycast.
@@ -498,9 +642,11 @@ public partial class Game1
             }
         }
 
-        // 9. Block placement / tools (torch, door, bed, hoe, seeds, bucket pour, flint & steel, full blocks).
+        // 9. Block placement / tools (torch, door, bed, hoe, seeds, bucket pour, flint & steel, sign, full blocks).
         if (!held && _selection is BlockHit placeHit && placeHit.HasPlacementFace && !selected.IsEmpty)
         {
+            if (selected.Item == Items.FromBlock(BlockType.Sign))
+                _pendingSignEditCell = BlockPlacement.PlacementCell(world, placeHit);
             _client.SendBlockPlace(placeHit.Cell, placeHit.Normal, camera.Yaw, slot, selected.Item);
             _session.Swing.Trigger();
         }
@@ -510,6 +656,8 @@ public partial class Game1
     {
         _connectingClient = false;
         _resolvingEndpoint = null;
+        _pendingSignEditCell = null;
+        _chatFeed.Clear();
         _client?.Dispose();
         _client = null;
         _renderer?.Dispose();

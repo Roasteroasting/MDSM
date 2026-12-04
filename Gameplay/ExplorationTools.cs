@@ -12,9 +12,11 @@ internal static class ExplorationTools
     // Select/swap existing stacks first. A new Creative item never overwrites
     // an occupied slot without moving its previous contents somewhere safe.
     internal static bool Pick(GameSession session,BlockHit? hit)
+        => Pick(session.World, session.Inventory, session.Player.Creative, hit);
+    internal static bool Pick(World world,Inventory inventory,bool creative,BlockHit? hit)
     {
-        if(!session.Player.Creative || hit is not BlockHit target)return false;
-        BlockType block=session.World.GetBlock(target.Cell.X,target.Cell.Y,target.Cell.Z);
+        if(!creative || hit is not BlockHit target)return false;
+        BlockType block=world.GetBlock(target.Cell.X,target.Cell.Y,target.Cell.Z);
         block=block switch
         {
             BlockType.DoorUpper=>BlockType.Door,BlockType.BedHead=>BlockType.Bed,
@@ -25,13 +27,12 @@ internal static class ExplorationTools
         ItemId item;
         if(Water.IsWater(block))item=Items.WaterBucket;
         else if(StoneMaterials.IsDouble(block))item=Items.FromBlock(StoneMaterials.Single(block));
-        else if(block==StoneMaterials.Concrete)item=StoneMaterials.Drop(session.World,target.Cell);
-        else if(WoolMaterials.Block(block))item=WoolMaterials.Drop(session.World,target.Cell);
+        else if(block==StoneMaterials.Concrete)item=StoneMaterials.Drop(world,target.Cell);
+        else if(WoolMaterials.Block(block))item=WoolMaterials.Drop(world,target.Cell);
         else if(Lava.IsLava(block))item=Items.LavaBucket;
         else if(Blocks.Crop(block))item=block>=BlockType.Potato1?Items.Potato:block>=BlockType.Carrot1?Items.Carrot:Items.WheatSeeds;
         else if(Blocks.IsPlaceable(block)&&Items.TryFromBlock(block,out var registered))item=registered;
         else return false;
-        var inventory=session.Inventory;
         for(int i=0;i<Inventory.HotbarSlots;i++)if(!inventory[i].IsEmpty && inventory[i].Item==item){inventory.SelectedSlot=i;return true;}
         int selected=inventory.SelectedSlot;
         for(int i=Inventory.HotbarSlots;i<Inventory.SlotCount;i++)if(!inventory[i].IsEmpty && inventory[i].Item==item)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
 using MDSM.Inventories;
@@ -26,7 +27,7 @@ public sealed partial class PassiveMobPopulation
     internal const float LeashLength=5, LeashBreakDistance=10;
     private readonly System.Collections.Generic.HashSet<Guid> _ids=new();
 
-    internal bool TryLeash(PassiveMob mob,Inventory inventory)
+    internal bool TryLeash(PassiveMob mob,Inventory inventory,uint ownerPeerId=0)
     {
         if(mob==null || mob.IsDead || !_mobs.Contains(mob) || mob.Leash.OwnsLead || inventory.Selected.Item!=Items.Lead)return false;
         if(mob.Id==Guid.Empty)
@@ -35,18 +36,18 @@ public sealed partial class PassiveMobPopulation
             while(!_ids.Add(mob.Id));
         }
         // Each attachment owns a real item, including when created in Creative.
-        inventory.ConsumeSelected();mob.Leash=new(LeashAnchor.Player);
+        inventory.ConsumeSelected();mob.Leash=new(LeashAnchor.Player);mob.LeashOwnerPeerId=ownerPeerId;
         return true;
     }
 
-    internal bool InteractFence(Point3 fence,Inventory inventory,DroppedItems drops)
+    internal bool InteractFence(Point3 fence,Inventory inventory,DroppedItems drops,uint ownerPeerId=0)
     {
         if(!_world.IsLoaded(fence) || _world.GetBlock(fence.X,fence.Y,fence.Z)!=BlockType.Fence)return false;
         bool handled=false;
         Vector3 anchor=FenceTip(_world,fence);
         foreach(var mob in _mobs)
         {
-            if(mob.Leash.Anchor!=LeashAnchor.Player || Vector3.DistanceSquared(mob.Position,anchor)>LeashBreakDistance*LeashBreakDistance)continue;
+            if(mob.Leash.Anchor!=LeashAnchor.Player || mob.LeashOwnerPeerId!=ownerPeerId || Vector3.DistanceSquared(mob.Position,anchor)>LeashBreakDistance*LeashBreakDistance)continue;
             mob.Leash=new(LeashAnchor.Fence,fence);handled=true;
         }
         if(handled)return true;
@@ -63,7 +64,7 @@ public sealed partial class PassiveMobPopulation
         if(mob==null || !mob.Leash.OwnsLead)return false;
         if((inventory==null || inventory.Add(Items.Lead,1)!=0)
             && drops?.TrySpawn(new ItemStack(Items.Lead,1),mob.Position+Vector3.Up*.3f,.25f)!=true)return false;
-        mob.Leash=default;
+        mob.Leash=default;mob.LeashOwnerPeerId=0;
         return true;
     }
 
@@ -75,7 +76,7 @@ public sealed partial class PassiveMobPopulation
     }
 
     internal static Vector3 FenceTip(World world,Point3 fence)=>world.LocalPosition(fence)+new Vector3(.5f,.88f,.5f);
-    private Vector3? LeashSteering(PassiveMob mob,Vector3? player,DroppedItems drops)
+    private Vector3? LeashSteering(PassiveMob mob,Vector3? player,DroppedItems drops,IReadOnlyList<(uint PeerId,Vector3 Position,BoundingBox Bounds,ItemId HeldItem)> extraPlayers=null)
     {
         var leash=mob.Leash;
         if(!leash.OwnsLead)return null;
@@ -84,8 +85,19 @@ public sealed partial class PassiveMobPopulation
         Vector3 target;
         if(leash.Anchor==LeashAnchor.Player)
         {
-            if(!player.HasValue)return Vector3.Zero;
-            target=player.Value;
+            if(mob.LeashOwnerPeerId!=0)
+            {
+                bool found=false;target=default;
+                if(extraPlayers!=null)
+                    for(int i=0;i<extraPlayers.Count;i++)
+                        if(extraPlayers[i].PeerId==mob.LeashOwnerPeerId){target=extraPlayers[i].Position;found=true;break;}
+                if(!found){BreakLeash(mob,drops);return null;}
+            }
+            else
+            {
+                if(!player.HasValue)return Vector3.Zero;
+                target=player.Value;
+            }
         }
         else
         {

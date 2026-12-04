@@ -26,7 +26,8 @@ internal static class MultiplayerChecks
         ("Multiplayer Phase 1-4 codecs, identity, persistence, chunk transfer, multi-center streaming and LAN discovery", Offline),
         ("Multiplayer Phase 1-2 loopback host and clients join, stream chunks, sync blocks, correct, save and reconnect", Loopback),
         ("Multiplayer Phase 3 loopback inventories, shared chest anti-dupe, entity replication, combat, pickup, food and respawn", Phase3Loopback),
-        ("Multiplayer Phase 4 loopback LAN discovery query/reply and hostname/address resolution", Phase4LanDiscovery)
+        ("Multiplayer Phase 4 loopback LAN discovery query/reply and hostname/address resolution", Phase4LanDiscovery),
+        ("Multiplayer loopback full singleplayer parity: hazards, PvP, multi-player AI, mob interactions, sleep, signs, chat, pick-block, machine stats and falling blocks", FullParityLoopback)
     };
 
     internal static int Run()
@@ -607,6 +608,199 @@ internal static class MultiplayerChecks
         Check(found.WorldName == "Cozy LAN World" && found.HostName == "HostBob"
             && found.Endpoint.Port == host.LocalPort && found.PlayerCount == 1 && found.MaxPlayers == 6,
             $"Unexpected LAN discovery metadata: {found}");
+    }
+
+    internal static void FullParityLoopback()
+    {
+        var hostWorld = PigChecks.Flat();
+        hostWorld.AllowCheats = true;
+        // Build a small water pool for drowning test, cactus for cactus test, sign, bed, coal generator, and suspended sand for falling blocks.
+        for (int z = 30; z <= 32; z++)
+        for (int x = 28; x <= 30; x++)
+        {
+            hostWorld.SetBlock(x, 0, z, BlockType.Stone);
+            hostWorld.SetBlock(x, 1, z, BlockType.WaterSource);
+            hostWorld.SetBlock(x, 2, z, BlockType.WaterSource);
+        }
+        hostWorld.SetBlock(36, 0, 32, BlockType.Sand);
+        hostWorld.SetBlock(36, 1, 32, BlockType.Cactus);
+        hostWorld.SetBlock(36, 2, 32, BlockType.Cactus);
+        hostWorld.PlaceBuilding(new Point3(33, 1, 32), BlockType.Sign, 0, false, default, new Point3(0, -1, 0));
+        hostWorld.EditSign(new Point3(33, 1, 32), "HOST LINE");
+        hostWorld.PlaceBed(new Point3(32, 1, 35), 0, default);
+        hostWorld.SetBlock(35, 1, 35, BlockType.CoalGenerator);
+        hostWorld.Containers.Get(new Point3(35, 1, 35)).SetSlot(0, new ItemStack(Items.Coal, 4));
+        hostWorld.SetBlock(35, 6, 32, BlockType.Sand); // Suspended sand for falling block replication!
+
+        var hostSave = new WorldSave(hostWorld, "Parity World", new Vector3(32.5f, 1f, 32.5f), 0f, 0f, Inventory.CreateNewWorld());
+        var hostSession = new GameSession("parity-test", hostSave);
+        hostSession.Mobs.TrySummon(MobSpecies.Sheep, new Vector3(34.5f, 1f, 32.5f));
+        hostSession.Mobs.TrySummon(MobSpecies.Cow, new Vector3(34.5f, 1f, 33.5f));
+        hostSession.Mobs.TrySummon(MobSpecies.Pig, new Vector3(34.5f, 1f, 31.5f));
+        hostSession.Hostiles.TrySummon(MobSpecies.Zombie, new Vector3(92.5f, 1f, 32.5f)); // 60 blocks from host, right beside Bob's distant position!
+
+        Guid hostGuid = Guid.NewGuid(), aliceGuid = Guid.NewGuid(), bobGuid = Guid.NewGuid();
+        using var host = new MultiplayerHost(new NetworkOptions { BindAddress = IPAddress.Loopback, Port = 0, MaximumClients = 4, PacketsPerSecond = 512, MaximumQueuedEvents = 1024 });
+        host.Start();
+
+        using var alice = new MultiplayerClient { ChunkRadius = 2 };
+        using var bob = new MultiplayerClient { ChunkRadius = 2 };
+        var endpoint = new IPEndPoint(IPAddress.Loopback, host.LocalPort);
+        alice.Connect(endpoint, aliceGuid, "Alice");
+        bob.Connect(endpoint, bobGuid, "Bob");
+
+        var aliceWorld = World.OpenRemote(hostWorld.Seed, render: 4);
+        var bobWorld = World.OpenRemote(hostWorld.Seed, render: 4);
+        var aliceSession = new GameSession("alice-p", new WorldSave(aliceWorld, "Remote", new Vector3(32.5f, 1f, 32.5f), 0, 0, Inventory.CreateNewWorld()));
+        var bobSession = new GameSession("bob-p", new WorldSave(bobWorld, "Remote", new Vector3(32.5f, 1f, 32.5f), 0, 0, Inventory.CreateNewWorld()));
+        var extraPlayers = new List<Player>();
+
+        void PumpUntil(Func<bool> done, string failMessage, bool simHostiles = false, bool simGravity = false)
+        {
+            var sw = Stopwatch.StartNew();
+            while (!done())
+            {
+                if (simHostiles)
+                {
+                    host.FillRemotePlayers(extraPlayers);
+                    hostSession.Hostiles.Update(0.05f, hostSession.Player, hostSession.Projectiles, hostSession.Mobs, extraPlayers);
+                }
+                if (simGravity)
+                {
+                    hostWorld.Electricity.Update(0.05);
+                    hostWorld.Gravity.Update(0.05);
+                }
+                host.Update(hostSession, hostGuid, "Host", false, 0, false, 0.05);
+                alice.Update(aliceSession.Player, aliceSession.Camera, aliceSession.Inventory, aliceWorld, false, 0, false, 0.05, aliceSession);
+                bob.Update(bobSession.Player, bobSession.Camera, bobSession.Inventory, bobWorld, false, 0, false, 0.05, bobSession);
+                if (sw.Elapsed.TotalSeconds > 10) throw new TimeoutException(failMessage);
+                Thread.Sleep(4);
+            }
+        }
+
+        // 1. Connect, verify chunks + initial SignSync + replicated mobs.
+        PumpUntil(() => host.PlayerCount == 2
+            && aliceWorld.IsLoaded(new Point3(33, 1, 32))
+            && aliceWorld.Signs.TryGetValue(new Point3(33, 1, 32), out string s) && s == "HOST LINE"
+            && aliceSession.Mobs.Entities.Count == 3,
+            "Initial parity join, sign sync, or mob replication failed.");
+
+        RemotePlayerSession alicePeer = null, bobPeer = null;
+        foreach (var p in host.Peers.Values) { if (p.Name == "Alice") alicePeer = p; if (p.Name == "Bob") bobPeer = p; }
+        Check(alicePeer != null && bobPeer != null, "Missing host peers.");
+
+        // 2. Sign edit by client replicates to host & Bob.
+        Check(alice.SendSignEdit(new Point3(33, 1, 32), "ALICE WAS HERE"), "SendSignEdit failed.");
+        PumpUntil(() => hostWorld.Signs[new Point3(33, 1, 32)] == "ALICE WAS HERE"
+            && bobWorld.Signs.TryGetValue(new Point3(33, 1, 32), out string bs) && bs == "ALICE WAS HERE",
+            "Client sign edit did not replicate to host and Bob.");
+
+        // 3. In-game chat (client -> host + peers, and host -> peers).
+        Check(alice.SendChatMessage("hello friends"), "SendChatMessage failed.");
+        string hostChatText = null, bobChatText = null;
+        PumpUntil(() =>
+        {
+            if (host.TryDequeueChat(out _, out string ht)) hostChatText = ht;
+            if (bob.TryDequeueChat(out _, out string bt)) bobChatText = bt;
+            return hostChatText == "hello friends" && bobChatText == "hello friends";
+        }, "Client chat did not reach host and Bob.");
+        host.SendHostChat("Host", "welcome!");
+        string aliceChat = null;
+        PumpUntil(() => { if (alice.TryDequeueChat(out _, out string at)) aliceChat = at; return aliceChat == "welcome!"; }, "Host chat did not reach Alice.");
+
+        // 4. Mob right-click interactions: Shear Sheep, Milk Cow, Feed Pig (Carrot), Leash Pig.
+        alicePeer.Inventory.SetSlot(0, new ItemStack(Items.Shears, 1));
+        alicePeer.Inventory.SetSlot(1, new ItemStack(Items.Bucket, 1));
+        alicePeer.Inventory.SetSlot(2, new ItemStack(Items.Carrot, 2));
+        alicePeer.Inventory.SetSlot(3, new ItemStack(Items.Lead, 1));
+        alicePeer.InventoryDirty = true;
+        PumpUntil(() => aliceSession.Inventory[3].Item == Items.Lead, "Mob interaction tools did not sync.");
+
+        uint sheepId = 0, cowId = 0, pigId = 0;
+        foreach (var m in aliceSession.Mobs.Entities)
+        {
+            if (m.Species == MobSpecies.Sheep) sheepId = m.NetworkId;
+            else if (m.Species == MobSpecies.Cow) cowId = m.NetworkId;
+            else if (m.Species == MobSpecies.Pig) pigId = m.NetworkId;
+        }
+        alice.SendInteractEntity(sheepId, 0);
+        alice.SendInteractEntity(cowId, 1);
+        alice.SendInteractEntity(pigId, 2);
+        alice.SendInteractEntity(pigId, 3);
+        PumpUntil(() =>
+        {
+            var hostSheep = hostSession.Mobs.FindByNetworkId(sheepId);
+            var hostPig = hostSession.Mobs.FindByNetworkId(pigId);
+            return hostSheep?.Sheared == true
+                && aliceSession.Inventory[1].Item == CoastalContent.Milk
+                && hostPig?.LoveSeconds > 0
+                && hostPig?.Leash.Anchor == LeashAnchor.Player
+                && hostPig?.LeashOwnerPeerId == alicePeer.ConnectionId;
+        }, "Client shear, milk, breed, or leash interaction failed.");
+
+        // 5. Fall damage, Cactus contact, and Drowning breath depletion on remote player.
+        double hpBeforeFall = alicePeer.Player.HealthValue;
+        // Move Alice up to Y=8 airborne (not grounded), then land at Y=1 (7 block fall -> 4 damage).
+        alicePeer.Player.SetAbsolute(new WorldPosition(32.5, 8.0, 32.5));
+        alicePeer.Fall.Reset(8f);
+        alicePeer.WasGrounded = false;
+        aliceSession.Player.SetAbsolute(new WorldPosition(32.5, 1.0, 32.5));
+        // Force Grounded = true by stepping once on flat ground at Y=1.
+        aliceSession.Player.Update(aliceWorld, Vector3.Zero, false, 0.05f);
+        PumpUntil(() => alicePeer.Player.HealthValue < hpBeforeFall, "Remote fall damage did not trigger on landing.");
+
+        double hpBeforeCactus = alicePeer.Player.HealthValue;
+        aliceSession.Player.SetAbsolute(new WorldPosition(35.76, 1.0, 32.5)); // Touching cactus side at X=36.0625 (35.76+0.30=36.06)
+        PumpUntil(() => alicePeer.Player.HealthValue < hpBeforeCactus, "Remote cactus side contact did not deal damage.");
+
+        // Submerge Alice's head inside the 2-deep water pool at (29, 1..2, 31) and verify breath depletes.
+        aliceSession.Player.SetAbsolute(new WorldPosition(29.5, 1.0, 31.5));
+        PumpUntil(() => alicePeer.Player.Breath.Submerged && alicePeer.Player.Breath.Remaining < BreathMeter.Capacity - 0.3,
+            "Remote underwater breath meter did not deplete.");
+        aliceSession.Player.SetAbsolute(new WorldPosition(32.5, 1.0, 32.5));
+        PumpUntil(() => !alicePeer.Player.Breath.Submerged, "Remote breath meter did not reset on surfacing.");
+
+        // 6. PvP combat: Alice hits Host, and Host hits Alice.
+        double hostHpBefore = hostSession.Player.HealthValue;
+        alice.SendAttackEntity(0, 0); // PeerId 0 = Host
+        PumpUntil(() => hostSession.Player.HealthValue < hostHpBefore, "Client PvP attack on host did not deal damage.");
+        double aliceHpBeforePvp = alicePeer.Player.HealthValue;
+        Check(host.HostAttackRemotePlayer(hostSession, alicePeer.ConnectionId) && alicePeer.Player.HealthValue < aliceHpBeforePvp,
+            "Host PvP attack on remote player failed.");
+
+        // 7. Multi-player hostile AI targets Bob 60 blocks away from Host!
+        bobPeer.Player.SetAbsolute(new WorldPosition(92.5, 1.0, 33.5));
+        bobSession.Player.SetAbsolute(new WorldPosition(92.5, 1.0, 33.5));
+        double bobHpBefore = bobPeer.Player.HealthValue;
+        PumpUntil(() => bobPeer.Player.HealthValue < bobHpBefore, "Hostile zombie near remote player did not attack remote player.", simHostiles: true);
+
+        // 8. Electrical machine stats sync (CoalGenerator) + Falling block replication (Sand).
+        hostWorld.Electricity.Update(0.5);
+        alice.SendContainerOpen(new Point3(35, 1, 35));
+        PumpUntil(() => alice.GetMachineStats(new Point3(35, 1, 35)) is { Production: > 0 },
+            "Client did not receive live CoalGenerator MachineStats.", simGravity: true);
+        alice.SendInventoryAction(new(InventoryActionKind.CloseInterface));
+
+        hostWorld.Gravity.Changed(35, 32, BlockType.Sand, BlockType.Sand);
+        PumpUntil(() => aliceWorld.Gravity.Active.Count > 0, "Client did not receive falling Sand replication.", simGravity: true);
+
+        // 9. Creative middle-click Pick-Block.
+        hostSession.Player.Settings.GameMode = GameMode.Creative;
+        hostWorld.SetBlock(31, 1, 32, BlockType.Cobblestone);
+        alice.SendPickBlock(new Point3(31, 1, 32));
+        PumpUntil(() => aliceSession.Inventory.Selected.Item == Items.FromBlock(BlockType.Cobblestone),
+            "Remote Creative PickBlock did not select Cobblestone.");
+
+        // 10. Multiplayer Bed Sleep consensus (night -> both Alice, Bob & Host sleep -> morning).
+        hostWorld.Time.Restore(900); // Night
+        bobPeer.Player.SetAbsolute(new WorldPosition(32.5, 1.0, 34.5));
+        bobSession.Player.SetAbsolute(new WorldPosition(32.5, 1.0, 34.5));
+        alice.SendBedSleep(true, new Point3(32, 1, 35));
+        PumpUntil(() => alicePeer.Sleeping && alice.TakeSleepState() is { Sleeping: true }, "Alice could not enter bed.");
+        bob.SendBedSleep(true, new Point3(32, 1, 35));
+        Check(hostSession.Sleep.TryBegin(hostSession, new BlockHit(new Point3(32, 1, 35), new Point3(0, 1, 0), 1f)), "Host could not enter bed.");
+        PumpUntil(() => !hostWorld.Time.CanSleep && !alicePeer.Sleeping && !bobPeer.Sleeping && !hostSession.Sleep.IsSleeping,
+            "Multiplayer sleep consensus did not skip night and wake all players.");
     }
 
     private sealed class AvatarPreview : Game

@@ -5369,3 +5369,63 @@ Verification: `dotnet build MDSM.sln --no-restore -m:1` (0 warnings/errors),
 `--interface-graphics-test` all passed. Visually inspected rendered `MainMenu`
 and `WorldSelection` PNGs at 320x240 and 1280x720, removed
 `bin/headless-graphics-artifacts`, and checked `git diff --check`.
+
+
+
+2026-12-03: Multiplayer Full Singleplayer Parity Pass
+-----------------------------------------------------
+Closed the remaining singleplayer-vs-multiplayer gameplay gaps so clients and
+hosts share full survival and creative parity:
+
+- Full remote environmental hazards & PvP (`Networking/MultiplayerHost.cs`,
+  `Networking/MultiplayerHost.Phase3.cs`, `Gameplay/Player.cs`,
+  `Networking/MultiplayerClient.cs`, `Core/Game1.cs`, `Core/Game1.Multiplayer.cs`):
+  - Added per-peer `FallTracker` (using `PlayerPoseFlags.Grounded` + host solid
+    support checks), underwater `BreathMeter` drowning + bubble HUD sync,
+    `BurningStatus` fire damage + sync, `EnvironmentalHazards.CactusSideContact`
+    timed damage, 2 dmg/sec Lava + ignition, and void damage.
+  - Fixed two real remote-player bugs caught by loopback parity tests:
+    `Player.SetRemotePose(...)` updates remote position/crouch without resetting
+    `BreathMeter`, and `Player.TickInvulnerability(dt)` decays post-hit
+    invulnerability for remote players.
+  - Added two-way melee PvP (client→host, client→client, host→client) with reach,
+    Creative immunity, armor wear, and attack cooldown, plus right-click quick
+    armor equipping (`InventoryActionKind.EquipSelected`).
+- Multi-player mob AI, spawning, projectiles & mob interactions
+  (`Entities/HostilePopulation.cs`, `Entities/PassiveMobPopulation.cs`,
+  `Entities/Leashes.cs`, `Entities/PassiveMob.cs`, `Entities/Projectiles.cs`):
+  - `HostilePopulation.Update` targets and spawns around all alive players (host
+    + remote peers) and only despawns beyond 128 blocks from every player.
+  - `PassiveMobPopulation.Update` simulates mobs within 32 blocks of any player,
+    follows any player holding Wheat, and tracks per-player `LeashOwnerPeerId`
+    for leads and fence post tying.
+  - `Projectiles.Update` checks hostile arrows against all joined remote players.
+  - Added `InteractionKind.InteractEntity` so clients can shear sheep, milk cows,
+    feed animals for breeding, and leash/unleash mobs.
+- Beds/sleep, signs, in-game chat, Creative pick-block, machine stats & falling
+  blocks (`Gameplay/BedSleepController.cs`, `Gameplay/ExplorationTools.cs`,
+  `Worlds/BuildingBlocks.cs`, `Worlds/FallingBlock.cs`,
+  `Worlds/FallingBlockSimulation.cs`, `UI/SignEditor.cs`,
+  `UI/InventoryScreen.cs`, `UI/ElectricMachineScreen.cs`,
+  `UI/IndustrialScreen.cs`, `UI/Hud.cs`):
+  - Multiplayer bed sleep (`BedSleep` / `SleepState`): validates monsters/night,
+    tracks sleeping count across all awake players, skips night and wakes
+    everyone once all players are in bed for 4 seconds.
+  - Sign text sync & editing (`SignSync` / `SignEdit`): sends signs for streamed
+    chunks (buffered on client until `ChunkData` arrives so Ch 0 vs Ch 2 ordering
+    never drops sign text), replicates live host/client edits, and auto-opens
+    `SignEditor` on remote Sign placement.
+  - In-game multiplayer chat (`T` key, `ChatMessage` / `ChatBroadcast`) with a
+    fading lower-left HUD chat feed (and `/` commands retained on host when
+    `AllowCheats` is enabled).
+  - Creative middle-click pick-block (`PickBlock`) routed through host.
+  - Live electrical/industrial UI stats (`MachineStats`) synced to clients for
+    generators, panels, electric machines, batteries, battery panels, axles, and
+    towers, plus falling sand/gravel replication (`FallingSpawned`).
+
+Verification: `dotnet build MDSM.sln --no-restore -m:1` (0 warnings/errors),
+`--fast-test` (251/251 in 20.3 s), `--network-test` (3/3), `--multiplayer-test`
+(5/5 including the end-to-end `FullParityLoopback` test covering every system
+above), and headless WSL `--interface-graphics-test` and
+`--multiplayer-graphics-test` all passed. Removed `bin/headless-graphics-artifacts`
+and verified `git diff --check`.

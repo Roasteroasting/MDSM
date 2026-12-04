@@ -281,6 +281,14 @@ public sealed partial class MultiplayerHost
                     touchedContainer = true;
                 }
                 break;
+
+            case InventoryActionKind.EquipSelected:
+                if (action.Slot >= 0 && action.Slot < Inventory.HotbarSlots)
+                {
+                    inv.SelectedSlot = action.Slot;
+                    if (inv.TryEquipSelectedArmor()) peer.InventoryDirty = true;
+                }
+                break;
         }
 
         if (touchedContainer && peer.ContainerCell.HasValue)
@@ -327,6 +335,34 @@ public sealed partial class MultiplayerHost
     {
         if (peer.Player == null || peer.Player.IsDead || peer.AttackCooldown > 0) return;
         peer.Inventory.SelectedSlot = req.HotbarSlot;
+        ItemStack tool = peer.Inventory.Selected;
+        int damage = Items.Get(tool.Item).AttackDamage;
+        bool creative = peer.Player.Settings.GameMode == GameMode.Creative;
+
+        // PvP: EntityId < WorldEntityIdStart targets host (0) or another peer (> 0).
+        if (req.EntityId < MultiplayerCodec.WorldEntityIdStart)
+        {
+            if (!PvpEnabled || req.EntityId == peer.ConnectionId) return;
+            Player victim = null;
+            RemotePlayerSession victimPeer = null;
+            if (req.EntityId == 0) victim = session.Player;
+            else if (_peers.TryGetValue(req.EntityId, out var found) && found.Joined) { victimPeer = found; victim = found.Player; }
+            if (victim == null || victim.IsDead || victim.Creative) return;
+            if (Vector3.DistanceSquared(peer.Player.EyePosition, victim.Position + Vector3.Up * 0.9f) > MaximumInteractReach * MaximumInteractReach) return;
+            int hitDamage = damage > 0 ? damage : 1;
+            if (victim.TakeDamage(hitDamage))
+            {
+                peer.AttackCooldown = CombatController.AttackCooldown;
+                if (!creative && MiningRules.Wears(tool)) { peer.Inventory.WearSelected(); peer.InventoryDirty = true; }
+                if (victimPeer != null)
+                {
+                    victimPeer.InventoryDirty = true;
+                    victimPeer.VitalsDirty = true;
+                }
+            }
+            return;
+        }
+
         PassiveMob target = session.Mobs.FindByNetworkId(req.EntityId) ?? session.Hostiles.FindByNetworkId(req.EntityId);
         if (target == null || target.IsDead) return;
 
@@ -334,9 +370,6 @@ public sealed partial class MultiplayerHost
         if (Vector3.DistanceSquared(eye, target.Position + Vector3.Up * (target.Definition.Height * 0.5f)) > MaximumInteractReach * MaximumInteractReach)
             return;
 
-        ItemStack tool = peer.Inventory.Selected;
-        int damage = Items.Get(tool.Item).AttackDamage;
-        bool creative = peer.Player.Settings.GameMode == GameMode.Creative;
         bool hit = (int)target.Species >= 4
             ? session.Hostiles.Hit(target, damage > 0 ? damage : _dropRandom.Next(1, 3), eye, session.Items)
             : damage > 0 ? session.Mobs.Hit(target, damage, eye, session.Items) : session.Mobs.Punch(target, eye, session.Items);
@@ -349,6 +382,206 @@ public sealed partial class MultiplayerHost
                 peer.InventoryDirty = true;
             }
         }
+    }
+
+    public bool HostAttackRemotePlayer(GameSession session, uint targetPeerId)
+    {
+        if (!PvpEnabled || !_peers.TryGetValue(targetPeerId, out var victimPeer) || !victimPeer.Joined || victimPeer.Player == null || victimPeer.Player.IsDead || victimPeer.Player.Creative)
+            return false;
+        if (Vector3.DistanceSquared(session.Player.EyePosition, victimPeer.Player.Position + Vector3.Up * 0.9f) > MaximumInteractReach * MaximumInteractReach)
+            return false;
+        ItemStack tool = session.Inventory.Selected;
+        int damage = Math.Max(1, Items.Get(tool.Item).AttackDamage);
+        if (!victimPeer.Player.TakeDamage(damage)) return false;
+        if (!session.Player.Creative && MiningRules.Wears(tool)) session.Inventory.WearSelected();
+        if (victimPeer.Player.IsDead) DropPeerDeathInventory(session, victimPeer);
+        victimPeer.InventoryDirty = true;
+        victimPeer.VitalsDirty = true;
+        return true;
+    }
+
+    private void HandleInteractEntity(GameSession session, RemotePlayerSession peer, InteractEntityRequestPacket req)
+    {
+        if (peer.Player == null || peer.Player.IsDead) return;
+        peer.Inventory.SelectedSlot = req.HotbarSlot;
+        PassiveMob target = session.Mobs.FindByNetworkId(req.EntityId);
+        if (target == null || target.IsDead) return;
+        if (Vector3.DistanceSquared(peer.Player.EyePosition, target.Position + Vector3.Up * (target.Definition.Height * 0.5f)) > MaximumInteractReach * MaximumInteractReach)
+            return;
+
+        ItemId held = peer.Inventory.Selected.Item;
+        if (held == Items.Shears && target.Species == MobSpecies.Sheep)
+        {
+            if (session.Mobs.TryShear(target, peer.Inventory, session.Items)) peer.InventoryDirty = true;
+            return;
+        }
+        if (held == Items.Bucket && target.Species == MobSpecies.Cow)
+        {
+            if (session.Mobs.TryMilk(target, peer.Inventory)) peer.InventoryDirty = true;
+            return;
+        }
+        if (PassiveMobPopulation.IsBreedingFood(held) && PassiveMobPopulation.BreedingFood(target.Species, held))
+        {
+            if (session.Mobs.Feed(target, peer.Inventory)) peer.InventoryDirty = true;
+            return;
+        }
+        if (held == Items.Lead || held == default)
+        {
+            if (target.Leash.OwnsLead)
+            {
+                if (session.Mobs.TryUnleash(target, peer.Inventory, session.Items)) peer.InventoryDirty = true;
+            }
+            else if (held == Items.Lead && session.Mobs.TryLeash(target, peer.Inventory, peer.ConnectionId))
+            {
+                peer.InventoryDirty = true;
+            }
+        }
+    }
+
+    private void HandleBedSleep(GameSession session, RemotePlayerSession peer, BedSleepRequestPacket req)
+    {
+        if (peer.Player == null || peer.Player.IsDead) return;
+        if (!req.Enter)
+        {
+            peer.Sleeping = false;
+            _sleepElapsed = 0;
+            SendSleepState(peer, false, default, "");
+            return;
+        }
+        if (!WithinReach(session.World, peer, req.Cell)) return;
+        if (!BedSleepController.CanSleepAt(session, req.Cell, out _, out _, out _, out string error))
+        {
+            SendSleepState(peer, false, req.Cell, error ?? "");
+            return;
+        }
+        peer.Sleeping = true;
+        peer.BedCell = req.Cell;
+        int sleeping = CountSleeping(session, out int total);
+        string note = sleeping < total ? $"WAITING FOR OTHER PLAYERS ({sleeping}/{total})" : "";
+        SendSleepState(peer, true, req.Cell, note);
+        if (sleeping < total) _notices.Enqueue($"{peer.Name.ToUpperInvariant()} IS SLEEPING ({sleeping}/{total})");
+    }
+
+    private int CountSleeping(GameSession session, out int total)
+    {
+        total = 1;
+        int sleeping = session.Sleep.IsSleeping ? 1 : 0;
+        foreach (var peer in _peers.Values)
+        {
+            if (!peer.Joined || peer.Player == null || peer.Player.IsDead) continue;
+            total++;
+            if (peer.Sleeping) sleeping++;
+        }
+        return sleeping;
+    }
+
+    public bool AllPlayersSleeping(GameSession session)
+    {
+        int sleeping = CountSleeping(session, out int total);
+        return total > 0 && sleeping >= total;
+    }
+
+    private void UpdateMultiplayerSleep(GameSession session, double elapsedSeconds)
+    {
+        if (!double.IsFinite(elapsedSeconds) || elapsedSeconds <= 0) return;
+        int sleeping = CountSleeping(session, out int total);
+        if (sleeping == 0) { _sleepElapsed = 0; return; }
+        if (!session.World.Time.CanSleep)
+        {
+            _sleepElapsed = 0;
+            foreach (var peer in _peers.Values)
+                if (peer.Joined && peer.Sleeping) { peer.Sleeping = false; SendSleepState(peer, false, default, ""); }
+            return;
+        }
+        if (sleeping < total) { _sleepElapsed = 0; return; }
+        _sleepElapsed += elapsedSeconds;
+        if (_sleepElapsed + 1e-9 < BedSleepController.FadeSeconds) return;
+        _sleepElapsed = 0;
+        session.World.Time.Sleep();
+        if (session.Sleep.IsSleeping) session.Sleep.Cancel(session.Camera);
+        foreach (var peer in _peers.Values)
+        {
+            if (!peer.Joined || !peer.Sleeping) continue;
+            peer.Sleeping = false;
+            SendSleepState(peer, false, default, "");
+        }
+        BroadcastClock(session);
+    }
+
+    private void SendSleepState(RemotePlayerSession peer, bool sleeping, Point3 bedCell, string notice)
+        => _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeSleepState(new SleepStatePacket(sleeping, bedCell, notice ?? "")));
+
+    private void HandleSignEdit(GameSession session, RemotePlayerSession peer, SignEditRequestPacket req)
+    {
+        if (peer.Player == null || peer.Player.IsDead || !WithinReach(session.World, peer, req.Cell)) return;
+        if (session.World.GetBlock(req.Cell.X, req.Cell.Y, req.Cell.Z) != BlockType.Sign) return;
+        if (!World.ValidSignText(req.Text)) return;
+        session.World.EditSign(req.Cell, req.Text);
+    }
+
+    private void SendChunkSigns(World world, RemotePlayerSession peer, ChunkAddress chunk)
+    {
+        foreach (var pair in world.Signs)
+        {
+            if (string.IsNullOrEmpty(pair.Value)) continue;
+            if (ChunkAddress.At(pair.Key.X, pair.Key.Z) == chunk)
+                _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeSignSync(new SignSyncPacket(pair.Key, pair.Value)));
+        }
+    }
+
+    private void BroadcastChat(string sender, string text)
+    {
+        string cleanSender = GameSettings.SanitizePlayerName(sender);
+        string cleanText = (text ?? "").Trim();
+        if (cleanText.Length == 0) return;
+        if (cleanText.Length > 120) cleanText = cleanText[..120];
+        _chatInbox.Enqueue((cleanSender, cleanText));
+        byte[] bytes = MultiplayerCodec.EncodeChatBroadcast(new ChatBroadcastPacket(cleanSender, cleanText));
+        foreach (var peer in _peers.Values)
+            if (peer.Joined) _server.Send(peer.ConnectionId, MessageType.WorldState, bytes);
+    }
+
+    private void HandlePickBlock(GameSession session, RemotePlayerSession peer, PickBlockRequestPacket req)
+    {
+        if (peer.Player == null || !peer.Player.Creative || !WithinReach(session.World, peer, req.Cell)) return;
+        if (ExplorationTools.Pick(session.World, peer.Inventory, true, new BlockHit(req.Cell, default, 1f)))
+            peer.InventoryDirty = true;
+    }
+
+    private void UpdatePeerFall(World world, RemotePlayerSession peer, bool clientGrounded)
+    {
+        if (peer.Player == null || peer.Player.IsDead) return;
+        float feetY = peer.Player.Position.Y;
+        bool inFluid = Water.Intersects(world, peer.Player.Bounds) || Lava.Intersects(world, peer.Player.Bounds);
+        if (peer.Player.Creative || (peer.Flags & PlayerPoseFlags.Flying) != 0 || inFluid)
+        {
+            peer.Fall.Reset(feetY);
+            peer.WasGrounded = true;
+            return;
+        }
+        bool supported = clientGrounded && HasSolidSupportBelow(world, peer.Player.Bounds);
+        if (!supported)
+        {
+            peer.Fall.Observe(feetY);
+            peer.WasGrounded = false;
+        }
+        else
+        {
+            if (!peer.WasGrounded)
+            {
+                int damage = peer.Fall.Land(feetY);
+                if (damage > 0) peer.Player.TakeDamage(damage);
+            }
+            else peer.Fall.Reset(feetY);
+            peer.WasGrounded = true;
+        }
+    }
+
+    private static bool HasSolidSupportBelow(World world, BoundingBox bounds)
+    {
+        var probe = new BoundingBox(new Vector3(bounds.Min.X, bounds.Min.Y - 0.15f, bounds.Min.Z),
+            new Vector3(bounds.Max.X, bounds.Min.Y + 0.02f, bounds.Max.Z));
+        return world.IntersectsSolid(probe);
     }
 
     private void HandleProjectileFire(GameSession session, RemotePlayerSession peer, ProjectileFireRequestPacket req)
@@ -373,6 +606,15 @@ public sealed partial class MultiplayerHost
         WorldPosition spawn = session.World.IsInfinite ? session.World.InfiniteSpawn : new WorldPosition(session.World.Spawn.X, session.World.Spawn.Y, session.World.Spawn.Z);
         peer.Player.Respawn(session.World);
         peer.Player.SetAbsolute(spawn);
+        peer.Fall.Reset((float)spawn.Y);
+        peer.WasGrounded = true;
+        peer.TouchingCactus = false;
+        peer.CactusSeconds = 0;
+        peer.LavaSeconds = 0;
+        peer.Sleeping = false;
+        peer.LastKnownHealth = peer.Player.HealthValue;
+        peer.LastSyncedBreath = peer.Player.Breath.Remaining;
+        peer.LastSyncedBurning = 0;
         peer.Visual?.ApplyState(spawn, peer.Yaw, peer.Pitch, 0, PlayerPoseFlags.None, default, snap: true);
         SendVitals(peer, respawned: true, position: spawn);
         peer.InventoryDirty = true;
@@ -386,38 +628,91 @@ public sealed partial class MultiplayerHost
         {
             if (!peer.Joined || peer.Player == null) continue;
             peer.Player.Settings = session.Player.Settings;
+            peer.Player.TickInvulnerability(dt);
             if (peer.AttackCooldown > 0) peer.AttackCooldown = Math.Max(0, peer.AttackCooldown - dt);
-            if (peer.Player.IsDead) continue;
+            if (peer.Player.IsDead)
+            {
+                if (peer.LastKnownHealth > 0)
+                {
+                    peer.LastKnownHealth = 0;
+                    peer.Sleeping = false;
+                    DropPeerDeathInventory(session, peer);
+                    peer.VitalsDirty = true;
+                }
+                continue;
+            }
 
             // Pickup nearby dropped items for this remote player.
             if (session.Items.PickupForRemote(peer.Player, peer.Inventory))
                 peer.InventoryDirty = true;
 
-            double beforeHealth = peer.Player.HealthValue;
-            // Basic survival hazard checks for remote players (lava/fire/void/hostile proximity).
-            if (!peer.Player.Creative)
+            // Full environmental hazards matching singleplayer (breath/drowning, fire/burning, cactus, lava, void).
+            if (peer.Player.Creative)
             {
-                if (peer.Player.AbsolutePosition.Y < -12)
-                    peer.Player.TakeDamage(4.0, invulnerability: true, bypassArmor: true);
-                else if (Lava.Intersects(session.World, peer.Player.Bounds))
-                    peer.Player.TakeDamage(4.0, invulnerability: true, bypassArmor: false);
-                else if (session.Player.Settings.Difficulty != Difficulty.Peaceful)
+                peer.Player.Breath.Reset();
+                peer.Player.Burning.Reset();
+                peer.TouchingCactus = false;
+                peer.CactusSeconds = 0;
+                peer.LavaSeconds = 0;
+            }
+            else
+            {
+                // 1. Underwater breath & drowning
+                peer.Player.Breath.Update(peer.Player, session.World, dt);
+
+                // 2. Cactus side-contact timed damage
+                if (!EnvironmentalHazards.CactusSideContact(session.World, peer.Player.Bounds))
                 {
-                    foreach (var hostile in session.Hostiles.Entities)
+                    peer.TouchingCactus = false;
+                    peer.CactusSeconds = 0;
+                }
+                else
+                {
+                    if (!peer.TouchingCactus) peer.Player.TakeDamage(1, false);
+                    peer.TouchingCactus = true;
+                    peer.CactusSeconds += dt;
+                    while (peer.CactusSeconds >= EnvironmentalHazards.CactusDamageInterval - 1e-7 && !peer.Player.IsDead)
                     {
-                        if (hostile.IsDead) continue;
-                        if (Vector3.DistanceSquared(hostile.Position, peer.Player.Position) < 2.25f)
-                        {
-                            peer.Player.TakeDamage(hostile.Species == MobSpecies.Zombie ? 3 : hostile.Species == MobSpecies.Spider ? 2 : 1);
-                            break;
-                        }
+                        peer.CactusSeconds = Math.Max(0, peer.CactusSeconds - EnvironmentalHazards.CactusDamageInterval);
+                        peer.Player.TakeDamage(1, false);
                     }
                 }
+
+                // 3. Fire & burning
+                int burnDamage = peer.Player.Burning.Update(session.World, peer.Player.Bounds, dt);
+                if (burnDamage > 0) peer.Player.TakeDamage(burnDamage, false);
+
+                // 4. Lava contact (2 damage/sec + ignition)
+                if (Lava.Intersects(session.World, peer.Player.Bounds))
+                {
+                    peer.Player.Burning.Restore(new BurningState(BurningStatus.Duration, 0));
+                    peer.LavaSeconds += dt;
+                    while (peer.LavaSeconds >= 0.5 && !peer.Player.IsDead)
+                    {
+                        peer.LavaSeconds -= 0.5;
+                        peer.Player.TakeDamage(1, false);
+                    }
+                }
+                else peer.LavaSeconds = 0;
+
+                // 5. Void damage
+                if (peer.Player.AbsolutePosition.Y < -12)
+                    peer.Player.TakeDamage(4.0, invulnerability: true, bypassArmor: true);
             }
 
-            if (Math.Abs(peer.Player.HealthValue - beforeHealth) > 1e-6)
+            if (Math.Abs(peer.Player.HealthValue - peer.LastKnownHealth) > 1e-6)
             {
-                if (peer.Player.IsDead) DropPeerDeathInventory(session, peer);
+                peer.LastKnownHealth = peer.Player.HealthValue;
+                if (peer.Player.IsDead)
+                {
+                    peer.Sleeping = false;
+                    DropPeerDeathInventory(session, peer);
+                }
+                peer.VitalsDirty = true;
+            }
+            else if (Math.Abs(peer.Player.Breath.Remaining - peer.LastSyncedBreath) >= 0.25
+                || Math.Abs(peer.Player.Burning.Remaining - peer.LastSyncedBurning) >= 0.25)
+            {
                 peer.VitalsDirty = true;
             }
         }
@@ -486,6 +781,7 @@ public sealed partial class MultiplayerHost
                         if (!_server.Send(peer.ConnectionId, MessageType.WorldState, batch)) { allSent = false; break; }
                     if (allSent)
                     {
+                        SendMachineStatsIfApplicable(session.World, peer, container);
                         peer.ContainerDirty = false;
                         peer.PendingContainerOpen = false;
                     }
@@ -494,8 +790,46 @@ public sealed partial class MultiplayerHost
         }
     }
 
+    private void SendMachineStatsIfApplicable(World world, RemotePlayerSession peer, BlockContainer container)
+    {
+        BlockType b = container.Block;
+        bool relevant = b is BlockType.CoalGenerator or BlockType.AccessPanel or BlockType.OutputPanel
+            || AdvancedProcessing.Machine(b) || IndustrialContent.Controller(b) || IndustrialContent.Storage(b);
+        if (!relevant) return;
+        var stats = world.Electricity.Statistics(container.Cell);
+        double supply = AdvancedProcessing.Machine(b) ? world.Electricity.SupplyAt(container.Cell, container.MaximumWatts)
+            : IndustrialContent.Controller(b) && b != IndustrialContent.Axle ? world.Electricity.SupplyAt(container.Cell, IndustrialBalance.TowerWatts) : 0;
+        double allocated = AdvancedProcessing.Machine(b) ? container.AllocatedWatts : 0;
+        double flow = b == IndustrialContent.Battery ? container.BatteryFlowWatts : 0;
+        double cap = b == IndustrialContent.Battery ? IndustrialBalance.Capacity : 0;
+        int batCount = 0;
+        bool ready = false;
+        string status = "";
+        if (b == IndustrialContent.BatteryPanel)
+        {
+            var bank = world.Electricity.BankAt(container.Cell);
+            status = bank?.Status ?? "NOT READY";
+            ready = bank?.Ready == true;
+            batCount = bank?.Count ?? 0;
+            cap = bank?.CapacityWh ?? 0;
+            flow = bank?.FlowWatts ?? 0;
+            supply = bank?.OutputWatts ?? 0;
+            allocated = bank?.EnergyWh ?? 0;
+        }
+        else if (IndustrialContent.Controller(b))
+        {
+            ready = world.Industry.At(container.Cell)?.Complete == true;
+            status = ready ? "READY" : "NOT READY";
+        }
+        var pkt = new MachineStatsPacket(container.Cell, stats.Production, stats.Consumption, stats.Available, stats.Requested,
+            stats.Sources, stats.Outputs, stats.Consumers, supply, allocated, flow, cap, batCount, ready, status);
+        _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeMachineStats(pkt));
+    }
+
     private bool SendVitals(RemotePlayerSession peer, bool respawned, WorldPosition position)
     {
+        peer.LastSyncedBreath = peer.Player.Breath.Remaining;
+        peer.LastSyncedBurning = peer.Player.Burning.Remaining;
         var pkt = new PlayerVitalsPacket(peer.Player.HealthValue, peer.Player.IsDead, (float)peer.Player.Breath.Remaining,
             (float)peer.Player.Burning.Remaining, respawned, position);
         return _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodePlayerVitals(pkt));
@@ -587,7 +921,39 @@ public sealed partial class MultiplayerHost
                 }
             }
 
-            // 5. Despawn removed or out-of-range entities
+            // 5. Falling blocks (sand/gravel/etc.)
+            for (int i = 0; i < session.World.Gravity.Active.Count; i++)
+            {
+                var fb = session.World.Gravity.Active[i];
+                var pos = new WorldPosition(fb.X + 0.5, fb.Y, fb.Z + 0.5);
+                double distSq = HorizontalDistanceSq(pos, center);
+                if (fb.NetworkId < MultiplayerCodec.WorldEntityIdStart) fb.NetworkId = AllocateEntityId();
+                uint id = fb.NetworkId;
+                bool tracked = peer.TrackedEntities.Contains(id);
+                if (distSq > (tracked ? EntityDespawnRadius * EntityDespawnRadius : EntityInterestRadius * EntityInterestRadius)) continue;
+                _liveEntityScratch.Add(id);
+                if (!tracked)
+                {
+                    if (_server.Send(peer.ConnectionId, MessageType.EntityLifecycle,
+                        MultiplayerCodec.EncodeFallingSpawn(new FallingSpawnPacket(id, RuntimeContent.Key(fb.Block).Value, pos))))
+                    {
+                        peer.TrackedEntities.Add(id);
+                        peer.SentEntities[id] = new(pos, 0, 0, WorldEntityFlags.None, 0, 1);
+                    }
+                }
+                else
+                {
+                    var snap = new WorldEntitySnapshot(pos, 0, 0, WorldEntityFlags.None, 0, 1);
+                    if (!peer.SentEntities.TryGetValue(id, out var prev) || DistanceSq(prev.Position, pos) > 0.0025)
+                    {
+                        if (_server.Send(peer.ConnectionId, MessageType.EntityState,
+                            MultiplayerCodec.EncodeWorldEntityState(new WorldEntityStatePacket(tick, id, pos, 0, 0, WorldEntityFlags.None, 0, 1))))
+                            peer.SentEntities[id] = snap;
+                    }
+                }
+            }
+
+            // 6. Despawn removed or out-of-range entities
             _removeEntityScratch.Clear();
             foreach (uint trackedId in peer.TrackedEntities)
                 if (!_liveEntityScratch.Contains(trackedId)) _removeEntityScratch.Add(trackedId);
