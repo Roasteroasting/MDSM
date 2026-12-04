@@ -64,9 +64,13 @@ public sealed partial class HostilePopulation
         var mob = new PassiveMob(new MobState(species, _world.LocalPosition(position), yaw, Math.Clamp(health, 1, def.MaximumHealth)), unchecked((int)networkId));
         mob.NetworkId = networkId;
         mob.Bind(_world);
-        mob.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, false, false, health);
+        mob.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, false, false, health, snap: true);
         _mobs.Add(mob);
         _brains[mob] = new() { LastSeen = mob.Position, OldAim = mob.Position, CurrentAim = mob.Position };
+    }
+    internal void TickRemoteInterpolation(float elapsed)
+    {
+        for (int i = 0; i < _mobs.Count; i++) _mobs[i].InterpolateRemote(elapsed);
     }
     internal bool RemoveRemote(uint networkId)
     {

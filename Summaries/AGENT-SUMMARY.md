@@ -5311,3 +5311,40 @@ Mesa `--menu-style-test`, `--multiplayer-graphics-test`, and
 `MainMenu`, `Multiplayer`, and `HostMultiplayer` PNGs at 320x240 and 1280x720,
 then removed `bin/headless-graphics-artifacts`. `git diff --check` passed. No
 publishing or Git commits were performed.
+
+
+
+2026-12-03: Multiplayer Polish Pass — Survival Parity, Audio/Visuals & HUD UX
+-----------------------------------------------------------------------------
+Completed the post-Phase-4 polish pass ahead of manual two-window playtesting:
+
+- Host survival block/tool parity (`Networking/MultiplayerHost.cs`):
+  - Upgraded `HandleBlockBreak` to match `MiningController`: detaches containers
+    and drops stored items on break, uses `RemoveHarvestedBlock`, handles Fire,
+    GlassCutter, Concrete, Wool, Leaves/Shears, and tool wear.
+  - Upgraded `HandleBlockPlace` and `HandleBlockUse` to support Torches, Doors,
+    Fence Gates, Beds, Hoe tilling, Wheat/Carrot/Potato planting, Flint & Steel
+    ignition, Water/Lava/Empty Bucket pouring and scooping, and Vase interactions.
+- Client-side mining/bow/audio/particle feel (`Core/Game1.cs`,
+  `Core/Game1.Multiplayer.cs`, `Networking/MultiplayerClient.cs`,
+  `Entities/PassiveMob.cs`, `Entities/PassiveMobPopulation.cs`,
+  `Entities/HostilePopulation.cs`, `Persistence/StreamingSession.cs`):
+  - Wired remote mining crack overlay, hit sounds, break/place sounds and block
+    break particle bursts, bow charge HUD bar + draw/shoot sounds, chest
+    open/close sounds, hurt/death sounds, pickup sounds, and empty-bucket fluid
+    raycasting.
+  - Added smooth exponential interpolation for replicated passive and hostile mobs
+    and zeroed velocity while waiting for the initial remote spawn chunk.
+- Multiplayer UX (`Networking/LanDiscovery.cs`, `UI/Hud.cs`,
+  `UI/MultiplayerMenu.cs`, `Core/Game1.cs`, `Core/Game1.Multiplayer.cs`):
+  - Improved `LanDiscovery.GetLocalLanIpv4()` to prioritize active physical LAN
+    interfaces with an IPv4 gateway over virtual/WSL/Hyper-V/Docker adapters.
+  - Added double-click-to-join on LAN world rows, player join/leave HUD notices,
+    hold-`Tab` multiplayer player list overlay, and an `F3` multiplayer status line.
+
+Verification: `dotnet build MDSM.sln --no-restore -m:1` passed with 0 warnings
+and 0 errors. `--fast-test` passed 251/251 (20.8 s), `--network-test` passed
+3/3, `--multiplayer-test` passed 4/4 (including non-empty chest break drops,
+Torch placement, Hoe tilling, Wheat planting, Bucket pour/scoop, and host join
+notices), and headless WSL `--interface-graphics-test` passed (exit 0). Removed
+`bin/headless-graphics-artifacts` and verified `git diff --check`.

@@ -287,10 +287,12 @@ public partial class Game1 : Game
         {
             _host.LanDiscoveryEnabled = _menu.HostLanBroadcast;
             _host.Update(_session, _settings.PlayerId, _settings.PlayerName, _session.Bobbing.IsWalking, _session.Bobbing.WalkPhase, _session.Swing.Active, gameTime.ElapsedGameTime.TotalSeconds);
+            if (_host.TryDequeueNotice(out string hostNotice)) { _notice = hostNotice; _noticeSeconds = 4; }
             RefreshMenuWorldStatus();
         }
         if (IsMultiplayerClient && _session != null)
             PumpActiveClient(gameTime.ElapsedGameTime.TotalSeconds);
+        _showPlayerList = State == GameState.Playing && (IsHosting || IsMultiplayerClient) && keyboard.IsKeyDown(Keys.Tab);
 
         if (_settingsDirty && (_settingsSaveDelay -= gameTime.ElapsedGameTime.TotalSeconds) <= 0) SaveSettings();
         RememberInput(keyboard, mouse);
@@ -478,6 +480,8 @@ public partial class Game1 : Game
             if (IsMultiplayerClient)
             {
                 _session.Items.TickRemoteVisuals(dt);
+                _session.Mobs.TickRemoteInterpolation(dt);
+                _session.Hostiles.TickRemoteInterpolation(dt);
                 continue;
             }
             world.Fluids.Update(dt,Math.Min(32,fluidBudget));
@@ -966,8 +970,11 @@ public partial class Game1 : Game
             GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, _session.World.Time.Sky, 1f, 0);
             _renderer.Brightness=_settings.Brightness;
             _renderer.SmoothLighting=_settings.SmoothLighting;
-            float progress = State == GameState.Playing ? _session.Mining.Progress : 0;
-            _renderer.Draw(_session.Camera, State == GameState.Playing && _presentation.HudVisible ? _selection : null, _session.Items, progress, _fallingInterpolation, State==GameState.Playing&&_session.Mining.Target==_selection?.Cell?_session.Mining.Target:null);
+            float progress = State == GameState.Playing ? (IsMultiplayerClient ? RemoteMiningProgress : _session.Mining.Progress) : 0;
+            Point3? miningCell = State == GameState.Playing
+                ? (IsMultiplayerClient ? (_remoteMiningTarget == _selection?.Cell ? _remoteMiningTarget : null) : (_session.Mining.Target == _selection?.Cell ? _session.Mining.Target : null))
+                : null;
+            _renderer.Draw(_session.Camera, State == GameState.Playing && _presentation.HudVisible ? _selection : null, _session.Items, progress, _fallingInterpolation, miningCell);
             _mobRenderer.Draw(_session.Camera, _session.Mobs,_session.Hostiles,_session.World,_settings.Brightness,
                 _session.Player.Position+new Vector3(0,1.28f,0)+_session.Camera.Right*.22f);
             if (ActiveRemotePlayers is { Count: > 0 } remotes)
@@ -980,10 +987,12 @@ public partial class Game1 : Game
             if (_presentation.HudVisible && State==GameState.Playing) _firstPerson.Draw(State, _session.Inventory,
                 BlockLighting.Visibility(_session.World.Lighting.ForRendering(_session.Camera.Position),_settings.Brightness),_session.Swing.Transform,_session.Camera.PresentationTransform);
             _renderer.DrawUnderwater(_session.Camera);
+            float bowPower = IsMultiplayerClient ? _remoteBowDraw : _session.Bow.Power;
             _hud.Draw(GraphicsDevice.Viewport, _session.Inventory, State == GameState.Playing, _presentation.DebugEnabled,
                 _session.Player.Position, _session.World, gameTime, State == GameState.Playing ? _notice : null, progress,
-                _session.Player.Health, _presentation.HudVisible && State!=GameState.Sleeping, _renderer, _diagnostics,_session.Bow.Power,_session.Player.Creative,_session.Player.Breath,_session.Player.AbsolutePosition,
-                _session.Player.BootSprintActive);
+                _session.Player.Health, _presentation.HudVisible && State!=GameState.Sleeping, _renderer, _diagnostics, bowPower,
+                _session.Player.Creative, _session.Player.Breath, _session.Player.AbsolutePosition, _session.Player.BootSprintActive,
+                MultiplayerDebugLine(), _showPlayerList ? BuildPlayerListOverlay() : null);
             if (State == GameState.Inventory) _inventoryScreen.Draw(_session, Mouse.GetState(), GraphicsDevice.Viewport);
             if (State is GameState.Paused or GameState.HostMultiplayer or GameState.Death or GameState.Settings or GameState.Controls or GameState.About)
                 _menu.Draw(GraphicsDevice.Viewport, _session.Name);

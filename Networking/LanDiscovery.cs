@@ -141,19 +141,36 @@ public static class LanDiscovery
     {
         try
         {
+            string best = null;
+            int bestScore = -1;
             foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (ni.OperationalStatus != OperationalStatus.Up) continue;
                 if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+                string desc = (ni.Name + " " + ni.Description).ToLowerInvariant();
+                bool isVirtual = desc.Contains("vethernet") || desc.Contains("wsl") || desc.Contains("hyper-v")
+                    || desc.Contains("virtual") || desc.Contains("vmware") || desc.Contains("virtualbox")
+                    || desc.Contains("docker") || desc.Contains("tailscale") || desc.Contains("zerotier");
                 var props = ni.GetIPProperties();
+                bool hasGateway = false;
+                foreach (var gw in props.GatewayAddresses)
+                    if (gw.Address.AddressFamily == AddressFamily.InterNetwork && !gw.Address.Equals(IPAddress.Any))
+                    { hasGateway = true; break; }
                 foreach (UnicastIPAddressInformation ip in props.UnicastAddresses)
                 {
                     if (ip.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    byte[] bytes = ip.Address.GetAddressBytes();
-                    if (bytes[0] == 169 && bytes[1] == 254) continue; // Skip link-local APIPA.
-                    return ip.Address.ToString();
+                    byte[] b = ip.Address.GetAddressBytes();
+                    if (b[0] == 169 && b[1] == 254) continue; // Skip link-local APIPA.
+                    int score = 0;
+                    if (!isVirtual) score += 100;
+                    if (hasGateway) score += 50;
+                    if (b[0] == 192 && b[1] == 168) score += 20;
+                    else if (b[0] == 10) score += 15;
+                    else if (b[0] == 172 && b[1] is >= 16 and <= 31) score += 10;
+                    if (score > bestScore) { bestScore = score; best = ip.Address.ToString(); }
                 }
             }
+            if (best != null) return best;
         }
         catch (Exception) { }
         return "127.0.0.1";

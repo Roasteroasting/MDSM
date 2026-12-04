@@ -34,7 +34,7 @@ public sealed partial class GameSession
         var center=ChunkAddress.At((long)Math.Floor(target.X),(long)Math.Floor(target.Z));
         if(World.IsRemote)
         {
-            if(!World.IsLoaded(new(center.BlockX,0,center.BlockZ))){StreamingNotice="RECEIVING WORLD CHUNKS...";return false;}
+            if(!World.IsLoaded(new(center.BlockX,0,center.BlockZ))){Player.StopMovement();StreamingNotice="RECEIVING WORLD CHUNKS...";return false;}
             StreamingNotice=null;return true;
         }
         if(host!=null && host.IsRunning && host.PlayerCount>0)

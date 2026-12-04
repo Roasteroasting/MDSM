@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using Microsoft.Xna.Framework;
+using MDSM.Audio;
 using MDSM.ContentModel;
 using MDSM.Core;
 using MDSM.Entities;
@@ -31,11 +32,13 @@ public sealed class MultiplayerClient : IDisposable
     private readonly Dictionary<uint, (ProjectileKind Kind, bool Hostile, Vector3 Vel)> _projectileMeta = new();
     private readonly Dictionary<uint, MobSpecies> _mobSpecies = new();
     private readonly Dictionary<uint, uint> _worldEntityLastTick = new();
+    private readonly Queue<string> _notices = new();
     private Guid _playerId;
     private string _playerName = "PLAYER";
     private uint _inputSequence;
     private double _inputElapsed;
     private int _chunkRadius = 6;
+    private int _lastInventoryTotal = -1;
     private bool _disposed;
 
     public int ChunkRadius { get => _chunkRadius; set => _chunkRadius = Math.Clamp(value, 1, 8); }
@@ -53,8 +56,11 @@ public sealed class MultiplayerClient : IDisposable
     public PlayerVitalsPacket? PendingVitals { get; private set; }
     public Point3? PendingContainerOpen { get; private set; }
     public Point3? PendingContainerClose { get; private set; }
+    public bool PendingPickupSound { get; private set; }
     public string DisconnectedReason { get; private set; }
     public IReadOnlyList<RemotePlayerVisual> RemoteVisuals => _visuals;
+    public bool TryDequeueNotice(out string notice) => _notices.TryDequeue(out notice);
+    public bool TakePickupSound() { bool v = PendingPickupSound; PendingPickupSound = false; return v; }
 
     public MultiplayerClient(NetworkOptions options = null)
     {
@@ -94,6 +100,9 @@ public sealed class MultiplayerClient : IDisposable
         _projectileMeta.Clear();
         _mobSpecies.Clear();
         _worldEntityLastTick.Clear();
+        _notices.Clear();
+        _lastInventoryTotal = -1;
+        PendingPickupSound = false;
     }
 
     public bool SendBlockBreak(Point3 cell)
@@ -316,7 +325,25 @@ public sealed class MultiplayerClient : IDisposable
                         if (MultiplayerCodec.TryDecodeBlockDelta(span, out var delta))
                         {
                             ReceivedBlockDeltas++;
-                            if (localWorld?.IsRemote == true) localWorld.ApplyRemoteBlockState(delta.Cell, delta.State);
+                            if (localWorld?.IsRemote == true)
+                            {
+                                BlockType before = localWorld.IsLoaded(delta.Cell) ? localWorld.GetBlock(delta.Cell.X, delta.Cell.Y, delta.Cell.Z) : BlockType.Air;
+                                if (localWorld.ApplyRemoteBlockState(delta.Cell, delta.State) && session != null)
+                                {
+                                    BlockType after = localWorld.GetBlock(delta.Cell.X, delta.Cell.Y, delta.Cell.Z);
+                                    if (before != after)
+                                    {
+                                        Vector3 center = localWorld.Center(delta.Cell);
+                                        if (after == BlockType.Air && Blocks.IsRenderable(before))
+                                        {
+                                            localWorld.Sounds?.Block(SoundKind.Break, before, center);
+                                            localWorld.Particles.Burst(before, center);
+                                        }
+                                        else if (before == BlockType.Air && Blocks.IsRenderable(after))
+                                            localWorld.Sounds?.Block(SoundKind.Place, after, center);
+                                    }
+                                }
+                            }
                         }
                         break;
                     case WorldStateKind.InventorySync:
@@ -375,12 +402,17 @@ public sealed class MultiplayerClient : IDisposable
                                 var visual = new RemotePlayerVisual(life.PeerId, life.PlayerId, life.Name, life.Position, life.Yaw, life.Pitch);
                                 _remoteByPeer[life.PeerId] = visual;
                                 _visuals.Add(visual);
+                                if (life.PeerId != 0 && session != null)
+                                    _notices.Enqueue($"{visual.Name.ToUpperInvariant()} JOINED THE GAME");
                             }
                         }
                         else if (life.Kind == EntityLifecycleKind.PlayerLeft)
                         {
                             if (_remoteByPeer.Remove(life.PeerId, out var removed))
+                            {
                                 _visuals.Remove(removed);
+                                _notices.Enqueue($"{removed.Name.ToUpperInvariant()} LEFT THE GAME");
+                            }
                         }
                         break;
                     case EntityLifecycleKind.MobSpawned:
@@ -475,7 +507,7 @@ public sealed class MultiplayerClient : IDisposable
         }
     }
 
-    private static void ApplyInventorySync(Inventory inv, GameSession session, InventorySyncPacket sync)
+    private void ApplyInventorySync(Inventory inv, GameSession session, InventorySyncPacket sync)
     {
         if (inv == null) return;
         for (int i = 0; i < sync.Slots.Length; i++)
@@ -493,6 +525,11 @@ public sealed class MultiplayerClient : IDisposable
                 for (int c = 0; c < Math.Min(session.Crafting.SlotCount, sync.CraftingSlots.Length); c++)
                     session.Crafting.SetSlot(c, sync.CraftingSlots[c]);
         }
+        int total = sync.Cursor.Count;
+        for (int i = 0; i < Inventory.SlotCount; i++) total += inv[i].Count;
+        if (_lastInventoryTotal >= 0 && total > _lastInventoryTotal && session?.ActiveContainer == null && sync.Cursor.IsEmpty)
+            PendingPickupSound = true;
+        _lastInventoryTotal = total;
     }
 
     private void ApplyContainerSync(World world, GameSession session, ContainerSyncPacket sync)

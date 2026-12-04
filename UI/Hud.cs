@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -38,7 +39,9 @@ public sealed class Hud : IDisposable
 
     public void Draw(Viewport viewport, Inventory inventory, bool captured, bool showDebug,
         Vector3 playerPosition, World world, GameTime gameTime, string notification = null, float miningProgress = 0,
-        int health = Player.MaximumHealth, bool visible = true, WorldRenderer renderer = null, FrameDiagnostics diagnostics = null,float bowPower=0,bool creative=false,BreathMeter breath=null,WorldPosition? exactPosition=null,bool bootSprint=false)
+        int health = Player.MaximumHealth, bool visible = true, WorldRenderer renderer = null, FrameDiagnostics diagnostics = null,
+        float bowPower=0,bool creative=false,BreathMeter breath=null,WorldPosition? exactPosition=null,bool bootSprint=false,
+        string multiplayerDebug=null, IReadOnlyList<string> playerList=null)
     {
         double elapsed = gameTime.ElapsedGameTime.TotalSeconds;
         _selectedLabel.Update(inventory, captured, elapsed);
@@ -105,12 +108,33 @@ public sealed class Hud : IDisposable
 
         if (showDebug)
         {
+            int extra = string.IsNullOrEmpty(multiplayerDebug) ? 0 : 1;
             int panelWidth = 260 * textScale;
             int panelX = Math.Max(8, width - panelWidth - 8);
             int panelY = width >= 900 ? 8 : 56;
-            Fill(new Rectangle(panelX, panelY, panelWidth, (10 + 11 * _debugLines.Length) * textScale), Color.Black * 0.65f);
+            Fill(new Rectangle(panelX, panelY, panelWidth, (10 + 11 * (_debugLines.Length + extra)) * textScale), Color.Black * 0.65f);
             for (int i = 0; i < _debugLines.Length; i++)
                 Text(_debugLines[i], panelX + 6, panelY + 6 + i * 11 * textScale, textScale, Color.White);
+            if (extra > 0)
+                Text(PixelFont.Fit(multiplayerDebug, Math.Max(8, (panelWidth - 12) / (6 * textScale))),
+                    panelX + 6, panelY + 6 + _debugLines.Length * 11 * textScale, textScale, new Color(170, 238, 165));
+        }
+
+        if (playerList is { Count: > 0 })
+        {
+            int listScale = width >= 900 ? 2 : 1;
+            int maxLen = 14;
+            for (int i = 0; i < playerList.Count; i++) maxLen = Math.Max(maxLen, playerList[i].Length);
+            int boxW = Math.Min(width - 24, (maxLen * 6 + 16) * listScale);
+            int lineH = 10 * listScale;
+            int boxH = (playerList.Count * lineH) + 12 * listScale;
+            int boxX = (width - boxW) / 2;
+            int boxY = 12 * listScale;
+            Fill(new Rectangle(boxX, boxY, boxW, boxH), Color.Black * 0.78f);
+            int maxChars = Math.Max(8, (boxW - 12 * listScale) / (6 * listScale));
+            for (int i = 0; i < playerList.Count; i++)
+                Text(PixelFont.Fit(playerList[i], maxChars), boxX + 6 * listScale, boxY + 6 * listScale + i * lineH,
+                    listScale, i == 0 ? new Color(190, 232, 181) : Color.White);
         }
 
         _sprites.End();

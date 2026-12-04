@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -24,9 +25,45 @@ public partial class Game1
     private bool _connectingClient;
     private float _remoteAttackCooldown;
     private float _remoteMiningElapsed;
+    private float _remoteMiningDuration;
+    private float _remoteMiningHitSound;
     private Point3? _remoteMiningTarget;
     private BlockType _remoteMiningBlock;
     private float _remoteBowDraw;
+    private bool _remoteBowSoundPlayed;
+    private bool _showPlayerList;
+    private readonly List<string> _playerListScratch = new();
+    private string _cachedHostLanIp = "127.0.0.1";
+
+    private float RemoteMiningProgress => _remoteMiningTarget.HasValue && _remoteMiningDuration > 0
+        ? Math.Clamp(_remoteMiningElapsed / _remoteMiningDuration, 0f, 1f) : 0f;
+
+    private string MultiplayerDebugLine()
+    {
+        if (IsHosting) return $"MP HOST :{_host.LocalPort} ({_host.PlayerCount + 1}/{_host.MaxPlayers}P)";
+        if (IsMultiplayerClient) return $"MP CLIENT ({_client.RemoteVisuals.Count + 1}P, CHUNKS {_client.ReceivedChunks})";
+        return null;
+    }
+
+    private IReadOnlyList<string> BuildPlayerListOverlay()
+    {
+        _playerListScratch.Clear();
+        if (IsHosting)
+        {
+            _playerListScratch.Add($"PLAYERS ({_host.PlayerCount + 1}/{_host.MaxPlayers})  {_cachedHostLanIp}:{_host.LocalPort}");
+            _playerListScratch.Add($"{_settings.PlayerName} [HOST]");
+            foreach (var v in _host.RemoteVisuals) _playerListScratch.Add(v.Name);
+        }
+        else if (IsMultiplayerClient)
+        {
+            int count = _client.RemoteVisuals.Count + 1;
+            _playerListScratch.Add($"PLAYERS ({count})  {_client.WorldSnapshot?.WorldName ?? "REMOTE"}");
+            _playerListScratch.Add($"{_settings.PlayerName} (YOU)");
+            foreach (var v in _client.RemoteVisuals)
+                _playerListScratch.Add(v.PeerId == 0 ? $"{v.Name} [HOST]" : v.Name);
+        }
+        return _playerListScratch;
+    }
 
     internal void StartHosting(IPAddress bindAddress, int port = NetworkOptions.DefaultServerPort, int maxClients = 8, bool lanDiscovery = true)
     {
@@ -43,6 +80,7 @@ public partial class Game1
             MaximumQueuedEvents = 1024
         }, store) { LanDiscoveryEnabled = lanDiscovery };
         _host.Start();
+        _cachedHostLanIp = LanDiscovery.GetLocalLanIpv4();
         RefreshMenuWorldStatus();
     }
 
@@ -251,8 +289,11 @@ public partial class Game1
 
         if (_client.TakeVitals() is PlayerVitalsPacket vitals)
         {
+            double before = _session.Player.HealthValue;
             _session.Player.RestoreFraction(vitals.Health);
             _session.Player.Breath.RestoreRemote(vitals.Breath);
+            if (!vitals.Respawned && vitals.Health < before - 1e-4)
+                _session.Sounds.Local(vitals.Dead ? SoundKind.PlayerDeath : SoundKind.PlayerHurt);
             if (vitals.Respawned)
             {
                 _session.Player.SetAbsolute(vitals.Position);
@@ -265,10 +306,26 @@ public partial class Game1
             }
         }
 
-        if (_client.TakeContainerOpen().HasValue && State == GameState.Playing)
+        if (_client.TakePickupSound())
+            _session.Sounds.Local(SoundKind.Pickup);
+
+        if (_client.TryDequeueNotice(out string clientNotice))
+        {
+            _notice = clientNotice;
+            _noticeSeconds = 4;
+        }
+
+        if (_client.TakeContainerOpen() is Point3 openCell && State == GameState.Playing)
+        {
+            if (_session.World.GetBlock(openCell.X, openCell.Y, openCell.Z) == BlockType.Chest)
+                _session.Sounds.At(SoundKind.ChestOpen, _session.World.Center(openCell));
             SetState(GameState.Inventory);
-        if (_client.TakeContainerClose().HasValue && State == GameState.Inventory && _session.ContainerCell == null)
+        }
+        if (_client.TakeContainerClose() is Point3 closeCell && State == GameState.Inventory && _session.ContainerCell == null)
+        {
+            _session.Sounds.At(SoundKind.ChestClose, _session.World.Center(closeCell));
             SetState(GameState.Playing);
+        }
     }
 
     private void UpdateRemoteGameplayInteractions(KeyboardState keyboard, MouseState mouse, GameTime gameTime, bool held)
@@ -321,6 +378,13 @@ public partial class Game1
                         _remoteMiningTarget = mineHit.Cell;
                         _remoteMiningBlock = block;
                         _remoteMiningElapsed = 0;
+                        _remoteMiningDuration = seconds;
+                        _remoteMiningHitSound = 0;
+                    }
+                    if (seconds > 0 && (_remoteMiningHitSound -= dt) <= 0)
+                    {
+                        world.Sounds?.Block(SoundKind.Hit, block, world.Center(mineHit.Cell));
+                        _remoteMiningHitSound = 0.22f;
                     }
                     _remoteMiningElapsed += dt;
                     if (seconds == 0 || _remoteMiningElapsed >= seconds)
@@ -328,15 +392,17 @@ public partial class Game1
                         _client.SendBlockBreak(mineHit.Cell);
                         _remoteMiningTarget = null;
                         _remoteMiningElapsed = 0;
+                        _remoteMiningDuration = 0;
                     }
                 }
-                else { _remoteMiningTarget = null; _remoteMiningElapsed = 0; }
+                else { _remoteMiningTarget = null; _remoteMiningElapsed = 0; _remoteMiningDuration = 0; }
             }
         }
         else
         {
             _remoteMiningTarget = null;
             _remoteMiningElapsed = 0;
+            _remoteMiningDuration = 0;
         }
 
         // 2. Bow draw/release on client.
@@ -344,15 +410,21 @@ public partial class Game1
         bool rightPressed = rightHeld && _previousMouse.RightButton == ButtonState.Released;
         if (selected.Item == Items.Bow)
         {
-            if (rightHeld) _remoteBowDraw = Math.Min(1f, _remoteBowDraw + dt);
+            if (rightHeld)
+            {
+                if (!_remoteBowSoundPlayed) { _session.Sounds.At(SoundKind.BowDraw, camera.Position); _remoteBowSoundPlayed = true; }
+                _remoteBowDraw = Math.Min(1f, _remoteBowDraw + dt);
+            }
             else if (_remoteBowDraw >= 0.1f)
             {
                 _client.SendProjectileFire(ProjectileKind.Arrow, slot, world.AbsolutePosition(camera.Position), camera.Forward, _remoteBowDraw);
+                _session.Sounds.At(SoundKind.BowShoot, camera.Position);
                 _remoteBowDraw = 0;
+                _remoteBowSoundPlayed = false;
             }
-            else _remoteBowDraw = 0;
+            else { _remoteBowDraw = 0; _remoteBowSoundPlayed = false; }
         }
-        else _remoteBowDraw = 0;
+        else { _remoteBowDraw = 0; _remoteBowSoundPlayed = false; }
 
         if (!rightPressed) return;
 
@@ -400,12 +472,12 @@ public partial class Game1
             return;
         }
 
-        // 7. Interactive blocks (doors, trapdoors, gates, switches, glass).
+        // 7. Interactive blocks (doors, trapdoors, gates, switches, glass, vases).
         if (!placeOnFunctional && _selection is BlockHit useHit)
         {
             BlockType useBlock = world.GetBlock(useHit.Cell.X, useHit.Cell.Y, useHit.Cell.Z);
             if (useBlock is BlockType.Door or BlockType.FenceGate
-                || WoodenTrapdoors.Is(useBlock) || GlassConstruction.Shape(useBlock) || useBlock == HouseholdElectrical.LightSwitch)
+                || WoodenTrapdoors.Is(useBlock) || GlassConstruction.Shape(useBlock) || useBlock == HouseholdElectrical.LightSwitch || GlassProcessing.IsVase(useBlock))
             {
                 _client.SendBlockUse(useHit.Cell);
                 _session.Swing.Trigger();
@@ -413,7 +485,20 @@ public partial class Game1
             }
         }
 
-        // 8. Block placement.
+        // 8. Empty bucket fluid scoop raycast.
+        if (!held && selected.Item == Items.Bucket)
+        {
+            BlockHit? fluidHit = BlockRaycaster.Cast(world, camera.Position, camera.Forward, includeFluids: true);
+            if (fluidHit is BlockHit fh && world.GetBlock(fh.Cell.X, fh.Cell.Y, fh.Cell.Z) is BlockType.WaterSource or BlockType.LavaSource)
+            {
+                _client.SendBlockPlace(fh.Cell, fh.Normal.X != 0 || fh.Normal.Y != 0 || fh.Normal.Z != 0 ? fh.Normal : new Point3(0, 1, 0), camera.Yaw, slot, selected.Item);
+                _session.Swing.Trigger();
+                _session.Sounds.At(SoundKind.Scoop, world.Center(fh.Cell));
+                return;
+            }
+        }
+
+        // 9. Block placement / tools (torch, door, bed, hoe, seeds, bucket pour, flint & steel, full blocks).
         if (!held && _selection is BlockHit placeHit && placeHit.HasPlacementFace && !selected.IsEmpty)
         {
             _client.SendBlockPlace(placeHit.Cell, placeHit.Normal, camera.Yaw, slot, selected.Item);

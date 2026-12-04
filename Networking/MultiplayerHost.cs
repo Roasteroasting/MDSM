@@ -147,6 +147,7 @@ public sealed partial class MultiplayerHost : IDisposable
     private readonly List<RemotePlayerVisual> _visuals = new();
     private readonly HashSet<Point3> _dirtyBlocks = new();
     private readonly List<(uint PeerId, ChunkAddress Address, Task<List<byte[]>> Task)> _chunkJobs = new();
+    private readonly Queue<string> _notices = new();
     private readonly Random _dropRandom = new(173);
     private World _attachedWorld;
     private double _stateElapsed, _clockElapsed;
@@ -161,6 +162,7 @@ public sealed partial class MultiplayerHost : IDisposable
     public int PlayerCount => _visuals.Count; // Connected remote players (excluding host)
     public IReadOnlyList<RemotePlayerVisual> RemoteVisuals => _visuals;
     public IReadOnlyDictionary<uint, RemotePlayerSession> Peers => _peers;
+    public bool TryDequeueNotice(out string notice) => _notices.TryDequeue(out notice);
 
     public MultiplayerHost(NetworkOptions options, RemotePlayerStore store = null)
     {
@@ -262,6 +264,7 @@ public sealed partial class MultiplayerHost : IDisposable
                         ReturnPeerInterfaceItems(session, leaving);
                         SavePeer(leaving);
                         RemoveVisual(leaving.ConnectionId);
+                        _notices.Enqueue($"{leaving.Name.ToUpperInvariant()} LEFT THE GAME");
                         BroadcastLifecycle(new EntityLifecyclePacket(EntityLifecycleKind.PlayerLeft, leaving.ConnectionId, Guid.Empty, "", default, 0, 0), exceptPeer: leaving.ConnectionId);
                     }
                 }
@@ -478,21 +481,70 @@ public sealed partial class MultiplayerHost : IDisposable
         World world = session.World;
         if (!WithinReach(world, peer, req.Cell)) return;
         BlockType block = world.GetBlock(req.Cell.X, req.Cell.Y, req.Cell.Z);
-        if (!Blocks.IsRenderable(block)) return;
+        if (!Blocks.IsRenderable(block) && block != BlockType.Fire) return;
         bool creative = peer.Player.Settings.GameMode == GameMode.Creative;
-        if (!creative && Blocks.Get(block).MiningSeconds < 0) return;
-
         ItemStack held = peer.Inventory.Selected;
-        Span<ItemId> drops = stackalloc ItemId[8];
-        int dropCount = creative ? 0 : MiningRules.Drops(block, held, _dropRandom, drops);
-        if (!world.SetBlock(req.Cell.X, req.Cell.Y, req.Cell.Z, BlockType.Air)) return;
-        for (int i = 0; i < dropCount; i++)
-            session.Items.TrySpawn(new ItemStack(drops[i], 1), world.Center(req.Cell), 0.15f);
-        if (!creative && MiningRules.Wears(held))
+        if (block == BlockType.Fire)
+        {
+            world.RemoveHarvestedBlock(req.Cell, session.Items, 0, true);
+            return;
+        }
+        if (creative && !Lava.Fluid(block))
+        {
+            BlockContainer contents = world.Containers.Get(req.Cell);
+            world.Containers.Detach(req.Cell);
+            bool removedCreative = world.RemoveHarvestedBlock(req.Cell, session.Items, 0, creative: true);
+            if (!removedCreative) world.Containers.Reattach(contents);
+            else
+            {
+                world.Sounds?.Block(MDSM.Audio.SoundKind.Break, block, world.Center(req.Cell));
+                world.Particles.Burst(block, world.Center(req.Cell));
+            }
+            return;
+        }
+        if (MiningRules.Seconds(block, held) < 0) return;
+
+        Span<ItemId> loot = stackalloc ItemId[8];
+        int lootCount = MiningRules.Drops(block, held, _dropRandom, loot, Blocks.Crop(block) && world.WinterCrop(req.Cell));
+        if (GlassConstruction.Shape(block) && Items.Get(held.Item).Tool == ToolKind.GlassCutter)
+        { loot[0] = GlassConstruction.Item(block, GlassConstruction.Color(world, req.Cell)); lootCount = 1; }
+        if (block == StoneMaterials.Concrete && lootCount > 0) loot[0] = StoneMaterials.Drop(world, req.Cell);
+        if (WoolMaterials.Block(block)) { loot[0] = WoolMaterials.Drop(world, req.Cell); lootCount = 1; }
+
+        BlockContainer container = world.Containers.Get(req.Cell);
+        int totalDrops = lootCount;
+        if (container != null)
+            for (int i = 0; i < container.SlotCount; i++)
+                if (!container[i].IsEmpty) totalDrops++;
+        if (!session.Items.CanSpawn(totalDrops)) return;
+
+        world.Containers.Detach(req.Cell);
+        bool removed = world.RemoveHarvestedBlock(req.Cell, session.Items, totalDrops);
+        if (!removed) { world.Containers.Reattach(container); return; }
+
+        Vector3 center = world.Center(req.Cell);
+        world.Sounds?.Block(MDSM.Audio.SoundKind.Break, block, center);
+        world.Particles.Burst(block, center);
+        for (int i = 0; i < lootCount; i++) session.Items.Spawn(loot[i], 1, center);
+        if (container != null)
+            for (int i = 0; i < container.SlotCount; i++)
+                if (!container[i].IsEmpty) session.Items.TrySpawn(container[i], center, 0.35f);
+
+        if (MiningRules.Wears(held)
+            || (GlassConstruction.Fragile(block) && Items.Get(held.Item).Tool == ToolKind.GlassCutter)
+            || (block is BlockType.Leaves or BlockType.DeadBush && held.Item == Items.Shears))
         {
             peer.Inventory.WearSelected();
             peer.InventoryDirty = true;
         }
+    }
+
+    private bool AnyPlayerOverlaps(GameSession session, BoundingBox box)
+    {
+        if (session.Player.Bounds.Intersects(box)) return true;
+        foreach (var other in _peers.Values)
+            if (other.Joined && other.Player != null && other.Player.Bounds.Intersects(box)) return true;
+        return false;
     }
 
     private void HandleBlockPlace(GameSession session, RemotePlayerSession peer, BlockPlaceRequestPacket req)
@@ -504,24 +556,120 @@ public sealed partial class MultiplayerHost : IDisposable
         if (creative && peer.Inventory.Selected.IsEmpty && !string.IsNullOrEmpty(req.ItemKey)
             && RuntimeContent.TryItem(new ContentKey(req.ItemKey), out var creativeItem))
             peer.Inventory.SetSlot(req.HotbarSlot, new ItemStack(creativeItem, 1));
-        if (peer.Inventory.Selected.IsEmpty) return;
+        ItemStack held = peer.Inventory.Selected;
+        if (held.IsEmpty) return;
 
         var hit = new BlockHit(req.Cell, req.Normal, 1f);
         Point3 dest = BlockPlacement.PlacementCell(world, hit);
+        byte facing = (byte)(((int)MathF.Round(req.Yaw / MathHelper.PiOver2) + 4) % 4);
+        Point3 support = new(-req.Normal.X, -req.Normal.Y, -req.Normal.Z);
+
+        // 1. Flint & Steel ignition
+        if (held.Item == Items.FlintAndSteel)
+        {
+            if (world.IsLoaded(hit.PlacementCell) && world.Fire.Ignite(hit.PlacementCell, support))
+            {
+                if (!creative) peer.Inventory.WearSelected();
+                peer.InventoryDirty = true;
+            }
+            return;
+        }
+
+        // 2. Hoe tilling
+        if (Items.Get(held.Item).Tool == ToolKind.Hoe)
+        {
+            if (world.Farming.Till(req.Cell, peer.Inventory, creative)) peer.InventoryDirty = true;
+            return;
+        }
+
+        // 3. Crops planting (Seeds / Carrot / Potato on farmland)
+        if (held.Item == Items.WheatSeeds || ((held.Item == Items.Carrot || held.Item == Items.Potato) && Blocks.Soil(world.GetBlock(req.Cell.X, req.Cell.Y, req.Cell.Z))))
+        {
+            if (world.Farming.Plant(req.Cell, peer.Inventory, creative)) peer.InventoryDirty = true;
+            return;
+        }
+
+        // 4. Buckets (scoop water/lava source or pour source)
+        if (held.Item == Items.Bucket || held.Item == Items.WaterBucket || held.Item == Items.LavaBucket)
+        {
+            if (HandleRemoteBucket(world, peer, hit, creative)) peer.InventoryDirty = true;
+            return;
+        }
+
+        // 5. Beds, Doors, Fence Gates, Torches
+        if (Items.TryGetBlock(held.Item, out BlockType special))
+        {
+            if (special == BlockType.Bed)
+            {
+                if (world.IsLoaded(hit.PlacementCell) && world.PlaceBed(hit.PlacementCell, facing, peer.Player.Bounds))
+                {
+                    if (!creative) peer.Inventory.ConsumeSelected();
+                    peer.InventoryDirty = true;
+                }
+                return;
+            }
+            if (special is BlockType.Door or BlockType.FenceGate or BlockType.Torch)
+            {
+                if (world.IsLoaded(hit.PlacementCell)
+                    && (special == BlockType.Torch || !AnyPlayerOverlaps(session, world.LocalBounds(hit.PlacementCell)))
+                    && world.PlaceStructure(hit.PlacementCell, special, facing, support, peer.Player.Bounds))
+                {
+                    if (!creative) peer.Inventory.ConsumeSelected();
+                    peer.InventoryDirty = true;
+                }
+                return;
+            }
+        }
+
+        // 6. Standard block placement (full blocks, slabs, stairs, glass, trapdoors, chests, machines, etc.)
         if (!world.IsLoaded(dest)) return;
         var destBounds = world.LocalBounds(dest);
-        if (session.Player.Bounds.Intersects(destBounds)) return;
-        foreach (var other in _peers.Values)
-            if (other.Joined && other.Player != null && other.Player.Bounds.Intersects(destBounds)) return;
+        if (Items.TryGetBlock(held.Item, out BlockType placeType) && Blocks.IsSolid(placeType) && AnyPlayerOverlaps(session, destBounds))
+            return;
 
         if (BlockPlacement.TryPlace(world, peer.Inventory, hit, peer.Player.Bounds, creative, req.Yaw))
             peer.InventoryDirty = true;
+    }
+
+    private static bool HandleRemoteBucket(World world, RemotePlayerSession peer, BlockHit hit, bool creative)
+    {
+        ItemStack held = peer.Inventory.Selected;
+        Point3 cell;
+        BlockType next;
+        ItemId receive;
+        if (held.Item == Items.Bucket)
+        {
+            BlockType b = world.GetBlock(hit.Cell.X, hit.Cell.Y, hit.Cell.Z);
+            if (b is not (BlockType.WaterSource or BlockType.LavaSource)) return false;
+            cell = hit.Cell;
+            next = BlockType.Air;
+            receive = b == BlockType.WaterSource ? Items.WaterBucket : Items.LavaBucket;
+        }
+        else
+        {
+            cell = hit.PlacementCell;
+            if (!world.IsLoaded(cell)) return false;
+            BlockType before = world.GetBlock(cell.X, cell.Y, cell.Z);
+            if (before is BlockType.WaterSource or BlockType.LavaSource || (before != BlockType.Air && !Lava.Fluid(before) && !Blocks.Get(before).NeedsGrass))
+                return false;
+            next = held.Item == Items.WaterBucket ? BlockType.WaterSource : BlockType.LavaSource;
+            receive = Items.Bucket;
+        }
+        if (creative) return world.SetBlock(cell.X, cell.Y, cell.Z, next);
+        var copy = peer.Inventory.Clone();
+        if (copy.Selected.Count == 1) copy.SetSlot(copy.SelectedSlot, new ItemStack(receive, 1));
+        else { copy.ConsumeSelected(); if (!copy.Add(new ItemStack(receive, 1)).IsEmpty) return false; }
+        if (!world.SetBlock(cell.X, cell.Y, cell.Z, next)) return false;
+        for (int i = 0; i < Inventory.SlotCount; i++) peer.Inventory.SetSlot(i, copy[i]);
+        return true;
     }
 
     private void HandleBlockUse(GameSession session, RemotePlayerSession peer, BlockUseRequestPacket req)
     {
         World world = session.World;
         if (!WithinReach(world, peer, req.Cell)) return;
+        if (world.UseVase(req.Cell, peer.Inventory, peer.Player.Settings.GameMode == GameMode.Creative))
+        { peer.InventoryDirty = true; return; }
         if (world.Toggle(req.Cell)) return;
         if (world.ToggleGlass(req.Cell)) return;
         HouseholdElectrical.ToggleSwitch(world, req.Cell);
@@ -573,6 +721,7 @@ public sealed partial class MultiplayerHost : IDisposable
         peer.Joined = true;
         peer.Visual = new RemotePlayerVisual(peer.ConnectionId, peer.PlayerId, peer.Name, spawn, yaw, pitch);
         _visuals.Add(peer.Visual);
+        _notices.Enqueue($"{peer.Name.ToUpperInvariant()} JOINED THE GAME");
 
         var weather = session.World.Weather.Capture();
         var weatherCenter = session.World.IsInfinite ? session.World.Weather.Center : new WorldPosition(weather.X, 0, weather.Z);

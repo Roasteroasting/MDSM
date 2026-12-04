@@ -535,6 +535,48 @@ internal static class MultiplayerChecks
             PumpUntil(() => alice.TakeVitals() is { Dead: true }, "Death vitals did not sync to client.");
             alice.SendRespawn();
             PumpUntil(() => !aliceHostPeer.Player.IsDead && alice.TakeVitals() is { Respawned: true, Dead: false }, "RespawnRequest did not revive remote player.");
+
+            // 7. Polish survival parity: breaking a non-empty chest drops its contents; placing Torch, Hoe till, Wheat Seeds & Bucket pour/scoop work.
+            var respawnPos = aliceHostPeer.Player.AbsolutePosition;
+            aliceSession.Player.SetAbsolute(respawnPos);
+            int rx = (int)Math.Floor(respawnPos.X), rz = (int)Math.Floor(respawnPos.Z);
+            PumpUntil(() => aliceWorld.IsLoaded(new Point3(rx + 2, 1, rz)), "Respawn chunks did not load on client.");
+            hostWorld.SetBlock(rx + 2, 1, rz, BlockType.Chest);
+            hostWorld.Containers.Get(new Point3(rx + 2, 1, rz)).SetSlot(0, new ItemStack(Items.Brick, 5));
+            alice.SendBlockBreak(new Point3(rx + 2, 1, rz));
+            PumpUntil(() => hostWorld.GetBlock(rx + 2, 1, rz) == BlockType.Air && aliceWorld.GetBlock(rx + 2, 1, rz) == BlockType.Air,
+                "Remote break of non-empty chest failed.");
+            bool droppedBricks = false;
+            foreach (var d in hostSession.Items.Entities) if (d.Item == Items.Brick && d.Count == 5) droppedBricks = true;
+            Check(droppedBricks, "Breaking non-empty chest remotely did not drop stored Bricks.");
+
+            aliceHostPeer.Inventory.SetSlot(3, new ItemStack(Items.FromBlock(BlockType.Torch), 2));
+            aliceHostPeer.Inventory.SetSlot(4, new ItemStack(Items.Tool(ToolTier.Iron, ToolKind.Hoe), 1));
+            aliceHostPeer.Inventory.SetSlot(5, new ItemStack(Items.WheatSeeds, 2));
+            aliceHostPeer.Inventory.SetSlot(6, new ItemStack(Items.WaterBucket, 1));
+            aliceHostPeer.InventoryDirty = true;
+            PumpUntil(() => aliceSession.Inventory[6].Item == Items.WaterBucket, "Survival parity items did not sync.");
+
+            alice.SendBlockPlace(new Point3(rx + 2, 0, rz), new Point3(0, 1, 0), 0f, 3, Items.FromBlock(BlockType.Torch));
+            PumpUntil(() => hostWorld.GetBlock(rx + 2, 1, rz) == BlockType.Torch && aliceWorld.GetBlock(rx + 2, 1, rz) == BlockType.Torch, "Remote Torch placement failed.");
+
+            alice.SendBlockPlace(new Point3(rx + 1, 0, rz + 2), new Point3(0, 1, 0), 0f, 4, Items.Tool(ToolTier.Iron, ToolKind.Hoe));
+            PumpUntil(() => hostWorld.GetBlock(rx + 1, 0, rz + 2) == BlockType.FarmlandDry, "Remote Hoe tilling failed.");
+            alice.SendBlockPlace(new Point3(rx + 1, 0, rz + 2), new Point3(0, 1, 0), 0f, 5, Items.WheatSeeds);
+            PumpUntil(() => Blocks.Crop(hostWorld.GetBlock(rx + 1, 1, rz + 2)), "Remote WheatSeeds planting failed.");
+
+            alice.SendBlockPlace(new Point3(rx - 1, 0, rz + 2), new Point3(0, 1, 0), 0f, 6, Items.WaterBucket);
+            PumpUntil(() => hostWorld.GetBlock(rx - 1, 1, rz + 2) == BlockType.WaterSource && aliceSession.Inventory[6].Item == Items.Bucket,
+                "Remote WaterBucket pour did not place water or return empty Bucket.");
+            alice.SendBlockPlace(new Point3(rx - 1, 1, rz + 2), new Point3(0, 1, 0), 0f, 6, Items.Bucket);
+            PumpUntil(() => hostWorld.GetBlock(rx - 1, 1, rz + 2) == BlockType.Air && aliceSession.Inventory[6].Item == Items.WaterBucket,
+                "Remote Bucket scoop did not collect water source.");
+
+            // Join/leave notice queue works on host.
+            bool sawJoinNotice = false;
+            while (host.TryDequeueNotice(out string notice))
+                if (notice.Contains("JOINED", StringComparison.OrdinalIgnoreCase)) sawJoinNotice = true;
+            Check(sawJoinNotice, "Host did not emit player join notice.");
         }
         finally
         {

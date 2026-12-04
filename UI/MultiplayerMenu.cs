@@ -14,6 +14,8 @@ internal sealed partial class MenuController
     private IReadOnlyList<LanGameEntry> _lanGames = Array.Empty<LanGameEntry>();
     private int _selectedLan;
     private int _lanScroll;
+    private int _lastLanClickRow = -1;
+    private long _lastLanClickTicks;
     private string _cachedLanIp = "127.0.0.1";
 
     public string PlayerNameText { get; private set; } = "PLAYER";
@@ -113,10 +115,16 @@ internal sealed partial class MenuController
                 int row = (_mouse.Y - list.Y) / rowHeight + _lanScroll;
                 if (click && row >= 0 && row < _lanGames.Count)
                 {
+                    long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                    bool doubleClick = _lastLanClickRow == row && _lastLanClickTicks != 0
+                        && System.Diagnostics.Stopwatch.GetElapsedTime(_lastLanClickTicks, now).TotalSeconds <= 0.35;
+                    _lastLanClickRow = row;
+                    _lastLanClickTicks = now;
                     _selectedLan = row;
                     _focus = 2;
                     ServerAddressText = _lanGames[row].Endpoint.ToString();
                     _message = "";
+                    if (doubleClick) return MenuAction.ConnectLan;
                 }
             }
             if (_focus == 2 && _lanGames.Count > 0)

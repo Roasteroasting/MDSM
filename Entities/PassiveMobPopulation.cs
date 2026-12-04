@@ -84,8 +84,12 @@ public sealed partial class PassiveMobPopulation
             Sheared: sheared, BabySeconds: baby ? 60 : 0, Bred: true), unchecked((int)networkId));
         mob.NetworkId = networkId;
         mob.Bind(_world);
-        mob.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, sheared, baby, health);
+        mob.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, sheared, baby, health, snap: true);
         _mobs.Add(mob);
+    }
+    internal void TickRemoteInterpolation(float elapsed)
+    {
+        for (int i = 0; i < _mobs.Count; i++) _mobs[i].InterpolateRemote(elapsed);
     }
     internal bool RemoveRemote(uint networkId)
     {
