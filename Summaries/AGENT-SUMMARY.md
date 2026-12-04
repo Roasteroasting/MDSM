@@ -5348,3 +5348,24 @@ and 0 errors. `--fast-test` passed 251/251 (20.8 s), `--network-test` passed
 Torch placement, Hoe tilling, Wheat planting, Bucket pour/scoop, and host join
 notices), and headless WSL `--interface-graphics-test` passed (exit 0). Removed
 `bin/headless-graphics-artifacts` and verified `git diff --check`.
+
+
+
+2026-12-03: Main Menu Singleplayer Consolidation
+------------------------------------------------
+Consolidated Create New World and Select World under a single **SINGLEPLAYER**
+entry on the main menu (`UI/MenuController.cs`, `Core/Game1.cs`):
+
+- Main Menu now displays four buttons: **SINGLEPLAYER**, **MULTIPLAYER**,
+  **SETTINGS**, **EXIT**.
+- **SINGLEPLAYER** opens `GameState.WorldSelection` with a balanced 3x2 button
+  grid: **LOAD WORLD**, **CREATE NEW WORLD**, **RENAME WORLD**, **DELETE WORLD**,
+  **OPEN SAVES FOLDER**, **BACK** (including compact 320x240 layout support).
+- Clicking **BACK** from `GameState.WorldCreation` now returns to
+  `GameState.WorldSelection` instead of exiting straight to `MainMenu`.
+
+Verification: `dotnet build MDSM.sln --no-restore -m:1` (0 warnings/errors),
+`--fast-test` (251/251 in 18.7 s), and headless WSL `--menu-style-test` and
+`--interface-graphics-test` all passed. Visually inspected rendered `MainMenu`
+and `WorldSelection` PNGs at 320x240 and 1280x720, removed
+`bin/headless-graphics-artifacts`, and checked `git diff --check`.

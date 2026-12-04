@@ -70,8 +70,7 @@ internal sealed partial class MenuController : IDisposable
     private readonly record struct Button(string Text, MenuAction Action);
     private static readonly Button[] MainButtons =
     {
-        new("CREATE NEW WORLD", MenuAction.NewWorld), new("SELECT WORLD", MenuAction.SelectWorld),
-        new("MULTIPLAYER", MenuAction.OpenMultiplayer),
+        new("SINGLEPLAYER", MenuAction.SelectWorld), new("MULTIPLAYER", MenuAction.OpenMultiplayer),
         new("SETTINGS", MenuAction.OpenSettings), new("EXIT", MenuAction.Exit)
     };
     private static readonly Button[] PauseButtons =
@@ -111,8 +110,9 @@ internal sealed partial class MenuController : IDisposable
     private static readonly Button[] CreateButtons = { new("CREATE", MenuAction.CreateWorld), new("BACK", MenuAction.Back) };
     private static readonly Button[] SelectButtons =
     {
-        new("LOAD WORLD", MenuAction.LoadWorld), new("RENAME WORLD", MenuAction.RenameWorld),
-        new("DELETE WORLD", MenuAction.DeleteWorld), new("OPEN SAVES FOLDER", MenuAction.OpenSavesFolder), new("BACK", MenuAction.Back)
+        new("LOAD WORLD", MenuAction.LoadWorld), new("CREATE NEW WORLD", MenuAction.NewWorld),
+        new("RENAME WORLD", MenuAction.RenameWorld), new("DELETE WORLD", MenuAction.DeleteWorld),
+        new("OPEN SAVES FOLDER", MenuAction.OpenSavesFolder), new("BACK", MenuAction.Back)
     };
     private static readonly Button[] RenameButtons = { new("RENAME", MenuAction.ConfirmRename), new("CANCEL", MenuAction.Back) };
     // Cancel has initial keyboard focus. Deletion always requires a separate explicit action.
@@ -420,9 +420,10 @@ internal sealed partial class MenuController : IDisposable
         _scroll = Math.Clamp(_scroll, Math.Max(0, _selected - rows + 1), _selected);
     }
 
-    private static Rectangle ListBounds(Viewport viewport) => new(
-        Math.Max(16, (viewport.Width - 620) / 2), 110, Math.Min(620, viewport.Width - 32),
-        Math.Max(60, Math.Min(360, (viewport.Height - 390) / 60 * 60)));
+    private static Rectangle ListBounds(Viewport viewport) => viewport.Height < 400
+        ? new(Math.Max(10, (viewport.Width - 300) / 2), 42, Math.Min(300, viewport.Width - 20), Math.Max(60, viewport.Height - 150))
+        : new(Math.Max(16, (viewport.Width - 620) / 2), 110, Math.Min(620, viewport.Width - 32),
+            Math.Max(60, Math.Min(360, (viewport.Height - 390) / 60 * 60)));
 
     private Rectangle FieldBounds(Viewport viewport, int index) => _screen == GameState.WorldCreation ? WorldCreationLayout.Field(viewport, index) :
         new((viewport.Width - Math.Min(520, viewport.Width - 32)) / 2, viewport.Height / 2 - 110 + index * 70,
@@ -450,7 +451,13 @@ internal sealed partial class MenuController : IDisposable
         if (_screen == GameState.WorldSelection)
         {
             int row = index / 2, column = index % 2;
-            int x = index == 4 ? (viewport.Width - width) / 2 : viewport.Width / 2 - width - 8 + column * (width + 16);
+            if (viewport.Height < 400)
+            {
+                Rectangle list = ListBounds(viewport);
+                int w = (list.Width - 8) / 2;
+                return new Rectangle(list.X + column * (w + 8), list.Bottom + 6 + row * 30, w, 26);
+            }
+            int x = viewport.Width / 2 - width - 8 + column * (width + 16);
             return new Rectangle(x, ListBounds(viewport).Bottom + 16 + row * 54, width, 44);
         }
         int y = _screen == GameState.WorldCreation ? viewport.Height / 2 + 112 : viewport.Height / 2 + 65;
@@ -505,9 +512,9 @@ internal sealed partial class MenuController : IDisposable
         };
         int titleScale = _screen == GameState.MainMenu ? Math.Clamp(viewport.Width / 100, 6, 12)
             : _screen == GameState.Death && viewport.Width >= 900 ? 5
-            : (_screen is GameState.Multiplayer or GameState.HostMultiplayer && viewport.Height < 400) ? 2 : 3;
+            : (_screen is GameState.Multiplayer or GameState.HostMultiplayer or GameState.WorldSelection && viewport.Height < 400) ? 2 : 3;
         int titleY = _screen==GameState.Settings?8:MenuInformation.IsInformation(_screen) ? 20
-            : _screen == GameState.WorldSelection ? 38
+            : _screen == GameState.WorldSelection ? (viewport.Height < 400 ? 10 : 38)
             : _screen == GameState.Multiplayer ? (viewport.Height < 400 ? 8 : 20)
             : _screen == GameState.HostMultiplayer ? (viewport.Height < 400 ? 10 : Math.Max(20, viewport.Height / 2 - 205))
             : _screen == GameState.WorldCreation && viewport.Height < 400 ? 12 : Math.Max(20, viewport.Height / 2 - 210);

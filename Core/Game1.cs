@@ -637,6 +637,7 @@ public partial class Game1 : Game
                     }
                     else if (State == GameState.HostMultiplayer) SetState(GameState.Paused);
                     else if (State == GameState.Multiplayer) { CancelPendingConnect(); SetState(GameState.MainMenu); }
+                    else if (State == GameState.WorldCreation) RefreshWorlds();
                     else if (State is GameState.WorldRename or GameState.WorldDeleteConfirmation)
                         RefreshWorlds(_menu.ManagedWorld.Id);
                     else SetState(GameState.MainMenu);

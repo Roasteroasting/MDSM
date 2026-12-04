@@ -285,7 +285,7 @@ internal static class InterfaceGraphicsChecks
                     }
                     VerifyCrafting();
                     VerifyCreationSizes();
-                    Click(3); Require(State == GameState.Settings, "Main menu Settings entry failed.");
+                    Click(2); Require(State == GameState.Settings, "Main menu Settings entry failed.");
                     Press(Keys.End); Require(Settings.FpsCap == 360, "Slider no longer reaches 360.");
                     Press(Keys.Down); Press(Keys.Space); Require(Settings.UncappedFps, "Uncapped toggle failed.");
                     Click(0); Require(State == GameState.Controls, "Controls entry failed.");

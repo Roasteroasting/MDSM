@@ -27,16 +27,16 @@ internal static class MenuStyleChecks
                 Rectangle Button(int index)=>(Rectangle)typeof(MenuController).GetMethod("ButtonBounds",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(menu,new object[]{v,index});
                 Color[] Render(){GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(Color.Black);menu.Draw(v);GraphicsDevice.SetRenderTarget(null);var pixels=new Color[854*480];target.GetData(pixels);return pixels;}
                 void Bars(Color[] pixels,int expected)
-                {for(int i=0;i<5;i++){var r=Button(i);Check((pixels[(r.Y+10)*854+r.X+4]==MdsmUiStyle.Accent)==(i==expected),"Orange bars must follow hover, not retained focus.");}}
+                {for(int i=0;i<4;i++){var r=Button(i);Check((pixels[(r.Y+10)*854+r.X+4]==MdsmUiStyle.Accent)==(i==expected),"Orange bars must follow hover, not retained focus.");}}
                 menu.Open(GameState.MainMenu);Bars(Render(),-1);
                 MouseState previous=default;
-                for(int i=0;i<5;i++)
+                for(int i=0;i<4;i++)
                 {
                     var p=Button(i).Center;var mouse=new MouseState(p.X,p.Y,0,ButtonState.Released,ButtonState.Released,ButtonState.Released,ButtonState.Released,ButtonState.Released);
                     menu.Update(default,default,mouse,previous,v);previous=mouse;Bars(Render(),i);
                 }
                 menu.Update(new KeyboardState(Keys.Down),default,default,previous,v);Bars(Render(),-1);
-                Check(menu.Update(new KeyboardState(Keys.Enter),default,default,default,v)==MenuAction.SelectWorld,"Keyboard navigation lost activation.");
+                Check(menu.Update(new KeyboardState(Keys.Enter),default,default,default,v)==MenuAction.OpenMultiplayer,"Keyboard navigation lost activation.");
                 foreach(int scale in new[]{1,2,3})
                 {
                     GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(Color.Black);
