@@ -138,6 +138,12 @@ public sealed partial class GameSession
     }
     public void CloseInterface()
     {if(ActiveContainer?.Block==BlockType.Chest)Sounds.At(SoundKind.ChestClose,World.Center(ContainerCell.Value));ContainerCell=null;}
+    internal void SetRemoteContainer(Point3? cell) => ContainerCell = cell;
+    internal void SetRemoteCrafting(int width, CraftingStation station)
+    {
+        if (width is 2 or 3 && (Crafting.Width != width || Crafting.Station != station))
+            Crafting = new CraftingGrid(width, station);
+    }
     public void WearEquipment(Guid id)
     {
         if(id==Guid.Empty)return;

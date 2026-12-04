@@ -19,9 +19,22 @@ public enum PlayerPoseFlags : byte
     Flying = 1 << 3
 }
 
-public enum InteractionKind : byte { PlayerJoin = 1, BlockBreak = 2, BlockPlace = 3, BlockUse = 4 }
-public enum WorldStateKind : byte { Snapshot = 1, ClockAndWeather = 2, PlayerCorrection = 3, BlockDelta = 4 }
-public enum EntityLifecycleKind : byte { PlayerJoined = 1, PlayerLeft = 2 }
+public enum InteractionKind : byte
+{
+    PlayerJoin = 1, BlockBreak = 2, BlockPlace = 3, BlockUse = 4,
+    InventoryAction = 5, ContainerOpen = 6, EatItem = 7, AttackEntity = 8,
+    RespawnRequest = 9, DropSelected = 10, ProjectileFire = 11
+}
+public enum WorldStateKind : byte
+{
+    Snapshot = 1, ClockAndWeather = 2, PlayerCorrection = 3, BlockDelta = 4,
+    InventorySync = 5, ContainerSync = 6, ContainerClose = 7, PlayerVitals = 8
+}
+public enum EntityLifecycleKind : byte
+{
+    PlayerJoined = 1, PlayerLeft = 2,
+    MobSpawned = 3, DropSpawned = 4, ProjectileSpawned = 5, EntityRemoved = 6
+}
 public enum ChunkRequestAction : byte { Subscribe = 1, Unsubscribe = 2 }
 
 public readonly record struct ChunkRequestPacket(ChunkRequestAction Action, ChunkAddress Address);
@@ -56,7 +69,7 @@ public readonly record struct EntityStatePacket(uint Tick, uint PeerId, WorldPos
     float WalkPhase, PlayerPoseFlags Flags, string HeldItemKey);
 
 // Explicit little-endian codecs with strict length, finiteness and string bounds.
-public static class MultiplayerCodec
+public static partial class MultiplayerCodec
 {
     public const int MaximumKeyBytes = 64;
     public const int MaximumNameBytes = 48;

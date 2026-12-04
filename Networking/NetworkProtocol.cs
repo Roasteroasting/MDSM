@@ -51,9 +51,11 @@ public static class NetworkProtocol
         MessageType.ChunkRequest=>length==17,
         MessageType.ChunkData=>length is >=33 and <=MaximumPayloadBytes,
         MessageType.WorldState=>length is >=1 and <=MaximumPayloadBytes,
-        MessageType.EntityState=>length is >=46 and <=110,
-        MessageType.EntityLifecycle=>length is >=5 and <=96,
-        _=>false // Discovery schemas remain reserved until Phase 4.
+        MessageType.EntityState=>length is >=44 and <=110,
+        MessageType.EntityLifecycle=>length is >=5 and <=160,
+        MessageType.DiscoveryQuery=>length==4,
+        MessageType.DiscoveryReply=>length is >=14 and <=256,
+        _=>false
     };
     public static byte[] Encode(MessageType type,ReadOnlySpan<byte> payload)
     {

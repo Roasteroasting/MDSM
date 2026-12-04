@@ -45,6 +45,35 @@ public sealed partial class HostilePopulation
         Add(new(species, feet, 0, MobDefinitions.Get(species).MaximumHealth));
         return true;
     }
+    internal PassiveMob FindByNetworkId(uint networkId)
+    {
+        for (int i = 0; i < _mobs.Count; i++) if (_mobs[i].NetworkId == networkId) return _mobs[i];
+        return null;
+    }
+    internal void UpsertRemote(uint networkId, MobSpecies species, MDSM.Worlds.Streaming.WorldPosition position, float yaw,
+        float walkPhase, bool walking, bool hurt, int health)
+    {
+        var existing = FindByNetworkId(networkId);
+        if (existing != null)
+        {
+            existing.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, false, false, health);
+            return;
+        }
+        if (_mobs.Count >= Maximum || species is < MobSpecies.Zombie or > MobSpecies.Spider) return;
+        var def = MobDefinitions.Get(species);
+        var mob = new PassiveMob(new MobState(species, _world.LocalPosition(position), yaw, Math.Clamp(health, 1, def.MaximumHealth)), unchecked((int)networkId));
+        mob.NetworkId = networkId;
+        mob.Bind(_world);
+        mob.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, false, false, health);
+        _mobs.Add(mob);
+        _brains[mob] = new() { LastSeen = mob.Position, OldAim = mob.Position, CurrentAim = mob.Position };
+    }
+    internal bool RemoveRemote(uint networkId)
+    {
+        for (int i = 0; i < _mobs.Count; i++)
+            if (_mobs[i].NetworkId == networkId) { _brains.Remove(_mobs[i]); _mobs.RemoveAt(i); return true; }
+        return false;
+    }
     public bool Suitable(MobSpecies species,Vector3 feet,Vector3 player)
         => Reject(species, feet, player) == SpawnRejection.None;
     private SpawnRejection Reject(MobSpecies species, Vector3 feet, Vector3 player)

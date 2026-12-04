@@ -40,6 +40,7 @@ public abstract class NetworkEndpoint : IDisposable
     public int QueuedEventCount=>_events.Count;
     public int ConnectedCount {get;private set;}
     public Guid ServerIdentity {get;private set;}
+    public Func<ReadOnlyMemory<byte>, byte[]> UnconnectedHandler { get; set; }
 
     protected NetworkEndpoint(bool server,NetworkOptions options)
     {
@@ -47,7 +48,8 @@ public abstract class NetworkEndpoint : IDisposable
         var listener=new EventBasedNetListener();
         _manager=new NetManager(listener){ChannelsCount=3,IPv6Enabled=false,AutoRecycle=true,
             MaxPacketPerManualReceive=options.PacketsPerPump,MaxFragmentsCount=1,MtuOverride=1200,
-            DisconnectTimeout=5000,ReconnectDelay=250,MaxConnectAttempts=4};
+            DisconnectTimeout=5000,ReconnectDelay=250,MaxConnectAttempts=4,
+            UnconnectedMessagesEnabled=server,BroadcastReceiveEnabled=server};
         listener.ConnectionRequestEvent+=Request;
         listener.PeerConnectedEvent+=Connected;
         listener.PeerDisconnectedEvent+=(peer,info)=>{
@@ -57,6 +59,13 @@ public abstract class NetworkEndpoint : IDisposable
             if(ReferenceEquals(_connecting,peer))_connecting=null;
         };
         listener.NetworkReceiveEvent+=Receive;
+        listener.NetworkReceiveUnconnectedEvent+=(remote,reader,_)=>{
+            var handler=UnconnectedHandler;
+            if(handler==null)return;
+            var reply=handler(reader.GetRemainingBytesSpan().ToArray());
+            if(reply is { Length: > 0 and <= NetworkProtocol.MaximumPacketBytes })
+                _manager.SendUnconnectedMessage(reply,remote);
+        };
         listener.NetworkErrorEvent+=(endpoint,error)=>Emit(new(NetworkEventKind.Error,0,error.ToString()));
     }
     private void Check()

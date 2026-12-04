@@ -64,6 +64,35 @@ public sealed partial class PassiveMobPopulation
         AddSaved(new(species, feet, 0, MobDefinitions.Get(species).MaximumHealth, Bred: true));
         return true;
     }
+    internal PassiveMob FindByNetworkId(uint networkId)
+    {
+        for (int i = 0; i < _mobs.Count; i++) if (_mobs[i].NetworkId == networkId) return _mobs[i];
+        return null;
+    }
+    internal void UpsertRemote(uint networkId, MobSpecies species, MDSM.Worlds.Streaming.WorldPosition position, float yaw,
+        float walkPhase, bool walking, bool hurt, bool sheared, bool baby, int health)
+    {
+        var existing = FindByNetworkId(networkId);
+        if (existing != null)
+        {
+            existing.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, sheared, baby, health);
+            return;
+        }
+        if (_mobs.Count >= MaximumMobs || species is < MobSpecies.Pig or > MobSpecies.Chicken) return;
+        var def = MobDefinitions.Get(species);
+        var mob = new PassiveMob(new MobState(species, _world.LocalPosition(position), yaw, Math.Clamp(health, 1, def.MaximumHealth),
+            Sheared: sheared, BabySeconds: baby ? 60 : 0, Bred: true), unchecked((int)networkId));
+        mob.NetworkId = networkId;
+        mob.Bind(_world);
+        mob.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, sheared, baby, health);
+        _mobs.Add(mob);
+    }
+    internal bool RemoveRemote(uint networkId)
+    {
+        for (int i = 0; i < _mobs.Count; i++)
+            if (_mobs[i].NetworkId == networkId) { _ids.Remove(_mobs[i].Id); _mobs.RemoveAt(i); return true; }
+        return false;
+    }
     private void AddSaved(MobState state)
     {
         if (_mobs.Count >= MaximumMobs) throw new InvalidDataException("Too many passive mobs.");

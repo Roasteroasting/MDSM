@@ -16,7 +16,9 @@ public enum GameState
     About,
     Sleeping,
     Command,
-    SignEditing
+    SignEditing,
+    Multiplayer,
+    HostMultiplayer
 }
 
 internal enum MenuAction
@@ -24,6 +26,13 @@ internal enum MenuAction
     None,
     NewWorld,
     SelectWorld,
+    OpenMultiplayer,
+    ConnectDirect,
+    ConnectLan,
+    RefreshLan,
+    OpenHostMultiplayer,
+    ToggleHosting,
+    Disconnect,
     CreateWorld,
     LoadWorld,
     RenameWorld,

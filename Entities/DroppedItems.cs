@@ -23,6 +23,7 @@ public sealed class DroppedItem
     public int Count { get; internal set; }
     public int Durability { get; private set; }
     public Guid InstanceId { get; }
+    internal uint NetworkId { get; set; }
     public ItemStack Stack => new(Item,Count,Durability,InstanceId);
     private FramedPosition _pose;
     private FramedPosition _previousPose;
@@ -33,6 +34,15 @@ public sealed class DroppedItem
     public Vector3 Position {get=>_pose.Local;private set=>_pose.Local=value;}
     public MDSM.Worlds.Streaming.WorldPosition AbsolutePosition=>_pose.Absolute;
     internal void Bind(World world){_pose.Bind(world);_previousPose=_pose;}
+    internal void ApplyRemoteState(World world, MDSM.Worlds.Streaming.WorldPosition position, int count, float phase)
+    {
+        _pose.Bind(world);
+        _previousPose = _pose;
+        _pose.SetAbsolute(position);
+        Count = Math.Clamp(count, 1, Items.StackLimit(Item));
+        _previousPhase = _phase;
+        _phase = phase;
+    }
     internal Vector3 RenderPosition(float fraction)=>Vector3.Lerp(_previousPose.Local,Position,Math.Clamp(fraction,0,1));
     internal float RenderPhase(float fraction)=>MathHelper.Lerp(_previousPhase,_phase,Math.Clamp(fraction,0,1));
     internal Vector3 VisualPosition(float fraction)=>RenderPosition(fraction)+new Vector3(0,.13f+.06f*MathF.Sin(RenderPhase(fraction)),0);
@@ -201,6 +211,65 @@ public sealed partial class DroppedItems
             _items.RemoveAt(_items.Count - 1);
         }
         if(collected)_world.Sounds?.Local(SoundKind.Pickup);
+    }
+
+    internal bool PickupForRemote(Player remotePlayer, Inventory remoteInventory)
+    {
+        if (remotePlayer == null || remoteInventory == null || remotePlayer.IsDead) return false;
+        BoundingBox bounds = remotePlayer.Bounds;
+        bool collected = false;
+        for (int i = _items.Count - 1; i >= 0; i--)
+        {
+            DroppedItem item = _items[i];
+            if (item.PickupDelay > 0) continue;
+            Vector3 nearest = Vector3.Clamp(item.Position, bounds.Min, bounds.Max);
+            if (Vector3.DistanceSquared(item.Position, nearest) > PickupRadius * PickupRadius) continue;
+            int before = item.Count;
+            item.Count = remoteInventory.Add(item.Stack).Count;
+            collected |= item.Count < before;
+            if (item.Count != 0) continue;
+            _items[i] = _items[^1];
+            _items.RemoveAt(_items.Count - 1);
+        }
+        return collected;
+    }
+
+    internal void UpsertRemote(uint networkId, ItemStack stack, MDSM.Worlds.Streaming.WorldPosition position, float phase)
+    {
+        if (stack.IsEmpty || !Items.IsDefined(stack.Item)) return;
+        for (int i = 0; i < _items.Count; i++)
+        {
+            if (_items[i].NetworkId == networkId)
+            {
+                _items[i].ApplyRemoteState(_world, position, stack.Count, phase);
+                return;
+            }
+        }
+        if (!CanSpawn()) return;
+        var state = new DroppedItemState(stack.Item, stack.Count, _world.LocalPosition(position), 0, 0, stack.Durability, stack.InstanceId);
+        var entity = Make(state);
+        entity.NetworkId = networkId;
+        entity.ApplyRemoteState(_world, position, stack.Count, phase);
+        _items.Add(entity);
+    }
+
+    internal bool RemoveRemote(uint networkId)
+    {
+        for (int i = 0; i < _items.Count; i++)
+            if (_items[i].NetworkId == networkId)
+            {
+                _items[i] = _items[^1];
+                _items.RemoveAt(_items.Count - 1);
+                return true;
+            }
+        return false;
+    }
+
+    internal void TickRemoteVisuals(float elapsed)
+    {
+        if (!float.IsFinite(elapsed) || elapsed <= 0) return;
+        for (int i = 0; i < _items.Count; i++)
+            _items[i].ApplyRemoteState(_world, _items[i].AbsolutePosition, _items[i].Count, (_items[i].RenderPhase(1) + elapsed * 2f) % (MathHelper.TwoPi * 2));
     }
 
     private void MergeNearby()

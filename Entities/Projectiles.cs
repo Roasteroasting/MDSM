@@ -19,11 +19,46 @@ public sealed partial class Projectiles
     public const float MaximumAltitude=World.Height+64;
     private readonly World _world;
     private readonly List<ArrowState> _arrows=new();
+    private readonly List<uint> _networkIds=new();
     public IReadOnlyList<ArrowState> Arrows=>_arrows;
+    internal uint GetNetworkId(int index) => index < _networkIds.Count ? _networkIds[index] : 0;
+    internal void SetNetworkId(int index, uint id)
+    {
+        while (_networkIds.Count < _arrows.Count) _networkIds.Add(0);
+        if ((uint)index < (uint)_networkIds.Count) _networkIds[index] = id;
+    }
+    internal void UpsertRemote(uint networkId, ProjectileKind kind, MDSM.Worlds.Streaming.WorldPosition position, Vector3 velocity, bool hostile)
+    {
+        while (_networkIds.Count < _arrows.Count) _networkIds.Add(0);
+        Vector3 local = _world.LocalPosition(position);
+        for (int i = 0; i < _arrows.Count; i++)
+        {
+            if (_networkIds[i] == networkId)
+            {
+                _arrows[i] = _arrows[i] with { Position = local, Velocity = velocity, Global = _world.IsInfinite ? position : null };
+                return;
+            }
+        }
+        if (_arrows.Count >= Maximum) return;
+        _arrows.Add(new ArrowState(local, velocity, 0, kind == ProjectileKind.Arrow ? 2 : 0, Guid.NewGuid(), hostile, kind) { Global = _world.IsInfinite ? position : null });
+        _networkIds.Add(networkId);
+    }
+    internal bool RemoveRemote(uint networkId)
+    {
+        while (_networkIds.Count < _arrows.Count) _networkIds.Add(0);
+        for (int i = 0; i < _arrows.Count; i++)
+            if (_networkIds[i] == networkId)
+            {
+                _arrows[i] = _arrows[^1]; _arrows.RemoveAt(_arrows.Count - 1);
+                _networkIds[i] = _networkIds[^1]; _networkIds.RemoveAt(_networkIds.Count - 1);
+                return true;
+            }
+        return false;
+    }
     internal int RemoveAll(ProjectileKind? kind=null)
     {
-        if(!kind.HasValue){int count=_arrows.Count;_arrows.Clear();return count;}
-        int removed=0;for(int i=_arrows.Count-1;i>=0;i--)if(_arrows[i].Kind==kind.Value){_arrows.RemoveAt(i);removed++;}return removed;
+        if(!kind.HasValue){int count=_arrows.Count;_arrows.Clear();_networkIds.Clear();return count;}
+        int removed=0;for(int i=_arrows.Count-1;i>=0;i--)if(_arrows[i].Kind==kind.Value){_arrows.RemoveAt(i);if(i<_networkIds.Count)_networkIds.RemoveAt(i);removed++;}return removed;
     }
     internal SoundEvents Sounds=>_world.Sounds;
     public Projectiles(World world,ArrowState[] states=null,ArrowState[] snowballs=null)
@@ -83,7 +118,7 @@ public sealed partial class Projectiles
                 if(removed && (target!=null || playerHit.HasValue && playerHit.Value<=length || limit<=length))Sounds?.At(SoundKind.ArrowHit,arrow.Position+ray.Direction*Math.Min(length,limit));
                 arrow=arrow with {Global=_world.IsInfinite?_world.AbsolutePosition(next):null,Position=next,Velocity=arrow.Velocity-Vector3.Up*Gravity*dt,Age=arrow.Age+dt};
             }
-            if(removed){_arrows[i]=_arrows[^1];_arrows.RemoveAt(_arrows.Count-1);}else _arrows[i]=arrow;
+            if(removed){while(_networkIds.Count<_arrows.Count)_networkIds.Add(0);_arrows[i]=_arrows[^1];_arrows.RemoveAt(_arrows.Count-1);_networkIds[i]=_networkIds[^1];_networkIds.RemoveAt(_networkIds.Count-1);}else _arrows[i]=arrow;
         }
     }
     public ArrowState[] Capture()=>CaptureKind(ProjectileKind.Arrow);

@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using Microsoft.Xna.Framework;
 using MDSM.ContentModel;
 using MDSM.Core;
+using MDSM.Entities;
 using MDSM.Gameplay;
 using MDSM.Inventories;
+using MDSM.Persistence;
 using MDSM.Worlds;
 using MDSM.Worlds.Streaming;
 
@@ -23,6 +26,11 @@ public sealed class MultiplayerClient : IDisposable
     private readonly List<ChunkAddress> _desiredScratch = new();
     private readonly List<ChunkAddress> _unsubscribeScratch = new();
     private readonly ChunkReassembler _reassembler = new();
+    private readonly Dictionary<uint, byte> _worldEntityKinds = new(); // 1=passive, 2=hostile, 3=drop, 4=projectile
+    private readonly Dictionary<uint, ItemStack> _dropStacks = new();
+    private readonly Dictionary<uint, (ProjectileKind Kind, bool Hostile, Vector3 Vel)> _projectileMeta = new();
+    private readonly Dictionary<uint, MobSpecies> _mobSpecies = new();
+    private readonly Dictionary<uint, uint> _worldEntityLastTick = new();
     private Guid _playerId;
     private string _playerName = "PLAYER";
     private uint _inputSequence;
@@ -34,18 +42,23 @@ public sealed class MultiplayerClient : IDisposable
     public int SubscribedChunkCount => _subscribed.Count;
     public int ReceivedChunks { get; private set; }
     public int ReceivedBlockDeltas { get; private set; }
+    public int ReceivedInventorySyncs { get; private set; }
+    public int ReceivedContainerSyncs { get; private set; }
     public bool IsRunning => _client.IsRunning;
     public bool IsConnected => _client.ConnectedCount > 0;
     public uint LocalPeerId { get; private set; }
     public WorldSnapshotPacket? WorldSnapshot { get; private set; }
     public WorldClockPacket? LatestClock { get; private set; }
     public PlayerCorrectionPacket? PendingCorrection { get; private set; }
+    public PlayerVitalsPacket? PendingVitals { get; private set; }
+    public Point3? PendingContainerOpen { get; private set; }
+    public Point3? PendingContainerClose { get; private set; }
     public string DisconnectedReason { get; private set; }
     public IReadOnlyList<RemotePlayerVisual> RemoteVisuals => _visuals;
 
     public MultiplayerClient(NetworkOptions options = null)
     {
-        _client = new NetworkClient(options ?? new NetworkOptions { Port = 0 });
+        _client = new NetworkClient(options ?? new NetworkOptions { Port = 0, PacketsPerSecond = 512, MaximumQueuedEvents = 1024 });
     }
 
     public void Connect(IPEndPoint endpoint, Guid playerId, string playerName)
@@ -58,14 +71,29 @@ public sealed class MultiplayerClient : IDisposable
         WorldSnapshot = null;
         LatestClock = null;
         PendingCorrection = null;
+        PendingVitals = null;
+        PendingContainerOpen = null;
+        PendingContainerClose = null;
         _remoteByPeer.Clear();
         _visuals.Clear();
         _subscribed.Clear();
         _reassembler.Clear();
+        ClearWorldEntities();
         ReceivedChunks = 0;
         ReceivedBlockDeltas = 0;
+        ReceivedInventorySyncs = 0;
+        ReceivedContainerSyncs = 0;
         if (!_client.IsRunning) _client.Start();
         _client.Connect(endpoint);
+    }
+
+    private void ClearWorldEntities()
+    {
+        _worldEntityKinds.Clear();
+        _dropStacks.Clear();
+        _projectileMeta.Clear();
+        _mobSpecies.Clear();
+        _worldEntityLastTick.Clear();
     }
 
     public bool SendBlockBreak(Point3 cell)
@@ -88,6 +116,49 @@ public sealed class MultiplayerClient : IDisposable
         return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeBlockUse(new BlockUseRequestPacket(cell)));
     }
 
+    public bool SendInventoryAction(InventoryActionPacket action)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeInventoryAction(action));
+    }
+
+    public bool SendContainerOpen(Point3 cell)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeContainerOpen(new ContainerOpenRequestPacket(cell)));
+    }
+
+    public bool SendEatItem(byte hotbarSlot)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeEatItem(new EatItemRequestPacket(hotbarSlot)));
+    }
+
+    public bool SendAttackEntity(uint entityId, byte hotbarSlot)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue || entityId < MultiplayerCodec.WorldEntityIdStart) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeAttackEntity(new AttackEntityRequestPacket(entityId, hotbarSlot)));
+    }
+
+    public bool SendRespawn()
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeRespawnRequest());
+    }
+
+    public bool SendDropSelected(byte hotbarSlot, bool wholeStack)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeDropSelected(new DropSelectedRequestPacket(hotbarSlot, wholeStack)));
+    }
+
+    public bool SendProjectileFire(ProjectileKind kind, byte hotbarSlot, WorldPosition origin, Vector3 direction, float power)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest,
+            MultiplayerCodec.EncodeProjectileFire(new ProjectileFireRequestPacket(kind, hotbarSlot, origin, direction.X, direction.Y, direction.Z, Math.Clamp(power, 0f, 1f))));
+    }
+
     public PlayerCorrectionPacket? TakeCorrection()
     {
         var value = PendingCorrection;
@@ -95,13 +166,34 @@ public sealed class MultiplayerClient : IDisposable
         return value;
     }
 
+    public PlayerVitalsPacket? TakeVitals()
+    {
+        var value = PendingVitals;
+        PendingVitals = null;
+        return value;
+    }
+
+    public Point3? TakeContainerOpen()
+    {
+        var value = PendingContainerOpen;
+        PendingContainerOpen = null;
+        return value;
+    }
+
+    public Point3? TakeContainerClose()
+    {
+        var value = PendingContainerClose;
+        PendingContainerClose = null;
+        return value;
+    }
+
     public void Update(Player localPlayer, Camera camera, Inventory localInventory, World localWorld,
-        bool walking, float walkPhase, bool swinging, double elapsedSeconds)
+        bool walking, float walkPhase, bool swinging, double elapsedSeconds, GameSession session = null)
     {
         if (_disposed || !IsRunning) return;
         _client.Pump();
-        for (int budget = 64; budget > 0 && _client.TryDequeue(out var e); budget--)
-            HandleEvent(localWorld, e);
+        for (int budget = 128; budget > 0 && _client.TryDequeue(out var e); budget--)
+            HandleEvent(localWorld, localInventory, session, e);
 
         foreach (var visual in _visuals) visual.Interpolate(elapsedSeconds);
 
@@ -168,7 +260,7 @@ public sealed class MultiplayerClient : IDisposable
         }
     }
 
-    private void HandleEvent(World localWorld, NetworkEvent e)
+    private void HandleEvent(World localWorld, Inventory localInventory, GameSession session, NetworkEvent e)
     {
         switch (e.Kind)
         {
@@ -185,14 +277,15 @@ public sealed class MultiplayerClient : IDisposable
                 _visuals.Clear();
                 _subscribed.Clear();
                 _reassembler.Clear();
+                ClearWorldEntities();
                 break;
             case NetworkEventKind.Message:
-                HandleMessage(localWorld, e.Packet);
+                HandleMessage(localWorld, localInventory, session, e.Packet);
                 break;
         }
     }
 
-    private void HandleMessage(World localWorld, NetworkPacket packet)
+    private void HandleMessage(World localWorld, Inventory localInventory, GameSession session, NetworkPacket packet)
     {
         ReadOnlySpan<byte> span = packet.Payload.Span;
         switch (packet.Type)
@@ -226,6 +319,31 @@ public sealed class MultiplayerClient : IDisposable
                             if (localWorld?.IsRemote == true) localWorld.ApplyRemoteBlockState(delta.Cell, delta.State);
                         }
                         break;
+                    case WorldStateKind.InventorySync:
+                        if (MultiplayerCodec.TryDecodeInventorySync(span, out var invSync))
+                        {
+                            ReceivedInventorySyncs++;
+                            ApplyInventorySync(localInventory ?? session?.Inventory, session, invSync);
+                        }
+                        break;
+                    case WorldStateKind.ContainerSync:
+                        if (MultiplayerCodec.TryDecodeContainerSync(span, out var contSync))
+                        {
+                            ReceivedContainerSyncs++;
+                            ApplyContainerSync(localWorld ?? session?.World, session, contSync);
+                        }
+                        break;
+                    case WorldStateKind.ContainerClose:
+                        if (MultiplayerCodec.TryDecodeContainerClose(span, out var contClose))
+                        {
+                            PendingContainerClose = contClose.Cell;
+                            if (session?.ContainerCell == contClose.Cell) session.SetRemoteContainer(null);
+                        }
+                        break;
+                    case WorldStateKind.PlayerVitals:
+                        if (MultiplayerCodec.TryDecodePlayerVitals(span, out var vitals))
+                            PendingVitals = vitals;
+                        break;
                 }
                 break;
 
@@ -239,29 +357,114 @@ public sealed class MultiplayerClient : IDisposable
                 break;
 
             case MessageType.EntityLifecycle:
-                if (!MultiplayerCodec.TryDecodeEntityLifecycle(span, out var life)) return;
-                if (life.Kind == EntityLifecycleKind.PlayerJoined && life.PeerId != LocalPeerId)
+                if (span.Length == 0) return;
+                switch ((EntityLifecycleKind)span[0])
                 {
-                    if (_remoteByPeer.TryGetValue(life.PeerId, out var existing))
-                    {
-                        existing.Name = life.Name;
-                        existing.ApplyState(life.Position, life.Yaw, life.Pitch, 0, PlayerPoseFlags.None, default, snap: true);
-                    }
-                    else
-                    {
-                        var visual = new RemotePlayerVisual(life.PeerId, life.PlayerId, life.Name, life.Position, life.Yaw, life.Pitch);
-                        _remoteByPeer[life.PeerId] = visual;
-                        _visuals.Add(visual);
-                    }
-                }
-                else if (life.Kind == EntityLifecycleKind.PlayerLeft)
-                {
-                    if (_remoteByPeer.Remove(life.PeerId, out var removed))
-                        _visuals.Remove(removed);
+                    case EntityLifecycleKind.PlayerJoined:
+                    case EntityLifecycleKind.PlayerLeft:
+                        if (!MultiplayerCodec.TryDecodeEntityLifecycle(span, out var life)) return;
+                        if (life.Kind == EntityLifecycleKind.PlayerJoined && life.PeerId != LocalPeerId)
+                        {
+                            if (_remoteByPeer.TryGetValue(life.PeerId, out var existing))
+                            {
+                                existing.Name = life.Name;
+                                existing.ApplyState(life.Position, life.Yaw, life.Pitch, 0, PlayerPoseFlags.None, default, snap: true);
+                            }
+                            else
+                            {
+                                var visual = new RemotePlayerVisual(life.PeerId, life.PlayerId, life.Name, life.Position, life.Yaw, life.Pitch);
+                                _remoteByPeer[life.PeerId] = visual;
+                                _visuals.Add(visual);
+                            }
+                        }
+                        else if (life.Kind == EntityLifecycleKind.PlayerLeft)
+                        {
+                            if (_remoteByPeer.Remove(life.PeerId, out var removed))
+                                _visuals.Remove(removed);
+                        }
+                        break;
+                    case EntityLifecycleKind.MobSpawned:
+                        if (MultiplayerCodec.TryDecodeMobSpawn(span, out var mobSpawn))
+                        {
+                            bool hostile = (int)mobSpawn.Species >= 4 || (mobSpawn.Flags & WorldEntityFlags.Hostile) != 0;
+                            _worldEntityKinds[mobSpawn.EntityId] = hostile ? (byte)2 : (byte)1;
+                            _mobSpecies[mobSpawn.EntityId] = mobSpawn.Species;
+                            if (session != null)
+                            {
+                                if (hostile)
+                                    session.Hostiles.UpsertRemote(mobSpawn.EntityId, mobSpawn.Species, mobSpawn.Position, mobSpawn.Yaw, 0,
+                                        (mobSpawn.Flags & WorldEntityFlags.Walking) != 0, (mobSpawn.Flags & WorldEntityFlags.Hurt) != 0, mobSpawn.Health);
+                                else
+                                    session.Mobs.UpsertRemote(mobSpawn.EntityId, mobSpawn.Species, mobSpawn.Position, mobSpawn.Yaw, 0,
+                                        (mobSpawn.Flags & WorldEntityFlags.Walking) != 0, (mobSpawn.Flags & WorldEntityFlags.Hurt) != 0,
+                                        (mobSpawn.Flags & WorldEntityFlags.Sheared) != 0, (mobSpawn.Flags & WorldEntityFlags.Baby) != 0, mobSpawn.Health);
+                            }
+                        }
+                        break;
+                    case EntityLifecycleKind.DropSpawned:
+                        if (MultiplayerCodec.TryDecodeDropSpawn(span, out var dropSpawn))
+                        {
+                            _worldEntityKinds[dropSpawn.EntityId] = 3;
+                            _dropStacks[dropSpawn.EntityId] = dropSpawn.Stack;
+                            session?.Items.UpsertRemote(dropSpawn.EntityId, dropSpawn.Stack, dropSpawn.Position, dropSpawn.Phase);
+                        }
+                        break;
+                    case EntityLifecycleKind.ProjectileSpawned:
+                        if (MultiplayerCodec.TryDecodeProjectileSpawn(span, out var projSpawn))
+                        {
+                            _worldEntityKinds[projSpawn.EntityId] = 4;
+                            var vel = new Vector3(projSpawn.VelX, projSpawn.VelY, projSpawn.VelZ);
+                            _projectileMeta[projSpawn.EntityId] = (projSpawn.Kind, projSpawn.Hostile, vel);
+                            session?.Projectiles.UpsertRemote(projSpawn.EntityId, projSpawn.Kind, projSpawn.Position, vel, projSpawn.Hostile);
+                        }
+                        break;
+                    case EntityLifecycleKind.EntityRemoved:
+                        if (MultiplayerCodec.TryDecodeEntityRemoved(span, out uint removedId))
+                        {
+                            if (_worldEntityKinds.Remove(removedId, out byte kind))
+                            {
+                                _dropStacks.Remove(removedId);
+                                _projectileMeta.Remove(removedId);
+                                _mobSpecies.Remove(removedId);
+                                _worldEntityLastTick.Remove(removedId);
+                                if (session != null)
+                                {
+                                    if (kind == 1) session.Mobs.RemoveRemote(removedId);
+                                    else if (kind == 2) session.Hostiles.RemoveRemote(removedId);
+                                    else if (kind == 3) session.Items.RemoveRemote(removedId);
+                                    else if (kind == 4) session.Projectiles.RemoveRemote(removedId);
+                                }
+                            }
+                        }
+                        break;
                 }
                 break;
 
             case MessageType.EntityState:
+                if (span.Length == 44 && MultiplayerCodec.TryDecodeWorldEntityState(span, out var worldEnt))
+                {
+                    if (_worldEntityLastTick.TryGetValue(worldEnt.EntityId, out uint last) && worldEnt.Tick <= last && last != 0) return;
+                    _worldEntityLastTick[worldEnt.EntityId] = worldEnt.Tick;
+                    if (session != null && _worldEntityKinds.TryGetValue(worldEnt.EntityId, out byte kind))
+                    {
+                        if (kind == 1 && _mobSpecies.TryGetValue(worldEnt.EntityId, out var passiveSp))
+                            session.Mobs.UpsertRemote(worldEnt.EntityId, passiveSp, worldEnt.Position, worldEnt.Yaw, worldEnt.WalkPhase,
+                                (worldEnt.Flags & WorldEntityFlags.Walking) != 0, (worldEnt.Flags & WorldEntityFlags.Hurt) != 0,
+                                (worldEnt.Flags & WorldEntityFlags.Sheared) != 0, (worldEnt.Flags & WorldEntityFlags.Baby) != 0, worldEnt.Health);
+                        else if (kind == 2 && _mobSpecies.TryGetValue(worldEnt.EntityId, out var hostileSp))
+                            session.Hostiles.UpsertRemote(worldEnt.EntityId, hostileSp, worldEnt.Position, worldEnt.Yaw, worldEnt.WalkPhase,
+                                (worldEnt.Flags & WorldEntityFlags.Walking) != 0, (worldEnt.Flags & WorldEntityFlags.Hurt) != 0, worldEnt.Health);
+                        else if (kind == 3 && _dropStacks.TryGetValue(worldEnt.EntityId, out var dropStack))
+                        {
+                            var updated = dropStack.WithCount(Math.Clamp((int)worldEnt.Count, 1, dropStack.Limit));
+                            _dropStacks[worldEnt.EntityId] = updated;
+                            session.Items.UpsertRemote(worldEnt.EntityId, updated, worldEnt.Position, worldEnt.WalkPhase);
+                        }
+                        else if (kind == 4 && _projectileMeta.TryGetValue(worldEnt.EntityId, out var meta))
+                            session.Projectiles.UpsertRemote(worldEnt.EntityId, meta.Kind, worldEnt.Position, meta.Vel, meta.Hostile);
+                    }
+                    return;
+                }
                 if (!MultiplayerCodec.TryDecodeEntityState(span, out var state) || state.PeerId == LocalPeerId) return;
                 if (!_remoteByPeer.TryGetValue(state.PeerId, out var target)) return;
                 if (state.Tick <= target.LastTick && target.LastTick != 0) return;
@@ -269,6 +472,43 @@ public sealed class MultiplayerClient : IDisposable
                 ItemId held = !string.IsNullOrEmpty(state.HeldItemKey) && RuntimeContent.TryItem(new ContentKey(state.HeldItemKey), out var item) ? item : default;
                 target.ApplyState(state.Position, state.Yaw, state.Pitch, state.WalkPhase, state.Flags, held);
                 break;
+        }
+    }
+
+    private static void ApplyInventorySync(Inventory inv, GameSession session, InventorySyncPacket sync)
+    {
+        if (inv == null) return;
+        for (int i = 0; i < sync.Slots.Length; i++)
+            inv.SetSlot(sync.StartSlot + i, sync.Slots[i]);
+        if (!sync.HasExtras) return;
+        inv.SelectedSlot = sync.SelectedSlot;
+        if (sync.Armor != null)
+            for (int a = 0; a < Math.Min(4, sync.Armor.Length); a++)
+                inv.SetEquipment(a, sync.Armor[a]);
+        if (session != null)
+        {
+            session.InventoryInteraction.SetCursor(sync.Cursor);
+            session.SetRemoteCrafting(sync.CraftWidth, (CraftingStation)sync.CraftStation);
+            if (sync.CraftingSlots != null)
+                for (int c = 0; c < Math.Min(session.Crafting.SlotCount, sync.CraftingSlots.Length); c++)
+                    session.Crafting.SetSlot(c, sync.CraftingSlots[c]);
+        }
+    }
+
+    private void ApplyContainerSync(World world, GameSession session, ContainerSyncPacket sync)
+    {
+        if (world == null) return;
+        if (RuntimeContent.TryBlock(new ContentKey(sync.BlockKey), out BlockType block) && world.IsLoaded(sync.Cell) && world.GetBlock(sync.Cell.X, sync.Cell.Y, sync.Cell.Z) != block)
+            world.ApplyRemoteBlockState(sync.Cell, new RegisteredBlockState(new ContentKey(sync.BlockKey)));
+        BlockContainer container = world.Containers.View(sync.Cell) ?? world.Containers.Get(sync.Cell);
+        if (container == null) return;
+        for (int i = 0; i < sync.Slots.Length && sync.StartSlot + i < container.SlotCount; i++)
+            container.SetSlot(sync.StartSlot + i, sync.Slots[i]);
+        container.ApplyRemoteTimers(sync.Progress, sync.Burn, sync.BurnTotal, sync.SelectedRecipe, sync.EnergyWh);
+        if (sync.OpenWindow)
+        {
+            session?.SetRemoteContainer(sync.Cell);
+            PendingContainerOpen = sync.Cell;
         }
     }
 
@@ -296,6 +536,7 @@ public sealed class MultiplayerClient : IDisposable
         _visuals.Clear();
         _subscribed.Clear();
         _reassembler.Clear();
+        ClearWorldEntities();
     }
 
     public void Dispose()

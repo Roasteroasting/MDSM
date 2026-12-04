@@ -32,6 +32,11 @@ public sealed partial class GameSession
             Camera.Position=Player.EyePosition;reframed=true;
         }
         var center=ChunkAddress.At((long)Math.Floor(target.X),(long)Math.Floor(target.Z));
+        if(World.IsRemote)
+        {
+            if(!World.IsLoaded(new(center.BlockX,0,center.BlockZ))){StreamingNotice="RECEIVING WORLD CHUNKS...";return false;}
+            StreamingNotice=null;return true;
+        }
         if(host!=null && host.IsRunning && host.PlayerCount>0)
         {
             host.FillChunkCenters(center,_streamCenters);
@@ -54,5 +59,5 @@ public sealed partial class GameSession
     }
     private bool _streamClosed;
     internal void CloseStreaming(bool checkpointIsCurrent=false)
-    {if(World.IsInfinite&&!_streamClosed){try{World.ChunkLifecycle.CloseAsync(checkpointIsCurrent).AsTask().GetAwaiter().GetResult();_streamClosed=true;}catch(AggregateException e){throw new System.IO.IOException("Could not close all Infinite chunk records. The session remains open.",e);}}}
+    {if(World.IsInfinite&&World.ChunkLifecycle!=null&&!_streamClosed){try{World.ChunkLifecycle.CloseAsync(checkpointIsCurrent).AsTask().GetAwaiter().GetResult();_streamClosed=true;}catch(AggregateException e){throw new System.IO.IOException("Could not close all Infinite chunk records. The session remains open.",e);}}}
 }

@@ -129,6 +129,11 @@ public sealed class InventoryInteraction(Inventory inventory)
         Cursor=default;_originalSlot=-1;
         return deleted;
     }
+    internal void SetCursor(ItemStack stack)
+    {
+        Cursor = stack;
+        _originalSlot = -1;
+    }
 
     public void Click(int slot, bool right)
     {

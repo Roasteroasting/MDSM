@@ -227,7 +227,7 @@ internal static class PrototypeChecks
         || name.Contains("Independent leaf loot probabilities", StringComparison.OrdinalIgnoreCase)
         || name.Contains("Wide registered content", StringComparison.OrdinalIgnoreCase)
         || name.Contains("localhost", StringComparison.OrdinalIgnoreCase)
-        || name.Contains("loopback host", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("loopback", StringComparison.OrdinalIgnoreCase)
         || name.Contains("forged handshake", StringComparison.OrdinalIgnoreCase)
         || name.Contains("Regional relief", StringComparison.OrdinalIgnoreCase)
         || name.Contains("Bounded asynchronous chunk", StringComparison.OrdinalIgnoreCase)

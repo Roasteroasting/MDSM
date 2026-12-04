@@ -7,13 +7,14 @@ using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 
 using MDSM.Core;
+using MDSM.Networking;
 using MDSM.Persistence;
 using MDSM.Rendering;
 using MDSM.Worlds;
 
 namespace MDSM.UI;
 
-internal sealed class MenuController : IDisposable
+internal sealed partial class MenuController : IDisposable
 {
     private readonly SpriteBatch _sprites;
     private MenuPanorama _panorama;
@@ -48,8 +49,21 @@ internal sealed class MenuController : IDisposable
     public GameMode SelectedMode { get; private set; } = GameMode.Survival;
     public SeasonsMode SelectedSeasons { get; private set; }
     private World _world;
-    internal bool WorldOptionsEnabled => _world?.AllowCheats == true;
-    public void SetWorld(World world) => _world = world;
+    private bool _isMultiplayerClient;
+    private bool _isHosting;
+    private int _hostedPort = NetworkOptions.DefaultServerPort;
+    private int _hostedPlayerCount;
+    private int _hostedMaxPlayers = 8;
+    internal bool WorldOptionsEnabled => _world?.AllowCheats == true && !_isMultiplayerClient;
+    public void SetWorld(World world, bool isMultiplayerClient = false, bool isHosting = false, int hostedPort = NetworkOptions.DefaultServerPort, int hostedPlayers = 0, int hostedMaxPlayers = 8)
+    {
+        _world = world;
+        _isMultiplayerClient = isMultiplayerClient;
+        _isHosting = isHosting;
+        _hostedPort = hostedPort;
+        _hostedPlayerCount = hostedPlayers;
+        _hostedMaxPlayers = hostedMaxPlayers;
+    }
     public WorldEntry SelectedWorld => _worlds.Count == 0 ? null : _worlds[_selected];
     public WorldEntry ManagedWorld { get; private set; }
 
@@ -57,6 +71,7 @@ internal sealed class MenuController : IDisposable
     private static readonly Button[] MainButtons =
     {
         new("CREATE NEW WORLD", MenuAction.NewWorld), new("SELECT WORLD", MenuAction.SelectWorld),
+        new("MULTIPLAYER", MenuAction.OpenMultiplayer),
         new("SETTINGS", MenuAction.OpenSettings), new("EXIT", MenuAction.Exit)
     };
     private static readonly Button[] PauseButtons =
@@ -64,7 +79,29 @@ internal sealed class MenuController : IDisposable
         new("RESUME", MenuAction.Resume), new("SAVE WORLD", MenuAction.Save), new("SAVE AND MAIN MENU", MenuAction.SaveAndReturn),
         new("SETTINGS", MenuAction.OpenSettings)
     };
+    private static readonly Button[] InfinitePauseButtons =
+    {
+        new("RESUME", MenuAction.Resume), new("SAVE WORLD", MenuAction.Save), new("SAVE AND MAIN MENU", MenuAction.SaveAndReturn),
+        new("SETTINGS", MenuAction.OpenSettings), new("OPEN TO NETWORK", MenuAction.OpenHostMultiplayer)
+    };
+    private static readonly Button[] HostingPauseButtons =
+    {
+        new("RESUME", MenuAction.Resume), new("SAVE WORLD", MenuAction.Save), new("SAVE AND MAIN MENU", MenuAction.SaveAndReturn),
+        new("SETTINGS", MenuAction.OpenSettings), new("MULTIPLAYER HOST (ON)", MenuAction.OpenHostMultiplayer)
+    };
+    private static readonly Button[] ClientPauseButtons =
+    {
+        new("RESUME", MenuAction.Resume), new("SETTINGS", MenuAction.OpenSettings), new("DISCONNECT", MenuAction.Disconnect)
+    };
     private static readonly Button[] DeathButtons = { new("RESPAWN", MenuAction.Respawn), new("MAIN MENU", MenuAction.SaveAndReturn) };
+    private static readonly Button[] ClientDeathButtons = { new("RESPAWN", MenuAction.Respawn), new("DISCONNECT", MenuAction.Disconnect) };
+    private static readonly Button[] MultiplayerButtons =
+    {
+        new("CONNECT", MenuAction.ConnectDirect), new("JOIN LAN", MenuAction.ConnectLan),
+        new("REFRESH", MenuAction.RefreshLan), new("BACK", MenuAction.Back)
+    };
+    private static readonly Button[] HostStartButtons = { new("START HOSTING", MenuAction.ToggleHosting), new("BACK", MenuAction.Back) };
+    private static readonly Button[] HostStopButtons = { new("STOP HOSTING", MenuAction.ToggleHosting), new("BACK", MenuAction.Back) };
     private static readonly Button[] SleepButtons = { new("Leave bed",MenuAction.LeaveBed) };
     private static readonly Button[] SettingsButtons =
     {
@@ -82,8 +119,8 @@ internal sealed class MenuController : IDisposable
     private static readonly Button[] DeleteButtons = { new("CANCEL", MenuAction.Back), new("DELETE PERMANENTLY", MenuAction.ConfirmDelete) };
     private Button[] Buttons => _screen switch
     {
-        GameState.Paused => PauseButtons,
-        GameState.Death => DeathButtons,
+        GameState.Paused => _isMultiplayerClient ? ClientPauseButtons : _world?.IsInfinite == true ? (_isHosting ? HostingPauseButtons : InfinitePauseButtons) : PauseButtons,
+        GameState.Death => _isMultiplayerClient ? ClientDeathButtons : DeathButtons,
         GameState.Sleeping => SleepButtons,
         GameState.Settings => SettingsButtons,
         GameState.Controls or GameState.About => InformationButtons,
@@ -91,10 +128,14 @@ internal sealed class MenuController : IDisposable
         GameState.WorldSelection => SelectButtons,
         GameState.WorldRename => RenameButtons,
         GameState.WorldDeleteConfirmation => DeleteButtons,
+        GameState.Multiplayer => MultiplayerButtons,
+        GameState.HostMultiplayer => _isHosting ? HostStopButtons : HostStartButtons,
         _ => MainButtons
     };
     private int FocusOffset => _screen == GameState.WorldCreation ? 7
-        : _screen == GameState.Settings ? 12 : _screen is GameState.WorldSelection or GameState.WorldRename ? 1 : 0;
+        : _screen == GameState.Settings ? 12
+        : _screen is GameState.Multiplayer or GameState.HostMultiplayer ? 3
+        : _screen is GameState.WorldSelection or GameState.WorldRename ? 1 : 0;
     private static int VolumeFocus(int index)=>index==4?11:6+index;
 
     public MenuController(GraphicsDevice device, TextureAtlas atlas, GameSettings settings)
@@ -125,6 +166,8 @@ internal sealed class MenuController : IDisposable
             SelectedCheats = false; SelectedDifficulty = Difficulty.Normal; SelectedMode = GameMode.Survival; SelectedSeasons=SeasonsMode.Off;
         }
         if (screen == GameState.WorldRename) NameText = ManagedWorld.Name;
+        if (screen == GameState.Multiplayer) OpenMultiplayerScreen();
+        if (screen == GameState.HostMultiplayer) OpenHostScreen();
     }
 
     public void BeginManage(WorldEntry entry) => ManagedWorld = entry;
@@ -158,6 +201,11 @@ internal sealed class MenuController : IDisposable
     {
         if (!IsTextField)
             return;
+        if (_screen is GameState.Multiplayer or GameState.HostMultiplayer)
+        {
+            HandleMultiplayerTextInput(character);
+            return;
+        }
         string current = _focus == 0 ? NameText : SeedText;
         if (character == '\b')
             current = _selectAll ? "" : current.Length > 0 ? current[..^1] : "";
@@ -317,6 +365,11 @@ internal sealed class MenuController : IDisposable
                 if (click && row < _worlds.Count) { _selected = row; _focus = 0; _message = ""; }
             }
         }
+        if (_screen is GameState.Multiplayer or GameState.HostMultiplayer)
+        {
+            MenuAction mpAction = UpdateMultiplayerControls(keyboard, previousKeyboard, mouse, previousMouse, viewport, click);
+            if (mpAction != MenuAction.None) return mpAction;
+        }
 
         for (int i = 0; i < Buttons.Length; i++)
             if (click && ButtonBounds(viewport, i).Contains(_mouse))
@@ -331,13 +384,19 @@ internal sealed class MenuController : IDisposable
             if (_screen == GameState.WorldRename && _focus == 0) return MenuAction.ConfirmRename;
             if (_screen == GameState.WorldSelection && _focus == 0)
                 return _worlds.Count > 0 ? MenuAction.LoadWorld : MenuAction.None;
+            if (_screen == GameState.Multiplayer && _focus < 2) return MenuAction.ConnectDirect;
+            if (_screen == GameState.Multiplayer && _focus == 2) return _lanGames.Count > 0 ? MenuAction.ConnectLan : MenuAction.None;
+            if (_screen == GameState.HostMultiplayer && _focus == 0) return MenuAction.ToggleHosting;
+            if (_screen == GameState.HostMultiplayer && _focus is 1 or 2) return MenuAction.None;
             return CanActivate(Buttons[_focus - FocusOffset].Action) ? Buttons[_focus - FocusOffset].Action : MenuAction.None;
         }
         return MenuAction.None;
     }
 
     private bool IsTextField => (_screen == GameState.WorldCreation && _focus < 2)
-        || (_screen == GameState.WorldRename && _focus == 0);
+        || (_screen == GameState.WorldRename && _focus == 0)
+        || (_screen == GameState.Multiplayer && _focus < 2)
+        || (_screen == GameState.HostMultiplayer && _focus == 0 && !_isHosting);
     private void CycleSize(int direction) => SelectedSize = WorldSizes.NextCreation(SelectedSize,direction);
     private void CycleCreationOption(int option,int direction)
     {
@@ -350,6 +409,8 @@ internal sealed class MenuController : IDisposable
     {
         MenuAction.LoadWorld or MenuAction.DeleteWorld => _worlds.Count > 0,
         MenuAction.RenameWorld => SelectedWorld != null && SelectedWorld.Error == null,
+        MenuAction.ConnectLan => _lanGames.Count > 0,
+        MenuAction.ConnectDirect => !string.IsNullOrWhiteSpace(ServerAddressText),
         _ => true
     };
 
@@ -373,6 +434,8 @@ internal sealed class MenuController : IDisposable
         if (_screen == GameState.WorldCreation) return WorldCreationLayout.Button(viewport, index);
         if (_screen == GameState.Settings) return index < 2 ? SettingsLayout.Information(viewport, index) : SettingsLayout.Back(viewport);
         if (MenuInformation.IsInformation(_screen)) return MenuInformation.Back(viewport);
+        if (_screen == GameState.Multiplayer) return MultiplayerButtonBounds(viewport, index);
+        if (_screen == GameState.HostMultiplayer) return HostButtonBounds(viewport, index);
         if (_screen is GameState.MainMenu or GameState.Paused or GameState.Death)
         {
             int buttonWidth = Math.Min(380, viewport.Width - 32);
@@ -410,9 +473,12 @@ internal sealed class MenuController : IDisposable
         if(_screen==GameState.Sleeping)
         {
             Fill(new(0,0,viewport.Width,viewport.Height),Color.Black*Math.Clamp(sleepFade,0,1));
-            DrawButtons(viewport,scale);_sprites.End();return;
+            if (_screen == GameState.Multiplayer) DrawMultiplayerScreen(viewport, scale);
+        if (_screen == GameState.HostMultiplayer) DrawHostScreen(viewport, scale);
+
+        DrawButtons(viewport,scale);_sprites.End();return;
         }
-        if (_screen is GameState.Paused or GameState.Death
+        if (_screen is GameState.Paused or GameState.Death or GameState.HostMultiplayer
             || ((_screen is GameState.Settings || MenuInformation.IsInformation(_screen)) && worldName != null))
             Fill(new Rectangle(0, 0, viewport.Width, viewport.Height), Color.Black * 0.7f);
         else
@@ -433,12 +499,17 @@ internal sealed class MenuController : IDisposable
             GameState.Settings => "SETTINGS",
             GameState.Controls => "CONTROLS",
             GameState.About => "ABOUT",
+            GameState.Multiplayer => "MULTIPLAYER",
+            GameState.HostMultiplayer => "OPEN TO NETWORK",
             _ => "MDSM"
         };
         int titleScale = _screen == GameState.MainMenu ? Math.Clamp(viewport.Width / 100, 6, 12)
-            : _screen == GameState.Death && viewport.Width >= 900 ? 5 : 3;
+            : _screen == GameState.Death && viewport.Width >= 900 ? 5
+            : (_screen is GameState.Multiplayer or GameState.HostMultiplayer && viewport.Height < 400) ? 2 : 3;
         int titleY = _screen==GameState.Settings?8:MenuInformation.IsInformation(_screen) ? 20
             : _screen == GameState.WorldSelection ? 38
+            : _screen == GameState.Multiplayer ? (viewport.Height < 400 ? 8 : 20)
+            : _screen == GameState.HostMultiplayer ? (viewport.Height < 400 ? 10 : Math.Max(20, viewport.Height / 2 - 205))
             : _screen == GameState.WorldCreation && viewport.Height < 400 ? 12 : Math.Max(20, viewport.Height / 2 - 210);
         if(_screen==GameState.MainMenu)MenuChrome.Logo(_sprites,_pixel,viewport,titleY);
         else { Center(title, viewport, titleY + 2, titleScale, MdsmUiStyle.Edge); Center(title, viewport, titleY, titleScale, MdsmUiStyle.Ink); }
@@ -557,6 +628,9 @@ internal sealed class MenuController : IDisposable
                     _worlds[index].Error == null ? Color.LightGray : Color.Salmon);
             }
         }
+
+        if (_screen == GameState.Multiplayer) DrawMultiplayerScreen(viewport, scale);
+        if (_screen == GameState.HostMultiplayer) DrawHostScreen(viewport, scale);
 
         DrawButtons(viewport,scale);
         if (_message.Length > 0)

@@ -24,6 +24,7 @@ public sealed class BreathMeter
         return head.Y < y + MathHelper.Lerp(near,far,fz) - .001f;
     }
     public void Reset() { Remaining = Capacity; Submerged = false; _damageClock = 0; }
+    internal void RestoreRemote(double remaining) { Remaining = Math.Clamp(double.IsFinite(remaining) ? remaining : Capacity, 0, Capacity); Submerged = Remaining < Capacity - 0.01; }
     public void Update(Player player, World world, double elapsed)
     {
         if (!double.IsFinite(elapsed) || elapsed <= 0) return;

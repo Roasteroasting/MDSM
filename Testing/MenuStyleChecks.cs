@@ -27,10 +27,10 @@ internal static class MenuStyleChecks
                 Rectangle Button(int index)=>(Rectangle)typeof(MenuController).GetMethod("ButtonBounds",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(menu,new object[]{v,index});
                 Color[] Render(){GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(Color.Black);menu.Draw(v);GraphicsDevice.SetRenderTarget(null);var pixels=new Color[854*480];target.GetData(pixels);return pixels;}
                 void Bars(Color[] pixels,int expected)
-                {for(int i=0;i<4;i++){var r=Button(i);Check((pixels[(r.Y+10)*854+r.X+4]==MdsmUiStyle.Accent)==(i==expected),"Orange bars must follow hover, not retained focus.");}}
+                {for(int i=0;i<5;i++){var r=Button(i);Check((pixels[(r.Y+10)*854+r.X+4]==MdsmUiStyle.Accent)==(i==expected),"Orange bars must follow hover, not retained focus.");}}
                 menu.Open(GameState.MainMenu);Bars(Render(),-1);
                 MouseState previous=default;
-                for(int i=0;i<4;i++)
+                for(int i=0;i<5;i++)
                 {
                     var p=Button(i).Center;var mouse=new MouseState(p.X,p.Y,0,ButtonState.Released,ButtonState.Released,ButtonState.Released,ButtonState.Released,ButtonState.Released);
                     menu.Update(default,default,mouse,previous,v);previous=mouse;Bars(Render(),i);
@@ -52,10 +52,10 @@ internal static class MenuStyleChecks
                 }
             }
             foreach(var size in new[]{new Point(320,240),new(854,480),new(1280,720)})
-            foreach(var state in new[]{GameState.MainMenu,GameState.Settings,GameState.Controls,GameState.About,GameState.WorldCreation,GameState.WorldSelection,GameState.Paused})
+            foreach(var state in new[]{GameState.MainMenu,GameState.Multiplayer,GameState.HostMultiplayer,GameState.Settings,GameState.Controls,GameState.About,GameState.WorldCreation,GameState.WorldSelection,GameState.Paused})
             {
                 using var target=new RenderTarget2D(GraphicsDevice,size.X,size.Y,false,SurfaceFormat.Color,DepthFormat.Depth24);
-                GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(Color.CornflowerBlue);menu.Open(state);menu.Draw(GraphicsDevice.Viewport,state==GameState.Paused?"Landscape preview":null);
+                GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(Color.CornflowerBlue);menu.Open(state);menu.Draw(GraphicsDevice.Viewport,state is GameState.Paused or GameState.HostMultiplayer?"Landscape preview":null);
                 GraphicsDevice.SetRenderTarget(null);
                 using var file=File.Create(Path.Combine(AppContext.BaseDirectory,$"menu-style-{state}-{size.X}.png"));target.SaveAsPng(file,size.X,size.Y);
             }

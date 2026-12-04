@@ -5240,3 +5240,74 @@ and out-of-reach rejection) passed. Headless WSL/Xvfb Mesa
 cobblestone, and `GUEST` avatar + nametag, then removed
 `bin/headless-graphics-artifacts`. `git diff --check` passed. No publishing or
 Git commits were performed.
+
+
+
+2026-12-03: Multiplayer Phases 3 & 4 — Inventories, Entities, LAN Discovery & Menus
+------------------------------------------------------------------------------------
+Implemented Phase 3 (host-authoritative inventories, shared containers, entity
+replication, combat, and survival sync) and Phase 4 (LAN discovery, Host/Join
+menus, and live multiplayer client session integration in `Game1`):
+
+- Phase 3 wire protocol & codecs (`Networking/MultiplayerMessages.cs`,
+  `Networking/MultiplayerMessages.Phase3.cs`, `Networking/NetworkProtocol.cs`):
+  - Added Ch 0 client requests `InventoryAction` (click, shift-click, double-click,
+    craft output, drop cursor/hovered, creative grant/delete, recipe select, open
+    crafting, close interface, select hotbar), `ContainerOpen`, `EatItem`,
+    `AttackEntity`, `RespawnRequest`, `DropSelected`, and `ProjectileFire`.
+  - Added Ch 0 server states `InventorySync` and `ContainerSync` (auto-batched to
+    stay within `MaximumPayloadBytes` even with 36 unique durable tools or 54-slot
+    large chests, using `RuntimeContent` keys), `ContainerClose`, and `PlayerVitals`.
+  - Added world entity replication on `EntityLifecycle` (`MobSpawned`,
+    `DropSpawned`, `ProjectileSpawned`, `EntityRemoved`) and Ch 1 `EntityState`
+    (`WorldEntityStatePacket`, IDs >= `1_000_000`) with delta filtering.
+- Phase 3 host/client authority & UI routing (`Networking/MultiplayerHost.cs`,
+  `Networking/MultiplayerHost.Phase3.cs`, `Networking/MultiplayerClient.cs`,
+  `UI/InventoryScreen.cs`, `Inventories/InventoryTransfers.cs`, `Inventories/Inventory.cs`,
+  `Entities/PassiveMob.cs`, `Entities/PassiveMobPopulation.cs`,
+  `Entities/HostilePopulation.cs`, `Entities/DroppedItems.cs`,
+  `Entities/Projectiles.cs`, `Worlds/BlockEntities.cs`, `Gameplay/BreathMeter.cs`):
+  - Host executes all remote inventory, crafting, and shared container clicks on the
+    single authoritative `BlockContainer` and pushes live `ContainerSync` updates to
+    all viewing peers (preventing item duplication).
+  - Host replicates nearby passive mobs, hostiles, dropped items, and projectiles
+    (64-block interest / 72-block despawn hysteresis), handles remote item pickup,
+    melee/projectile combat, food healing, environmental/hostile damage, death item
+    drops, and respawn requests.
+  - `MultiplayerClient` applies replicated entities directly into the remote
+    `GameSession` so existing renderers (`PassiveMobRenderer`, `WorldRenderer`,
+    `ProjectileRenderer`) and `EntityRaycaster` work without duplication.
+  - `InventoryScreen` routes clicks, right-drags, double-clicks, shift-transfers,
+    drops, and creative grants through `MultiplayerClient` when playing remotely.
+- Phase 4 LAN discovery, menus, and live client loop (`Networking/LanDiscovery.cs`,
+  `Networking/NetworkEndpoint.cs`, `Core/GameState.cs`, `UI/MenuController.cs`,
+  `UI/MultiplayerMenu.cs`, `Core/Game1.cs`, `Core/Game1.Multiplayer.cs`,
+  `Persistence/StreamingSession.cs`, `Persistence/WorldSave.cs`):
+  - Enabled `DiscoveryQuery` and `DiscoveryReply` on unconnected UDP.
+    `ListenServer` answers `DiscoveryQuery` directly on the hosted UDP port (plus
+    an optional `LanDiscoveryResponder` relay on port `26950` when hosting on a
+    custom port). `LanDiscoveryScanner` discovers LAN and loopback hosts with
+    ephemeral sockets created only while on the Multiplayer screen.
+  - Added `LanDiscovery.TryParseAddress`, async IPv4/DNS `ResolveAsync`, and local
+    LAN IPv4 detection (`GetLocalLanIpv4`).
+  - Added Main Menu → **MULTIPLAYER** (`GameState.Multiplayer`: persistent Player
+    Name, Server Address IP/host:port, live LAN Worlds browser, Connect/Join LAN/
+    Refresh/Back) and Infinite Pause Menu → **OPEN TO NETWORK**
+    (`GameState.HostMultiplayer`: local LAN IPv4 + port forwarding info, UDP port,
+    Max Players 2–8, LAN Broadcast toggle, Start/Stop Hosting), plus client Pause/
+    Death **DISCONNECT** options without local world saving.
+  - Wired `Game1.BeginRemoteWorld`, remote floating-origin reframing, live client
+    mining/placing/using/container/combat/eating/dropping/respawn routing, and
+    clean disconnect return to the Multiplayer menu.
+
+Verification: `dotnet build MDSM.sln --no-restore -m:1` passed with 0 warnings and
+0 errors. `--fast-test` passed 251/251 in 18.6 s. `--network-test` passed 3/3.
+`--multiplayer-test` passed 4/4 (Phase 1–4 offline codecs/address parsing,
+Phase 1–2 loopback chunk streaming/blocks/reconnect, Phase 3 loopback authoritative
+inventories/crafting/shared-chest anti-duplication/mob & drop replication/combat/
+pickup/food/death/respawn, and Phase 4 loopback LAN discovery). Headless WSL/Xvfb
+Mesa `--menu-style-test`, `--multiplayer-graphics-test`, and
+`--interface-graphics-test` all passed (exit 0); visually inspected rendered
+`MainMenu`, `Multiplayer`, and `HostMultiplayer` PNGs at 320x240 and 1280x720,
+then removed `bin/headless-graphics-artifacts`. `git diff --check` passed. No
+publishing or Git commits were performed.

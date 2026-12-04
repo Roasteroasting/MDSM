@@ -130,6 +130,15 @@ public sealed partial class BlockContainer
     public bool Wear(Guid id)
     {if(_first!=null)return _first.Wear(id)||_second.Wear(id);for(int i=0;i<_slots.Length;i++)if(id!=Guid.Empty && _slots[i].InstanceId==id){_slots[i]=_slots[i].Wear();return true;}return false;}
     public BlockEntityState Capture(){var stacks=new ItemStack[SlotCount];for(int i=0;i<stacks.Length;i++)stacks[i]=this[i];return new(Cell,Block,stacks,Progress,Burn,BurnTotal,SelectedRecipe,_workItem,EnergyWh){Extensions=_extensions};}
+    internal void ApplyRemoteTimers(double progress, double burn, double burnTotal, int selectedRecipe, double energyWh)
+    {
+        Progress = Math.Max(0, double.IsFinite(progress) ? progress : 0);
+        Burn = Math.Max(0, double.IsFinite(burn) ? burn : 0);
+        BurnTotal = Math.Max(Burn, double.IsFinite(burnTotal) ? burnTotal : 0);
+        if (AdvancedProcessing.Machine(Block) && selectedRecipe >= 0 && selectedRecipe < AdvancedProcessing.Choices(Block))
+            SelectRecipe(selectedRecipe);
+        EnergyWh = Block == IndustrialContent.Battery && double.IsFinite(energyWh) ? Math.Clamp(energyWh, 0, IndustrialBalance.Capacity) : 0;
+    }
     internal void Restore(BlockEntityState state)
     {
         if(state.Slots.Length!=SlotCount || !double.IsFinite(state.Progress) || state.Progress<0 || state.Progress>=(AdvancedProcessing.Machine(Block)?Math.Max(Smelting.Seconds,AdvancedProcessing.Recipe(Block,state.Recipe,state.WorkItem).Seconds):Smelting.Seconds)

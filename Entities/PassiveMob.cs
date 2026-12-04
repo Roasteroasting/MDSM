@@ -12,6 +12,7 @@ public sealed class PassiveMob
     public MobSpecies Species { get; }
     public Guid Id { get; internal set; }
     public LeashState Leash {get;internal set;}
+    internal uint NetworkId { get; set; }
     public MobDefinition Definition { get; }
     private float HalfWidth => !Baby?Definition.HalfWidth:Species switch{MobSpecies.Cow=>.32f,MobSpecies.Chicken=>.2f,_=>.3f};
     private float Height => !Baby?Definition.Height:Species switch{MobSpecies.Pig=>.8f,MobSpecies.Cow=>1.2f,MobSpecies.Sheep=>.95f,_=>.65f};
@@ -138,6 +139,20 @@ public sealed class PassiveMob
     {
         if(IsDead)return;Vector3 away=Position-attacker;away.Y=0;
         if(away.LengthSquared()>.00001f)away.Normalize();_velocity=away*2.5f+Vector3.Up*4;
+    }
+
+    internal void ApplyRemoteState(World world, MDSM.Worlds.Streaming.WorldPosition position, float yaw, float walkPhase,
+        bool walking, bool hurt, bool sheared, bool baby, int health)
+    {
+        Bind(world);
+        _pose.SetAbsolute(position);
+        Yaw = yaw;
+        WalkPhase = walkPhase;
+        Walking = walking;
+        HurtSeconds = hurt ? 0.25f : 0f;
+        Sheared = sheared;
+        BabySeconds = baby ? Math.Max(BabySeconds, 60.0) : 0;
+        Health = Math.Clamp(health, 0, Definition.MaximumHealth);
     }
 
     internal void Update(World world, float elapsed,Vector3? steering=null,bool life=true)

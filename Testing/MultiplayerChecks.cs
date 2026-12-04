@@ -8,6 +8,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MDSM.ContentModel;
 using MDSM.Core;
+using MDSM.Entities;
 using MDSM.Gameplay;
 using MDSM.Inventories;
 using MDSM.Networking;
@@ -22,8 +23,10 @@ internal static class MultiplayerChecks
 {
     internal static readonly (string Name, Action Check)[] All =
     {
-        ("Multiplayer Phase 1-2 codecs, identity settings, remote player persistence, chunk transfer and multi-center streaming", Offline),
-        ("Multiplayer Phase 1-2 loopback host and clients join, stream chunks, sync blocks, correct, save and reconnect", Loopback)
+        ("Multiplayer Phase 1-4 codecs, identity, persistence, chunk transfer, multi-center streaming and LAN discovery", Offline),
+        ("Multiplayer Phase 1-2 loopback host and clients join, stream chunks, sync blocks, correct, save and reconnect", Loopback),
+        ("Multiplayer Phase 3 loopback inventories, shared chest anti-dupe, entity replication, combat, pickup, food and respawn", Phase3Loopback),
+        ("Multiplayer Phase 4 loopback LAN discovery query/reply and hostname/address resolution", Phase4LanDiscovery)
     };
 
     internal static int Run()
@@ -127,6 +130,65 @@ internal static class MultiplayerChecks
                 && plcOut.Cell == plc.Cell && plcOut.Normal == plc.Normal && plcOut.HotbarSlot == 2 && plcOut.ItemKey == "mdsm:cobblestone", "BlockPlace codec failed.");
             var use = new BlockUseRequestPacket(new Point3(-10, 65, 12));
             Check(MultiplayerCodec.TryDecodeBlockUse(MultiplayerCodec.EncodeBlockUse(use), out var useOut) && useOut.Cell == use.Cell, "BlockUse codec failed.");
+
+            // Phase 3 codecs: inventory actions, batched inventory/container sync, vitals, entities
+            var invAct = new InventoryActionPacket(InventoryActionKind.DoubleClick, 2, 12, 1, 3, "mdsm:coal");
+            Check(MultiplayerCodec.TryDecodeInventoryAction(MultiplayerCodec.EncodeInventoryAction(invAct), out var invActOut)
+                && invActOut.Kind == invAct.Kind && invActOut.Region == 2 && invActOut.Slot == 12 && invActOut.ItemKey == "mdsm:coal", "InventoryAction codec failed.");
+
+            var openReq = new ContainerOpenRequestPacket(new Point3(12, 64, -8));
+            Check(MultiplayerCodec.TryDecodeContainerOpen(MultiplayerCodec.EncodeContainerOpen(openReq), out var openOut) && openOut.Cell == openReq.Cell, "ContainerOpen codec failed.");
+            Check(MultiplayerCodec.TryDecodeEatItem(MultiplayerCodec.EncodeEatItem(new EatItemRequestPacket(3)), out var eatOut) && eatOut.HotbarSlot == 3, "EatItem codec failed.");
+            Check(MultiplayerCodec.TryDecodeAttackEntity(MultiplayerCodec.EncodeAttackEntity(new AttackEntityRequestPacket(1_000_005, 0)), out var atkOut) && atkOut.EntityId == 1_000_005, "AttackEntity codec failed.");
+            Check(MultiplayerCodec.TryDecodeRespawnRequest(MultiplayerCodec.EncodeRespawnRequest()), "RespawnRequest codec failed.");
+            Check(MultiplayerCodec.TryDecodeDropSelected(MultiplayerCodec.EncodeDropSelected(new DropSelectedRequestPacket(2, true)), out var dropSelOut) && dropSelOut.WholeStack, "DropSelected codec failed.");
+            var fire = new ProjectileFireRequestPacket(ProjectileKind.Arrow, 0, new WorldPosition(10.5, 66.2, -4.5), 0f, 0.2f, -1f, 0.85f);
+            Check(MultiplayerCodec.TryDecodeProjectileFire(MultiplayerCodec.EncodeProjectileFire(fire), out var fireOut) && fireOut.Kind == ProjectileKind.Arrow && MathF.Abs(fireOut.Power - 0.85f) < 1e-5f, "ProjectileFire codec failed.");
+
+            // Full 36-slot unique tool inventory splits cleanly into <= MaximumPayloadBytes packets.
+            var fullTools = Inventory.CreateNewWorld();
+            for (int s = 0; s < Inventory.SlotCount; s++)
+                fullTools.SetSlot(s, new ItemStack(Items.Tool(ToolTier.Iron, ToolKind.Pickaxe), 1, 100 + s));
+            fullTools.SetEquipment(0, new ItemStack(Items.Armor(ArmorMaterial.Iron, ArmorSlot.Helmet), 1, 150));
+            var toolInter = new InventoryInteraction(fullTools);
+            toolInter.Click(0, false);
+            var toolBatches = MultiplayerCodec.EncodeInventorySyncBatches(fullTools, toolInter, new CraftingGrid(2));
+            Check(toolBatches.Count >= 1, "InventorySync batches empty.");
+            var rebuiltInv = Inventory.CreateNewWorld();
+            bool sawExtras = false;
+            foreach (byte[] batch in toolBatches)
+            {
+                Check(batch.Length <= NetworkProtocol.MaximumPayloadBytes, "InventorySync batch exceeded MTU payload budget.");
+                Check(MultiplayerCodec.TryDecodeInventorySync(batch, out var decodedSync), "InventorySync decode failed.");
+                for (int i = 0; i < decodedSync.Slots.Length; i++) rebuiltInv.SetSlot(decodedSync.StartSlot + i, decodedSync.Slots[i]);
+                if (decodedSync.HasExtras) { sawExtras = true; Check(decodedSync.Cursor == toolInter.Cursor && decodedSync.Armor[0].Durability == 150, "InventorySync extras mismatch."); }
+            }
+            Check(sawExtras && rebuiltInv[35].Durability == 135, "InventorySync round-trip lost slots or extras.");
+
+            var vitals = new PlayerVitalsPacket(12.5, false, 10f, 3f, true, new WorldPosition(4, 65, 4));
+            Check(MultiplayerCodec.TryDecodePlayerVitals(MultiplayerCodec.EncodePlayerVitals(vitals), out var vitOut) && vitOut.Respawned && Math.Abs(vitOut.Health - 12.5) < 1e-9, "PlayerVitals codec failed.");
+
+            var mobSp = new MobSpawnPacket(1_000_001, MobSpecies.Sheep, new WorldPosition(5, 65, 5), 1.2f, 8, WorldEntityFlags.Sheared | WorldEntityFlags.Walking);
+            Check(MultiplayerCodec.TryDecodeMobSpawn(MultiplayerCodec.EncodeMobSpawn(mobSp), out var mobSpOut) && mobSpOut.Species == MobSpecies.Sheep && (mobSpOut.Flags & WorldEntityFlags.Sheared) != 0, "MobSpawn codec failed.");
+            var dropSp = new DropSpawnPacket(1_000_002, new ItemStack(Items.Coal, 12), new WorldPosition(6, 65, 6), 1.5f);
+            Check(MultiplayerCodec.TryDecodeDropSpawn(MultiplayerCodec.EncodeDropSpawn(dropSp), out var dropSpOut) && dropSpOut.Stack == dropSp.Stack, "DropSpawn codec failed.");
+            var projSp = new ProjectileSpawnPacket(1_000_003, ProjectileKind.Snowball, false, new WorldPosition(7, 67, 7), 1f, 2f, 3f);
+            Check(MultiplayerCodec.TryDecodeProjectileSpawn(MultiplayerCodec.EncodeProjectileSpawn(projSp), out var projSpOut) && projSpOut.Kind == ProjectileKind.Snowball, "ProjectileSpawn codec failed.");
+            Check(MultiplayerCodec.TryDecodeEntityRemoved(MultiplayerCodec.EncodeEntityRemoved(1_000_003), out uint remId) && remId == 1_000_003, "EntityRemoved codec failed.");
+            var wState = new WorldEntityStatePacket(55, 1_000_001, new WorldPosition(5.5, 65, 5.2), 1.4f, 2.1f, WorldEntityFlags.Hurt, 6, 1);
+            Check(MultiplayerCodec.TryDecodeWorldEntityState(MultiplayerCodec.EncodeWorldEntityState(wState), out var wStateOut) && wStateOut.EntityId == 1_000_001 && wStateOut.Health == 6, "WorldEntityState codec failed.");
+
+            // Phase 4 codecs & address parsing
+            byte[] qBytes = LanDiscovery.EncodeQuery(new DiscoveryQueryPacket(0x1234ABCD));
+            Check(LanDiscovery.TryDecodeQuery(qBytes, out var qOut) && qOut.Nonce == 0x1234ABCD, "DiscoveryQuery codec failed.");
+            byte[] rBytes = LanDiscovery.EncodeReply(new DiscoveryReplyPacket(0x1234ABCD, 26950, 2, 8, GameMode.Survival, "Friends LAN", "HostPlayer"));
+            Check(LanDiscovery.TryDecodeReply(rBytes, out var rOut) && rOut.ServerPort == 26950 && rOut.WorldName == "Friends LAN" && rOut.HostName == "HostPlayer", "DiscoveryReply codec failed.");
+            Check(LanDiscovery.TryParseAddress("192.168.1.42", out string h1, out int p1, out _) && h1 == "192.168.1.42" && p1 == 26950, "Default port parse failed.");
+            Check(LanDiscovery.TryParseAddress("play.example.com:27000", out string h2, out int p2, out _) && h2 == "play.example.com" && p2 == 27000, "Hostname:port parse failed.");
+            Check(!LanDiscovery.TryParseAddress("127.0.0.1:99999", out _, out _, out _), "Out-of-range port accepted.");
+            Check(!LanDiscovery.TryParseAddress("   ", out _, out _, out _), "Blank address accepted.");
+            var resolved = LanDiscovery.ResolveAsync("127.0.0.1:26955").GetAwaiter().GetResult();
+            Check(resolved.Address.Equals(IPAddress.Loopback) && resolved.Port == 26955, "IPv4 ResolveAsync failed.");
 
             // ChunkWireCodec compress -> slice -> out-of-order reassembly -> remote world apply/delta/unload
             var sourceChunk = new PaletteChunk();
@@ -234,7 +296,6 @@ internal static class MultiplayerChecks
             var bobCam = new Camera { Position = bobPlayer.EyePosition };
             var aliceInv = Inventory.CreateNewWorld();
             var bobInv = Inventory.CreateNewWorld();
-            aliceInv.SetSlot(0, new ItemStack(Items.FromBlock(BlockType.Stone), 10));
 
             void PumpUntil(Func<bool> done, string failMessage)
             {
@@ -268,7 +329,13 @@ internal static class MultiplayerChecks
 
             // Phase 2: Client places a Wooden Trapdoor, toggles it via BlockUse, and breaks it (while distant break is rejected).
             foreach (var peer in host.Peers.Values)
-                if (peer.Name == "Alice") peer.Inventory.SetSlot(1, new ItemStack(Items.FromBlock(WoodenTrapdoors.Block), 2));
+                if (peer.Name == "Alice")
+                {
+                    peer.Inventory.SetSlot(0, new ItemStack(Items.FromBlock(BlockType.Stone), 10));
+                    peer.Inventory.SetSlot(1, new ItemStack(Items.FromBlock(WoodenTrapdoors.Block), 2));
+                    peer.Inventory.SelectedSlot = 0;
+                    peer.InventoryDirty = true;
+                }
             hostWorld.SetBlock(60, 1, 32, BlockType.Stone); // Out of Alice's reach (~28 blocks away)
             Check(alice.SendBlockPlace(new Point3(34, 1, 32), new Point3(0, 1, 0), 0f, 1, Items.FromBlock(WoodenTrapdoors.Block)), "SendBlockPlace failed.");
             PumpUntil(() => hostWorld.GetBlock(34, 2, 32) == WoodenTrapdoors.Block
@@ -287,9 +354,12 @@ internal static class MultiplayerChecks
                 "Client BlockBreak did not replicate to Bob.");
             Check(hostWorld.GetBlock(60, 1, 32) == BlockType.Stone, "Host allowed out-of-reach client block break.");
 
-            // Apply initial correction to local client players, then move Alice cleanly by 3 blocks.
+            // Apply initial correction to local client players, re-select Stone on slot 0, then move Alice cleanly by 3 blocks.
             var initCorr = alice.TakeCorrection();
             Check(initCorr.HasValue, "Initial player correction was not sent on join.");
+            alice.SendInventoryAction(new(InventoryActionKind.SelectHotbar, Slot: 0));
+            PumpUntil(() => aliceInv.SelectedSlot == 0 && aliceInv.Selected.Item == Items.FromBlock(BlockType.Stone),
+                "Alice did not sync back to slot 0 Stone.");
             alicePlayer.SetAbsolute(new WorldPosition(initCorr.Value.Position.X + 3.0, initCorr.Value.Position.Y, initCorr.Value.Position.Z + 2.0));
             aliceCam.Look(10, 0);
 
@@ -333,6 +403,168 @@ internal static class MultiplayerChecks
         {
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
+    }
+
+    internal static void Phase3Loopback()
+    {
+        string root = Path.Combine(Path.GetFullPath(AppContext.BaseDirectory), ".mp-phase3-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            var hostWorld = PigChecks.Flat();
+            hostWorld.SetBlock(34, 1, 32, BlockType.Chest);
+            var hostChest = hostWorld.Containers.Get(new Point3(34, 1, 32));
+            hostChest.SetSlot(0, new ItemStack(Items.Coal, 10));
+
+            var hostSave = new WorldSave(hostWorld, "Phase 3 World", new Vector3(32.5f, 1f, 32.5f), 0f, 0f, Inventory.CreateNewWorld());
+            var hostSession = new GameSession("phase3-test", hostSave);
+            hostSession.Mobs.TrySummon(MobSpecies.Pig, new Vector3(34.5f, 1f, 34.5f));
+            hostSession.Items.TrySpawn(new ItemStack(Items.IronIngot, 3), new Vector3(35.5f, 1.25f, 32.5f), 0f);
+
+            Guid hostGuid = Guid.NewGuid(), aliceGuid = Guid.NewGuid(), bobGuid = Guid.NewGuid();
+            using var host = new MultiplayerHost(new NetworkOptions { BindAddress = IPAddress.Loopback, Port = 0, MaximumClients = 4, PacketsPerSecond = 512, MaximumQueuedEvents = 1024 });
+            host.Start();
+
+            using var alice = new MultiplayerClient { ChunkRadius = 2 };
+            using var bob = new MultiplayerClient { ChunkRadius = 2 };
+            var endpoint = new IPEndPoint(IPAddress.Loopback, host.LocalPort);
+            alice.Connect(endpoint, aliceGuid, "Alice");
+            bob.Connect(endpoint, bobGuid, "Bob");
+
+            var aliceWorld = World.OpenRemote(hostWorld.Seed, render: 4);
+            var bobWorld = World.OpenRemote(hostWorld.Seed, render: 4);
+            var aliceSession = new GameSession("alice-remote", new WorldSave(aliceWorld, "Remote", new Vector3(32.5f, 1f, 32.5f), 0, 0, Inventory.CreateNewWorld()));
+            var bobSession = new GameSession("bob-remote", new WorldSave(bobWorld, "Remote", new Vector3(32.5f, 1f, 32.5f), 0, 0, Inventory.CreateNewWorld()));
+
+            void PumpUntil(Func<bool> done, string failMessage)
+            {
+                var sw = Stopwatch.StartNew();
+                while (!done())
+                {
+                    host.Update(hostSession, hostGuid, "Host", false, 0, false, 0.05);
+                    alice.Update(aliceSession.Player, aliceSession.Camera, aliceSession.Inventory, aliceWorld, false, 0, false, 0.05, aliceSession);
+                    bob.Update(bobSession.Player, bobSession.Camera, bobSession.Inventory, bobWorld, false, 0, false, 0.05, bobSession);
+                    if (sw.Elapsed.TotalSeconds > 10) throw new TimeoutException(failMessage);
+                    Thread.Sleep(5);
+                }
+            }
+
+            // 1. Both connect, receive chunks + replicated Pig + replicated DroppedItem.
+            PumpUntil(() => host.PlayerCount == 2
+                && aliceWorld.IsLoaded(new Point3(34, 1, 32)) && bobWorld.IsLoaded(new Point3(34, 1, 32))
+                && aliceSession.Mobs.Entities.Count == 1 && aliceSession.Items.Entities.Count == 1,
+                "Phase 3 clients did not connect or receive replicated mob and dropped item.");
+
+            // 2. Shared chest anti-duplication: both Alice and Bob open the same chest and click slot 0 simultaneously.
+            Check(alice.SendContainerOpen(new Point3(34, 1, 32)) && bob.SendContainerOpen(new Point3(34, 1, 32)), "ContainerOpen send failed.");
+            PumpUntil(() => aliceSession.ActiveContainer != null && aliceSession.ActiveContainer[0].Count == 10
+                && bobSession.ActiveContainer != null && bobSession.ActiveContainer[0].Count == 10,
+                "Clients did not receive opened shared chest contents.");
+
+            Check(alice.SendInventoryAction(new(InventoryActionKind.Click, 2, 0, 0)), "Alice chest click failed.");
+            Check(bob.SendInventoryAction(new(InventoryActionKind.Click, 2, 0, 0)), "Bob chest click failed.");
+            PumpUntil(() => hostChest[0].IsEmpty && aliceSession.ActiveContainer[0].IsEmpty && bobSession.ActiveContainer[0].IsEmpty,
+                "Chest slot did not empty on host and both viewers.");
+
+            // Close interfaces so cursor returns to whoever won the race.
+            alice.SendInventoryAction(new(InventoryActionKind.CloseInterface));
+            bob.SendInventoryAction(new(InventoryActionKind.CloseInterface));
+            int CountCoal(Inventory inv, InventoryInteraction inter)
+            {
+                int total = inter.Cursor.Item == Items.Coal ? inter.Cursor.Count : 0;
+                for (int i = 0; i < Inventory.SlotCount; i++) if (inv[i].Item == Items.Coal) total += inv[i].Count;
+                return total;
+            }
+            PumpUntil(() => CountCoal(aliceSession.Inventory, aliceSession.InventoryInteraction) + CountCoal(bobSession.Inventory, bobSession.InventoryInteraction) == 10
+                && aliceSession.InventoryInteraction.Cursor.IsEmpty && bobSession.InventoryInteraction.Cursor.IsEmpty,
+                "Simultaneous shared chest click duplicated or lost Coal.");
+
+            // 3. Authoritative crafting: give Alice 1 WoodLog, she crafts 4 WoodenPlanks via InventoryAction.
+            RemotePlayerSession aliceHostPeer = null;
+            foreach (var p in host.Peers.Values) if (p.Name == "Alice") aliceHostPeer = p;
+            Check(aliceHostPeer != null, "Alice host peer missing.");
+            aliceHostPeer.Inventory.SetSlot(0, new ItemStack(Items.FromBlock(BlockType.WoodLog), 1));
+            aliceHostPeer.InventoryDirty = true;
+            PumpUntil(() => aliceSession.Inventory[0].Item == Items.FromBlock(BlockType.WoodLog), "Alice did not receive WoodLog sync.");
+
+            alice.SendInventoryAction(new(InventoryActionKind.Click, 0, 0, 0));
+            alice.SendInventoryAction(new(InventoryActionKind.Click, 1, 0, 0));
+            alice.SendInventoryAction(new(InventoryActionKind.CraftOutput, Flags: 1));
+            PumpUntil(() =>
+            {
+                for (int i = 0; i < Inventory.SlotCount; i++)
+                    if (aliceSession.Inventory[i].Item == Items.FromBlock(BlockType.WoodenPlanks) && aliceSession.Inventory[i].Count == 4) return true;
+                return false;
+            }, "Remote crafting did not produce 4 WoodenPlanks.");
+
+            // 4. Remote item pickup: Alice moves onto the 3 IronIngots and picks them up authoritatively.
+            aliceSession.Player.SetAbsolute(new WorldPosition(35.5, 1.0, 32.5));
+            PumpUntil(() =>
+            {
+                for (int i = 0; i < Inventory.SlotCount; i++)
+                    if (aliceSession.Inventory[i].Item == Items.IronIngot && aliceSession.Inventory[i].Count == 3) return true;
+                return false;
+            }, "Remote player did not pick up dropped IronIngots.");
+
+            // 5. Remote combat: Alice attacks replicated Pig until it takes damage and eventually dies.
+            uint pigId = aliceSession.Mobs.Entities[0].NetworkId;
+            Check(pigId >= MultiplayerCodec.WorldEntityIdStart, "Replicated pig missing NetworkId.");
+            aliceHostPeer.Inventory.SetSlot(1, new ItemStack(Items.Tool(ToolTier.Iron, ToolKind.Sword), 1));
+            aliceHostPeer.InventoryDirty = true;
+            PumpUntil(() => aliceSession.Inventory[1].Item == Items.Tool(ToolTier.Iron, ToolKind.Sword), "Sword sync failed.");
+            aliceSession.Player.SetAbsolute(new WorldPosition(34.5, 1.0, 33.5));
+            for (int swings = 0; swings < 4 && hostSession.Mobs.Entities.Count > 0; swings++)
+            {
+                aliceHostPeer.AttackCooldown = 0;
+                alice.SendAttackEntity(pigId, 1);
+                PumpUntil(() => hostSession.Mobs.Entities.Count == 0 || hostSession.Mobs.Entities[0].Health < 10, "AttackEntity had no effect.");
+            }
+            PumpUntil(() => hostSession.Mobs.Entities.Count == 0 && aliceSession.Mobs.Entities.Count == 0, "Killed pig did not despawn on client.");
+
+            // 6. Food healing + Death/Respawn sync.
+            aliceHostPeer.Player.TakeDamage(6, invulnerability: false, bypassArmor: true);
+            aliceHostPeer.Inventory.SetSlot(2, new ItemStack(Items.CookedPorkchop, 1));
+            aliceHostPeer.InventoryDirty = true;
+            aliceHostPeer.VitalsDirty = true;
+            PumpUntil(() => alice.TakeVitals() is { Health: < 15 }, "Damage vitals did not sync to client.");
+            alice.SendEatItem(2);
+            PumpUntil(() => aliceHostPeer.Player.Health == Player.MaximumHealth && aliceSession.Inventory[2].IsEmpty, "EatItem did not heal and consume food.");
+
+            aliceHostPeer.Player.Kill();
+            aliceHostPeer.VitalsDirty = true;
+            PumpUntil(() => alice.TakeVitals() is { Dead: true }, "Death vitals did not sync to client.");
+            alice.SendRespawn();
+            PumpUntil(() => !aliceHostPeer.Player.IsDead && alice.TakeVitals() is { Respawned: true, Dead: false }, "RespawnRequest did not revive remote player.");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    internal static void Phase4LanDiscovery()
+    {
+        var hostWorld = PigChecks.Flat();
+        var hostSave = new WorldSave(hostWorld, "Cozy LAN World", new Vector3(32.5f, 1f, 32.5f), 0, 0, Inventory.CreateNewWorld());
+        var hostSession = new GameSession("lan-disc", hostSave);
+        Guid hostGuid = Guid.NewGuid();
+        using var host = new MultiplayerHost(new NetworkOptions { BindAddress = IPAddress.Loopback, Port = 0, MaximumClients = 5 }) { LanDiscoveryEnabled = true };
+        host.Start();
+        using var scanner = new LanDiscoveryScanner(host.LocalPort);
+        Check(scanner.Start(), "LanDiscoveryScanner failed to start.");
+        scanner.TriggerScan();
+        var sw = Stopwatch.StartNew();
+        while (scanner.Entries.Count == 0)
+        {
+            host.Update(hostSession, hostGuid, "HostBob", false, 0, false, 0.02);
+            scanner.Update(0.02);
+            if (sw.Elapsed.TotalSeconds > 6) throw new TimeoutException("LAN discovery scanner did not find loopback host.");
+            Thread.Sleep(5);
+        }
+        var found = scanner.Entries[0];
+        Check(found.WorldName == "Cozy LAN World" && found.HostName == "HostBob"
+            && found.Endpoint.Port == host.LocalPort && found.PlayerCount == 1 && found.MaxPlayers == 6,
+            $"Unexpected LAN discovery metadata: {found}");
     }
 
     private sealed class AvatarPreview : Game

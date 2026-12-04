@@ -108,6 +108,13 @@ public sealed class RemotePlayerSession
     internal readonly HashSet<ChunkAddress> SubscribedChunks = new();
     internal readonly HashSet<ChunkAddress> SentChunks = new();
     internal readonly Queue<byte[]> PendingSlices = new();
+    internal bool InventoryDirty;
+    internal bool VitalsDirty;
+    internal bool ContainerDirty;
+    internal bool PendingContainerOpen;
+    internal float AttackCooldown;
+    internal readonly HashSet<uint> TrackedEntities = new();
+    internal readonly Dictionary<uint, WorldEntitySnapshot> SentEntities = new();
     public ChunkAddress ChunkCenter => Player == null ? new(0, 0) : ChunkAddress.At((long)Math.Floor(Player.AbsolutePosition.X), (long)Math.Floor(Player.AbsolutePosition.Z));
 
     internal RemotePlayerSession(uint connectionId)
@@ -118,7 +125,7 @@ public sealed class RemotePlayerSession
 }
 
 // Authoritative listen-server host session. Runs on the Game1 owner thread alongside an active Infinite GameSession.
-public sealed class MultiplayerHost : IDisposable
+public sealed partial class MultiplayerHost : IDisposable
 {
     public const double StateBroadcastInterval = 0.05; // 20 Hz
     public const double ClockBroadcastInterval = 1.0;  // 1 Hz
@@ -129,6 +136,13 @@ public sealed class MultiplayerHost : IDisposable
 
     private readonly ListenServer _server;
     private readonly RemotePlayerStore _store;
+    private readonly int _maxClients;
+    private LanDiscoveryResponder _discoveryResponder;
+    private string _discoveryWorldName = "MDSM World";
+    private string _discoveryHostName = "HOST";
+    private GameMode _discoveryGameMode = GameMode.Survival;
+    public bool LanDiscoveryEnabled { get; set; } = true;
+    public int MaxPlayers => _maxClients + 1;
     private readonly Dictionary<uint, RemotePlayerSession> _peers = new();
     private readonly List<RemotePlayerVisual> _visuals = new();
     private readonly HashSet<Point3> _dirtyBlocks = new();
@@ -151,13 +165,30 @@ public sealed class MultiplayerHost : IDisposable
     public MultiplayerHost(NetworkOptions options, RemotePlayerStore store = null)
     {
         _server = new ListenServer(options);
+        _maxClients = options.MaximumClients;
         _store = store;
+        _server.UnconnectedHandler = HandleUnconnected;
     }
 
     public void Start()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _server.Start();
+        if (LanDiscoveryEnabled && _server.LocalPort != LanDiscovery.DiscoveryPort)
+        {
+            _discoveryResponder = new LanDiscoveryResponder(HandleUnconnected);
+            _discoveryResponder.TryStart(LanDiscovery.DiscoveryPort);
+        }
+    }
+
+    private byte[] HandleUnconnected(ReadOnlyMemory<byte> datagram)
+    {
+        if (!LanDiscoveryEnabled || !IsRunning) return null;
+        if (!LanDiscovery.TryDecodeQuery(datagram.Span, out var query)) return null;
+        byte players = (byte)Math.Clamp(PlayerCount + 1, 1, 255);
+        byte max = (byte)Math.Clamp(_maxClients + 1, 2, 255);
+        return LanDiscovery.EncodeReply(new DiscoveryReplyPacket(query.Nonce, (ushort)LocalPort, players, max,
+            _discoveryGameMode, _discoveryWorldName, _discoveryHostName));
     }
 
     public void FillChunkCenters(ChunkAddress hostCenter, List<ChunkAddress> output)
@@ -175,14 +206,20 @@ public sealed class MultiplayerHost : IDisposable
     public void Update(GameSession session, Guid hostPlayerId, string hostName, bool hostWalking, float hostWalkPhase, bool hostSwinging, double elapsedSeconds)
     {
         if (_disposed || !IsRunning) return;
+        _discoveryWorldName = session.Name ?? "MDSM World";
+        _discoveryHostName = hostName ?? "HOST";
+        _discoveryGameMode = session.Player.Settings.GameMode;
         AttachWorld(session.World);
         _server.Pump();
+        _discoveryResponder?.Pump();
         for (int budget = 64; budget > 0 && _server.TryDequeue(out var e); budget--)
             HandleEvent(session, hostPlayerId, hostName, e);
 
         foreach (var visual in _visuals) visual.Interpolate(elapsedSeconds);
+        UpdateRemoteSurvival(session, elapsedSeconds);
         PumpChunkTransfers(session.World);
         FlushDirtyBlocks(session.World);
+        FlushPeerSyncs(session, elapsedSeconds);
 
         if (double.IsFinite(elapsedSeconds) && elapsedSeconds > 0)
         {
@@ -194,6 +231,7 @@ public sealed class MultiplayerHost : IDisposable
         {
             _stateElapsed = 0;
             BroadcastStates(session, hostWalking, hostWalkPhase, hostSwinging);
+            ReplicateWorldEntities(session);
         }
 
         bool clockDirty = session.Player.Settings.GameMode != _lastMode
@@ -221,6 +259,7 @@ public sealed class MultiplayerHost : IDisposable
                 {
                     if (leaving.Joined)
                     {
+                        ReturnPeerInterfaceItems(session, leaving);
                         SavePeer(leaving);
                         RemoveVisual(leaving.ConnectionId);
                         BroadcastLifecycle(new EntityLifecyclePacket(EntityLifecycleKind.PlayerLeft, leaving.ConnectionId, Guid.Empty, "", default, 0, 0), exceptPeer: leaving.ConnectionId);
@@ -354,6 +393,34 @@ public sealed class MultiplayerHost : IDisposable
                     if (peer.Joined && MultiplayerCodec.TryDecodeBlockUse(span, out var use))
                         HandleBlockUse(session, peer, use);
                     break;
+                case InteractionKind.InventoryAction:
+                    if (peer.Joined && MultiplayerCodec.TryDecodeInventoryAction(span, out var invAct))
+                        HandleInventoryAction(session, peer, invAct);
+                    break;
+                case InteractionKind.ContainerOpen:
+                    if (peer.Joined && MultiplayerCodec.TryDecodeContainerOpen(span, out var openReq))
+                        HandleContainerOpen(session, peer, openReq);
+                    break;
+                case InteractionKind.EatItem:
+                    if (peer.Joined && MultiplayerCodec.TryDecodeEatItem(span, out var eatReq))
+                        HandleEatItem(session, peer, eatReq);
+                    break;
+                case InteractionKind.AttackEntity:
+                    if (peer.Joined && MultiplayerCodec.TryDecodeAttackEntity(span, out var atkReq))
+                        HandleAttackEntity(session, peer, atkReq);
+                    break;
+                case InteractionKind.RespawnRequest:
+                    if (peer.Joined && MultiplayerCodec.TryDecodeRespawnRequest(span))
+                        HandleRespawnRequest(session, peer);
+                    break;
+                case InteractionKind.DropSelected:
+                    if (peer.Joined && MultiplayerCodec.TryDecodeDropSelected(span, out var dropReq))
+                        HandleDropSelected(session, peer, dropReq);
+                    break;
+                case InteractionKind.ProjectileFire:
+                    if (peer.Joined && MultiplayerCodec.TryDecodeProjectileFire(span, out var projReq))
+                        HandleProjectileFire(session, peer, projReq);
+                    break;
             }
             return;
         }
@@ -421,6 +488,11 @@ public sealed class MultiplayerHost : IDisposable
         if (!world.SetBlock(req.Cell.X, req.Cell.Y, req.Cell.Z, BlockType.Air)) return;
         for (int i = 0; i < dropCount; i++)
             session.Items.TrySpawn(new ItemStack(drops[i], 1), world.Center(req.Cell), 0.15f);
+        if (!creative && MiningRules.Wears(held))
+        {
+            peer.Inventory.WearSelected();
+            peer.InventoryDirty = true;
+        }
     }
 
     private void HandleBlockPlace(GameSession session, RemotePlayerSession peer, BlockPlaceRequestPacket req)
@@ -442,7 +514,8 @@ public sealed class MultiplayerHost : IDisposable
         foreach (var other in _peers.Values)
             if (other.Joined && other.Player != null && other.Player.Bounds.Intersects(destBounds)) return;
 
-        BlockPlacement.TryPlace(world, peer.Inventory, hit, peer.Player.Bounds, creative, req.Yaw);
+        if (BlockPlacement.TryPlace(world, peer.Inventory, hit, peer.Player.Bounds, creative, req.Yaw))
+            peer.InventoryDirty = true;
     }
 
     private void HandleBlockUse(GameSession session, RemotePlayerSession peer, BlockUseRequestPacket req)
@@ -521,6 +594,8 @@ public sealed class MultiplayerHost : IDisposable
 
         _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeWorldSnapshot(snapshot));
         SendCorrection(peer);
+        peer.InventoryDirty = true;
+        peer.VitalsDirty = true;
 
         // Introduce host (PeerId = 0) and existing remote peers to the joining player.
         var hostJoin = new EntityLifecyclePacket(EntityLifecycleKind.PlayerJoined, 0, hostPlayerId, hostName,
@@ -619,6 +694,8 @@ public sealed class MultiplayerHost : IDisposable
         if (_disposed) return;
         AttachWorld(null);
         SaveAll();
+        _discoveryResponder?.Dispose();
+        _discoveryResponder = null;
         _dirtyBlocks.Clear();
         _chunkJobs.Clear();
         _peers.Clear();

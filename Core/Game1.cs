@@ -22,7 +22,7 @@ using MDSM.Audio;
 
 namespace MDSM.Core;
 
-public class Game1 : Game
+public partial class Game1 : Game
 {
     private const double AutosaveInterval = 5 * 60;
     private readonly GraphicsDeviceManager _graphics;
@@ -112,7 +112,7 @@ public class Game1 : Game
     private void TextInput(char character)
     {
         if (!IsActive) return;
-        if (State is GameState.WorldCreation or GameState.WorldRename) _menu?.TextInput(character);
+        if (State is GameState.WorldCreation or GameState.WorldRename or GameState.Multiplayer or GameState.HostMultiplayer) _menu?.TextInput(character);
         else if (State == GameState.Command) _commandBar?.Input.TextInput(character);
         else if(State==GameState.Inventory && _session?.Player.Creative==true)_inventoryScreen?.TextInput(character);
         else if(State==GameState.SignEditing)_signEditor?.TextInput(character);
@@ -170,6 +170,7 @@ public class Game1 : Game
         {
             CompleteWorldCreation(); RememberInput(keyboard, mouse); return;
         }
+        UpdateMultiplayerLifecycle(gameTime.ElapsedGameTime.TotalSeconds);
         if (_session?.Player.IsDead == true && State != GameState.Death)
         {
             EnterDeath(); RememberInput(keyboard, mouse); return;
@@ -196,9 +197,18 @@ public class Game1 : Game
             }
             else if (Pressed(keyboard, Keys.E))
             {
-                bool opened = _session.TryOpenCrafting(2);
-                SetState(GameState.Inventory);
-                if (!opened) _inventoryScreen.CannotClose(); // Retained ingredients remain accessible after exceptional death/drop failures.
+                if (IsMultiplayerClient)
+                {
+                    _client.SendInventoryAction(new(InventoryActionKind.OpenCrafting, 2, Flags: (byte)CraftingStation.Standard));
+                    _session.TryOpenCrafting(2);
+                    SetState(GameState.Inventory);
+                }
+                else
+                {
+                    bool opened = _session.TryOpenCrafting(2);
+                    SetState(GameState.Inventory);
+                    if (!opened) _inventoryScreen.CannotClose(); // Retained ingredients remain accessible after exceptional death/drop failures.
+                }
             }
             else
             {
@@ -252,22 +262,35 @@ public class Game1 : Game
             if(!UpdateInterfaceWorld(gameTime)||State!=GameState.Inventory){RememberInput(keyboard,mouse);return;}
             if (!_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.E) || Pressed(keyboard, Keys.Escape))
             {
-                if (_session.TryReturnInterfaceItems()) { _session.CloseInterface();SetState(GameState.Playing); }
+                if (IsMultiplayerClient)
+                {
+                    _client.SendInventoryAction(new(InventoryActionKind.CloseInterface));
+                    _session.CloseInterface();
+                    SetState(GameState.Playing);
+                }
+                else if (_session.TryReturnInterfaceItems()) { _session.CloseInterface();SetState(GameState.Playing); }
                 else _inventoryScreen.CannotClose();
             }
             else _inventoryScreen.Update(_session, mouse, _previousMouse, GraphicsDevice.Viewport,
                 keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift), !_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.Q),
-                gameTime.ElapsedGameTime.TotalSeconds);
+                gameTime.ElapsedGameTime.TotalSeconds, IsMultiplayerClient ? _client : null);
         }
         else
         {
-            if (IsHosting && _session != null && State is GameState.Paused or GameState.Settings or GameState.Controls or GameState.About)
+            if ((IsHosting || IsMultiplayerClient) && _session != null
+                && State is GameState.Paused or GameState.HostMultiplayer or GameState.Settings or GameState.Controls or GameState.About)
                 UpdateInterfaceWorld(gameTime);
             HandleMenuAction(_menu.Update(keyboard, _previousKeyboard, mouse, _previousMouse, GraphicsDevice.Viewport));
         }
 
         if (IsHosting && _session != null)
+        {
+            _host.LanDiscoveryEnabled = _menu.HostLanBroadcast;
             _host.Update(_session, _settings.PlayerId, _settings.PlayerName, _session.Bobbing.IsWalking, _session.Bobbing.WalkPhase, _session.Swing.Active, gameTime.ElapsedGameTime.TotalSeconds);
+            RefreshMenuWorldStatus();
+        }
+        if (IsMultiplayerClient && _session != null)
+            PumpActiveClient(gameTime.ElapsedGameTime.TotalSeconds);
 
         if (_settingsDirty && (_settingsSaveDelay -= gameTime.ElapsedGameTime.TotalSeconds) <= 0) SaveSettings();
         RememberInput(keyboard, mouse);
@@ -295,11 +318,28 @@ public class Game1 : Game
         for (int i = 0; i < Inventory.HotbarSlots; i++)
             if (keyboard.IsKeyDown((Keys)((int)Keys.D1 + i)) || keyboard.IsKeyDown((Keys)((int)Keys.NumPad1 + i)))
                 _session.Inventory.SelectedSlot = i;
-        if(oldSlot!=_session.Inventory.SelectedSlot){_session.Mining.Reset();_session.Bow.Cancel();}
-        if (Pressed(keyboard, Keys.Q) && _session.DropSelected(keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift)))
+        if(oldSlot!=_session.Inventory.SelectedSlot)
         {
-            _session.Mining.Reset(); _session.Bow.Cancel();
-            _session.Sounds.Local(SoundKind.Drop);
+            _session.Mining.Reset();_session.Bow.Cancel();
+            if (IsMultiplayerClient) _client.SendInventoryAction(new(InventoryActionKind.SelectHotbar, Slot: (short)_session.Inventory.SelectedSlot));
+        }
+        if (Pressed(keyboard, Keys.Q))
+        {
+            bool whole = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
+            if (IsMultiplayerClient)
+            {
+                if (!_session.Inventory.Selected.IsEmpty)
+                {
+                    _client.SendDropSelected((byte)_session.Inventory.SelectedSlot, whole);
+                    _session.Mining.Reset(); _session.Bow.Cancel();
+                    _session.Sounds.Local(SoundKind.Drop);
+                }
+            }
+            else if (_session.DropSelected(whole))
+            {
+                _session.Mining.Reset(); _session.Bow.Cancel();
+                _session.Sounds.Local(SoundKind.Drop);
+            }
         }
         _selection = BlockRaycaster.Cast(world, camera.Position, camera.Forward);
         if(!_awaitMouseRelease && mouse.MiddleButton==ButtonState.Pressed && _previousMouse.MiddleButton==ButtonState.Released && player.Creative)
@@ -318,6 +358,11 @@ public class Game1 : Game
         bool repeatJump = spaceHeld && !_creativeFlight.FlightChanged;
         if(!_creativeFlight.FlightChanged)_pendingJump |= Pressed(keyboard, Keys.Space);
         if(!AdvanceWorldSimulation(gameTime,movement,repeatJump,keyboard.IsKeyDown(Keys.LeftShift),spaceHeld,_creativeFlight.FastFlight,held))return;
+        if (IsMultiplayerClient)
+        {
+            UpdateRemoteGameplayInteractions(keyboard, mouse, gameTime, held);
+            return;
+        }
         string equipmentNotice=_session.TakeEquipmentNotice();
         if(equipmentNotice!=null){_notice=equipmentNotice;_noticeSeconds=3;}
         _selection = BlockRaycaster.Cast(world, camera.Position, camera.Forward);
@@ -391,20 +436,11 @@ public class Game1 : Game
         return ready;
     }
 
-    internal void StartHosting(IPAddress bindAddress, int port = NetworkOptions.DefaultServerPort, int maxClients = 8)
-    {
-        if (_session == null || !_session.World.IsInfinite)
-            throw new InvalidOperationException("Hosting requires an active Infinite world.");
-        StopHosting();
-        var store = new RemotePlayerStore(Path.Combine(_saves.RootDirectory, _session.Id));
-        _host = new MultiplayerHost(new NetworkOptions { BindAddress = bindAddress ?? IPAddress.Any, Port = port, MaximumClients = maxClients }, store);
-        _host.Start();
-    }
-
     internal void StopHosting()
     {
         _host?.Dispose();
         _host = null;
+        RefreshMenuWorldStatus();
     }
 
     private bool UpdateInterfaceWorld(GameTime gameTime)
@@ -439,6 +475,11 @@ public class Game1 : Game
             camera.Position = player.EyePosition;
             if (player.IsDead) { EnterDeath(); return false; }
             _selection = BlockRaycaster.Cast(world, camera.Position, camera.Forward);
+            if (IsMultiplayerClient)
+            {
+                _session.Items.TickRemoteVisuals(dt);
+                continue;
+            }
             world.Fluids.Update(dt,Math.Min(32,fluidBudget));
             fluidBudget-=world.Fluids.LastProcessedCount;
             world.LavaFlow.Update(dt,Math.Min(16,fluidBudget));
@@ -458,6 +499,7 @@ public class Game1 : Game
             if(player.IsDead){EnterDeath();return false;}
         }
         _fallingInterpolation = _simulationClock.Fraction;
+        if (IsMultiplayerClient) return State == simulatedState;
         _autosaveElapsed+=gameTime.ElapsedGameTime.TotalSeconds;
         if(_autosaveElapsed>=AutosaveInterval)
         {
@@ -485,6 +527,29 @@ public class Game1 : Game
                     break;
                 case MenuAction.SelectWorld:
                     RefreshWorlds();
+                    break;
+                case MenuAction.OpenMultiplayer:
+                    SetState(GameState.Multiplayer);
+                    break;
+                case MenuAction.RefreshLan:
+                    _lanScanner?.TriggerScan();
+                    _menu.Message("SCANNING LOCAL NETWORK...", seconds: 2);
+                    break;
+                case MenuAction.ConnectDirect:
+                    BeginClientConnect(_menu.ServerAddressText);
+                    break;
+                case MenuAction.ConnectLan:
+                    if (_menu.SelectedLanGame is LanGameEntry lanEntry)
+                        BeginClientConnect(lanEntry.Endpoint.ToString());
+                    break;
+                case MenuAction.OpenHostMultiplayer when State == GameState.Paused && _session?.World.IsInfinite == true && !IsMultiplayerClient:
+                    SetState(GameState.HostMultiplayer);
+                    break;
+                case MenuAction.ToggleHosting when State == GameState.HostMultiplayer:
+                    ToggleHostingFromMenu();
+                    break;
+                case MenuAction.Disconnect when IsMultiplayerClient:
+                    DisconnectFromServer("DISCONNECTED FROM SERVER.");
                     break;
                 case MenuAction.CreateWorld:
                     string name = WorldSerializer.ValidateName(_menu.NameText);
@@ -566,6 +631,8 @@ public class Game1 : Game
                         SetState(_settingsReturnState);
                         if (!savedSettings) _menu.Message("SETTINGS NOT SAVED. CHANGES STILL APPLY THIS SESSION.", true);
                     }
+                    else if (State == GameState.HostMultiplayer) SetState(GameState.Paused);
+                    else if (State == GameState.Multiplayer) { CancelPendingConnect(); SetState(GameState.MainMenu); }
                     else if (State is GameState.WorldRename or GameState.WorldDeleteConfirmation)
                         RefreshWorlds(_menu.ManagedWorld.Id);
                     else SetState(GameState.MainMenu);
@@ -574,6 +641,11 @@ public class Game1 : Game
                     SetState(_pauseReturnState);
                     break;
                 case MenuAction.Respawn when State == GameState.Death:
+                    if (IsMultiplayerClient)
+                    {
+                        _client.SendRespawn();
+                        break;
+                    }
                     _session.Respawn();
                     SetState(_session.InventoryInteraction.Cursor.IsEmpty ? GameState.Playing : GameState.Inventory);
                     if (_session.UndroppedDeathItems)
@@ -678,7 +750,7 @@ public class Game1 : Game
 
     private bool SaveCurrentWorld()
     {
-        if (_session == null) return true;
+        if (_session == null || IsMultiplayerClient) return true;
         if(_exitCheckpointReady)return true;
         if(_infiniteSave!=null)return false;
         if(State==GameState.Sleeping)SetState(GameState.Paused);
@@ -798,7 +870,9 @@ public class Game1 : Game
             _session.Camera.Position = _session.Player.EyePosition;
         }
         State = state;
-        _menu?.SetWorld(_session?.World);
+        RefreshMenuWorldStatus();
+        if (state == GameState.Multiplayer) StartLanScanner();
+        else StopLanScanner();
         if (_session == null) { _settings.GameMode = GameMode.Survival; _settings.Difficulty = Difficulty.Normal; }
         if (state == GameState.Playing)
         {
@@ -853,6 +927,14 @@ public class Game1 : Game
 
     protected override void OnExiting(object sender, ExitingEventArgs args)
     {
+        if (IsMultiplayerClient)
+        {
+            DisconnectFromServer(null);
+            SaveSettings();
+            ReleaseMouse();
+            base.OnExiting(sender, args);
+            return;
+        }
         if(_session?.World.IsInfinite==true&&!_exitCheckpointReady)
         {
             if(_infiniteSave!=null&&!_saveFinal)_needsFinalCheckpoint=true;
@@ -903,7 +985,7 @@ public class Game1 : Game
                 _session.Player.Health, _presentation.HudVisible && State!=GameState.Sleeping, _renderer, _diagnostics,_session.Bow.Power,_session.Player.Creative,_session.Player.Breath,_session.Player.AbsolutePosition,
                 _session.Player.BootSprintActive);
             if (State == GameState.Inventory) _inventoryScreen.Draw(_session, Mouse.GetState(), GraphicsDevice.Viewport);
-            if (State is GameState.Paused or GameState.Death or GameState.Settings or GameState.Controls or GameState.About)
+            if (State is GameState.Paused or GameState.HostMultiplayer or GameState.Death or GameState.Settings or GameState.Controls or GameState.About)
                 _menu.Draw(GraphicsDevice.Viewport, _session.Name);
             if(State==GameState.Sleeping)_menu.Draw(GraphicsDevice.Viewport,_session.Name,_session.Sleep.Fade);
             if(State==GameState.Command)_commandBar.Draw(GraphicsDevice.Viewport);
@@ -934,6 +1016,7 @@ public class Game1 : Game
 
     protected override void UnloadContent()
     {
+        StopLanScanner();
         StopHosting();
         _client?.Dispose();
         _client = null;

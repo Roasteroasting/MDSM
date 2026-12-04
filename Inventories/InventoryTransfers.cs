@@ -19,16 +19,18 @@ internal static class InventoryTransfers
     private static ItemStack ToPlayer(Inventory inventory,ItemStack stack)
         =>Insert(stack,Inventory.SlotCount,i=>inventory[i<27?i+9:i-27],(i,s)=>inventory.SetSlot(i<27?i+9:i-27,s),_=>true);
     internal static bool FromPlayer(GameSession session,int slot)
+        => FromPlayer(session.Inventory, session.InventoryInteraction, session.Crafting, session.ActiveContainer, slot);
+    internal static bool FromPlayer(Inventory inv, InventoryInteraction interaction, CraftingGrid crafting, BlockContainer c, int slot)
     {
-        if(!session.InventoryInteraction.Cursor.IsEmpty)return false;
-        var inv=session.Inventory;var stack=inv[slot];if(stack.IsEmpty)return false;var remaining=stack;var c=session.ActiveContainer;bool routed=false;
+        if(!interaction.Cursor.IsEmpty)return false;
+        var stack=inv[slot];if(stack.IsEmpty)return false;var remaining=stack;bool routed=false;
         if(c!=null&&c.SlotCount>0){
             bool Accept(int i)=>c.CanInsert(i,stack)&&(!Smelting.Machine(c.Block)||Smelting.Result(stack.Item,c.Block)==default||i==0);
             bool accepted=false;for(int i=0;i<c.SlotCount;i++)accepted|=Accept(i);
             if(accepted){routed=true;remaining=Insert(stack,c.SlotCount,i=>c[i],c.SetSlot,Accept);}
             else if(c.Block==BlockType.Chest)return false;
-        }else if(c==null&&(session.Crafting.Width==3||session.Crafting.Station==CraftingStation.Mortar)){
-            routed=true;var grid=session.Crafting;remaining=Insert(stack,grid.SlotCount,i=>grid[i],grid.SetSlot,_=>true);
+        }else if(c==null&&(crafting.Width==3||crafting.Station==CraftingStation.Mortar)){
+            routed=true;remaining=Insert(stack,crafting.SlotCount,i=>crafting[i],crafting.SetSlot,_=>true);
         }else if(c==null&&Items.Get(stack.Item).Armor is >=ArmorSlot.Helmet and <=ArmorSlot.Boots&&inv.Equipped((int)Items.Get(stack.Item).Armor).IsEmpty){
             inv.SetEquipment((int)Items.Get(stack.Item).Armor,stack);remaining=default;
         }
@@ -39,29 +41,38 @@ internal static class InventoryTransfers
         if(remaining==stack)return false;inv.SetSlot(slot,remaining);return true;
     }
     internal static bool FromContainer(GameSession session,int slot)
+        => FromContainer(session.Inventory, session.InventoryInteraction, session.ActiveContainer, slot);
+    internal static bool FromContainer(Inventory inv, InventoryInteraction interaction, BlockContainer c, int slot)
     {
-        if(!session.InventoryInteraction.Cursor.IsEmpty)return false;var c=session.ActiveContainer;if(c==null)return false;
-        var stack=c[slot];var remaining=ToPlayer(session.Inventory,stack);if(remaining==stack)return false;c.SetSlot(slot,remaining);return true;
+        if(!interaction.Cursor.IsEmpty||c==null)return false;
+        var stack=c[slot];var remaining=ToPlayer(inv,stack);if(remaining==stack)return false;c.SetSlot(slot,remaining);return true;
     }
     internal static bool FromCrafting(GameSession session,int slot)
+        => FromCrafting(session.Inventory, session.InventoryInteraction, session.Crafting, slot);
+    internal static bool FromCrafting(Inventory inv, InventoryInteraction interaction, CraftingGrid g, int slot)
     {
-        if(!session.InventoryInteraction.Cursor.IsEmpty)return false;var g=session.Crafting;var stack=g[slot];var remaining=ToPlayer(session.Inventory,stack);
+        if(!interaction.Cursor.IsEmpty)return false;var stack=g[slot];var remaining=ToPlayer(inv,stack);
         if(remaining==stack)return false;g.SetSlot(slot,remaining);return true;
     }
     internal static bool FromEquipment(GameSession session,int slot)
+        => FromEquipment(session.Inventory, session.InventoryInteraction, slot);
+    internal static bool FromEquipment(Inventory inv, InventoryInteraction interaction, int slot)
     {
-        if(!session.InventoryInteraction.Cursor.IsEmpty)return false;var inv=session.Inventory;var stack=inv.Equipped(slot);var remaining=ToPlayer(inv,stack);
+        if(!interaction.Cursor.IsEmpty)return false;var stack=inv.Equipped(slot);var remaining=ToPlayer(inv,stack);
         if(remaining==stack)return false;inv.SetEquipment(slot,remaining);return true;
     }
     internal static bool Craft(GameSession session)
+        => Craft(session.Inventory, session.InventoryInteraction, session.Crafting);
+    internal static bool Craft(Inventory inv, InventoryInteraction interaction, CraftingGrid crafting)
     {
-        if(!session.InventoryInteraction.Cursor.IsEmpty)return false;bool any=false;var item=session.Crafting.Preview.Item;
-        for(int i=0;i<1024&&session.Crafting.Preview.Item==item;i++){if(!session.Crafting.TryCraftToInventory(session.Inventory))break;any=true;}
+        if(!interaction.Cursor.IsEmpty)return false;bool any=false;var item=crafting.Preview.Item;
+        for(int i=0;i<1024&&crafting.Preview.Item==item;i++){if(!crafting.TryCraftToInventory(inv))break;any=true;}
         return any;
     }
     internal static bool CollectToCursor(GameSession session, byte primaryRegion, bool creativeHotbarOnly = false)
+        => CollectToCursor(session.Inventory, session.InventoryInteraction, session.Crafting, session.ActiveContainer, primaryRegion, creativeHotbarOnly);
+    internal static bool CollectToCursor(Inventory inventory, InventoryInteraction interaction, CraftingGrid grid, BlockContainer container, byte primaryRegion, bool creativeHotbarOnly = false)
     {
-        InventoryInteraction interaction = session.InventoryInteraction;
         if (interaction.Cursor.IsEmpty || interaction.Cursor.Count >= interaction.Cursor.Limit) return false;
         bool Pull(int count, Func<int, ItemStack> get, Action<int, ItemStack> set, bool fullStacks)
         {
@@ -84,20 +95,18 @@ internal static class InventoryTransfers
             if (region == 0)
             {
                 int count = creativeHotbarOnly ? Inventory.HotbarSlots : Inventory.SlotCount;
-                bool a = Pull(count, i => session.Inventory[i], session.Inventory.SetSlot, false);
-                bool b = Pull(count, i => session.Inventory[i], session.Inventory.SetSlot, true);
+                bool a = Pull(count, i => inventory[i], inventory.SetSlot, false);
+                bool b = Pull(count, i => inventory[i], inventory.SetSlot, true);
                 return a || b;
             }
-            if (region == 1 && session.ActiveContainer == null && !creativeHotbarOnly)
+            if (region == 1 && container == null && !creativeHotbarOnly)
             {
-                CraftingGrid grid = session.Crafting;
                 bool a = Pull(grid.SlotCount, i => grid[i], grid.SetSlot, false);
                 bool b = Pull(grid.SlotCount, i => grid[i], grid.SetSlot, true);
                 return a || b;
             }
-            if (region == 2 && session.ActiveContainer != null)
+            if (region == 2 && container != null)
             {
-                BlockContainer container = session.ActiveContainer;
                 bool a = Pull(container.SlotCount, i => container[i], container.SetSlot, false);
                 bool b = Pull(container.SlotCount, i => container[i], container.SetSlot, true);
                 return a || b;
@@ -105,8 +114,8 @@ internal static class InventoryTransfers
             return false;
         }
         bool changed = PullRegion(primaryRegion);
-        if (primaryRegion != 2 && session.ActiveContainer != null) changed |= PullRegion(2);
-        if (primaryRegion != 1 && session.ActiveContainer == null && !creativeHotbarOnly) changed |= PullRegion(1);
+        if (primaryRegion != 2 && container != null) changed |= PullRegion(2);
+        if (primaryRegion != 1 && container == null && !creativeHotbarOnly) changed |= PullRegion(1);
         if (primaryRegion != 0) changed |= PullRegion(0);
         return changed;
     }
