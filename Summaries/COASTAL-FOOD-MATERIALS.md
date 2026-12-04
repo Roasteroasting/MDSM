@@ -80,4 +80,4 @@ concrete tint metadata and the new processing and stone recipes.
 
 Focused CPU: --coastal-test (also in --self-test). Focused GPU:
 --coastal-graphics-test (also in --graphics-test). GPU uses the existing private
-WSL/Xvfb Mesa runner. Final verification and log paths are in CODEX-SUMMARY.md.
+WSL/Xvfb Mesa runner. Final verification and log paths are in AGENT-SUMMARY.md.

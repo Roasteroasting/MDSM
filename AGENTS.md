@@ -38,7 +38,7 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 - Maintain the retro voxel aesthetic and match existing menus, inventory interfaces, fonts, controls, and visual conventions.
 - Never stretch a full 16x16 material tile onto a non-full block or model face. Crop atlas regions at 16 texels per world block; subdivide/repeat faces longer than one block at the same density. Apply this to placed, inventory, held, dropped, and animated geometry. Inspect thin sides and partial faces explicitly. Sprite artwork and billboards retain their intentional sprite mapping.
 - Use the existing rendering paths for world blocks, item sprites, 3D inventory models, and held items. Check lighting, transparency, texture atlases, and seasonal coloration where applicable.
-- Use the imagegen skill to create new block and item textures. Add block artwork to `Content/Blocks/terrain.png` and item artwork to `Content/Items/items.png`.
+- Use the available image generation tool or skill to create new block and item textures. Add block artwork to `Content/Blocks/terrain.png` and item artwork to `Content/Items/items.png`.
 - Additional named PNG atlas pages may be registered under `Content/Blocks/terrain-*.png` or `Content/Items/items-*.png` when needed. Register source rectangles through `TextureRegistries` before graphics loading, add the assets to `Content.mgcb`, and use page-aware rendering. Preserve existing atlas pixels and share aliases instead of duplicating artwork.
 - Consult `Content/Artwork/atlas-allocation.md` before allocating terrain textures. Prefer its reclaimed vacant tiles and update the allocation list when using them; preserve occupied neighboring tiles.
 - Store generated source sheets, reference images, and other supporting artwork in `Content/Artwork/`. Keep them out of runtime texture directories such as `Content/Blocks/` and `Content/Items/`; update import scripts and documentation when moving artwork sources.
@@ -58,16 +58,12 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 - Reuse the normal `bin/Debug` and `bin/Release` outputs. Do not accumulate named verification builds, copied source trees, baseline archives, browser profiles, logs, or screenshots under `bin`. Keep the explicit `Content/Content.mgcb` registration; do not restore recursive content-manifest discovery.
 - Create a separate verification build or baseline copy only when the check actually requires isolation or comparison. Use one task-specific temporary directory under `obj/verification/`, reuse it during the task, and remove it afterward. Do not relocate permanent clutter from `bin` to another directory.
 - Give test fixtures and runners cleanup paths that run on success and failure, preferably with `try/finally` or the equivalent. Include temporary worlds, test migration/recovery backups, copied assets, screenshots, and helper processes. Check for leftovers from interrupted runs when resuming the same task.
-- Before marking a task complete, inspect and remove its disposable verification artifacts after recording the commands, results, and important findings in `Summaries/CODEX-SUMMARY.md`. Retain only evidence explicitly requested by the user or needed for an unresolved issue; report its location and why it remains. Do not leave hundreds of logs or duplicate builds as a substitute for the summary.
+- Before marking a task complete, inspect and remove its disposable verification artifacts after recording the commands, results, and important findings in `Summaries/AGENT-SUMMARY.md`. Retain only evidence explicitly requested by the user or needed for an unresolved issue; report its location and why it remains. Do not leave hundreds of logs or duplicate builds as a substitute for the summary.
 - Scope cleanup to verified task-owned paths. Resolve absolute paths before recursive removal and check for links/reparse points. Preserve user saves, real migration backups, source/reference artwork, normal build/publish outputs, and unrelated work; do not delete unknown files merely to satisfy this rule.
 
 ## Workflow and Git attribution
 
 - Keep edits within this project unless explicitly authorized to work elsewhere, including in the separate Rust rewrite or any other repository.
-- Leave `README.md` for the project author. Record development notes in `Summaries/CODEX-SUMMARY.md`. Summarize completed changes, verification, and outstanding issues at the end of the task.
+- Leave `README.md` for the project author. Record development notes in `Summaries/AGENT-SUMMARY.md`. Summarize completed changes, verification, and outstanding issues at the end of the task.
 - The project owner handles publishing and distribution manually. Do not run `dotnet publish`. Create Git commits, tags, or releases only when explicitly requested.
-- For an explicitly requested Codex-assisted commit, preserve the human developer as primary author and include this trailer.
-
-```text
-Co-authored-by: Codex <267193182+codex@users.noreply.github.com>
-```
+- For an explicitly requested agent-assisted commit, preserve the human developer as primary author and include an appropriate `Co-authored-by` trailer if applicable.

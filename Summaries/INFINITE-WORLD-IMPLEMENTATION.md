@@ -146,7 +146,7 @@ matched F3 to `(12550824, 128, 0)`, tested visual-only legacy snapping and check
 covered approximately 258 blocks per flight, retained at most 625 chunks, and
 saved/reloaded successfully with batched checkpoint journals. The current full
 regression count is 259/259. See the final corrective entry in
-[CODEX-SUMMARY.md](./CODEX-SUMMARY.md) for measured frame-time lows, save timings,
+[AGENT-SUMMARY.md](./AGENT-SUMMARY.md) for measured frame-time lows, save timings,
 root causes and remaining performance limits. The old route advanced only 184.6
 blocks, so its FPS is not directly comparable to runs that simulate the full flight.
 

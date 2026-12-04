@@ -4983,3 +4983,16 @@ The rule also preserves the sole content-manifest registration and requires safe
 task-scoped cleanup that protects user data and real migration backups.
 Documentation-only change; reviewed the diff and ran git diff --check. No build,
 test artifacts, publishing or commits were created for this instruction update.
+
+
+
+2026-12-03: Agent-agnostic instructions and summary references
+--------------------------------------------------------------
+Generalized remaining Codex/ChatGPT-specific wording in `AGENTS.md` (image
+generation tool/skill wording, `Summaries/AGENT-SUMMARY.md` references, and
+agent-agnostic Git co-author trailer guidance) and updated stale
+`CODEX-SUMMARY.md` references in `Summaries/COASTAL-FOOD-MATERIALS.md`,
+`Summaries/INDUSTRIALIZATION-M5.md`, and `Summaries/INFINITE-WORLD-IMPLEMENTATION.md`
+to point to `AGENT-SUMMARY.md`. Preserved historical provenance notes and `README.md`.
+Documentation-only change; verified with `git diff` and `git diff --check`. No build,
+test artifacts, publishing, or commits were created.

@@ -170,7 +170,7 @@ Focused CPU: `dotnet run -- --industrial-final-test` (included in --self-test).
 Focused GPU: `--industrial-final-graphics-test`, including powered/off/restored
 scenes in both lighting modes and real battery/wheel/base interfaces. GPU runs use
 Tools/RunHeadlessGraphics.sh with private Xvfb/Mesa, not native-GPU FPS evidence.
-The canonical CODEX-SUMMARY records final build/full-suite results and log paths.
+The canonical AGENT-SUMMARY.md records final build/full-suite results and log paths.
 Artwork sources, exact prompts and the reproducible importer are documented in
 Content/Artwork/industrial-final-art.md. The wiki export includes the steel
 processing recipe and configurable electrical defaults.
