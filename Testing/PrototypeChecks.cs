@@ -13,7 +13,7 @@ internal static class PrototypeChecks
 {
     private const int TestGroundHeight = 5;
 
-    public static int Run(string filter = null, bool fastOnly = false)
+    public static int Run(string filter = null, bool fastOnly = false, bool showTimings = false)
     {
         // Ensure shared static registries initialize before parallel checks start.
         _ = MDSM.ContentModel.RuntimeContent.Catalog.Length;
@@ -206,18 +206,61 @@ internal static class PrototypeChecks
             if (r.Error == null) Console.WriteLine($"PASS: {r.Name}");
             else { failures++; Console.Error.WriteLine($"FAIL: {r.Name}: {r.Error}"); }
         }
+        if (showTimings)
+        {
+            Console.WriteLine("Slowest checks:");
+            foreach (var r in System.Linq.Enumerable.Take(System.Linq.Enumerable.OrderByDescending(results, x => x.Seconds), 25))
+                Console.WriteLine($"  {r.Seconds,6:F2}s  {r.Name}");
+        }
         Console.WriteLine($"{checks.Length - failures}/{checks.Length} Infinite and shared regression checks passed in {watch.Elapsed.TotalSeconds:F1}s (workers={degree}).");
         return failures == 0 ? 0 : 1;
     }
 
     private static bool IsSlowCheck(string name) =>
-        name.Contains("Infinite water", StringComparison.OrdinalIgnoreCase)
+        // Heavy multi-seed terrain/water generation, multi-chunk streaming roundtrips,
+        // full-world legacy binary migration fixtures, and localhost socket tests.
+        // All of these still run in full parallel --self-test.
+        name.Contains("Infinite", StringComparison.OrdinalIgnoreCase)
         || name.Contains("Natural seeded basin", StringComparison.OrdinalIgnoreCase)
-        || name.Contains("Complete Infinite generation", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Underground Stone-only deposits", StringComparison.OrdinalIgnoreCase)
         || name.Contains("Independent leaf loot probabilities", StringComparison.OrdinalIgnoreCase)
         || name.Contains("Wide registered content", StringComparison.OrdinalIgnoreCase)
         || name.Contains("localhost", StringComparison.OrdinalIgnoreCase)
-        || name.Contains("forged handshake", StringComparison.OrdinalIgnoreCase);
+        || name.Contains("forged handshake", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Regional relief", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Bounded asynchronous chunk", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("streamed persistence", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Industrial final milestone", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Sugarcane, dairy, shortbread", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Polarized battery banks", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Glass cutter and registered", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Household power", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Household branch controls", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Domestic cable domains", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("V11 compressed", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Genuine v12/v11/v10", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Versioned compressed environment", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("World-specific cheats", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Health persistence", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Save checksums", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Invalid inventory/drop data", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Conservative v4/v5", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Independent v4 pig", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Nearby cave-floor spawning", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Fluid boundaries", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Version 10 complete state", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Version 8 equipment", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Edited world and player pose", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Legacy v1 compatibility", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Multiple world directories", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Atomic saving and preservation", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Atomic death saving", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Safe rename/delete", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Active water round trips", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Mixed mobs/resources/water persistence", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Target and outstanding timer save/load", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Mid-fall persistence", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Vegetation/sheep version 9", StringComparison.OrdinalIgnoreCase);
 
     private static void CheckWorld()
     {

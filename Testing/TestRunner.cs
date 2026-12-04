@@ -100,7 +100,8 @@ internal static class TestRunner
         ["--held-item-test"] = HeldItemChecks.Run,
         ["--hostile-model-graphics-test"] = HostileModelChecks.RunGraphics,
         ["--industrial-final-graphics-test"] = IndustrialFinalChecks.RunGraphics,
-        ["--interface-graphics-test"] = InterfaceGraphicsChecks.Run,
+        ["--interface-graphics-test"] = () => InterfaceGraphicsChecks.Run(),
+        ["--survival-graphics-test"] = InterfaceGraphicsChecks.RunLegacySuites,
         ["--lighting-graphics-test"] = LightingGraphicsChecks.Run,
         ["--menu-style-test"] = MenuStyleChecks.Run,
         ["--menu-update-test"] = MenuUpdateChecks.Run,
@@ -159,6 +160,8 @@ internal static class TestRunner
             Console.Error.WriteLine("Finite-world suites are retired. Use --self-test for Infinite regressions, --infinite-graphics-test for live Infinite profiling, or --legacy-smoke-test to triage Legacy (1024x1024).");
             return 2;
         }
+        if (args.Length == 2 && args[1] == "--timings" && args[0] is "--self-test" or "--fast-test")
+            return PrototypeChecks.Run(fastOnly: args[0] == "--fast-test", showTimings: true);
         if (args.Length == 1 && Suites.TryGetValue(args[0], out var suite))
             return suite();
 

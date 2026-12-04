@@ -20,16 +20,23 @@ namespace MDSM.Testing;
 // Optional real DesktopGL verification; synthetic input, isolated saves/preferences.
 internal static class InterfaceGraphicsChecks
 {
-    public static int Run()
+    public static int Run(bool includeLegacySuites = false) => RunMode(includeLegacySuites ? Mode.All : Mode.InterfaceOnly);
+    public static int RunLegacySuites() => RunMode(Mode.LegacyOnly);
+
+    private enum Mode { InterfaceOnly, LegacyOnly, All }
+
+    private static int RunMode(Mode mode)
     {
         string parent = Path.GetFullPath(AppContext.BaseDirectory);
         string root = Path.Combine(parent, ".mdsm-interface-check-" + Guid.NewGuid().ToString("N"));
         try
         {
-            using var game = new CheckGame(root);
+            using var game = new CheckGame(root, mode);
             game.Run();
             Require(game.Verified, "Graphics checks did not finish.");
-            Console.WriteLine("PASS: Final-frame PNG pixels/dimensions/orientation, F1/F3, held items, menus, resizing, FPS modes, and screenshot failures.");
+            Console.WriteLine(mode == Mode.LegacyOnly
+                ? "PASS: Survival, refinement, hostile model, torch, pane/door, completion and Creative GPU suites."
+                : "PASS: Final-frame PNG pixels/dimensions/orientation, F1/F3, held items, menus, resizing, FPS modes, and screenshot failures.");
             return 0;
         }
         catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
@@ -48,6 +55,7 @@ internal static class InterfaceGraphicsChecks
     private sealed class CheckGame : Game1
     {
         private readonly string _root;
+        private readonly Mode _mode;
         private int _frame, _shots;
         private bool _capture;
         private Color[] _withHud, _hidden;
@@ -66,9 +74,10 @@ internal static class InterfaceGraphicsChecks
         private PresentationInput Presentation => Field<PresentationInput>("_presentation");
         private string Shots => Path.Combine(_root, "screenshots");
 
-        public CheckGame(string root) : base(new WorldSaveManager(Path.Combine(root, "Worlds")), new SettingsStore(Path.Combine(root, "settings.json")))
+        public CheckGame(string root, Mode mode) : base(new WorldSaveManager(Path.Combine(root, "Worlds")), new SettingsStore(Path.Combine(root, "settings.json")))
         {
             _root = root;
+            _mode = mode;
             Content.RootDirectory = Path.Combine(AppContext.BaseDirectory, "Content");
             Components.Add(new FrameMarkers(this, () => _frame));
         }
@@ -266,10 +275,14 @@ internal static class InterfaceGraphicsChecks
             switch (_frame)
             {
                 case 1:
-                    ProgressionGraphicsChecks.Verify(this);
-                    RefinementGraphicsChecks.Verify(this);
-                    CompletionGraphicsChecks.Verify(this);
-                    GameplayRefinementGraphicsChecks.Verify(this);
+                    if (_mode != Mode.InterfaceOnly)
+                    {
+                        ProgressionGraphicsChecks.Verify(this);
+                        RefinementGraphicsChecks.Verify(this);
+                        CompletionGraphicsChecks.Verify(this);
+                        GameplayRefinementGraphicsChecks.Verify(this);
+                        if (_mode == Mode.LegacyOnly) { Verified = true; Exit(); return; }
+                    }
                     VerifyCrafting();
                     VerifyCreationSizes();
                     Click(2); Require(State == GameState.Settings, "Main menu Settings entry failed.");

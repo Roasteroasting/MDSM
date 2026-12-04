@@ -5104,3 +5104,31 @@ plus 3/3 `--network-test` outside sandbox (303/303 total). Headless WSL/Xvfb Mes
 `Tools/RunHeadlessGraphics.sh --classic-hud-test` passed (exit 0) using
 `MDSM.Tests.dll`. Removed disposable `bin/headless-graphics-artifacts` and verified
 `git diff --check`. No publishing or Git commits were performed.
+
+
+
+2026-12-03: Fast CPU tier tuning and split interface/survival GPU suites
+------------------------------------------------------------------------
+Profiled `--fast-test` per-check timings (added optional `--timings` flag on
+`--self-test` and `--fast-test` in `Testing/TestRunner.cs` /
+`Testing/PrototypeChecks.cs`) and expanded `IsSlowCheck` to keep heavy
+multi-chunk Infinite generation/streaming and large legacy binary save-migration
+fixtures in full `--self-test` while keeping 250 fast unit/gameplay/UI/crafting/
+lighting/fluid/electrical/mob checks in `--fast-test`.
+
+Untangled `Testing/InterfaceGraphicsChecks.cs` from the seven legacy milestone
+GPU suites previously chained inside frame 1 (`ProgressionGraphicsChecks`,
+`RefinementGraphicsChecks`, `CompletionGraphicsChecks` including
+`HostileModelChecks`/`TorchChecks`/`PlacementUpdateChecks`, and
+`GameplayRefinementGraphicsChecks`). `--interface-graphics-test` now runs the
+focused UI/crafting/inventory/HUD/screenshot checks alone; those seven suites
+now run as their own `--survival-graphics-test` switch and `"survival graphics"`
+case in `Testing/GraphicsTestSuite.cs`, preserving 100% of full `--graphics-test`
+coverage.
+
+Verification: `dotnet build Testing/MDSM.Tests.csproj --no-restore --no-dependencies -m:1`
+passed with 0 warnings/errors. `--fast-test --timings` passed 250/250 in 20.7 s
+(down from 76.1 s). Headless WSL/Xvfb Mesa `--interface-graphics-test` passed
+(exit 0) in 25.9 s (down from ~210 s), and `--survival-graphics-test` passed
+(exit 0) in 160.0 s. Removed disposable `bin/headless-graphics-artifacts` and
+verified `git diff --check`. No publishing or Git commits were performed.
