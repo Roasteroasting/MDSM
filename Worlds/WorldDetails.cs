@@ -38,7 +38,7 @@ public sealed partial class World
     internal bool HardenLava(Point3 cell)
     {
         BlockType block=GetBlock(cell.X,cell.Y,cell.Z);
-        if (!Lava.IsLava(block) || Lava.Decay(block)>4) return false;
+        if (!Lava.IsLava(block)) return false;
         bool touches=Water.IsWater(GetBlock(cell.X,cell.Y+1,cell.Z));
         foreach (Point3 direction in FluidSimulation.Horizontal)
         {

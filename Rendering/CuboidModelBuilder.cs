@@ -45,4 +45,49 @@ internal sealed class CuboidModelBuilder(int textureWidth, int textureHeight)
             Vertices[Count++] = va; Vertices[Count++] = vd; Vertices[Count++] = vc;
         }
     }
+
+    public void Sphere(Vector3 center, float radius, Matrix transform, Color tint, int stacks = 6, int slices = 10)
+    {
+        int needed = stacks * slices * 6;
+        while (Count + needed > Vertices.Length) Array.Resize(ref Vertices, Vertices.Length * 2);
+        Vector2 uv = new(0.5f / Math.Max(1, textureWidth), 0.5f / Math.Max(1, textureHeight));
+        Vector3 Point(int stack, int slice, out Vector3 normal)
+        {
+            float phi = MathHelper.Pi * stack / stacks; // 0 = +Y pole, Pi = -Y pole
+            float theta = MathHelper.TwoPi * slice / slices;
+            float sinPhi = MathF.Sin(phi);
+            normal = new Vector3(sinPhi * MathF.Cos(theta), MathF.Cos(phi), sinPhi * MathF.Sin(theta));
+            return center + normal * radius;
+        }
+        Color Shade(Vector3 n)
+        {
+            float s = Math.Clamp(0.70f + 0.25f * n.Y - 0.10f * n.Z, 0.45f, 1f);
+            return new Color(tint.ToVector3() * s);
+        }
+        void Tri(Vector3 p0, Vector3 n0, Vector3 p1, Vector3 n1, Vector3 p2, Vector3 n2)
+        {
+            Vector3 avgN = n0 + n1 + n2;
+            // CullCounterClockwise keeps clockwise screen triangles: (p1-p0)x(p2-p0) points inward.
+            if (Vector3.Dot(Vector3.Cross(p1 - p0, p2 - p0), avgN) > 0)
+            {
+                (p1, p2) = (p2, p1);
+                (n1, n2) = (n2, n1);
+            }
+            Vertices[Count++] = new VertexPositionColorTexture(Vector3.Transform(p0, transform), Shade(n0), uv);
+            Vertices[Count++] = new VertexPositionColorTexture(Vector3.Transform(p1, transform), Shade(n1), uv);
+            Vertices[Count++] = new VertexPositionColorTexture(Vector3.Transform(p2, transform), Shade(n2), uv);
+        }
+        for (int st = 0; st < stacks; st++)
+        {
+            for (int sl = 0; sl < slices; sl++)
+            {
+                Vector3 a = Point(st, sl, out Vector3 na);
+                Vector3 b = Point(st + 1, sl, out Vector3 nb);
+                Vector3 c = Point(st + 1, sl + 1, out Vector3 nc);
+                Vector3 d = Point(st, sl + 1, out Vector3 nd);
+                if (st > 0) Tri(a, na, b, nb, d, nd);
+                if (st < stacks - 1) Tri(b, nb, c, nc, d, nd);
+            }
+        }
+    }
 }

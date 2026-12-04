@@ -37,9 +37,12 @@ public sealed class MultiplayerClient : IDisposable
     private readonly Queue<(string Sender, string Text)> _chatInbox = new();
     private readonly Dictionary<Point3, MachineStatsPacket> _machineStats = new();
     private readonly Dictionary<Point3, string> _pendingSigns = new();
+    private Point3[] _remoteTowerLamps = Array.Empty<Point3>();
+    private bool _remoteTowerLampsDirty;
     private SleepStatePacket? _pendingSleep;
     private Guid _playerId;
     private string _playerName = "PLAYER";
+    private byte _playerColor;
     private uint _inputSequence;
     private double _inputElapsed;
     private int _chunkRadius = 6;
@@ -86,12 +89,13 @@ public sealed class MultiplayerClient : IDisposable
         });
     }
 
-    public void Connect(IPEndPoint endpoint, Guid playerId, string playerName)
+    public void Connect(IPEndPoint endpoint, Guid playerId, string playerName, byte colorIndex = 0)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (playerId == Guid.Empty) throw new ArgumentException("PlayerId cannot be empty.", nameof(playerId));
         _playerId = playerId;
         _playerName = GameSettings.SanitizePlayerName(playerName);
+        _playerColor = PlayerColors.Clamp(colorIndex);
         DisconnectedReason = null;
         WorldSnapshot = null;
         LatestClock = null;
@@ -124,6 +128,8 @@ public sealed class MultiplayerClient : IDisposable
         _chatInbox.Clear();
         _machineStats.Clear();
         _pendingSigns.Clear();
+        _remoteTowerLamps = Array.Empty<Point3>();
+        _remoteTowerLampsDirty = false;
         _pendingSleep = null;
         _lastInventoryTotal = -1;
         PendingPickupSound = false;
@@ -260,6 +266,12 @@ public sealed class MultiplayerClient : IDisposable
 
         foreach (var visual in _visuals) visual.Interpolate(elapsedSeconds);
 
+        if (_remoteTowerLampsDirty && localWorld?.IsRemote == true)
+        {
+            localWorld.Lighting.SyncRemoteTowers(_remoteTowerLamps);
+            _remoteTowerLampsDirty = false;
+        }
+
         if (IsConnected && WorldSnapshot.HasValue && localPlayer != null && camera != null)
         {
             UpdateChunkSubscriptions(localPlayer.AbsolutePosition, localWorld);
@@ -331,7 +343,7 @@ public sealed class MultiplayerClient : IDisposable
             case NetworkEventKind.Connected:
                 LocalPeerId = e.ConnectionId;
                 _client.Send(LocalPeerId, MessageType.InteractionRequest,
-                    MultiplayerCodec.EncodeJoin(new PlayerJoinPacket(_playerId, _playerName)));
+                    MultiplayerCodec.EncodeJoin(new PlayerJoinPacket(_playerId, _playerName, _playerColor)));
                 break;
             case NetworkEventKind.Disconnected:
             case NetworkEventKind.Overflow:
@@ -448,6 +460,19 @@ public sealed class MultiplayerClient : IDisposable
                         if (MultiplayerCodec.TryDecodeMachineStats(span, out var mStats))
                             _machineStats[mStats.Cell] = mStats;
                         break;
+                    case WorldStateKind.TowerLights:
+                        if (MultiplayerCodec.TryDecodeTowerLights(span, out var towers))
+                        {
+                            _remoteTowerLamps = towers.ActiveLamps;
+                            World tw = localWorld ?? session?.World;
+                            if (tw?.IsRemote == true)
+                            {
+                                tw.Lighting.SyncRemoteTowers(_remoteTowerLamps);
+                                _remoteTowerLampsDirty = false;
+                            }
+                            else _remoteTowerLampsDirty = true;
+                        }
+                        break;
                 }
                 break;
 
@@ -476,11 +501,12 @@ public sealed class MultiplayerClient : IDisposable
                             if (_remoteByPeer.TryGetValue(life.PeerId, out var existing))
                             {
                                 existing.Name = life.Name;
+                                existing.ColorIndex = life.ColorIndex;
                                 existing.ApplyState(life.Position, life.Yaw, life.Pitch, 0, PlayerPoseFlags.None, default, snap: true);
                             }
                             else
                             {
-                                var visual = new RemotePlayerVisual(life.PeerId, life.PlayerId, life.Name, life.Position, life.Yaw, life.Pitch);
+                                var visual = new RemotePlayerVisual(life.PeerId, life.PlayerId, life.Name, life.Position, life.Yaw, life.Pitch, life.ColorIndex);
                                 _remoteByPeer[life.PeerId] = visual;
                                 _visuals.Add(visual);
                                 if (life.PeerId != 0 && session != null)

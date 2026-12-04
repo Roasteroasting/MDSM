@@ -15,6 +15,7 @@ public sealed class SoundEvents
     private int _head,_count;
     public int Count=>_count;
     public int Discarded { get; private set; }
+    internal bool Suppressed { get; set; }
     public Vector3 Listener { get; private set; }
     private bool _hasListener;
     public void SetListener(Vector3 position){Listener=position;_hasListener=true;}
@@ -33,6 +34,7 @@ public sealed class SoundEvents
     public void Mob(SoundKind kind,PassiveMob mob)=>Enqueue(new(SoundCatalog.Find(kind,species:(int)mob.Species),mob.Position,true,1,mob.Baby?.18f:0));
     public void Enqueue(SoundEvent sound)
     {
+        if (Suppressed) return;
         if((uint)sound.Group>=SoundCatalog.Groups.Length || !float.IsFinite(sound.Gain) || sound.Gain<=0
             || !float.IsFinite(sound.Position.LengthSquared()) || !float.IsFinite(sound.Pitch))return;
         var group=SoundCatalog.Groups[sound.Group];

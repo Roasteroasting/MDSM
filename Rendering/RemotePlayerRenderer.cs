@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MDSM.Core;
 using MDSM.Gameplay;
 using MDSM.Networking;
 using MDSM.UI;
@@ -9,16 +10,12 @@ using MDSM.Worlds;
 
 namespace MDSM.Rendering;
 
-// Renders remote players as retro voxel humanoids (matching FirstPersonRenderer's arm palette)
-// with camera-relative double-precision placement, world lighting, fog and floating nametags.
+// Renders remote players as a 2-block-tall colored rectangular prism with two black sphere eyes
+// on the front face, camera-relative double-precision placement, world lighting, fog and nametags.
 internal sealed class RemotePlayerRenderer : IDisposable
 {
-    private static readonly Color ShirtColor = new(55, 138, 153);
-    private static readonly Color SkinColor = new(184, 139, 108);
-    private static readonly Color PantsColor = new(52, 68, 118);
-    private static readonly Color HairColor = new(74, 52, 38);
-    private static readonly Color EyeColor = new(32, 36, 44);
-    private static readonly Color ShoeColor = new(62, 54, 48);
+    private static readonly Color EyeColor = new(16, 16, 20);
+    private static readonly Color HurtTint = new(240, 55, 55);
 
     private readonly GraphicsDevice _device;
     private readonly Texture2D _pixel;
@@ -120,43 +117,21 @@ internal sealed class RemotePlayerRenderer : IDisposable
     internal static void AppendAvatar(CuboidModelBuilder mesh, RemotePlayerVisual remote, Vector3 localPosition)
     {
         bool crouching = (remote.Flags & PlayerPoseFlags.Crouching) != 0;
-        bool walking = (remote.Flags & PlayerPoseFlags.Walking) != 0;
-        bool swinging = (remote.Flags & PlayerPoseFlags.Swinging) != 0;
-        float crouchDrop = crouching ? -0.16f : 0f;
-        float swing = walking ? MathF.Sin(remote.WalkPhase) * 0.65f : 0f;
-        Matrix root = Matrix.CreateRotationY(remote.Yaw) * Matrix.CreateTranslation(localPosition);
+        bool hurt = (remote.Flags & PlayerPoseFlags.Hurt) != 0;
+        float height = crouching ? 1.82f : 2.0f;
+        float eyeY = crouching ? 1.46f : 1.62f;
+        // Camera.HorizontalForward is (+sin(yaw), 0, -cos(yaw)); rotating local -Z by -Yaw matches it 1:1.
+        Matrix root = Matrix.CreateRotationY(-remote.Yaw) * Matrix.CreateTranslation(localPosition);
 
-        // Legs (pants + shoes)
-        for (int side = -1; side <= 1; side += 2)
-        {
-            Matrix leg = Matrix.CreateRotationX(swing * side) * Matrix.CreateTranslation(side * 0.12f, 0.70f, 0) * root;
-            mesh.Cuboid(new(-0.115f, -0.56f, -0.115f), new(0.115f, 0f, 0.115f), leg, 0, PantsColor);
-            mesh.Cuboid(new(-0.115f, -0.70f, -0.115f), new(0.115f, -0.56f, 0.115f), leg, 0, ShoeColor);
-        }
+        Color bodyColor = PlayerColors.Get(remote.ColorIndex);
+        if (hurt) bodyColor = Color.Lerp(bodyColor, HurtTint, 0.65f);
 
-        // Torso (tilted slightly forward while crouching)
-        Matrix torso = (crouching ? Matrix.CreateRotationX(-0.22f) : Matrix.Identity)
-            * Matrix.CreateTranslation(0, 0.70f + crouchDrop, 0) * root;
-        mesh.Cuboid(new(-0.23f, 0f, -0.12f), new(0.23f, 0.64f, 0.12f), torso, 0, ShirtColor);
+        // Literal 2-block-tall colored rectangular prism.
+        mesh.Cuboid(new(-0.31f, 0f, -0.31f), new(0.31f, height, 0.31f), root, 0, bodyColor);
 
-        // Arms (teal sleeve + warm skin hand)
-        for (int side = -1; side <= 1; side += 2)
-        {
-            float armPitch = -swing * side;
-            if (side == 1 && (swinging || remote.HeldItem != default))
-                armPitch = swinging ? 0.95f : 0.35f - swing * 0.3f;
-            Matrix arm = Matrix.CreateRotationX(armPitch) * Matrix.CreateTranslation(side * 0.34f, 0.60f, 0) * torso;
-            mesh.Cuboid(new(-0.105f, -0.22f, -0.105f), new(0.105f, 0.04f, 0.105f), arm, 0, ShirtColor);
-            mesh.Cuboid(new(-0.105f, -0.60f, -0.105f), new(0.105f, -0.22f, 0.105f), arm, 0, SkinColor);
-        }
-
-        // Head with pitch rotation, hair cap, and eyes on -Z front face
-        float headPitch = Math.Clamp(remote.Pitch, -1.2f, 1.2f);
-        Matrix head = Matrix.CreateRotationX(headPitch) * Matrix.CreateTranslation(0, 1.36f + crouchDrop, 0) * root;
-        mesh.Cuboid(new(-0.23f, 0f, -0.23f), new(0.23f, 0.44f, 0.23f), head, 0, SkinColor);
-        mesh.Cuboid(new(-0.24f, 0.34f, -0.24f), new(0.24f, 0.47f, 0.24f), head, 0, HairColor);
-        mesh.Cuboid(new(-0.13f, 0.19f, -0.242f), new(-0.04f, 0.26f, -0.225f), head, 0, EyeColor);
-        mesh.Cuboid(new(0.04f, 0.19f, -0.242f), new(0.13f, 0.26f, -0.225f), head, 0, EyeColor);
+        // Two small black spheres for eyes on the front (-Z) face.
+        mesh.Sphere(new(-0.14f, eyeY, -0.32f), 0.068f, root, EyeColor, stacks: 6, slices: 10);
+        mesh.Sphere(new(0.14f, eyeY, -0.32f), 0.068f, root, EyeColor, stacks: 6, slices: 10);
     }
 
     private void DrawNameTags(IReadOnlyList<RemotePlayerVisual> players, World world, Camera camera, Matrix view, Matrix projection, Viewport viewport)
@@ -169,7 +144,7 @@ internal sealed class RemotePlayerRenderer : IDisposable
             if (string.IsNullOrEmpty(remote.Name)) continue;
             Vector3 local = world.LocalPosition(remote.Position);
             if (Vector3.DistanceSquared(local, camera.Position) > 64f * 64f) continue;
-            Vector3 anchor = local + Vector3.Up * (((remote.Flags & PlayerPoseFlags.Crouching) != 0 ? 1.98f : 2.12f));
+            Vector3 anchor = local + Vector3.Up * (((remote.Flags & PlayerPoseFlags.Crouching) != 0 ? 2.08f : 2.26f));
             Vector3 projected = viewport.Project(anchor, projection, view, Matrix.Identity);
             if (projected.Z <= 0f || projected.Z >= 1f) continue;
 

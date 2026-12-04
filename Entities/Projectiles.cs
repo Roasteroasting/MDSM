@@ -71,20 +71,20 @@ public sealed partial class Projectiles
     public bool ThrowSnowball(Inventory inventory,Vector3 origin,Vector3 direction,bool creative=false)
     {
         if(inventory.Selected.Item!=Items.Snowball || _arrows.Count>=Maximum || !float.IsFinite(origin.LengthSquared()) || !float.IsFinite(direction.LengthSquared()) || direction.LengthSquared()<.001f)return false;
-        var ball=new ArrowState(origin,Vector3.Normalize(direction)*18,0,0,Guid.NewGuid(),Kind:ProjectileKind.Snowball);
+        var ball=new ArrowState(origin,Vector3.Normalize(direction)*18,0,0,Guid.NewGuid(),Kind:ProjectileKind.Snowball){Global=_world.IsInfinite?_world.AbsolutePosition(origin):null};
         Validate(ball,_world);_arrows.Add(ball);if(!creative)inventory.ConsumeSelected();return true;
     }
-    public bool Shoot(Inventory inventory,Vector3 origin,Vector3 direction,float power,Guid bow)
+    public bool Shoot(Inventory inventory,Vector3 origin,Vector3 direction,float power,Guid bow,bool creative=false)
     {
         if(_arrows.Count>=Maximum || bow==Guid.Empty || inventory.Selected.Item!=Items.Bow || inventory.Selected.InstanceId!=bow
             || !float.IsFinite(power) || power<=0 || !float.IsFinite(direction.LengthSquared()) || !float.IsFinite(origin.LengthSquared())
             || direction.LengthSquared()<.00001f || origin.X<_world.LocalMinX || origin.X>=_world.LocalMaxX || origin.Z<_world.LocalMinZ || origin.Z>=_world.LocalMaxZ || origin.Y<0 || origin.Y>MaximumAltitude)return false;
-        if(!inventory.Consume(Items.Arrow))return false;
+        if(!creative && !inventory.Consume(Items.Arrow))return false;
         direction.Normalize();power=Math.Clamp(power,0,1);
-        _arrows.Add(new(origin,direction*(12+18*power),0,1+(int)MathF.Round(power*4),bow));Sounds?.At(SoundKind.BowShoot,origin);return true;
+        _arrows.Add(new ArrowState(origin,direction*(12+18*power),0,1+(int)MathF.Round(power*4),creative?Guid.NewGuid():bow){Global=_world.IsInfinite?_world.AbsolutePosition(origin):null});Sounds?.At(SoundKind.BowShoot,origin);return true;
     }
     public bool ShootHostile(Vector3 origin,Vector3 velocity)
-    {if(_arrows.Count>=Maximum)return false;var arrow=new ArrowState(origin,velocity,0,2,Guid.NewGuid(),true);Validate(arrow,_world);_arrows.Add(arrow);Sounds?.At(SoundKind.BowShoot,origin);return true;}
+    {if(_arrows.Count>=Maximum)return false;var arrow=new ArrowState(origin,velocity,0,2,Guid.NewGuid(),true){Global=_world.IsInfinite?_world.AbsolutePosition(origin):null};Validate(arrow,_world);_arrows.Add(arrow);Sounds?.At(SoundKind.BowShoot,origin);return true;}
     internal void RestoreHostileFlag(int index){if(index<0||index>=_arrows.Count)throw new InvalidDataException("Invalid arrow flag.");_arrows[index]=_arrows[index] with {Hostile=true};}
     public void Update(float elapsed,PassiveMobPopulation mobs,DroppedItems drops,Action<Guid> wear,HostilePopulation hostiles=null,Player player=null,IReadOnlyList<Player> extraPlayers=null)
     {
@@ -92,7 +92,10 @@ public sealed partial class Projectiles
         for(int i=_arrows.Count-1;i>=0;i--)
         {
             ArrowState arrow=_arrows[i];float remaining=elapsed;bool removed=false;
-            if(!_world.IsSimulated(_world.GlobalCell(arrow.Position)))continue;
+            var abs = arrow.Global ?? _world.AbsolutePosition(arrow.Position);
+            if(!_world.IsSimulated(World.GlobalCell(abs)))continue;
+            using var originScope = _world.TemporaryOrigin(abs);
+            if (_world.IsInfinite) arrow = arrow with { Position = _world.LocalPosition(abs), Global = abs };
             while(remaining>1e-7 && !removed)
             {
                 float dt=Math.Min(remaining,.025f);remaining-=dt;
@@ -105,7 +108,7 @@ public sealed partial class Projectiles
                     float? hit=ray.Intersects(mob.Bounds);if(hit.HasValue && hit.Value<limit && hit.Value<=length && !mob.IsDead){limit=hit.Value;target=mob;}
                 }
                 if(!arrow.Hostile && hostiles!=null)for(int j=0;j<hostiles.Entities.Count;j++)
-                {PassiveMob mob=hostiles.Entities[j];float? hit=ray.Intersects(mob.Bounds);if(hit.HasValue && hit.Value<limit && hit.Value<=length){limit=hit.Value;target=mob;}}
+                {PassiveMob mob=hostiles.Entities[j];if(Vector3.DistanceSquared(mob.Position,arrow.Position)>(length+2)*(length+2))continue;float? hit=ray.Intersects(mob.Bounds);if(hit.HasValue && hit.Value<limit && hit.Value<=length){limit=hit.Value;target=mob;}}
                 Player hitPlayer=null;float? playerHit=null;
                 if(arrow.Hostile)
                 {
@@ -134,7 +137,9 @@ public sealed partial class Projectiles
                 if(removed && (target!=null || playerHit.HasValue && playerHit.Value<=length || limit<=length))Sounds?.At(SoundKind.ArrowHit,arrow.Position+ray.Direction*Math.Min(length,limit));
                 arrow=arrow with {Global=_world.IsInfinite?_world.AbsolutePosition(next):null,Position=next,Velocity=arrow.Velocity-Vector3.Up*Gravity*dt,Age=arrow.Age+dt};
             }
-            if(removed){while(_networkIds.Count<_arrows.Count)_networkIds.Add(0);_arrows[i]=_arrows[^1];_arrows.RemoveAt(_arrows.Count-1);_networkIds[i]=_networkIds[^1];_networkIds.RemoveAt(_networkIds.Count-1);}else _arrows[i]=arrow;
+            originScope.Dispose();
+            if(removed){while(_networkIds.Count<_arrows.Count)_networkIds.Add(0);_arrows[i]=_arrows[^1];_arrows.RemoveAt(_arrows.Count-1);_networkIds[i]=_networkIds[^1];_networkIds.RemoveAt(_networkIds.Count-1);}
+            else _arrows[i]=_world.IsInfinite && arrow.Global.HasValue ? arrow with { Position = _world.LocalPosition(arrow.Global.Value) } : arrow;
         }
     }
     public ArrowState[] Capture()=>CaptureKind(ProjectileKind.Arrow);
@@ -156,14 +161,15 @@ public sealed class BowController
     public float DrawSeconds { get; private set; }
     public float Power=>Math.Clamp(DrawSeconds,0,1);
     public void Cancel(){_bow=Guid.Empty;DrawSeconds=0;}
-    public bool Update(Inventory inventory,Projectiles projectiles,Vector3 origin,Vector3 direction,bool right,float elapsed)
+    public bool Update(Inventory inventory,Projectiles projectiles,Vector3 origin,Vector3 direction,bool right,float elapsed,bool creative=false)
     {
         if(inventory.Selected.Item!=Items.Bow || !float.IsFinite(elapsed) || elapsed<0){Cancel();return false;}
-        bool ammunition=false;for(int i=0;i<Inventory.SlotCount;i++)if(inventory[i].Item==Items.Arrow && !inventory[i].IsEmpty){ammunition=true;break;}
+        bool ammunition=creative;
+        for(int i=0;!ammunition && i<Inventory.SlotCount;i++)if(inventory[i].Item==Items.Arrow && !inventory[i].IsEmpty){ammunition=true;break;}
         if(!ammunition){Cancel();return false;}
         if(_bow!=Guid.Empty && _bow!=inventory.Selected.InstanceId)Cancel();
         if(right){if(_bow==Guid.Empty)projectiles.Sounds?.At(SoundKind.BowDraw,origin);_bow=inventory.Selected.InstanceId;DrawSeconds=Math.Min(1,DrawSeconds+elapsed);return false;}
-        bool shot=_bow!=Guid.Empty && DrawSeconds>=.1f && projectiles.Shoot(inventory,origin,direction,Power,_bow);
+        bool shot=_bow!=Guid.Empty && DrawSeconds>=.1f && projectiles.Shoot(inventory,origin,direction,Power,_bow,creative);
         Cancel();return shot;
     }
 }

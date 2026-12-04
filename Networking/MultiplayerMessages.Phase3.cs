@@ -60,6 +60,7 @@ public readonly record struct ChatBroadcastPacket(string Sender, string Text);
 public readonly record struct MachineStatsPacket(Point3 Cell, double Production, double Consumption, double Available,
     double Requested, int Sources, int Outputs, int Consumers, double Supply, double Allocated, double FlowWatts,
     double CapacityWh, int BatteryCount, bool Ready, string Status);
+public readonly record struct TowerLightsPacket(Point3[] ActiveLamps);
 public readonly record struct FallingSpawnPacket(uint EntityId, string BlockKey, WorldPosition Position);
 
 public readonly record struct InventorySyncPacket(byte StartSlot, ItemStack[] Slots, bool HasExtras, byte SelectedSlot,
@@ -1016,6 +1017,43 @@ public static partial class MultiplayerCodec
         int o = 29;
         if (!TryReadString(data, ref o, MaximumKeyBytes, out string key) || string.IsNullOrEmpty(key) || o != data.Length) return false;
         packet = new(id, key, pos);
+        return true;
+    }
+
+    public static byte[] EncodeTowerLights(TowerLightsPacket packet)
+    {
+        var lamps = packet.ActiveLamps ?? Array.Empty<Point3>();
+        int count = Math.Min(lamps.Length, 64);
+        var buf = new byte[3 + count * 20];
+        buf[0] = (byte)WorldStateKind.TowerLights;
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(1), (ushort)count);
+        int o = 3;
+        for (int i = 0; i < count; i++)
+        {
+            BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(o), lamps[i].X); o += 8;
+            BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(o), lamps[i].Y); o += 4;
+            BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(o), lamps[i].Z); o += 8;
+        }
+        return buf;
+    }
+
+    public static bool TryDecodeTowerLights(ReadOnlySpan<byte> data, out TowerLightsPacket packet)
+    {
+        packet = default;
+        if (data.Length < 3 || data[0] != (byte)WorldStateKind.TowerLights) return false;
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(1));
+        if (count > 64 || data.Length != 3 + count * 20) return false;
+        var lamps = count == 0 ? Array.Empty<Point3>() : new Point3[count];
+        int o = 3;
+        for (int i = 0; i < count; i++)
+        {
+            long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
+            int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(o)); o += 4;
+            long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
+            if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+            lamps[i] = new Point3(x, y, z);
+        }
+        packet = new(lamps);
         return true;
     }
 }

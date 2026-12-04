@@ -19,8 +19,42 @@ public sealed partial class World
     public Microsoft.Xna.Framework.Vector3 LocalPosition(Point3 cell)=>new(cell.X-OriginX,cell.Y,cell.Z-OriginZ);
     public Point3 GlobalCell(int localX,int y,int localZ)=>new(OriginX+localX,y,OriginZ+localZ);
     public Point3 GlobalCell(Microsoft.Xna.Framework.Vector3 local)=>GlobalCell((int)MathF.Floor(local.X),(int)MathF.Floor(local.Y),(int)MathF.Floor(local.Z));
+    public static Point3 GlobalCell(WorldPosition absolute)=>new((long)Math.Floor(absolute.X),(int)Math.Floor(absolute.Y),(long)Math.Floor(absolute.Z));
     internal void SetOrigin(long x,long z)
     {if(!IsInfinite && (x!=0||z!=0))throw new InvalidOperationException("Finite coordinates have no moving frame.");OriginX=x;OriginZ=z;Climate.OriginX=x;Climate.OriginZ=z;}
+    internal readonly struct OriginScope : IDisposable
+    {
+        private readonly World _world;
+        private readonly long _ox, _oz;
+        private readonly bool _restore, _prevSounds, _prevParticles;
+        internal OriginScope(World world, long targetX, long targetZ)
+        {
+            _world = world;
+            _ox = world.OriginX;
+            _oz = world.OriginZ;
+            _prevSounds = world.Sounds?.Suppressed ?? false;
+            _prevParticles = world.Particles.Suppressed;
+            if (world.IsInfinite && (Math.Abs(targetX - _ox) > 512 || Math.Abs(targetZ - _oz) > 512))
+            {
+                long nx = Coordinates.FloorDiv(targetX, 16) * 16;
+                long nz = Coordinates.FloorDiv(targetZ, 16) * 16;
+                world.SetOrigin(nx, nz);
+                if (world.Sounds != null) world.Sounds.Suppressed = true;
+                world.Particles.Suppressed = true;
+                _restore = true;
+            }
+            else _restore = false;
+        }
+        public void Dispose()
+        {
+            if (!_restore) return;
+            _world.SetOrigin(_ox, _oz);
+            if (_world.Sounds != null) _world.Sounds.Suppressed = _prevSounds;
+            _world.Particles.Suppressed = _prevParticles;
+        }
+    }
+    internal OriginScope TemporaryOrigin(WorldPosition target) => new(this, (long)Math.Floor(target.X), (long)Math.Floor(target.Z));
+    internal OriginScope TemporaryOrigin(Point3 cell) => new(this, cell.X, cell.Z);
     // Integer actor coordinates are local to the floating frame; Point3/Int64
     // APIs are absolute. Finite worlds have origin zero, preserving their API.
     public BlockType GetBlock(int x,int y,int z)=>GetBlock(OriginX+x,y,OriginZ+z);
@@ -116,6 +150,7 @@ public sealed partial class World
         Shelters.Invalidate(address);
         Revision++;
         Lighting.Invalidate(new(address.BlockX,64,address.BlockZ));
+        Lighting.TowerTerrainChanged();
     }
     internal bool UnloadRemoteChunk(ChunkAddress address)
     {
@@ -123,6 +158,7 @@ public sealed partial class World
         _slots[chunk.Slot]=null;RefreshResidents();
         Shelters.Invalidate(address);Revision++;
         Lighting.Invalidate(new(address.BlockX,64,address.BlockZ));
+        Lighting.TowerTerrainChanged();
         return true;
     }
     internal bool ApplyRemoteBlockState(Point3 cell,MDSM.ContentModel.RegisteredBlockState state)
@@ -139,6 +175,7 @@ public sealed partial class World
         chunk.RebuildCaches();
         Structures.IndexCell(cell,entry);
         Lighting.Changed(cell,previous,entry.Type);
+        Lighting.TowerTerrainChanged();
         chunk.MarkDirty();chunk.MarkWaterDirty();
         if(localX==0)MarkDirty(chunkX-1,chunkZ);if(localX==Chunk.Size-1)MarkDirty(chunkX+1,chunkZ);
         if(localZ==0)MarkDirty(chunkX,chunkZ-1);if(localZ==Chunk.Size-1)MarkDirty(chunkX,chunkZ+1);

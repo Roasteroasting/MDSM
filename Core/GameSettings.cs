@@ -1,9 +1,29 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using Microsoft.Xna.Framework;
 using MDSM.Audio;
 
 namespace MDSM.Core;
+
+public static class PlayerColors
+{
+    public static readonly (string Name, Color Color)[] Palette =
+    {
+        ("BLUE", new Color(52, 128, 224)),
+        ("RED", new Color(216, 58, 58)),
+        ("GREEN", new Color(62, 186, 84)),
+        ("YELLOW", new Color(235, 200, 48)),
+        ("PURPLE", new Color(156, 78, 214)),
+        ("ORANGE", new Color(234, 132, 42)),
+        ("CYAN", new Color(46, 198, 206)),
+        ("PINK", new Color(228, 108, 172))
+    };
+    public static int Count => Palette.Length;
+    public static byte Clamp(int index) => (byte)((index % Palette.Length + Palette.Length) % Palette.Length);
+    public static Color Get(byte index) => Palette[index % Palette.Length].Color;
+    public static string Name(byte index) => Palette[index % Palette.Length].Name;
+}
 
 public enum Difficulty { Peaceful, Easy, Normal, Hard }
 public enum GameMode { Survival, Creative }
@@ -36,8 +56,10 @@ public sealed class GameSettings
     public const int MaximumPlayerNameLength = 24;
     private Guid _playerId = Guid.NewGuid();
     private string _playerName = "PLAYER";
+    private byte _playerColor;
     public Guid PlayerId { get => _playerId; set => _playerId = value == Guid.Empty ? Guid.NewGuid() : value; }
     public string PlayerName { get => _playerName; set => _playerName = SanitizePlayerName(value); }
+    public byte PlayerColor { get => _playerColor; set => _playerColor = PlayerColors.Clamp(value); }
     public static string SanitizePlayerName(string value)
     {
         if (string.IsNullOrWhiteSpace(value)) return "PLAYER";
@@ -89,6 +111,8 @@ public sealed class SettingsStore
                 settings.PlayerId = parsedId;
             if (root.TryGetProperty("PlayerName", out var pname) && pname.ValueKind == JsonValueKind.String)
                 settings.PlayerName = pname.GetString();
+            if (root.TryGetProperty("PlayerColor", out var pcol) && pcol.TryGetInt32(out int parsedColor))
+                settings.PlayerColor = PlayerColors.Clamp(parsedColor);
             void ReadVolume(string name,Action<float> assign)
             {if(root.TryGetProperty(name,out var element) && element.ValueKind==JsonValueKind.Number && element.TryGetSingle(out float volume))assign(volume);}
         }
@@ -109,7 +133,7 @@ public sealed class SettingsStore
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(file, new { settings.FpsCap, settings.UncappedFps, settings.ViewBobbing, settings.SmoothLighting, settings.LegacyVisualPrecision, settings.Brightness,
-                    settings.MasterVolume,settings.EffectsVolume,settings.MobVolume,settings.InterfaceVolume,settings.MusicVolume, settings.PlayerId, settings.PlayerName }, new JsonSerializerOptions { WriteIndented = true });
+                    settings.MasterVolume,settings.EffectsVolume,settings.MobVolume,settings.InterfaceVolume,settings.MusicVolume, settings.PlayerId, settings.PlayerName, settings.PlayerColor }, new JsonSerializerOptions { WriteIndented = true });
                 file.Flush(true);
             }
             if (File.Exists(FilePath)) File.Replace(temporary, FilePath, null);

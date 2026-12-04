@@ -13,7 +13,8 @@ namespace MDSM.Persistence;
 public sealed record SavedRemoteStack(string Key, int Count, int Durability, Guid InstanceId);
 
 public sealed record RemotePlayerRecord(Guid PlayerId, string Name, double X, double Y, double Z, float Yaw, float Pitch,
-    double Health, int SelectedSlot, SavedRemoteStack[] Inventory, SavedRemoteStack[] Equipment)
+    double Health, int SelectedSlot, SavedRemoteStack[] Inventory, SavedRemoteStack[] Equipment,
+    bool IsOperator = false, GameMode? GameMode = null)
 {
     [JsonIgnore] public WorldPosition Position => new(X, Y, Z);
 }
@@ -118,7 +119,8 @@ public sealed class RemotePlayerStore
         }
     }
 
-    public static RemotePlayerRecord Capture(Guid playerId, string name, Player player, Inventory inventory, float yaw, float pitch)
+    public static RemotePlayerRecord Capture(Guid playerId, string name, Player player, Inventory inventory, float yaw, float pitch,
+        bool isOperator = false, GameMode? gameMode = null)
     {
         var inv = new SavedRemoteStack[Inventory.SlotCount];
         for (int i = 0; i < Inventory.SlotCount; i++) inv[i] = EncodeStack(inventory[i]);
@@ -126,6 +128,6 @@ public sealed class RemotePlayerStore
         for (int i = 0; i < 4; i++) eq[i] = EncodeStack(inventory.Equipped(i));
         WorldPosition pos = player.AbsolutePosition;
         return new(playerId, GameSettings.SanitizePlayerName(name), pos.X, pos.Y, pos.Z, yaw, pitch,
-            player.HealthValue, inventory.SelectedSlot, inv, eq);
+            player.HealthValue, inventory.SelectedSlot, inv, eq, isOperator, gameMode);
     }
 }

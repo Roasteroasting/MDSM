@@ -24,6 +24,7 @@ public partial class Game1
     private Task<IPEndPoint> _resolvingEndpoint;
     private bool _connectingClient;
     private float _remoteAttackCooldown;
+    private float _remoteBreakCooldown;
     private float _remoteMiningElapsed;
     private float _remoteMiningDuration;
     private float _remoteMiningHitSound;
@@ -35,7 +36,7 @@ public partial class Game1
     private Point3? _pendingSignEditCell;
     private readonly List<string> _playerListScratch = new();
     private readonly List<Player> _hostRemotePlayers = new();
-    private readonly List<(uint PeerId, Vector3 Position, BoundingBox Bounds, ItemId HeldItem)> _hostRemotePassivePlayers = new();
+    private readonly List<(uint PeerId, WorldPosition Position, ItemId HeldItem)> _hostRemotePassivePlayers = new();
     private readonly List<(string Text, double Remaining)> _chatFeed = new();
     private readonly List<(string Text, float Alpha)> _chatOverlayScratch = new();
     private string _cachedHostLanIp = "127.0.0.1";
@@ -76,15 +77,26 @@ public partial class Game1
         if (remotes == null || remotes.Count == 0 || _session == null) return null;
         World world = _session.World;
         Camera cam = _session.Camera;
-        float limit = BlockRaycaster.Cast(world, cam.Position, cam.Forward, BlockRaycaster.Reach, solidOnly: true)?.Distance ?? BlockRaycaster.Reach + 0.001f;
-        var ray = new Ray(cam.Position, cam.Forward);
+        Vector3 dir = cam.Forward;
+        if (dir.LengthSquared() < 0.00001f) return null;
+        dir.Normalize();
+        float limit = BlockRaycaster.Cast(world, cam.Position, dir, BlockRaycaster.Reach, solidOnly: true)?.Distance ?? BlockRaycaster.Reach + 0.001f;
+        var ray = new Ray(cam.Position, dir);
+        const float hitHalf = Player.HalfWidth + 0.12f; // 0.42f matching 2-block prism + combat hit border
+        const float hitHeight = 2.05f;
         uint? best = null;
         for (int i = 0; i < remotes.Count; i++)
         {
             var r = remotes[i];
             Vector3 feet = world.LocalPosition(r.Position);
-            var box = new BoundingBox(feet + new Vector3(-Player.HalfWidth, 0, -Player.HalfWidth), feet + new Vector3(Player.HalfWidth, Player.BodyHeight, Player.HalfWidth));
+            var box = new BoundingBox(feet + new Vector3(-hitHalf, -0.05f, -hitHalf), feet + new Vector3(hitHalf, hitHeight, hitHalf));
             float? hit = ray.Intersects(box);
+            if (!hit.HasValue)
+            {
+                Vector3 targetFeet = world.LocalPosition(r.TargetPosition);
+                var targetBox = new BoundingBox(targetFeet + new Vector3(-hitHalf, -0.05f, -hitHalf), targetFeet + new Vector3(hitHalf, hitHeight, hitHalf));
+                hit = ray.Intersects(targetBox);
+            }
             if (hit.HasValue && hit.Value <= BlockRaycaster.Reach && hit.Value < limit)
             {
                 limit = hit.Value;
@@ -94,8 +106,9 @@ public partial class Game1
         return best;
     }
 
-    private float RemoteMiningProgress => _remoteMiningTarget.HasValue && _remoteMiningDuration > 0
-        ? Math.Clamp(_remoteMiningElapsed / _remoteMiningDuration, 0f, 1f) : 0f;
+    private float RemoteMiningProgress => _session?.Player.Creative == true ? 0f
+        : _remoteMiningTarget.HasValue && _remoteMiningDuration > 0
+            ? Math.Clamp(_remoteMiningElapsed / _remoteMiningDuration, 0f, 1f) : 0f;
 
     private string MultiplayerDebugLine()
     {
@@ -111,7 +124,11 @@ public partial class Game1
         {
             _playerListScratch.Add($"PLAYERS ({_host.PlayerCount + 1}/{_host.MaxPlayers})  {_cachedHostLanIp}:{_host.LocalPort}");
             _playerListScratch.Add($"{_settings.PlayerName} [HOST]");
-            foreach (var v in _host.RemoteVisuals) _playerListScratch.Add(v.Name);
+            foreach (var v in _host.RemoteVisuals)
+            {
+                bool isOp = _host.Peers.TryGetValue(v.PeerId, out var p) && p.IsOperator;
+                _playerListScratch.Add(isOp ? $"{v.Name} [OP]" : v.Name);
+            }
         }
         else if (IsMultiplayerClient)
         {
@@ -239,7 +256,7 @@ public partial class Game1
                 IPEndPoint endpoint = task.GetAwaiter().GetResult();
                 _client?.Dispose();
                 _client = new MultiplayerClient();
-                _client.Connect(endpoint, _settings.PlayerId, _settings.PlayerName);
+                _client.Connect(endpoint, _settings.PlayerId, _settings.PlayerName, _settings.PlayerColor);
                 _connectingClient = true;
                 _menu.Message($"CONNECTING TO {endpoint}...");
             }
@@ -312,6 +329,8 @@ public partial class Game1
         _autosaveElapsed = 0;
         _remoteMiningTarget = null;
         _remoteMiningElapsed = 0;
+        _remoteMiningDuration = 0;
+        _remoteBreakCooldown = 0;
         _remoteAttackCooldown = 0;
         _remoteBowDraw = 0;
         SetState(GameState.Playing);
@@ -342,6 +361,7 @@ public partial class Game1
         {
             _session.Player.SetAbsolute(corr.Position);
             _session.Player.RestoreFraction(corr.Health);
+            _session.AdvanceStreaming(out _);
             _session.Camera.Position = _session.Player.EyePosition;
             if (corr.Dead && State != GameState.Death) SetState(GameState.Death);
         }
@@ -359,6 +379,7 @@ public partial class Game1
             if (vitals.Respawned)
             {
                 _session.Player.SetAbsolute(vitals.Position);
+                _session.AdvanceStreaming(out _);
                 _session.Camera.Position = _session.Player.EyePosition;
                 if (State == GameState.Death) SetState(GameState.Playing);
             }
@@ -420,6 +441,7 @@ public partial class Game1
     {
         float dt = (float)Math.Clamp(gameTime.ElapsedGameTime.TotalSeconds, 0, 0.1);
         _remoteAttackCooldown = Math.Max(0, _remoteAttackCooldown - dt);
+        _remoteBreakCooldown = Math.Max(0, _remoteBreakCooldown - dt);
 
         World world = _session.World;
         Camera camera = _session.Camera;
@@ -460,21 +482,22 @@ public partial class Game1
         else if (held && _selection is BlockHit mineHit)
         {
             BlockType block = world.GetBlock(mineHit.Cell.X, mineHit.Cell.Y, mineHit.Cell.Z);
-            if (player.Creative && Blocks.IsRenderable(block))
+            if (player.Creative)
             {
-                if (_remoteMiningTarget != mineHit.Cell || _remoteMiningElapsed >= (float)MiningController.BreakCooldownSeconds)
+                _remoteMiningTarget = null;
+                _remoteMiningElapsed = 0;
+                _remoteMiningDuration = 0;
+                if (_remoteBreakCooldown <= 0 && ((Blocks.IsRenderable(block) && !Lava.Fluid(block)) || block == BlockType.Fire))
                 {
                     _client.SendBlockBreak(mineHit.Cell);
                     _session.Swing.Trigger();
-                    _remoteMiningTarget = mineHit.Cell;
-                    _remoteMiningElapsed = 0;
+                    _remoteBreakCooldown = (float)MiningController.BreakCooldownSeconds;
                 }
-                else _remoteMiningElapsed += dt;
             }
-            else
+            else if (_remoteBreakCooldown <= 0)
             {
-                float seconds = MiningRules.Seconds(block, selected);
-                if (Blocks.IsRenderable(block) && seconds >= 0)
+                float seconds = block == BlockType.Fire ? 0f : MiningRules.Seconds(block, selected);
+                if ((Blocks.IsRenderable(block) || block == BlockType.Fire) && seconds >= 0)
                 {
                     if (_remoteMiningTarget != mineHit.Cell || _remoteMiningBlock != block)
                     {
@@ -496,9 +519,16 @@ public partial class Game1
                         _remoteMiningTarget = null;
                         _remoteMiningElapsed = 0;
                         _remoteMiningDuration = 0;
+                        _remoteBreakCooldown = (float)MiningController.BreakCooldownSeconds;
                     }
                 }
                 else { _remoteMiningTarget = null; _remoteMiningElapsed = 0; _remoteMiningDuration = 0; }
+            }
+            else
+            {
+                _remoteMiningTarget = null;
+                _remoteMiningElapsed = 0;
+                _remoteMiningDuration = 0;
             }
         }
         else
@@ -513,7 +543,15 @@ public partial class Game1
         bool rightPressed = rightHeld && _previousMouse.RightButton == ButtonState.Released;
         if (selected.Item == Items.Bow)
         {
-            if (rightHeld)
+            bool hasAmmo = player.Creative;
+            for (int i = 0; !hasAmmo && i < Inventory.SlotCount; i++)
+                if (_session.Inventory[i].Item == Items.Arrow && !_session.Inventory[i].IsEmpty) hasAmmo = true;
+            if (!hasAmmo)
+            {
+                _remoteBowDraw = 0;
+                _remoteBowSoundPlayed = false;
+            }
+            else if (rightHeld)
             {
                 if (!_remoteBowSoundPlayed) { _session.Sounds.At(SoundKind.BowDraw, camera.Position); _remoteBowSoundPlayed = true; }
                 _remoteBowDraw = Math.Min(1f, _remoteBowDraw + dt);

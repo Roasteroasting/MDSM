@@ -35,7 +35,8 @@ public sealed partial class World
             if(WoolMaterials.Block(previous)){loot[0]=WoolMaterials.Drop(this,cell);count=1;}
         }
         if (!ChangeWithSupportDrops(cell,next,LiveDrops,count,false,true)) return false;
-        for (int i=0;i<count;i++) LiveDrops.Spawn(loot[i],1,Center(cell));
+        using (TemporaryOrigin(cell))
+            for (int i=0;i<count;i++) LiveDrops.Spawn(loot[i],1,Center(cell));
         return true;
     }
 
@@ -55,7 +56,8 @@ public sealed partial class World
         if(changed && drops!=null)
             foreach(var drop in drops)
                 if(GetBlock(drop.Cell.X,drop.Cell.Y,drop.Cell.Z)!=drop.Previous)
-                    items.Spawn(drop.Item,1,Center(drop.Cell));
+                    using (TemporaryOrigin(drop.Cell))
+                        items.Spawn(drop.Item,1,Center(drop.Cell));
         return changed;
     }
 

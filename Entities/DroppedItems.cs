@@ -34,6 +34,7 @@ public sealed class DroppedItem
     public Vector3 Position {get=>_pose.Local;private set=>_pose.Local=value;}
     public MDSM.Worlds.Streaming.WorldPosition AbsolutePosition=>_pose.Absolute;
     internal void Bind(World world){_pose.Bind(world);_previousPose=_pose;}
+    internal void SetAbsolute(MDSM.Worlds.Streaming.WorldPosition position){_pose.SetAbsolute(position);_previousPose=_pose;}
     internal void ApplyRemoteState(World world, MDSM.Worlds.Streaming.WorldPosition position, int count, float phase)
     {
         _pose.Bind(world);
@@ -181,7 +182,9 @@ public sealed partial class DroppedItems
         for (int i = 0; i < _items.Count; i++)
         {
             DroppedItem current=_items[i];
-            if(!_world.IsSimulated(_world.GlobalCell(current.Position)))continue;
+            var abs = current.AbsolutePosition;
+            if(!_world.IsSimulated(World.GlobalCell(abs)))continue;
+            using var _ = _world.TemporaryOrigin(abs);
             if(!Items.LavaResistant(current.Item) && Lava.Intersects(_world,new BoundingBox(current.Position-new Vector3(DroppedItem.Radius),current.Position+new Vector3(DroppedItem.Radius))))
             {_items[i]=_items[^1];_items.RemoveAt(_items.Count-1);i--;continue;}
             _items[i].PickupDelay = Math.Max(0, _items[i].PickupDelay - elapsed);
@@ -197,12 +200,17 @@ public sealed partial class DroppedItems
             _mergeElapsed %= 0.25f;
         }
         BoundingBox playerBounds = player.Bounds;
+        var playerAbs = player.AbsolutePosition;
         bool collected=false;
         for (int i = _items.Count - 1; i >= 0; i--)
         {
             DroppedItem item = _items[i];
+            if (player.IsDead || item.PickupDelay > 0) continue;
+            var itemAbs = item.AbsolutePosition;
+            double dx = itemAbs.X - playerAbs.X, dz = itemAbs.Z - playerAbs.Z;
+            if (dx * dx + dz * dz > 16.0) continue;
             Vector3 nearest = Vector3.Clamp(item.Position, playerBounds.Min, playerBounds.Max);
-            if (player.IsDead || item.PickupDelay > 0 || Vector3.DistanceSquared(item.Position, nearest) > PickupRadius * PickupRadius) continue;
+            if (Vector3.DistanceSquared(item.Position, nearest) > PickupRadius * PickupRadius) continue;
             int before=item.Count;item.Count = inventory.Add(item.Stack).Count;
             collected|=item.Count<before;
             if (item.Count != 0) continue;
@@ -216,12 +224,17 @@ public sealed partial class DroppedItems
     internal bool PickupForRemote(Player remotePlayer, Inventory remoteInventory)
     {
         if (remotePlayer == null || remoteInventory == null || remotePlayer.IsDead) return false;
+        var playerAbs = remotePlayer.AbsolutePosition;
+        using var _ = _world.TemporaryOrigin(playerAbs);
         BoundingBox bounds = remotePlayer.Bounds;
         bool collected = false;
         for (int i = _items.Count - 1; i >= 0; i--)
         {
             DroppedItem item = _items[i];
             if (item.PickupDelay > 0) continue;
+            var itemAbs = item.AbsolutePosition;
+            double dx = itemAbs.X - playerAbs.X, dz = itemAbs.Z - playerAbs.Z;
+            if (dx * dx + dz * dz > 16.0) continue;
             Vector3 nearest = Vector3.Clamp(item.Position, bounds.Min, bounds.Max);
             if (Vector3.DistanceSquared(item.Position, nearest) > PickupRadius * PickupRadius) continue;
             int before = item.Count;
@@ -280,7 +293,8 @@ public sealed partial class DroppedItems
         {
             DroppedItem item = _items[i];
             if(Items.StackLimit(item.Item)==1)continue;
-            var cell = new Point3((int)MathF.Floor(item.Position.X), (int)MathF.Floor(item.Position.Y), (int)MathF.Floor(item.Position.Z));
+            var abs = item.AbsolutePosition;
+            var cell = World.GlobalCell(abs);
             for (int dz = -1; dz <= 1 && item.Count > 0; dz++)
             for (int dy = -1; dy <= 1 && item.Count > 0; dy++)
             for (int dx = -1; dx <= 1 && item.Count > 0; dx++)
@@ -292,7 +306,9 @@ public sealed partial class DroppedItems
                 {
                     DroppedItem other = _items[index];
                     int next = _mergeNext[index];
-                    if (Vector3.DistanceSquared(item.Position, other.Position) <= MergeRadius * MergeRadius)
+                    var otherAbs = other.AbsolutePosition;
+                    double ox = abs.X - otherAbs.X, oy = abs.Y - otherAbs.Y, oz = abs.Z - otherAbs.Z;
+                    if (ox * ox + oy * oy + oz * oz <= MergeRadius * MergeRadius)
                     {
                         int moved = Math.Min(ItemStack.Maximum - other.Count, item.Count);
                         other.Count += moved; item.Count -= moved;

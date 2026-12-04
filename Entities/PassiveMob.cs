@@ -24,6 +24,7 @@ public sealed class PassiveMob
     public Vector3 Position {get=>_pose.Local;private set=>_pose.Local=value;}
     public MDSM.Worlds.Streaming.WorldPosition AbsolutePosition=>_pose.Absolute;
     internal void Bind(World world)=>_pose.Bind(world);
+    internal void SetAbsolute(MDSM.Worlds.Streaming.WorldPosition position){_pose.SetAbsolute(position);_cacheRevision=-1;}
     internal void FrameChanged()=>_cacheRevision=-1;
     public float Yaw { get; private set; }
     public int Health { get; private set; }
@@ -65,6 +66,7 @@ public sealed class PassiveMob
     // Conservative world revision invalidation preserves immediate edits/fluid changes.
     private readonly bool[] _solidCells = new bool[216];
     private int _cacheRevision = -1, _minX, _minY, _minZ, _maxX, _maxY, _maxZ, _cacheWidth, _cacheDepth;
+    private long _cacheOriginX, _cacheOriginZ;
 
     internal PassiveMob(MobState state, int aiSeed)
     {
@@ -330,8 +332,10 @@ public sealed class PassiveMob
     {
         int minX = (int)MathF.Floor(bounds.Min.X), minY = (int)MathF.Floor(bounds.Min.Y)-1, minZ = (int)MathF.Floor(bounds.Min.Z);
         int maxX = (int)MathF.Floor(bounds.Max.X), maxY = (int)MathF.Floor(bounds.Max.Y), maxZ = (int)MathF.Floor(bounds.Max.Z);
-        if (_cacheRevision == world.Revision && minX >= _minX && minY >= _minY && minZ >= _minZ
+        if (_cacheRevision == world.Revision && _cacheOriginX == world.OriginX && _cacheOriginZ == world.OriginZ
+            && minX >= _minX && minY >= _minY && minZ >= _minZ
             && maxX <= _maxX && maxY <= _maxY && maxZ <= _maxZ) return;
+        _cacheOriginX = world.OriginX; _cacheOriginZ = world.OriginZ;
         _minX = (int)MathF.Floor(bounds.Min.X - .25f); _maxX = (int)MathF.Floor(bounds.Max.X + .25f);
         _minY = (int)MathF.Floor(bounds.Min.Y)-1; _maxY = (int)MathF.Floor(bounds.Max.Y + .25f);
         _minZ = (int)MathF.Floor(bounds.Min.Z - .25f); _maxZ = (int)MathF.Floor(bounds.Max.Z + .25f);

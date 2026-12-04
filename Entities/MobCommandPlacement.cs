@@ -8,10 +8,11 @@ namespace MDSM.Entities;
 // Explicit summons use local, bounded searches, not natural spawn light/distance rules.
 internal static class MobCommandPlacement
 {
-    public static bool TryFind(GameSession session, MobSpecies species, Random random, out Vector3 feet)
+    public static bool TryFind(GameSession session, MobSpecies species, Random random, out Vector3 feet, Gameplay.Player centerPlayer = null)
     {
         World world = session.World;
-        Vector3 player = session.Player.Position;
+        Gameplay.Player anchor = centerPlayer ?? session.Player;
+        Vector3 player = anchor.Position;
         for (int attempt = 0; attempt < 128; attempt++)
         {
             float angle = random.NextSingle() * MathHelper.TwoPi, radius = 3 + random.NextSingle() * 9;
@@ -27,7 +28,7 @@ internal static class MobCommandPlacement
                 Vector3 candidate = new(x + .5f, y, z + .5f);
                 BoundingBox bounds = PassiveMob.BoundsAt(species, candidate);
                 if (world.IntersectsSolid(bounds) || !world.IntersectsSolid(new(bounds.Min - Vector3.Up * .05f, bounds.Max - Vector3.Up * .05f))
-                    || Water.Intersects(world, bounds) || Lava.Intersects(world, bounds) || World.Overlaps(bounds, session.Player.Bounds)) continue;
+                    || Water.Intersects(world, bounds) || Lava.Intersects(world, bounds) || World.Overlaps(bounds, anchor.Bounds)) continue;
                 bool occupied = false;
                 foreach (PassiveMob mob in session.Mobs.Entities) if (World.Overlaps(bounds, mob.Bounds)) { occupied = true; break; }
                 if (!occupied) foreach (PassiveMob mob in session.Hostiles.Entities) if (World.Overlaps(bounds, mob.Bounds)) { occupied = true; break; }

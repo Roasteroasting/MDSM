@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using MDSM.Audio;
 using Microsoft.Xna.Framework;
@@ -11,7 +11,7 @@ public sealed partial class FluidSimulation
 {
     public const double TickSeconds = 0.25;
     public const int MaximumUpdatesPerTick = 2048;
-    internal const int MaximumUpdatesPerFrame = 96;
+    internal const int MaximumUpdatesPerFrame = 256;
     private const int NoDrop = 1000;
     private static readonly Point3 Down = new(0,-1,0);
     private static readonly Point3 Up = new(0,1,0);
@@ -22,7 +22,6 @@ public sealed partial class FluidSimulation
     private readonly bool _lava;
     private readonly PriorityQueue<Point3,(double Due,long Order)> _queue = new();
     private readonly HashSet<Point3> _queued = new();
-    private readonly Random _random;
     private double _clock;
     private double? _scheduledTime;
     private long _order;
@@ -32,17 +31,18 @@ public sealed partial class FluidSimulation
     public int PendingCount => _queue.Count;
     public int LastProcessedCount { get; private set; }
     private double Interval => _lava ? 1.5 : TickSeconds;
+    private int DropSearchDistance => _lava ? 2 : 4;
 
     internal FluidSimulation(World world,bool lava=false)
     {
         _world=world; _lava=lava;
-        if (lava) _random=new(unchecked(world.Seed ^ 0x4c415641));
     }
 
     private void Enqueue(Point3 cell)
     {
         if (!_world.Contains(cell.X,cell.Y,cell.Z) || !_world.IsSimulated(cell) || !_queued.Add(cell)) return;
-        _queue.Enqueue(cell,((_scheduledTime ?? _clock)+Interval,_order++));
+        double baseTime = _scheduledTime.HasValue ? Math.Max(_scheduledTime.Value, _clock - Interval) : _clock;
+        _queue.Enqueue(cell,(baseTime+Interval,_order++));
     }
 
     private BlockType At(Point3 p) => _world.GetBlock(p.X,p.Y,p.Z);
@@ -60,6 +60,24 @@ public sealed partial class FluidSimulation
         {
             Point3 neighbor = cell + offset;
             if (IsFluid(At(neighbor))) Enqueue(neighbor);
+        }
+        // When terrain changes (e.g., digging a drop-off hole or placing a wall),
+        // wake nearby fluid cells within slope-search range so existing streams
+        // immediately re-evaluate their shortest route.
+        if (!IsFluid(current))
+        {
+            int range = DropSearchDistance;
+            for (int dy = 0; dy <= 1; dy++)
+            for (int dz = -range; dz <= range; dz++)
+            {
+                int rem = range - Math.Abs(dz);
+                for (int dx = -rem; dx <= rem; dx++)
+                {
+                    if (dx == 0 && dz == 0 && dy == 0) continue;
+                    Point3 near = new(cell.X + dx, cell.Y + dy, cell.Z + dz);
+                    if (IsFluid(At(near))) Enqueue(near);
+                }
+            }
         }
     }
 
@@ -127,14 +145,26 @@ public sealed partial class FluidSimulation
     {
         if (!_world.Contains(cell.X,cell.Y,cell.Z)) return true;
         BlockType block=At(cell);
-        return Blocks.IsSolid(block) || block==BlockType.Sign;
+        return Blocks.IsSolid(block)
+            || block is BlockType.Sign or BlockType.Door or BlockType.DoorUpper or BlockType.FenceGate
+            || block == GlassConstruction.Door || block == GlassConstruction.Trapdoor
+            || WoodenTrapdoors.Is(block) || block == CoastalContent.Sugarcane;
     }
 
     private bool CanDisplace(Point3 cell)
     {
         if (BlocksFlow(cell)) return false;
         BlockType block=At(cell);
-        return !IsFluid(block) && !Lava.IsLava(block);
+        return !IsFluid(block) && !Lava.IsLava(block) && !Water.IsWater(block);
+    }
+
+    private bool CanSpreadInto(Point3 cell, int lateral)
+    {
+        if (CanDisplace(cell)) return true;
+        BlockType block = At(cell);
+        if (!IsFluid(block) || IsSource(block)) return false;
+        int current = Decay(block);
+        return current < 8 && current > lateral;
     }
 
     private void Step(Point3 cell)
@@ -156,23 +186,32 @@ public sealed partial class FluidSimulation
             if (next>=8) next=-1;
             int above=Decay(At(cell+Up));
             if (above>=0) next=above|8;
-            // Beta 1.7.3 regenerates over solid ground. Its test for a
-            // source below reads the current flowing cell's depth instead.
-            if (!_lava && sources>=2 && Blocks.IsSolid(At(below))) next=0;
-            if (_lava && decay<8 && next<8 && next>decay && _random.Next(4)!=0)
-            {
-                Enqueue(cell);
-                next=decay;
-            }
+            // Modern Minecraft infinite water: 2+ adjacent sources over solid ground OR another water source.
+            BlockType belowBlock = At(below);
+            if (!_lava && sources>=2 && (Blocks.IsSolid(belowBlock) || belowBlock==BlockType.WaterSource)) next=0;
             if (next!=decay)
             {
+                bool receding = next < 0 || (decay < 8 && next > decay) || (decay >= 8 && next < 8);
                 if (!Set(cell,next<0 ? BlockType.Air : FromDecay(next))) return;
                 decay=Decay(At(cell)); // Contact can harden lava during the block update.
-                if (decay<0) return;
+                if (decay<0 || receding) return;
             }
         }
 
+        // Lava flowing downward into water turns the water into Stone (Minecraft behavior).
+        if (_lava && Water.IsWater(At(below)))
+        {
+            if (_world.SetBlock(below.X, below.Y, below.Z, BlockType.Stone))
+                _world.Sounds?.At(SoundKind.Fizz, _world.Center(below));
+            return;
+        }
+
         if (CanDisplace(below))
+        {
+            Set(below,FromDecay(decay|8),dislodge:true);
+            return;
+        }
+        if (IsFluid(At(below)) && !IsSource(At(below)) && Decay(At(below)) < 8)
         {
             Set(below,FromDecay(decay|8));
             return;
@@ -185,10 +224,8 @@ public sealed partial class FluidSimulation
 
     private void Spread(Point3 cell,int decay)
     {
-        // Existing non-source liquid can participate in routing, but new flow
-        // only writes into a displaceable block. Tied routes spread together.
         bool canSpread=false;
-        foreach (Point3 direction in Horizontal) canSpread |= CanDisplace(cell+direction);
+        foreach (Point3 direction in Horizontal) canSpread |= CanSpreadInto(cell+direction, decay);
         if (!canSpread) return;
         Span<int> costs=stackalloc int[4];
         int best=NoDrop;
@@ -196,28 +233,58 @@ public sealed partial class FluidSimulation
         {
             Point3 neighbor=cell+Neighbors[i];
             costs[i]=BlocksFlow(neighbor) || IsSource(At(neighbor)) ? NoDrop
-                : !BlocksFlow(neighbor+Down) ? 0 : DropCost(neighbor,1,i);
+                : !BlocksFlow(neighbor+Down) ? 0 : DropCostBfs(neighbor, cell);
             best=Math.Min(best,costs[i]);
         }
         for (int i=0;i<4;i++)
         {
             Point3 neighbor=cell+Neighbors[i];
-            if (costs[i]==best && CanDisplace(neighbor)) Set(neighbor,FromDecay(decay),dislodge:true);
+            if (costs[i]==best && CanSpreadInto(neighbor, decay))
+                Set(neighbor,FromDecay(decay),dislodge:CanDisplace(neighbor));
         }
     }
 
-    private int DropCost(Point3 cell,int distance,int incoming)
+    // Allocation-free iterative BFS finding exact shortest horizontal distance to a drop-off.
+    private int DropCostBfs(Point3 start, Point3 origin)
     {
-        int best=NoDrop;
-        for (int direction=0;direction<4;direction++)
+        int maxDist = DropSearchDistance;
+        // Grid offsets in [-maxDist..+maxDist] around start (at most 9x9 = 81 cells).
+        int side = maxDist * 2 + 1;
+        Span<bool> visited = stackalloc bool[side * side];
+        Span<int> qx = stackalloc int[side * side];
+        Span<int> qz = stackalloc int[side * side];
+        Span<int> qd = stackalloc int[side * side];
+        int head = 0, tail = 0;
+        visited[maxDist * side + maxDist] = true;
+        int ox0 = (int)(origin.X - start.X), oz0 = (int)(origin.Z - start.Z);
+        if (Math.Abs(ox0) <= maxDist && Math.Abs(oz0) <= maxDist)
+            visited[(oz0 + maxDist) * side + (ox0 + maxDist)] = true;
+        qx[tail] = 0; qz[tail] = 0; qd[tail] = 0; tail++;
+
+        while (head < tail)
         {
-            if (direction==(incoming^1)) continue;
-            Point3 step=cell+Neighbors[direction];
-            if (BlocksFlow(step) || IsSource(At(step))) continue;
-            if (!BlocksFlow(step+Down)) return distance;
-            if (distance<4) best=Math.Min(best,DropCost(step,distance+1,direction));
+            int ox = qx[head], oz = qz[head], dist = qd[head];
+            head++;
+            if (dist >= maxDist) continue;
+            int nextDist = dist + 1;
+            for (int d = 0; d < 4; d++)
+            {
+                int nx = ox + (int)Neighbors[d].X;
+                int nz = oz + (int)Neighbors[d].Z;
+                if (Math.Abs(nx) > maxDist || Math.Abs(nz) > maxDist) continue;
+                int idx = (nz + maxDist) * side + (nx + maxDist);
+                if (visited[idx]) continue;
+                visited[idx] = true;
+                Point3 step = new(start.X + nx, start.Y, start.Z + nz);
+                if (BlocksFlow(step) || IsSource(At(step))) continue;
+                if (!BlocksFlow(step + Down)) return nextDist;
+                if (nextDist < maxDist)
+                {
+                    qx[tail] = nx; qz[tail] = nz; qd[tail] = nextDist; tail++;
+                }
+            }
         }
-        return best;
+        return NoDrop;
     }
 
     private bool Set(Point3 cell,BlockType block,bool dislodge=false)

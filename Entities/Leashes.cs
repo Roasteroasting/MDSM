@@ -76,7 +76,7 @@ public sealed partial class PassiveMobPopulation
     }
 
     internal static Vector3 FenceTip(World world,Point3 fence)=>world.LocalPosition(fence)+new Vector3(.5f,.88f,.5f);
-    private Vector3? LeashSteering(PassiveMob mob,Vector3? player,DroppedItems drops,IReadOnlyList<(uint PeerId,Vector3 Position,BoundingBox Bounds,ItemId HeldItem)> extraPlayers=null)
+    private Vector3? LeashSteering(PassiveMob mob,Vector3? player,DroppedItems drops,IReadOnlyList<(uint PeerId,MDSM.Worlds.Streaming.WorldPosition Position,ItemId HeldItem)> extraPlayers=null)
     {
         var leash=mob.Leash;
         if(!leash.OwnsLead)return null;
@@ -90,7 +90,7 @@ public sealed partial class PassiveMobPopulation
                 bool found=false;target=default;
                 if(extraPlayers!=null)
                     for(int i=0;i<extraPlayers.Count;i++)
-                        if(extraPlayers[i].PeerId==mob.LeashOwnerPeerId){target=extraPlayers[i].Position;found=true;break;}
+                        if(extraPlayers[i].PeerId==mob.LeashOwnerPeerId){target=_world.LocalPosition(extraPlayers[i].Position);found=true;break;}
                 if(!found){BreakLeash(mob,drops);return null;}
             }
             else

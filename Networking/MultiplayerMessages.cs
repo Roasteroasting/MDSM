@@ -17,7 +17,8 @@ public enum PlayerPoseFlags : byte
     Walking = 1 << 1,
     Swinging = 1 << 2,
     Flying = 1 << 3,
-    Grounded = 1 << 4
+    Grounded = 1 << 4,
+    Hurt = 1 << 5
 }
 
 public enum InteractionKind : byte
@@ -31,7 +32,7 @@ public enum WorldStateKind : byte
 {
     Snapshot = 1, ClockAndWeather = 2, PlayerCorrection = 3, BlockDelta = 4,
     InventorySync = 5, ContainerSync = 6, ContainerClose = 7, PlayerVitals = 8,
-    SleepState = 9, SignSync = 10, ChatBroadcast = 11, MachineStats = 12
+    SleepState = 9, SignSync = 10, ChatBroadcast = 11, MachineStats = 12, TowerLights = 13
 }
 public enum EntityLifecycleKind : byte
 {
@@ -52,7 +53,7 @@ public readonly record struct BlockBreakRequestPacket(Point3 Cell);
 public readonly record struct BlockPlaceRequestPacket(Point3 Cell, Point3 Normal, float Yaw, byte HotbarSlot, string ItemKey);
 public readonly record struct BlockUseRequestPacket(Point3 Cell);
 
-public readonly record struct PlayerJoinPacket(Guid PlayerId, string Name);
+public readonly record struct PlayerJoinPacket(Guid PlayerId, string Name, byte ColorIndex = 0);
 
 public readonly record struct PlayerInputPacket(uint Sequence, WorldPosition Position, float Yaw, float Pitch,
     float WalkPhase, PlayerPoseFlags Flags, string HeldItemKey);
@@ -67,7 +68,7 @@ public readonly record struct WorldClockPacket(double TimeOfDay, bool WeatherAct
 public readonly record struct PlayerCorrectionPacket(uint LastSequence, WorldPosition Position, double Health, bool Dead);
 
 public readonly record struct EntityLifecyclePacket(EntityLifecycleKind Kind, uint PeerId, Guid PlayerId, string Name,
-    WorldPosition Position, float Yaw, float Pitch);
+    WorldPosition Position, float Yaw, float Pitch, byte ColorIndex = 0);
 
 public readonly record struct EntityStatePacket(uint Tick, uint PeerId, WorldPosition Position, float Yaw, float Pitch,
     float WalkPhase, PlayerPoseFlags Flags, string HeldItemKey);
@@ -107,11 +108,12 @@ public static partial class MultiplayerCodec
         if (packet.PlayerId == Guid.Empty) throw new ArgumentException("PlayerId must be non-empty.");
         string name = GameSettings.SanitizePlayerName(packet.Name);
         byte[] nameBytes = Utf8Bytes(name, MaximumNameBytes);
-        var buf = new byte[1 + 16 + 1 + nameBytes.Length];
+        var buf = new byte[1 + 16 + 1 + nameBytes.Length + 1];
         buf[0] = (byte)InteractionKind.PlayerJoin;
         packet.PlayerId.TryWriteBytes(buf.AsSpan(1, 16));
         buf[17] = (byte)nameBytes.Length;
         nameBytes.CopyTo(buf.AsSpan(18));
+        buf[18 + nameBytes.Length] = PlayerColors.Clamp(packet.ColorIndex);
         return buf;
     }
 
@@ -122,8 +124,11 @@ public static partial class MultiplayerCodec
         Guid id = new(data.Slice(1, 16));
         if (id == Guid.Empty) return false;
         int offset = 17;
-        if (!TryReadString(data, ref offset, MaximumNameBytes, out string rawName) || offset != data.Length) return false;
-        packet = new(id, GameSettings.SanitizePlayerName(rawName));
+        if (!TryReadString(data, ref offset, MaximumNameBytes, out string rawName)) return false;
+        byte color = 0;
+        if (offset + 1 == data.Length) color = PlayerColors.Clamp(data[offset++]);
+        if (offset != data.Length) return false;
+        packet = new(id, GameSettings.SanitizePlayerName(rawName), color);
         return true;
     }
 
@@ -311,7 +316,7 @@ public static partial class MultiplayerCodec
             || !ValidPosition(packet.Position) || !Finite(packet.Yaw) || !Finite(packet.Pitch))
             throw new ArgumentException("Invalid entity lifecycle payload.");
         byte[] name = Utf8Bytes(GameSettings.SanitizePlayerName(packet.Name), MaximumNameBytes);
-        var buf = new byte[1 + 4 + 16 + 24 + 8 + 1 + name.Length];
+        var buf = new byte[1 + 4 + 16 + 24 + 8 + 1 + name.Length + 1];
         int o = 0;
         buf[o++] = (byte)EntityLifecycleKind.PlayerJoined;
         BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(o), packet.PeerId); o += 4;
@@ -322,7 +327,8 @@ public static partial class MultiplayerCodec
         BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(o), packet.Yaw); o += 4;
         BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(o), packet.Pitch); o += 4;
         buf[o++] = (byte)name.Length;
-        name.CopyTo(buf.AsSpan(o));
+        name.CopyTo(buf.AsSpan(o)); o += name.Length;
+        buf[o] = PlayerColors.Clamp(packet.ColorIndex);
         return buf;
     }
 
@@ -349,8 +355,11 @@ public static partial class MultiplayerCodec
         float yaw = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(o)); o += 4;
         float pitch = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(o)); o += 4;
         if (playerId == Guid.Empty || !ValidPosition(pos) || !Finite(yaw) || !Finite(pitch)) return false;
-        if (!TryReadString(data, ref o, MaximumNameBytes, out string name) || o != data.Length) return false;
-        packet = new(kind, peerId, playerId, GameSettings.SanitizePlayerName(name), pos, yaw, pitch);
+        if (!TryReadString(data, ref o, MaximumNameBytes, out string name)) return false;
+        byte color = 0;
+        if (o + 1 == data.Length) color = PlayerColors.Clamp(data[o++]);
+        if (o != data.Length) return false;
+        packet = new(kind, peerId, playerId, GameSettings.SanitizePlayerName(name), pos, yaw, pitch, color);
         return true;
     }
 

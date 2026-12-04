@@ -185,7 +185,11 @@ public partial class Game1 : Game
         }
 
         if (!IsActive)
+        {
             Pause();
+            if ((IsHosting || IsMultiplayerClient) && _session != null)
+                UpdateInterfaceWorld(gameTime);
+        }
         else if (State == GameState.Playing)
         {
             if (Pressed(keyboard, Keys.Escape))
@@ -246,10 +250,24 @@ public partial class Game1 : Game
                     if (!string.IsNullOrWhiteSpace(submitted)) _client.SendChatMessage(submitted);
                     SetState(GameState.Playing);
                 }
-                else if (IsHosting && !string.IsNullOrWhiteSpace(submitted) && !submitted.TrimStart().StartsWith('/'))
+                else if (IsHosting)
                 {
-                    _host.SendHostChat(_settings.PlayerName, submitted);
-                    SetState(GameState.Playing);
+                    if (string.IsNullOrWhiteSpace(submitted))
+                    {
+                        SetState(GameState.Playing);
+                    }
+                    else if (!submitted.TrimStart().StartsWith('/'))
+                    {
+                        _host.SendHostChat(_settings.PlayerName, submitted);
+                        SetState(GameState.Playing);
+                    }
+                    else
+                    {
+                        CommandResult result = _commands.Execute(submitted, _session, _settings, _host, _settings.PlayerName);
+                        _commandBar.Show(result);
+                        if (result.SettingsChanged) { _settingsDirty = true; _settingsSaveDelay = .5; }
+                        if (_session.Player.IsDead) EnterDeath();
+                    }
                 }
                 else if (_session.World.AllowCheats)
                 {
@@ -302,7 +320,7 @@ public partial class Game1 : Game
         else
         {
             if ((IsHosting || IsMultiplayerClient) && _session != null
-                && State is GameState.Paused or GameState.HostMultiplayer or GameState.Settings or GameState.Controls or GameState.About)
+                && State is GameState.Paused or GameState.Death or GameState.HostMultiplayer or GameState.Settings or GameState.Controls or GameState.About)
                 UpdateInterfaceWorld(gameTime);
             HandleMenuAction(_menu.Update(keyboard, _previousKeyboard, mouse, _previousMouse, GraphicsDevice.Viewport));
         }
@@ -310,7 +328,7 @@ public partial class Game1 : Game
         if (IsHosting && _session != null)
         {
             _host.LanDiscoveryEnabled = _menu.HostLanBroadcast;
-            _host.Update(_session, _settings.PlayerId, _settings.PlayerName, _session.Bobbing.IsWalking, _session.Bobbing.WalkPhase, _session.Swing.Active, gameTime.ElapsedGameTime.TotalSeconds);
+            _host.Update(_session, _settings.PlayerId, _settings.PlayerName, _session.Bobbing.IsWalking, _session.Bobbing.WalkPhase, _session.Swing.Active, gameTime.ElapsedGameTime.TotalSeconds, _settings.PlayerColor);
             if (_host.TryDequeueNotice(out string hostNotice)) { _notice = hostNotice; _noticeSeconds = 4; }
             while (_host.TryDequeueChat(out string sender, out string text)) PushChatLine(sender, text);
             RefreshMenuWorldStatus();
@@ -390,7 +408,9 @@ public partial class Game1 : Game
         bool spaceHeld = keyboard.IsKeyDown(Keys.Space);
         bool repeatJump = spaceHeld && !_creativeFlight.FlightChanged;
         if(!_creativeFlight.FlightChanged)_pendingJump |= Pressed(keyboard, Keys.Space);
-        if(!AdvanceWorldSimulation(gameTime,movement,repeatJump,keyboard.IsKeyDown(Keys.LeftShift),spaceHeld,_creativeFlight.FastFlight,held))return;
+        uint? hostAimPeer = IsHosting ? FindAimedRemotePlayer() : null;
+        if (hostAimPeer.HasValue) _selection = null;
+        if(!AdvanceWorldSimulation(gameTime,movement,repeatJump,keyboard.IsKeyDown(Keys.LeftShift),spaceHeld,_creativeFlight.FastFlight,held && !hostAimPeer.HasValue))return;
         if (IsMultiplayerClient)
         {
             UpdateRemoteGameplayInteractions(keyboard, mouse, gameTime, held);
@@ -399,11 +419,16 @@ public partial class Game1 : Game
         if (IsHosting)
         {
             _remoteAttackCooldown = Math.Max(0, _remoteAttackCooldown - (float)Math.Clamp(gameTime.ElapsedGameTime.TotalSeconds, 0, 0.1));
-            if (held && _remoteAttackCooldown <= 0 && FindAimedRemotePlayer() is uint pvpPeer && _host.HostAttackRemotePlayer(_session, pvpPeer))
+            uint? pvpPeer = FindAimedRemotePlayer();
+            if (pvpPeer.HasValue) _selection = null;
+            if (held && _remoteAttackCooldown <= 0 && pvpPeer.HasValue)
             {
-                _session.Swing.Trigger();
-                _session.Sounds.At(SoundKind.Swing, camera.Position);
-                _remoteAttackCooldown = CombatController.AttackCooldown;
+                if (_host.HostAttackRemotePlayer(_session, pvpPeer.Value))
+                {
+                    _session.Swing.Trigger();
+                    _session.Sounds.At(SoundKind.Swing, camera.Position);
+                    _remoteAttackCooldown = CombatController.AttackCooldown;
+                }
             }
         }
         string equipmentNotice=_session.TakeEquipmentNotice();
@@ -447,7 +472,7 @@ public partial class Game1 : Game
                 if(_session.Sleep.IsSleeping)SetState(GameState.Sleeping);
                 return;
             }
-            _session.Bow.Update(_session.Inventory,_session.Projectiles,camera.Position,camera.Forward,mouse.RightButton==ButtonState.Pressed,(float)gameTime.ElapsedGameTime.TotalSeconds);
+            _session.Bow.Update(_session.Inventory,_session.Projectiles,camera.Position,camera.Forward,mouse.RightButton==ButtonState.Pressed,(float)gameTime.ElapsedGameTime.TotalSeconds,player.Creative);
             ItemUse.TryConsume(player, _session.Inventory, mouse.RightButton == ButtonState.Pressed,
                 _previousMouse.RightButton == ButtonState.Pressed);
             if(player.IsDead){EnterDeath();return;}
@@ -467,7 +492,7 @@ public partial class Game1 : Game
             }
             _selection = BlockRaycaster.Cast(world, camera.Position, camera.Forward);
         }
-        if (EntityRaycaster.Cast(world, _session.Mobs, camera.Position, camera.Forward,hostiles:_session.Hostiles) != null) _selection = null;
+        if ((IsHosting && FindAimedRemotePlayer().HasValue) || EntityRaycaster.Cast(world, _session.Mobs, camera.Position, camera.Forward,hostiles:_session.Hostiles) != null) _selection = null;
     }
 
     private bool PrepareWorldSimulation()
@@ -525,9 +550,9 @@ public partial class Game1 : Game
                 _session.Hostiles.TickRemoteInterpolation(dt);
                 continue;
             }
-            world.Fluids.Update(dt,Math.Min(32,fluidBudget));
+            world.Fluids.Update(dt,Math.Min(64,fluidBudget));
             fluidBudget-=world.Fluids.LastProcessedCount;
-            world.LavaFlow.Update(dt,Math.Min(16,fluidBudget));
+            world.LavaFlow.Update(dt,Math.Min(32,fluidBudget));
             fluidBudget-=world.LavaFlow.LastProcessedCount;
             world.Farming.Update(dt);
             world.Gravity.Update(dt);
@@ -691,7 +716,7 @@ public partial class Game1 : Game
                         if (!savedSettings) _menu.Message("SETTINGS NOT SAVED. CHANGES STILL APPLY THIS SESSION.", true);
                     }
                     else if (State == GameState.HostMultiplayer) SetState(GameState.Paused);
-                    else if (State == GameState.Multiplayer) { CancelPendingConnect(); SetState(GameState.MainMenu); }
+                    else if (State == GameState.Multiplayer) { SaveSettings(); CancelPendingConnect(); SetState(GameState.MainMenu); }
                     else if (State == GameState.WorldCreation) RefreshWorlds();
                     else if (State is GameState.WorldRename or GameState.WorldDeleteConfirmation)
                         RefreshWorlds(_menu.ManagedWorld.Id);
@@ -1040,10 +1065,11 @@ public partial class Game1 : Game
             _diagnostics.Mobs = _session.Mobs.Entities.Count+_session.Hostiles.Entities.Count; _diagnostics.Items = _session.Items.Entities.Count;
             _diagnostics.FallingBlocks = _session.World.Gravity.Active.Count;
             _diagnostics.DynamicBufferBytes = _renderer.DynamicBufferBytes + _mobRenderer.BufferBytes;
-            if (_presentation.HudVisible && State==GameState.Playing) _firstPerson.Draw(State, _session.Inventory,
-                BlockLighting.Visibility(_session.World.Lighting.ForRendering(_session.Camera.Position),_settings.Brightness),_session.Swing.Transform,_session.Camera.PresentationTransform);
-            _renderer.DrawUnderwater(_session.Camera);
             float bowPower = IsMultiplayerClient ? _remoteBowDraw : _session.Bow.Power;
+            if (_presentation.HudVisible && State==GameState.Playing) _firstPerson.Draw(State, _session.Inventory,
+                BlockLighting.Visibility(_session.World.Lighting.ForRendering(_session.Camera.Position),_settings.Brightness),_session.Swing.Transform,_session.Camera.PresentationTransform,
+                bowPower: bowPower, animationTime: (float)gameTime.TotalGameTime.TotalSeconds);
+            _renderer.DrawUnderwater(_session.Camera);
             _hud.Draw(GraphicsDevice.Viewport, _session.Inventory, State == GameState.Playing, _presentation.DebugEnabled,
                 _session.Player.Position, _session.World, gameTime, State == GameState.Playing ? _notice : null, progress,
                 _session.Player.Health, _presentation.HudVisible && State!=GameState.Sleeping, _renderer, _diagnostics, bowPower,

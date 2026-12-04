@@ -27,7 +27,8 @@ internal static class MultiplayerChecks
         ("Multiplayer Phase 1-2 loopback host and clients join, stream chunks, sync blocks, correct, save and reconnect", Loopback),
         ("Multiplayer Phase 3 loopback inventories, shared chest anti-dupe, entity replication, combat, pickup, food and respawn", Phase3Loopback),
         ("Multiplayer Phase 4 loopback LAN discovery query/reply and hostname/address resolution", Phase4LanDiscovery),
-        ("Multiplayer loopback full singleplayer parity: hazards, PvP, multi-player AI, mob interactions, sleep, signs, chat, pick-block, machine stats and falling blocks", FullParityLoopback)
+        ("Multiplayer loopback full singleplayer parity: hazards, PvP, multi-player AI, mob interactions, sleep, signs, chat, pick-block, machine stats and falling blocks", FullParityLoopback),
+        ("Multiplayer loopback playtest fixes: prism model facing, color sync, towers, ops/commands/tp, per-player gamemode, creative bow and Far Lands separation", PlaytestFixesLoopback)
     };
 
     internal static int Run()
@@ -67,18 +68,64 @@ internal static class MultiplayerChecks
         {
             Directory.CreateDirectory(root);
             var store = new SettingsStore(Path.Combine(root, "settings.json"));
-            var settings = new GameSettings { PlayerName = "  Rusty\tHero  " };
+            var settings = new GameSettings { PlayerName = "  Rusty\tHero  ", PlayerColor = 5 };
             Guid id = settings.PlayerId;
-            Check(id != Guid.Empty && settings.PlayerName == "RustyHero", "Player identity sanitization failed.");
+            Check(id != Guid.Empty && settings.PlayerName == "RustyHero" && settings.PlayerColor == 5, "Player identity/color sanitization failed.");
             store.Save(settings);
             var reloaded = store.Load();
-            Check(reloaded.PlayerId == id && reloaded.PlayerName == "RustyHero", "Player identity did not round-trip in settings.json.");
+            Check(reloaded.PlayerId == id && reloaded.PlayerName == "RustyHero" && reloaded.PlayerColor == 5, "Player identity/color did not round-trip in settings.json.");
             Check(GameSettings.SanitizePlayerName("   ") == "PLAYER", "Blank name did not fall back to PLAYER.");
 
             // Codec round-trips and bounds rejection
-            var join = new PlayerJoinPacket(id, "Alice");
-            Check(MultiplayerCodec.TryDecodeJoin(MultiplayerCodec.EncodeJoin(join), out var joinOut) && joinOut.PlayerId == id && joinOut.Name == "Alice", "Join codec failed.");
+            var join = new PlayerJoinPacket(id, "Alice", 3);
+            Check(MultiplayerCodec.TryDecodeJoin(MultiplayerCodec.EncodeJoin(join), out var joinOut) && joinOut.PlayerId == id && joinOut.Name == "Alice" && joinOut.ColorIndex == 3, "Join codec failed.");
             Check(!MultiplayerCodec.TryDecodeJoin(new byte[17], out _), "Truncated join accepted.");
+            var towerPkt = new TowerLightsPacket(new[] { new Point3(10, 78, -20), new Point3(12550821, 90, 4) });
+            Check(MultiplayerCodec.TryDecodeTowerLights(MultiplayerCodec.EncodeTowerLights(towerPkt), out var towerOut)
+                && towerOut.ActiveLamps.Length == 2 && towerOut.ActiveLamps[1] == new Point3(12550821, 90, 4), "TowerLights codec failed.");
+
+            // Verify 2-block colored rectangular prism + 2 black sphere eyes + exact camera-facing yaw alignment
+            var modelMesh = new CuboidModelBuilder(1, 1);
+            foreach (float yaw in new[] { 0f, MathHelper.PiOver2, -MathHelper.PiOver2, MathF.PI })
+            {
+                modelMesh.Clear();
+                var rv = new RemotePlayerVisual(1, id, "Test", new WorldPosition(0, 0, 0), yaw, 0f, 2);
+                RemotePlayerRenderer.AppendAvatar(modelMesh, rv, Vector3.Zero);
+                Check(modelMesh.Count > 36, "Prism player model missing sphere eyes.");
+                float minY = float.MaxValue, maxY = float.MinValue;
+                Vector3 eyeSum = Vector3.Zero; int eyeVerts = 0;
+                for (int v = 0; v < modelMesh.Count; v++)
+                {
+                    Vector3 vp = modelMesh.Vertices[v].Position;
+                    if (vp.Y < minY) minY = vp.Y;
+                    if (vp.Y > maxY) maxY = vp.Y;
+                    Color c = modelMesh.Vertices[v].Color;
+                    if (c.R < 25 && c.G < 25 && c.B < 25) { eyeSum += vp; eyeVerts++; }
+                }
+                Check(MathF.Abs(minY) < 0.01f && MathF.Abs(maxY - 2.0f) < 0.01f, $"Player prism height is not 2.0 blocks ({minY}..{maxY}).");
+                Check(eyeVerts >= 60, "Black sphere eyes missing vertices.");
+                Vector3 eyeCenter = eyeSum / eyeVerts;
+                Vector3 expectedForward = new(MathF.Sin(yaw), 0, -MathF.Cos(yaw));
+                float dot = Vector3.Dot(new Vector3(eyeCenter.X, 0, eyeCenter.Z), expectedForward);
+                Check(dot > 0.25f, $"Player eyes faced the wrong direction for yaw={yaw} (eyeCenter={eyeCenter}, forward={expectedForward}).");
+            }
+
+            // Creative bow: infinite arrows without consuming arrows, plus draw-back animation transform
+            var bowWorld = PigChecks.Flat();
+            var bowInv = Inventory.CreateNewWorld();
+            bowInv.SetSlot(0, new ItemStack(Items.Bow, 1));
+            var bowProj = new Projectiles(bowWorld);
+            var bowCtrl = new BowController();
+            bowCtrl.Update(bowInv, bowProj, new Vector3(32.5f, 2.5f, 32.5f), Vector3.Forward, true, 0.5f, creative: true);
+            Check(bowCtrl.Power >= 0.49f, "Creative bow refused to draw with 0 arrows.");
+            Check(bowCtrl.Update(bowInv, bowProj, new Vector3(32.5f, 2.5f, 32.5f), Vector3.Forward, false, 0.01f, creative: true) && bowProj.Arrows.Count == 1,
+                "Creative bow failed to fire with 0 arrows.");
+            bowInv.SetSlot(1, new ItemStack(Items.Arrow, 5));
+            bowCtrl.Update(bowInv, bowProj, new Vector3(32.5f, 2.5f, 32.5f), Vector3.Forward, true, 0.5f, creative: true);
+            Check(bowCtrl.Update(bowInv, bowProj, new Vector3(32.5f, 2.5f, 32.5f), Vector3.Forward, false, 0.01f, creative: true) && bowInv[1].Count == 5,
+                "Creative bow consumed arrows from inventory.");
+            Matrix drawMat = HeldItemPose.BowDraw(1f, 0.5f);
+            Check(drawMat.Translation.Z > 0.1f, "Held bow draw animation did not pull back toward camera.");
 
             var input = new PlayerInputPacket(42, new WorldPosition(12550824.5, 72.25, -9000.75), 1.25f, -0.4f, 2.5f, PlayerPoseFlags.Walking | PlayerPoseFlags.Swinging, "mdsm:stone");
             Check(MultiplayerCodec.TryDecodePlayerInput(MultiplayerCodec.EncodePlayerInput(input), out var inOut)
@@ -786,8 +833,9 @@ internal static class MultiplayerChecks
         hostWorld.Gravity.Changed(35, 32, BlockType.Sand, BlockType.Sand);
         PumpUntil(() => aliceWorld.Gravity.Active.Count > 0, "Client did not receive falling Sand replication.", simGravity: true);
 
-        // 9. Creative middle-click Pick-Block.
-        hostSession.Player.Settings.GameMode = GameMode.Creative;
+        // 9. Creative middle-click Pick-Block (per-player Creative mode).
+        alicePeer.PlayerSettings.GameMode = GameMode.Creative;
+        alicePeer.ClockDirty = true;
         hostWorld.SetBlock(31, 1, 32, BlockType.Cobblestone);
         alice.SendPickBlock(new Point3(31, 1, 32));
         PumpUntil(() => aliceSession.Inventory.Selected.Item == Items.FromBlock(BlockType.Cobblestone),
@@ -803,6 +851,183 @@ internal static class MultiplayerChecks
         Check(hostSession.Sleep.TryBegin(hostSession, new BlockHit(new Point3(32, 1, 35), new Point3(0, 1, 0), 1f)), "Host could not enter bed.");
         PumpUntil(() => !hostWorld.Time.CanSleep && !alicePeer.Sleeping && !bobPeer.Sleeping && !hostSession.Sleep.IsSleeping,
             "Multiplayer sleep consensus did not skip night and wake all players.");
+    }
+
+    internal static void PlaytestFixesLoopback()
+    {
+        string root = Path.Combine(Path.GetFullPath(AppContext.BaseDirectory), ".mp-fixes-" + Guid.NewGuid().ToString("N"));
+        GameSession hostSession = null;
+        try
+        {
+            Directory.CreateDirectory(root);
+            var regions = Path.Combine(root, "regions");
+            var hostWorld = World.OpenStreamed(173, regions, loaded: 4, render: 2, simulation: 2);
+            hostWorld.AllowCheats = true;
+            hostWorld.SavedGameMode = GameMode.Survival;
+            hostWorld.InfiniteSpawn = new WorldPosition(8.5, 80.0, 8.5);
+            var hostSave = new WorldSave(hostWorld, "FixesWorld", new Vector3(8.5f, 80f, 8.5f), 0f, 0f, Inventory.CreateNewWorld(), ExactPosition: hostWorld.InfiniteSpawn);
+            hostSession = new GameSession("fixes", hostSave);
+            var hostSettings = new GameSettings { PlayerName = "Host", GameMode = GameMode.Survival, PlayerColor = 4 };
+            hostSession.ApplySettings(hostSettings);
+
+            var playerStore = new RemotePlayerStore(root);
+            using var host = new MultiplayerHost(new NetworkOptions { BindAddress = IPAddress.Loopback, Port = 0, MaximumClients = 4 }, playerStore) { LanDiscoveryEnabled = false };
+            host.Start();
+            var ep = new IPEndPoint(IPAddress.Loopback, host.LocalPort);
+
+            using var alice = new MultiplayerClient(new NetworkOptions { BindAddress = IPAddress.Loopback, Port = 0 }) { ChunkRadius = 1 };
+            using var bob = new MultiplayerClient(new NetworkOptions { BindAddress = IPAddress.Loopback, Port = 0 }) { ChunkRadius = 1 };
+            var aliceId = Guid.NewGuid();
+            var bobId = Guid.NewGuid();
+            alice.Connect(ep, aliceId, "Alice", colorIndex: 1);
+            bob.Connect(ep, bobId, "Bob", colorIndex: 6);
+
+            World aliceWorld = null, bobWorld = null;
+            GameSession aliceSession = null, bobSession = null;
+            Camera aliceCam = new(), bobCam = new();
+
+            void PumpUntil(Func<bool> done, string failMessage, int timeoutMs = 8000)
+            {
+                var sw = Stopwatch.StartNew();
+                while (!done())
+                {
+                    if (sw.ElapsedMilliseconds > timeoutMs) throw new TimeoutException(failMessage);
+                    hostSession.AdvanceStreaming(out _, host);
+                    host.Update(hostSession, hostSettings.PlayerId, hostSettings.PlayerName, false, 0, false, 0.05, hostSettings.PlayerColor);
+                    hostSession.Items.Update(hostSession.Player, hostSession.Inventory, 0.05f);
+                    alice.Update(aliceSession?.Player, aliceCam, aliceSession?.Inventory, aliceWorld, false, 0, false, 0.05, aliceSession);
+                    bob.Update(bobSession?.Player, bobCam, bobSession?.Inventory, bobWorld, false, 0, false, 0.05, bobSession);
+                    if (aliceSession == null && alice.WorldSnapshot is WorldSnapshotPacket asnap)
+                    {
+                        aliceWorld = World.OpenRemote(asnap.Seed, render: 2);
+                        aliceSession = new GameSession("a", new WorldSave(aliceWorld, "Remote", aliceWorld.LocalPosition(asnap.Spawn), 0, 0, Inventory.CreateNewWorld(), ExactPosition: asnap.Spawn));
+                    }
+                    if (bobSession == null && bob.WorldSnapshot is WorldSnapshotPacket bsnap)
+                    {
+                        bobWorld = World.OpenRemote(bsnap.Seed, render: 2);
+                        bobSession = new GameSession("b", new WorldSave(bobWorld, "Remote", bobWorld.LocalPosition(bsnap.Spawn), 0, 0, Inventory.CreateNewWorld(), ExactPosition: bsnap.Spawn));
+                    }
+                    Thread.Sleep(5);
+                }
+            }
+
+            PumpUntil(() => host.PlayerCount == 2 && aliceSession != null && bobSession != null
+                && alice.RemoteVisuals.Count == 2 && bob.RemoteVisuals.Count == 2
+                && hostWorld.IsLoaded(new Point3(8, 80, 8)) && aliceWorld.IsLoaded(new Point3(8, 80, 8)),
+                "Clients did not join and load initial chunks.");
+
+            // 1. Color sync across Host, Alice (1=RED), and Bob (6=CYAN).
+            RemotePlayerSession alicePeer = null, bobPeer = null;
+            foreach (var p in host.Peers.Values) { if (p.PlayerId == aliceId) alicePeer = p; if (p.PlayerId == bobId) bobPeer = p; }
+            Check(alicePeer != null && bobPeer != null && alicePeer.ColorIndex == 1 && bobPeer.ColorIndex == 6, "Host did not receive client colors.");
+            bool aliceSawHostColor = false, aliceSawBobColor = false;
+            foreach (var v in alice.RemoteVisuals)
+            {
+                if (v.PeerId == 0 && v.ColorIndex == 4) aliceSawHostColor = true;
+                if (v.PeerId == bobPeer.ConnectionId && v.ColorIndex == 6) aliceSawBobColor = true;
+            }
+            Check(aliceSawHostColor && aliceSawBobColor, "Client did not receive Host/peer color indices.");
+
+            // 2. Moonlight Tower lighting sync to client.
+            Point3 lampCell = new(8, 95, 8);
+            hostWorld.Lighting.SetTower(lampCell, true);
+            PumpUntil(() => aliceWorld.Lighting.TowerSourceCount == 1, "Moonlight tower lamp did not sync to client.");
+            aliceWorld.Lighting.FlushTowers();
+            Check(aliceWorld.Lighting.Effective(new Vector3(8.5f, 94.5f, 8.5f)) > 0, "Client moonlight tower did not illuminate nearby space.");
+            hostWorld.Lighting.SetTower(lampCell, false);
+            PumpUntil(() => aliceWorld.Lighting.TowerSourceCount == 0, "Deactivated moonlight tower did not sync off to client.");
+
+            // 3. Non-op command rejection (must NOT broadcast into chat!).
+            alice.SendChatMessage("/gamemode creative");
+            string aliceDenied = null;
+            bool leakedToHost = false, leakedToBob = false;
+            PumpUntil(() =>
+            {
+                while (host.TryDequeueChat(out _, out string ht)) if (ht.Contains("/gamemode")) leakedToHost = true;
+                while (bob.TryDequeueChat(out _, out string bt)) if (bt.Contains("/gamemode")) leakedToBob = true;
+                while (alice.TryDequeueChat(out _, out string at)) if (at.Contains("operator", StringComparison.OrdinalIgnoreCase)) aliceDenied = at;
+                return aliceDenied != null;
+            }, "Non-op command did not return permission error to sender.");
+            Check(!leakedToHost && !leakedToBob && alicePeer.PlayerSettings.GameMode == GameMode.Survival,
+                "Non-op command leaked into chat or changed gamemode.");
+
+            // 4. Host /op, per-player vs global /gamemode, /tp player-to-player, and /deop.
+            var commands = new WorldCommands();
+            Check(commands.Execute("/op Alice", hostSession, hostSettings, host, hostSettings.PlayerName).Success && alicePeer.IsOperator, "/op Alice failed.");
+            Check(commands.Execute("/gamemode creative", hostSession, hostSettings, host, hostSettings.PlayerName).Success, "Host /gamemode creative failed.");
+            Check(hostSettings.GameMode == GameMode.Creative && alicePeer.PlayerSettings.GameMode == GameMode.Survival && bobPeer.PlayerSettings.GameMode == GameMode.Survival,
+                "Host /gamemode creative leaked to other players.");
+
+            Check(commands.Execute("/gamemode creative Alice", hostSession, hostSettings, host, hostSettings.PlayerName).Success, "/gamemode creative Alice failed.");
+            PumpUntil(() => alice.LatestClock is { GameMode: GameMode.Creative }, "Alice did not receive Creative gamemode update.");
+            Check(bobPeer.PlayerSettings.GameMode == GameMode.Survival, "/gamemode creative Alice leaked to Bob.");
+
+            Check(commands.Execute("/gamemode survival @a", hostSession, hostSettings, host, hostSettings.PlayerName).Success, "/gamemode survival @a failed.");
+            PumpUntil(() => alice.LatestClock is { GameMode: GameMode.Survival }, "Global /gamemode survival @a did not reach Alice.");
+            Check(hostSettings.GameMode == GameMode.Survival && alicePeer.PlayerSettings.GameMode == GameMode.Survival && bobPeer.PlayerSettings.GameMode == GameMode.Survival,
+                "Global /gamemode survival @a did not apply to all players.");
+
+            // Opped Alice runs /tp Bob -> teleports Alice to Bob!
+            bobSession.Player.SetAbsolute(new WorldPosition(12.5, 92.0, 12.5));
+            PumpUntil(() => Math.Abs(bobPeer.Player.AbsolutePosition.X - 12.5) < 0.01 && Math.Abs(bobPeer.Player.AbsolutePosition.Y - 92.0) < 0.01,
+                "Bob position update did not reach host.");
+            alice.TakeCorrection(); // clear any old correction
+            alice.SendChatMessage("/tp Bob");
+            PlayerCorrectionPacket? tpCorr = null;
+            PumpUntil(() => (tpCorr = alice.TakeCorrection()).HasValue, "Opped Alice /tp Bob did not teleport Alice.");
+            Check(Math.Abs(tpCorr.Value.Position.X - 12.5) < 0.01 && Math.Abs(tpCorr.Value.Position.Y - 92.0) < 0.01,
+                $"Opped /tp Bob sent wrong destination: {tpCorr.Value.Position}");
+
+            Check(commands.Execute("/deop Alice", hostSession, hostSettings, host, hostSettings.PlayerName).Success && !alicePeer.IsOperator, "/deop Alice failed.");
+
+            // 5. Consecutive PvP punches at 0.4s cooldown must register 100% of the time (no 0.5s invulnerability overlap!).
+            hostSession.Player.SetAbsolute(new WorldPosition(12.5, 92.0, 13.5));
+            bobPeer.Player.SetAbsolute(new WorldPosition(12.5, 92.0, 12.5));
+            for (int hit = 0; hit < 3; hit++)
+            {
+                double hpBefore = bobPeer.Player.HealthValue;
+                Check(host.HostAttackRemotePlayer(hostSession, bobPeer.ConnectionId), $"Consecutive PvP punch #{hit + 1} failed to register.");
+                Check(bobPeer.Player.HealthValue < hpBefore && bobPeer.Player.HurtSeconds > 0, "PvP punch did not deal damage or trigger hurt state.");
+                bobPeer.Player.TickInvulnerability(CombatController.AttackCooldown);
+            }
+
+            // 6. Far-apart players: Host in Far Lands (X = 12,550,821) while Alice stays at Spawn (X = 8.5)!
+            var farPos = new WorldPosition(12550821.5, 96.0, 8.5);
+            hostSession.Player.SetAbsolute(farPos);
+            alicePeer.Player.SetAbsolute(new WorldPosition(8.5, 95.0, 8.5));
+            aliceSession.Player.SetAbsolute(new WorldPosition(8.5, 95.0, 8.5));
+            PumpUntil(() => hostWorld.OriginX > 12_500_000 && hostWorld.IsLoaded(new Point3(12550821, 96, 8)) && hostWorld.IsLoaded(new Point3(8, 95, 8)),
+                "Host did not stream both Far Lands and Spawn chunks simultaneously.");
+            Check(hostWorld.IsSimulated(new Point3(12550821, 96, 8)) && hostWorld.IsSimulated(new Point3(8, 95, 8)),
+                "Spawn chunk stopped simulating when Host moved to the Far Lands!");
+
+            // Clear a test spot at Spawn (8, 94..97, 10) and have Alice place + break Cobblestone while Host is at 12.5M!
+            Point3 floorCell = new(8, 94, 10);
+            Point3 placeCell = new(8, 95, 10);
+            hostWorld.SetBlock(floorCell.X, floorCell.Y, floorCell.Z, BlockType.Stone);
+            hostWorld.SetBlock(placeCell.X, placeCell.Y, placeCell.Z, BlockType.Air);
+            hostWorld.SetBlock(placeCell.X, placeCell.Y + 1, placeCell.Z, BlockType.Air);
+            alicePeer.Inventory.SetSlot(0, new ItemStack(Items.FromBlock(BlockType.Cobblestone), 4));
+            alicePeer.Inventory.SelectedSlot = 0;
+            alice.SendBlockPlace(floorCell, new Point3(0, 1, 0), 0f, 0, Items.FromBlock(BlockType.Cobblestone));
+            PumpUntil(() => hostWorld.GetBlock(placeCell.X, placeCell.Y, placeCell.Z) == BlockType.Cobblestone,
+                "Friend at Spawn could not place block cleanly while Host was at the Far Lands.");
+
+            // Break the block with a pickaxe and verify dropped item spawns with exact sub-block .5 precision and gets picked up!
+            alicePeer.Inventory.SetSlot(1, new ItemStack(Items.Tool(ToolTier.Iron, ToolKind.Pickaxe), 1));
+            alicePeer.Inventory.SelectedSlot = 1;
+            alicePeer.InventoryDirty = true;
+            alicePeer.Player.SetAbsolute(new WorldPosition(8.5, 95.0, 9.5));
+            aliceSession.Player.SetAbsolute(new WorldPosition(8.5, 95.0, 9.5));
+            alice.SendBlockBreak(placeCell);
+            PumpUntil(() => hostWorld.GetBlock(placeCell.X, placeCell.Y, placeCell.Z) == BlockType.Air && alicePeer.Inventory[0].Count == 4,
+                "Friend at Spawn failed to break block and pick up exact dropped item while Host was at the Far Lands.");
+        }
+        finally
+        {
+            hostSession?.CloseStreaming();
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
     }
 
     private sealed class AvatarPreview : Game

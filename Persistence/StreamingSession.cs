@@ -12,12 +12,13 @@ public sealed partial class GameSession
 {
     private readonly List<ChunkAddress> _streamCenters = new();
     internal WorldPosition? PendingTeleport {get;private set;}
+    private bool _pendingTeleportAllowFluid;
     internal string StreamingNotice {get;private set;}
-    internal bool RequestTeleport(WorldPosition target)
+    internal bool RequestTeleport(WorldPosition target, bool allowFluid = false)
     {
         if(!World.IsInfinite||!target.Valid||target.Y<0||target.Y>Worlds.World.Height+16)return false;
         if(target.X< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.Z< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.X>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth||target.Z>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth)return false;
-        PendingTeleport=target;Player.StopMovement();Mining.Reset();Bow.Cancel();Bobbing.Reset();Swing.Reset();return true;
+        PendingTeleport=target;_pendingTeleportAllowFluid=allowFluid;Player.StopMovement();Mining.Reset();Bow.Cancel();Bobbing.Reset();Swing.Reset();return true;
     }
     internal bool AdvanceStreaming(out bool reframed, MultiplayerHost host = null)
     {
@@ -50,8 +51,9 @@ public sealed partial class GameSession
         if(PendingTeleport is WorldPosition destination)
         {
             Vector3 local=World.LocalPosition(destination);var bounds=new BoundingBox(local+new Vector3(-Gameplay.Player.HalfWidth,0,-Gameplay.Player.HalfWidth),local+new Vector3(Gameplay.Player.HalfWidth,Gameplay.Player.BodyHeight,Gameplay.Player.HalfWidth));
-            PendingTeleport=null;
-            if(World.IntersectsSolid(bounds)||Water.Intersects(World,bounds)||Lava.Intersects(World,bounds)||World.Fire.Contact(bounds))
+            bool allowFluid = _pendingTeleportAllowFluid;
+            PendingTeleport=null;_pendingTeleportAllowFluid=false;
+            if(World.IntersectsSolid(bounds)||(!allowFluid&&(Water.Intersects(World,bounds)||Lava.Intersects(World,bounds)||World.Fire.Contact(bounds))))
             {StreamingNotice="UNSAFE TELEPORT DESTINATION; POSITION RETAINED.";return false;}
             Player.SetAbsolute(destination);Camera.Position=Player.EyePosition;
         }

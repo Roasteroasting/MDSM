@@ -84,15 +84,8 @@ public sealed class Hud : IDisposable
             Text(selectedName, label.X, label.Y, labelScale, Color.White * alpha);
         }
 
-        if (captured)
-        {
-            if(bowPower>0)
-            {
-                Fill(new Rectangle(width/2-34,height/2+17,68,8),Color.Black);
-                Fill(new Rectangle(width/2-32,height/2+19,(int)(64*bowPower),4),Color.Gold);
-            }
-            // World crack overlays provide mining feedback, as in Beta.
-        }
+        // Bow draw feedback uses the first-person held bow pull-back animation;
+        // world crack overlays provide mining feedback, as in Beta.
 
         if (!string.IsNullOrEmpty(notification))
         {

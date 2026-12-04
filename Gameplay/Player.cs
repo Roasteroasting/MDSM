@@ -47,6 +47,7 @@ public sealed class Player
     private double _health;
     private readonly Inventory _equipment;
     private double _invulnerable,_lavaSeconds;
+    public float HurtSeconds { get; private set; }
     public double HealthValue=>_health;
     public int Health => (int)Math.Ceiling(_health);
     public bool IsDead => Health == 0;
@@ -59,7 +60,14 @@ public sealed class Player
     internal void Bind(World world)=>_pose.Bind(world);
     internal void SetAbsolute(MDSM.Worlds.Streaming.WorldPosition position){_pose.SetAbsolute(position);StopMovement();Breath.Reset();}
     internal void SetRemotePose(MDSM.Worlds.Streaming.WorldPosition position, bool crouching) { _pose.SetAbsolute(position); Crouching = crouching; }
-    internal void TickInvulnerability(double elapsed) { if (double.IsFinite(elapsed) && elapsed > 0) _invulnerable = Math.Max(0, _invulnerable - elapsed); }
+    internal void TickInvulnerability(double elapsed)
+    {
+        if (double.IsFinite(elapsed) && elapsed > 0)
+        {
+            _invulnerable = Math.Max(0, _invulnerable - elapsed);
+            HurtSeconds = Math.Max(0, HurtSeconds - (float)elapsed);
+        }
+    }
     public Vector3 EyePosition => Position + new Vector3(0, Crouching ? CrouchingEyeHeight : StandingEyeHeight, 0);
     public bool Grounded { get; private set; }
     public BoundingBox Bounds => BoundsAt(Position);
@@ -75,15 +83,16 @@ public sealed class Player
         if (amount < 0) throw new ArgumentOutOfRangeException(nameof(amount));
         TakeDamage(amount,false);
     }
-    public bool TakeDamage(double amount,bool invulnerability=true,bool bypassArmor=false)
+    public bool TakeDamage(double amount,bool invulnerability=true,bool bypassArmor=false,double invulnerabilitySeconds=0.5)
     {
         if(!double.IsFinite(amount)||amount<0)throw new ArgumentOutOfRangeException(nameof(amount));
         if(Creative || amount==0 || IsDead || invulnerability && _invulnerable>0)return false;
         if (!bypassArmor) amount *= Settings.DamageMultiplier;
         double reduction=bypassArmor?0:Math.Min(26,_equipment?.ArmorPoints??0)*.03;
         _health=Math.Max(0,_health-amount*(1-reduction));if(!bypassArmor)_equipment?.WearArmor();
+        HurtSeconds = 0.25f;
         Sounds?.Local(IsDead?SoundKind.PlayerDeath:SoundKind.PlayerHurt);
-        if(invulnerability)_invulnerable=.5;if(IsDead)StopMovement();return true;
+        if(invulnerability)_invulnerable=Math.Max(0,invulnerabilitySeconds);if(IsDead)StopMovement();return true;
     }
     internal void RestoreFraction(double health)
     {if(!double.IsFinite(health)||health<0||health>20)throw new ArgumentException("Invalid fractional health.");_health=health;}
@@ -133,6 +142,7 @@ public sealed class Player
             Grounded = false; _fall.Reset(Position.Y); Breath.Reset(); return;
         }
         _invulnerable=Math.Max(0,_invulnerable-elapsedSeconds);
+        HurtSeconds=Math.Max(0,HurtSeconds-elapsedSeconds);
         Breath.Update(this, world, elapsedSeconds);
         if(Lava.Intersects(world,Bounds))
         { _lavaSeconds+=elapsedSeconds;if(_lavaSeconds>=1){_lavaSeconds%=1;TakeDamage(2);} }

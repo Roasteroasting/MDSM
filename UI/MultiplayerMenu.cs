@@ -39,7 +39,7 @@ internal sealed partial class MenuController
             ServerAddressText = $"127.0.0.1:{NetworkOptions.DefaultServerPort}";
         _selectedLan = 0;
         _lanScroll = 0;
-        _focus = 1; // Focus Server Address by default for quick direct connect.
+        _focus = 2; // Focus Server Address by default for quick direct connect.
     }
 
     private void OpenHostScreen()
@@ -60,6 +60,7 @@ internal sealed partial class MenuController
     {
         if (_screen == GameState.Multiplayer)
         {
+            if (_focus is not (0 or 2)) return;
             string current = _focus == 0 ? PlayerNameText : ServerAddressText;
             int maxLen = _focus == 0 ? 24 : 64;
             if (character == '\b')
@@ -100,12 +101,30 @@ internal sealed partial class MenuController
         bool Pressed(Keys key) => keyboard.IsKeyDown(key) && previousKeyboard.IsKeyUp(key);
         if (_screen == GameState.Multiplayer)
         {
-            for (int i = 0; i < 2; i++)
-                if (click && MultiplayerFieldBounds(viewport, i).Contains(_mouse))
-                { _focus = i; _selectAll = false; return MenuAction.None; }
+            if (click && MultiplayerFieldBounds(viewport, 0).Contains(_mouse))
+            { _focus = 0; _selectAll = false; return MenuAction.None; }
+            if (click && MultiplayerFieldBounds(viewport, 1).Contains(_mouse))
+            { _focus = 2; _selectAll = false; return MenuAction.None; }
+
+            // Model color swatch row (focus index 1)
+            for (int c = 0; c < PlayerColors.Count; c++)
+            {
+                if (click && MultiplayerColorSwatchBounds(viewport, c).Contains(_mouse))
+                {
+                    _focus = 1;
+                    _selectAll = false;
+                    _settings.PlayerColor = (byte)c;
+                    return MenuAction.SettingsChanged;
+                }
+            }
+            if (_focus == 1)
+            {
+                if (Pressed(Keys.Left)) { _settings.PlayerColor = PlayerColors.Clamp(_settings.PlayerColor - 1); return MenuAction.SettingsChanged; }
+                if (Pressed(Keys.Right) || Pressed(Keys.Space)) { _settings.PlayerColor = PlayerColors.Clamp(_settings.PlayerColor + 1); return MenuAction.SettingsChanged; }
+            }
 
             Rectangle list = MultiplayerListBounds(viewport);
-            int rowHeight = viewport.Height < 400 ? 28 : 42;
+            int rowHeight = viewport.Height < 400 ? 26 : 40;
             int rows = Math.Max(1, list.Height / rowHeight);
             _lanScroll = Math.Clamp(_lanScroll, 0, Math.Max(0, _lanGames.Count - rows));
             if (list.Contains(_mouse))
@@ -121,13 +140,13 @@ internal sealed partial class MenuController
                     _lastLanClickRow = row;
                     _lastLanClickTicks = now;
                     _selectedLan = row;
-                    _focus = 2;
+                    _focus = 3;
                     ServerAddressText = _lanGames[row].Endpoint.ToString();
                     _message = "";
                     if (doubleClick) return MenuAction.ConnectLan;
                 }
             }
-            if (_focus == 2 && _lanGames.Count > 0)
+            if (_focus == 3 && _lanGames.Count > 0)
             {
                 if (Pressed(Keys.Left)) _selectedLan = Math.Max(0, _selectedLan - 1);
                 if (Pressed(Keys.Right)) _selectedLan = Math.Min(_lanGames.Count - 1, _selectedLan + 1);
@@ -163,8 +182,26 @@ internal sealed partial class MenuController
         bool compact = v.Height < 400;
         int w = Math.Min(compact ? 300 : 600, v.Width - 20);
         int x = (v.Width - w) / 2;
-        if (compact) return new(x, 34 + index * 36, w, 22);
-        return new(x, 76 + index * 60, w, 34);
+        if (compact) return index == 0 ? new(x, 28, w, 20) : new(x, 82, w, 20);
+        return index == 0 ? new(x, 68, w, 32) : new(x, 168, w, 32);
+    }
+
+    private static Rectangle MultiplayerColorRowBounds(Viewport v)
+    {
+        bool compact = v.Height < 400;
+        int w = Math.Min(compact ? 300 : 600, v.Width - 20);
+        int x = (v.Width - w) / 2;
+        if (compact) return new(x, 58, w, 16);
+        return new(x, 120, w, 28);
+    }
+
+    private static Rectangle MultiplayerColorSwatchBounds(Viewport v, int index)
+    {
+        Rectangle row = MultiplayerColorRowBounds(v);
+        int gap = v.Height < 400 ? 4 : 8;
+        int count = PlayerColors.Count;
+        int swatchW = Math.Max(12, (row.Width - gap * (count - 1)) / count);
+        return new(row.X + index * (swatchW + gap), row.Y, swatchW, row.Height);
     }
 
     private static Rectangle MultiplayerListBounds(Viewport v)
@@ -172,8 +209,8 @@ internal sealed partial class MenuController
         bool compact = v.Height < 400;
         int w = Math.Min(compact ? 300 : 600, v.Width - 20);
         int x = (v.Width - w) / 2;
-        if (compact) return new(x, 106, w, Math.Max(42, v.Height - 178));
-        return new(x, 196, w, Math.Clamp(v.Height - 336, 96, 250));
+        if (compact) return new(x, 114, w, Math.Max(36, v.Height - 182));
+        return new(x, 224, w, Math.Clamp(v.Height - 360, 84, 230));
     }
 
     private static Rectangle MultiplayerButtonBounds(Viewport v, int index)
@@ -223,12 +260,27 @@ internal sealed partial class MenuController
         bool compact = viewport.Height < 400;
         int fieldScale = compact ? 1 : scale;
         DrawCustomField(MultiplayerFieldBounds(viewport, 0), 0, "PLAYER NAME", PlayerNameText, "PLAYER", fieldScale, editable: true);
-        DrawCustomField(MultiplayerFieldBounds(viewport, 1), 1, "SERVER ADDRESS (IP OR HOST:PORT)", ServerAddressText, "127.0.0.1:26950", fieldScale, editable: true);
+
+        Rectangle colorRow = MultiplayerColorRowBounds(viewport);
+        string colorLabel = $"PLAYER COLOR: {PlayerColors.Name(_settings.PlayerColor)}";
+        Text(colorLabel, colorRow.X, colorRow.Y - (compact ? 9 : 16), compact ? 1 : Math.Min(scale, 2), _focus == 1 && _keyboardNavigation ? Color.Yellow : Color.LightGray);
+        for (int c = 0; c < PlayerColors.Count; c++)
+        {
+            Rectangle sw = MultiplayerColorSwatchBounds(viewport, c);
+            bool selected = _settings.PlayerColor == c;
+            bool hovered = sw.Contains(_mouse);
+            Color border = selected ? Color.White : hovered ? Color.LightGray : new Color(35, 35, 35);
+            Fill(sw, border);
+            int pad = selected ? (compact ? 2 : 3) : 1;
+            Fill(new Rectangle(sw.X + pad, sw.Y + pad, Math.Max(1, sw.Width - pad * 2), Math.Max(1, sw.Height - pad * 2)), PlayerColors.Get((byte)c));
+        }
+
+        DrawCustomField(MultiplayerFieldBounds(viewport, 1), 2, "SERVER ADDRESS (IP OR HOST:PORT)", ServerAddressText, "127.0.0.1:26950", fieldScale, editable: true);
 
         Rectangle list = MultiplayerListBounds(viewport);
         Text("LAN WORLDS", list.X, list.Y - (compact ? 9 : 18), compact ? 1 : Math.Min(scale, 2), Color.LightGray);
-        MenuChrome.Control(_sprites, _pixel, list, inset: true, keyboardFocus: _keyboardNavigation && _focus == 2);
-        int rowHeight = compact ? 28 : 42;
+        MenuChrome.Control(_sprites, _pixel, list, inset: true, keyboardFocus: _keyboardNavigation && _focus == 3);
+        int rowHeight = compact ? 26 : 40;
         int rows = Math.Max(1, list.Height / rowHeight);
         if (_lanGames.Count == 0)
         {

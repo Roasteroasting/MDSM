@@ -11,13 +11,18 @@ public sealed partial class World
 {
     private readonly Dictionary<ChunkAddress,ChunkGameplay> _sleeping=new();
     private Chunk[] _simulationChunks;
-    private ChunkAddress? _simulationCenter;
+    private int _simulationCentersRevision=-1;
     internal Projectiles LiveProjectiles {get;set;}
     internal bool IsSimulated(Point3 p)
     {
         if(!IsInfinite)return true;
-        var a=ChunkAddress.At(p.X,p.Z);var center=ChunkLifecycle?.Center;
-        return center.HasValue && Math.Abs(a.X-center.Value.X)<=ChunkLifecycle.SimulationDistance && Math.Abs(a.Z-center.Value.Z)<=ChunkLifecycle.SimulationDistance && IsLoaded(p);
+        if(ChunkLifecycle==null || !IsLoaded(p))return false;
+        var a=ChunkAddress.At(p.X,p.Z);
+        int radius=ChunkLifecycle.SimulationDistance;
+        var centers=ChunkLifecycle.Centers;
+        for(int i=0;i<centers.Length;i++)
+            if(Math.Abs(a.X-centers[i].X)<=radius && Math.Abs(a.Z-centers[i].Z)<=radius)return true;
+        return false;
     }
     internal ChunkGameplay CaptureGameplay(ChunkAddress a)
     {
@@ -99,8 +104,8 @@ public sealed partial class World
         // Publication/retirement replaces the resident array; walking across a
         // chunk boundary changes Center. Nothing else changes this ownership
         // window, so avoid hundreds of dictionary probes on every render tick.
-        if(ReferenceEquals(_simulationChunks,_residentChunks)&&_simulationCenter==ChunkLifecycle.Center)return;
-        _simulationChunks=_residentChunks;_simulationCenter=ChunkLifecycle.Center;Electricity.Invalidate();
+        if(ReferenceEquals(_simulationChunks,_residentChunks)&&_simulationCentersRevision==ChunkLifecycle.CentersRevision)return;
+        _simulationChunks=_residentChunks;_simulationCentersRevision=ChunkLifecycle.CentersRevision;Electricity.Invalidate();
         foreach(var chunk in Chunks)
         {
             var a=new ChunkAddress(chunk.X,chunk.Z);

@@ -5446,3 +5446,99 @@ and verified `git diff --check`.
 Verification: `dotnet build MDSM.sln --no-restore -m:1` (0 errors),
 `--fast-test` (251/251 in 27.7 s), `--network-test` (3/3), and
 `--multiplayer-test` (5/5) all passed.
+
+### Multiplayer playtest fixes, player prism model, commands/ops, bow & fluid sim (2026-12-04)
+
+- **Chat vs command error fix (`Core/Game1.cs`, `UI/CommandBar.cs`)**:
+  - `CommandBar.Open()` now clears stale command result banners so earlier slash
+    errors never reappear over chat; blank lines and non-`/` multiplayer chat
+    messages close cleanly without invoking `_commands.Execute`.
+- **2-block colored prism player model, 8-color picker, facing sync & PvP
+  (`Core/GameSettings.cs`, `UI/MultiplayerMenu.cs`, `UI/MenuController.cs`,
+  `Rendering/CuboidModelBuilder.cs`, `Rendering/RemotePlayerRenderer.cs`,
+  `Networking/MultiplayerMessages.cs`, `Networking/MultiplayerHost.cs`,
+  `Networking/MultiplayerHost.Phase3.cs`, `Networking/MultiplayerClient.cs`,
+  `Gameplay/Player.cs`, `Core/Game1.cs`, `Core/Game1.Multiplayer.cs`)**:
+  - Replaced the humanoid avatar with a 2-block-tall colored rectangular prism
+    and two black sphere eyes on the front (`-Z`) face, with red hurt tinting.
+  - Added 8 selectable player colors (`PlayerColors`) persisted in `settings.json`,
+    exposed as clickable swatches on the Multiplayer screen, and synced via
+    `PlayerJoinPacket` / `EntityLifecyclePacket`.
+  - Fixed mirrored yaw rotation (`Matrix.CreateRotationY(-remote.Yaw)` matching
+    `Camera.HorizontalForward`, plus `HorizontalForward` sign in
+    `MultiplayerHost.Phase3.cs`).
+  - Fixed PvP hit registration: matched combat hitbox to the 2-block prism with
+    a `+0.12` border across both interpolated and authoritative target poses,
+    suppressed host block mining when aiming at a remote player, used
+    double-precision reach checks, and aligned PvP invulnerability (`0.35 s`)
+    with `CombatController.AttackCooldown` (`0.4 s`) so consecutive punches
+    register 100% reliably.
+- **Moonlight Tower lighting sync (`Worlds/BlockLighting.Towers.cs`,
+  `Worlds/StreamedWorld.cs`, `Networking/MultiplayerMessages.Phase3.cs`,
+  `Networking/MultiplayerHost.cs`, `Networking/MultiplayerClient.cs`)**:
+  - Added `WorldStateKind.TowerLights` (`TowerLightsPacket`) to sync active
+    Moonlight Tower lamps to joining and connected clients, triggering client
+    tower light rebuilds on chunk/block updates.
+- **Creative bow infinite arrows & draw-back animation (`Entities/Projectiles.cs`,
+  `UI/Hud.cs`, `Rendering/HeldItemPose.cs`, `Rendering/FirstPersonRenderer.cs`,
+  `Core/Game1.cs`, `Core/Game1.Multiplayer.cs`)**:
+  - Creative mode bows draw and fire with infinite arrows (even with 0 arrows in
+    inventory) without consuming arrows or wearing durability in both
+    singleplayer and multiplayer.
+  - Removed the HUD yellow bow progress bar and replaced it with a held-bow
+    pull-back/tilt/tremor animation (`HeldItemPose.BowDraw`).
+- **Host focus-loss tick fix (`Core/Game1.cs`)**:
+  - When `!IsActive` while hosting or connected as a multiplayer client,
+    `UpdateInterfaceWorld` continues ticking simulation at full 120 Hz instead of
+    freezing the server when the host tabs out.
+- **Minecraft-accurate liquid simulation (`Worlds/FluidSimulation.cs`,
+  `Worlds/WorldDetails.cs`, `Core/Game1.cs`, `Testing/BetaFluidChecks.cs`)**:
+  - Replaced recursive drop search with an allocation-free iterative BFS
+    (`DropSearchDistance = 4` water, `2` lava) that prevents backtracking through
+    the origin cell and wakes nearby fluid cells when terrain edits open a
+    drop-off.
+  - Added water source regeneration over water sources as well as solid blocks,
+    downward lava-onto-water Stone formation, Cobblestone hardening for all
+    non-source lava including falling lava, stronger-flow overwrite, receding
+    early-return (no outward spreading while draining), waterfall dislodging of
+    fragile plants/torches, and expanded per-frame fluid budget (`256`).
+- **Operators (`/op`, `/deop`), `/tp` player teleports & per-player vs global
+  commands (`Gameplay/WorldCommands.cs`, `Persistence/RemotePlayerStore.cs`,
+  `Persistence/StreamingSession.cs`, `Input/CommandCompletion.cs`,
+  `Networking/MultiplayerHost.cs`, `Networking/MultiplayerHost.Phase3.cs`)**:
+  - Added `/op <player>` and `/deop <player>` persisted in `RemotePlayerStore`.
+    Non-op `/` commands are intercepted on the host (never leaked to chat) and
+    return a private permission error.
+  - Added `/tp <player>`, `/tp <source|@a> <target>`, and coordinate forms with
+    host `TeleportGraceSeconds` to prevent stale in-flight inputs from
+    rubber-banding teleported peers.
+  - Made `GameMode` independent per player (`RemotePlayerSession.PlayerSettings`):
+    `/gamemode <mode>` defaults to the sender only, `/gamemode <mode> <player>`
+    targets one player, and `/gamemode <mode> @a` applies globally; `/give` and
+    `/kill` also support named players and `@a`.
+- **Remote Creative block breaking (`Core/Game1.Multiplayer.cs`)**:
+  - Enforced the global `0.15 s` break cooldown across cells in remote Creative
+    mode and guaranteed `RemoteMiningProgress == 0` so no crack sprite appears.
+- **Far-apart players / Far Lands separation (`Worlds/Streaming/StreamingChunks.cs`,
+  `Worlds/StreamedGameplay.cs`, `Worlds/StreamedWorld.cs`,
+  `Audio/SoundEvents.cs`, `Worlds/BlockParticles.cs`, `Entities/PassiveMob.cs`,
+  `Entities/DroppedItems.cs`, `Entities/StreamedEntityState.cs`,
+  `Entities/Projectiles.cs`, `Entities/HostilePopulation.cs`,
+  `Entities/PassiveMobPopulation.cs`, `Entities/Leashes.cs`,
+  `Worlds/SupportDrops.cs`, `Networking/MultiplayerHost*.cs`)**:
+  - Updated `World.IsSimulated` and `RefreshSimulationWindow` to simulate chunks
+    around ALL active player centers (`ChunkLifecycle.Centers`), not just the host.
+  - Added zero-allocation `World.TemporaryOrigin(...)` scoping (suppressing
+    distant host-local audio/particles) around remote player interactions,
+    mob/item/projectile simulation, and chunk entity attachment, plus
+    double-precision reach/merge/pickup checks so friends at spawn experience
+    full sub-block precision even while the host is in the Far Lands.
+
+Verification: `dotnet build MDSM.sln --no-restore -m:1` (0 errors),
+`--fast-test` (251/251 in 20.4 s), `--network-test` (3/3), `--multiplayer-test`
+(6/6 including `PlaytestFixesLoopback` covering color sync, prism facing math,
+Moonlight Tower lighting sync, ops/non-op rejection, per-player vs global
+gamemode, `/tp`, 3x consecutive PvP hits, Creative bow, and Host-at-Far-Lands +
+Friend-at-Spawn simulation), `--multiplayer-graphics-test`, `--menu-style-test`,
+and `--interface-graphics-test` all passed. Temporary preview PNGs removed and
+`git diff --check` verified.

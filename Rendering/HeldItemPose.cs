@@ -23,6 +23,18 @@ internal static class HeldItemPose
             return pose*Matrix.CreateTranslation(position)*facing.Value*Matrix.CreateTranslation(-position)*swing*equip*Matrix.CreateTranslation(position);
         return pose*swing*equip*Matrix.CreateTranslation(position);
     }
+    internal static Matrix BowDraw(float power, float timeSeconds)
+    {
+        if (!float.IsFinite(power) || power <= 0.001f) return Matrix.Identity;
+        float p = MathHelper.Clamp(power, 0f, 1f);
+        float ease = 1f - (1f - p) * (1f - p);
+        float shake = p > 0.8f ? System.MathF.Sin(timeSeconds * 60f) * 0.008f * ((p - 0.8f) / 0.2f) : 0f;
+        return Matrix.CreateScale(1f + ease * 0.05f, 1f + ease * 0.16f, 1f)
+            * Matrix.CreateRotationZ(-0.22f * ease)
+            * Matrix.CreateRotationX(0.18f * ease)
+            * Matrix.CreateRotationY(0.24f * ease)
+            * Matrix.CreateTranslation(-0.18f * ease + shake, -0.06f * ease + shake * 0.6f, 0.24f * ease);
+    }
     // Perspective projects X/-Z. Reflect that ratio about the silhouette center
     // while preserving depth. A simple X scale about the world anchor cannot do
     // this when the near and far ends of an angled item have different depths.

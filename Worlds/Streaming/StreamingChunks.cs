@@ -68,6 +68,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal void AdoptOwner(){if(_disposed)throw new ObjectDisposedException(nameof(StreamingChunks));_owner=Environment.CurrentManagedThreadId;}
     private ChunkAddress? _center;
     private ChunkAddress[] _centers=Array.Empty<ChunkAddress>();
+    private int _centersRevision;
     private ChunkAddress[] _desired=Array.Empty<ChunkAddress>();
     private HashSet<ChunkAddress> _wanted=new();
     private int _residentLimit;
@@ -90,6 +91,8 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal Action<Resident> Resuming;
     internal SeasonManager Seasons { get; set; }
     internal ChunkAddress? Center=>_center;
+    internal ReadOnlySpan<ChunkAddress> Centers=>_centers;
+    internal int CentersRevision=>_centersRevision;
     internal void Dirty(ChunkAddress address){Owner();if(_loaded.TryGetValue(address,out var chunk))chunk.Revision++;}
     internal int GeneratorVersion=>_generator.GenerationVersion;
     internal MDSM.ContentModel.ContentKey GeneratorKey=>_generator.Key;
@@ -126,7 +129,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         if(_checkpointBusy)return;
         if(!centers.SequenceEqual(_centers))
         {
-            _centers=centers.ToArray();_center=centers[0];
+            _centers=centers.ToArray();_center=centers[0];_centersRevision++;
             var wanted=new HashSet<ChunkAddress>();
             int remoteRadius=Math.Min(LoadedDistance,8);
             for(int c=0;c<centers.Length;c++)

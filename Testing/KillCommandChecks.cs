@@ -30,7 +30,7 @@ internal static class KillCommandChecks
     }
     public static void Selectors()
     {
-        foreach(string text in new[]{"/kill","/kill @a","/kill @p type=pig","/kill @e pig","/kill @e type=","/kill @e type=bogus","/kill @e type=pig type=cow","/kill @e type=pig,cow","/kill @e type=7"})
+        foreach(string text in new[]{"/kill","/kill @z","/kill @p type=pig","/kill @e pig","/kill @e type=","/kill @e type=bogus","/kill @e type=pig type=cow","/kill @e type=pig,cow","/kill @e type=7"})
         {
             var session=Populated();int revision=session.World.Revision;
             Check(!Execute(session,text).Success && !session.Player.IsDead && session.Mobs.Entities.Count==4 && session.Hostiles.Entities.Count==3

@@ -123,7 +123,7 @@ internal sealed class FirstPersonRenderer : IDisposable
         _buffer = new DynamicVertexBuffer(device, typeof(VertexPositionColorTexture), 48, BufferUsage.WriteOnly);
     }
 
-    public void Draw(GameState state, Inventory inventory,float light=1,Matrix? swing=null,Matrix? walkingBob=null,Matrix? equip=null)
+    public void Draw(GameState state, Inventory inventory,float light=1,Matrix? swing=null,Matrix? walkingBob=null,Matrix? equip=null,float bowPower=0,float animationTime=0)
     {
         ViewModelSelection selection = ViewModelSelection.Select(state, inventory);
         if (selection.Kind == ViewModelKind.Hidden) return;
@@ -168,8 +168,9 @@ internal sealed class FirstPersonRenderer : IDisposable
             _effect.View = walkingBob??Matrix.Identity;
             _effect.DiffuseColor=new Vector3(light);
             _effect.Projection = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(selection.Kind==ViewModelKind.Arm?50:70), bounds.Width / (float)bounds.Height, 0.05f, 10);
+            Matrix bowDraw = selection.Item == Items.Bow && bowPower > 0 ? HeldItemPose.BowDraw(bowPower, animationTime) : Matrix.Identity;
             _effect.World = selection.Kind!=ViewModelKind.Arm
-                ? HeldItemPose.World(selection,swing??Matrix.Identity,equip??Matrix.Identity,_itemFacing)
+                ? HeldItemPose.World(selection,(swing??Matrix.Identity)*bowDraw,equip??Matrix.Identity,_itemFacing)
                 : Matrix.CreateRotationY(-0.6f) * Matrix.CreateRotationX(-.25f) * Matrix.CreateRotationZ(.45f)
                 * Matrix.CreateScale(selection.Kind==ViewModelKind.Arm?(original.Width>=640?3.2f:1.65f):1)
                 * (swing??Matrix.Identity) * (equip??Matrix.Identity) * Matrix.CreateTranslation(selection.Kind==ViewModelKind.Arm?.25f:0,selection.Kind==ViewModelKind.Arm?(original.Width>=640?-.95f:-.35f):0, -2.2f);

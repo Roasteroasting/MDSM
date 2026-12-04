@@ -16,19 +16,19 @@ internal static class CommandCompletion
         while(end<text.Length && !char.IsWhiteSpace(text[end]))end++;
         string prefix=text[start..caret];string[] before=text[..start].Split(' ',StringSplitOptions.RemoveEmptyEntries);
         var options=new List<string>();
-        if(before.Length==0)options.AddRange(new[]{"/give","/spawn","/kill","/time","/season","/gamemode","/help","/locate","/tp","/precision"});
+        if(before.Length==0)options.AddRange(new[]{"/give","/spawn","/kill","/time","/season","/gamemode","/help","/locate","/tp","/precision","/op","/deop"});
         else switch(before[0].ToLowerInvariant())
         {
             case "/precision":if(before.Length==1)options.AddRange(new[]{"modern","legacy"});break;
             case "/locate":if(before.Length==1)options.Add("dungeon");break;
-            case "/tp":if(before.Length==1)options.Add("@p");if(before.Length>=1&&before.Length<=(before.Length>1&&before[1]=="@p"?4:3))options.Add("~");break;
+            case "/tp":if(before.Length==1)options.AddRange(new[]{"@p","@s","@a"});if(before.Length>=1&&before.Length<=(before.Length>1&&before[1] is "@p" or "@s" or "@a"?4:3))options.Add("~");break;
             case "/give":
-                if(before.Length==1)options.Add("@p");
+                if(before.Length==1)options.AddRange(new[]{"@p","@s","@a"});
                 else if(before.Length==2)foreach(var item in Items.Obtainable)options.Add(WorldCommands.Key(Items.Name(item)));
                 break;
             case "/spawn": if(before.Length==1)foreach(var species in Enum.GetValues<MobSpecies>())options.Add(species.ToString().ToLowerInvariant());break;
             case "/kill":
-                if(before.Length==1)options.AddRange(new[]{"@p","@e"});
+                if(before.Length==1)options.AddRange(new[]{"@p","@s","@a","@e"});
                 else if(before.Length==2 && before[1]=="@e")
                 {options.AddRange(new[]{"type=mob","type=passive","type=hostile","type=player","type=item","type=arrow","type=snowball","type=falling_block"});foreach(var species in Enum.GetValues<MobSpecies>())options.Add("type="+species.ToString().ToLowerInvariant());}
                 break;
@@ -36,8 +36,11 @@ internal static class CommandCompletion
                 if(before.Length==1)options.AddRange(new[]{"set","query"});
                 else if(before.Length==2 && before[1].Equals("set",StringComparison.OrdinalIgnoreCase))options.AddRange(new[]{"sunrise","day","noon","sunset","night","midnight"});break;
             case "/season":if(before.Length==1)options.AddRange(new[]{"spring","summer","autumn","winter"});break;
-            case "/gamemode":if(before.Length==1)options.AddRange(new[]{"survival","creative"});break;
-            case "/help":if(before.Length==1)options.AddRange(new[]{"give","spawn","kill","time","season","gamemode","locate","tp","precision","items","mobs"});break;
+            case "/gamemode":
+                if(before.Length==1)options.AddRange(new[]{"survival","creative"});
+                else if(before.Length==2)options.AddRange(new[]{"@p","@s","@a"});
+                break;
+            case "/help":if(before.Length==1)options.AddRange(new[]{"give","spawn","kill","time","season","gamemode","locate","tp","precision","op","deop","items","mobs"});break;
         }
         options.RemoveAll(s=>!s.StartsWith(prefix,StringComparison.OrdinalIgnoreCase));options.Sort(StringComparer.Ordinal);return options.ToArray();
     }

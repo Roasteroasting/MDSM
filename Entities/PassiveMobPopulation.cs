@@ -152,29 +152,44 @@ public sealed partial class PassiveMobPopulation
         return true;
     }
     public void Update(float elapsed, Vector3? playerPosition = null, BoundingBox? playerBounds = null, DroppedItems items = null, ItemId heldItem = default,
-        IReadOnlyList<(uint PeerId, Vector3 Position, BoundingBox Bounds, ItemId HeldItem)> extraPlayers = null)
+        IReadOnlyList<(uint PeerId, MDSM.Worlds.Streaming.WorldPosition Position, ItemId HeldItem)> extraPlayers = null)
     {
         if (!float.IsFinite(elapsed) || elapsed <= 0) return;
+        MDSM.Worlds.Streaming.WorldPosition? hostAbs = playerPosition.HasValue ? _world.AbsolutePosition(playerPosition.Value) : null;
+        static double DistSq(MDSM.Worlds.Streaming.WorldPosition a, MDSM.Worlds.Streaming.WorldPosition b)
+        { double dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z; return dx * dx + dy * dy + dz * dz; }
         foreach (PassiveMob mob in _mobs)
         {
-            if(!_world.IsSimulated(_world.GlobalCell(mob.Position)))continue;
-            float nearestDistSq=playerPosition.HasValue?Vector3.DistanceSquared(mob.Position,playerPosition.Value):float.PositiveInfinity;
-            Vector3? wheatTarget=playerPosition.HasValue&&heldItem==Items.Wheat&&nearestDistSq<=WheatFollowRange*WheatFollowRange?playerPosition:null;
-            float wheatDistSq=wheatTarget.HasValue?nearestDistSq:float.PositiveInfinity;
+            var mobAbs = mob.AbsolutePosition;
+            if(!_world.IsSimulated(World.GlobalCell(mobAbs)))continue;
+            double nearestDistSq=hostAbs.HasValue?DistSq(mobAbs,hostAbs.Value):double.PositiveInfinity;
+            MDSM.Worlds.Streaming.WorldPosition? wheatTargetAbs=hostAbs.HasValue&&heldItem==Items.Wheat&&nearestDistSq<=WheatFollowRange*WheatFollowRange?hostAbs:null;
+            double wheatDistSq=wheatTargetAbs.HasValue?nearestDistSq:double.PositiveInfinity;
             if(extraPlayers!=null)
             {
                 for(int p=0;p<extraPlayers.Count;p++)
                 {
-                    float d=Vector3.DistanceSquared(mob.Position,extraPlayers[p].Position);
+                    double d=DistSq(mobAbs,extraPlayers[p].Position);
                     if(d<nearestDistSq)nearestDistSq=d;
                     if(extraPlayers[p].HeldItem==Items.Wheat&&d<=WheatFollowRange*WheatFollowRange&&d<wheatDistSq)
-                    {wheatDistSq=d;wheatTarget=extraPlayers[p].Position;}
+                    {wheatDistSq=d;wheatTargetAbs=extraPlayers[p].Position;}
                 }
             }
-            Vector3? direction=LeashSteering(mob,playerPosition,items,extraPlayers);
-            if(!direction.HasValue && wheatTarget.HasValue)
+            if(hostAbs.HasValue || (extraPlayers!=null && extraPlayers.Count>0))
             {
-                Vector3 toward=wheatTarget.Value-mob.Position;toward.Y=0;
+                if(nearestDistSq>32*32 && !mob.Leash.Active)
+                {
+                    mob.TickLife(elapsed);
+                    mob.LayEgg(elapsed,items);
+                    continue;
+                }
+            }
+            using var _ = _world.TemporaryOrigin(mobAbs);
+            Vector3? hostLocal = hostAbs.HasValue ? _world.LocalPosition(hostAbs.Value) : null;
+            Vector3? direction=LeashSteering(mob,hostLocal,items,extraPlayers);
+            if(!direction.HasValue && wheatTargetAbs.HasValue)
+            {
+                Vector3 toward=_world.LocalPosition(wheatTargetAbs.Value)-mob.Position;toward.Y=0;
                 if(toward.LengthSquared()>WheatStopDistance*WheatStopDistance)
                 {
                     float distance=toward.Length(),step=mob.Definition.WalkSpeed*Math.Min(elapsed,.1f);
@@ -187,8 +202,7 @@ public sealed partial class PassiveMobPopulation
             {
                 PassiveMob partner=Partner(mob);if(partner!=null)direction=partner.Position-mob.Position;
             }
-            if(!playerPosition.HasValue && (extraPlayers==null || extraPlayers.Count==0) || nearestDistSq<=32*32 || mob.Leash.Active)mob.Update(_world,elapsed,direction);
-            else mob.TickLife(elapsed);
+            mob.Update(_world,elapsed,direction);
             mob.LayEgg(elapsed,items);
         }
         if(_breedingActive && (_breedTick+=elapsed)>=.5)

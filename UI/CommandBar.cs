@@ -18,7 +18,7 @@ internal sealed class CommandBar : IDisposable
     public CommandBar(GraphicsDevice device)
     { _sprites = new(device); _pixel = new(device, 1, 1); _pixel.SetData(new[] { Color.White }); }
     public void Reset() { Input.ClearHistory(); _result = null; _lines.Clear(); }
-    public void Open() { Input.Open(); }
+    public void Open() { Input.Open(); _result = null; _lines.Clear(); _width = 0; }
     public void Show(CommandResult result) { _result = result; _width = 0; }
     internal static int Scale(Viewport viewport) => viewport.Width >= 900 && viewport.Height >= 480 ? 2 : 1;
     internal static Rectangle Bounds(Viewport viewport)
@@ -52,7 +52,7 @@ internal sealed class CommandBar : IDisposable
         if (Input.Selected) _sprites.Draw(_pixel, new Rectangle(bar.X + 8, bar.Y + 5 * scale, Math.Max(1,length * charWidth), 9 * scale), new Color(65,85,120));
         PixelFont.Draw(_sprites, _pixel, Input.Text.AsSpan(start, length), bar.X + 8, bar.Y + 5 * scale, scale, Color.White);
         _sprites.Draw(_pixel, new Rectangle(bar.X + 8 + (Input.Caret - start) * charWidth, bar.Y + 4 * scale, scale, 9 * scale), Color.White);
-        string hint = "ENTER: RUN  ESC: CLOSE  TAB: COMPLETE  UP/DOWN: HISTORY";
+        string hint = "ENTER: SEND / RUN  ESC: CLOSE  TAB: COMPLETE  UP/DOWN: HISTORY";
         PixelFont.Draw(_sprites,_pixel, PixelFont.Fit(hint,columns),bar.X+8,bar.Y-12*scale,scale,new Color(215,215,215));
         var choices=Input.Suggestions;int choiceRows=Math.Min(6,Math.Min(choices.Count,Math.Max(0,(bar.Y-30*scale)/lineHeight)));
         int choiceTop=bar.Y-16*scale-choiceRows*lineHeight;

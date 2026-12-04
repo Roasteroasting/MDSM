@@ -10,16 +10,18 @@ public sealed class BlockParticles
     public const int Capacity=384;
     private readonly Particle[] _particles=new Particle[Capacity];
     private int _cursor;
+    internal bool Suppressed { get; set; }
     internal void Reframe(Vector3 delta){for(int i=0;i<_particles.Length;i++)if(_particles[i].Life>0)_particles[i].Position+=delta;}
     public ReadOnlySpan<Particle> Active=>_particles;
     internal void Spark(Vector3 position)
     {
+        if (Suppressed) return;
         _particles[_cursor++%Capacity]=new(){Position=position,Velocity=new((Random.Shared.NextSingle()-.5f)*.5f,.8f+Random.Shared.NextSingle()*.6f,(Random.Shared.NextSingle()-.5f)*.5f),
             Life=.5f+Random.Shared.NextSingle()*.3f,Size=.018f+Random.Shared.NextSingle()*.012f,Spark=true};
     }
     public void Burst(BlockType block,Vector3 position,bool landing=false)
     {
-        if(!Blocks.IsRenderable(block)||Lava.Fluid(block))return;
+        if (Suppressed || !Blocks.IsRenderable(block)||Lava.Fluid(block))return;
         int count=landing?7:24;
         for(int i=0;i<count;i++)
         {

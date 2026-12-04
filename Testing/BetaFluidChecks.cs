@@ -76,7 +76,7 @@ internal static class BetaFluidChecks
         pool.SetBlock(29,2,30,BlockType.WaterSource);
         pool.SetBlock(31,2,30,BlockType.WaterSource);
         WaterChecks.Settle(pool);
-        Check(pool.GetBlock(30,2,30)==Water.Flow(1),"Beta water incorrectly regenerated above another source.");
+        Check(pool.GetBlock(30,2,30)==BlockType.WaterSource,"Water failed to regenerate a source above another water source.");
 
         var lava=WaterChecks.Floor();
         lava.SetBlock(20,1,20,BlockType.LavaSource);
@@ -92,7 +92,22 @@ internal static class BetaFluidChecks
         lava.SetBlock(30,1,30,BlockType.WaterSource);
         Check(lava.GetBlock(30,2,30)==BlockType.LavaSource,"Water below hardened a lava source.");
         lava.LavaFlow.Tick();
-        Check(lava.GetBlock(30,1,30)==BlockType.LavaFalling,"Downward lava failed to displace water.");
+        Check(lava.GetBlock(30,1,30)==BlockType.Stone,"Downward lava onto water did not form Stone.");
+
+        // Falling lava touching water from the side turns into Cobblestone.
+        lava.SetBlock(40,3,40,BlockType.LavaFalling);
+        lava.SetBlock(41,3,40,BlockType.WaterSource);
+        Check(lava.GetBlock(40,3,40)==BlockType.Cobblestone,"Falling lava touching water did not harden into Cobblestone.");
+
+        // Digging a nearby drop-off re-routes existing water toward the hole.
+        var reroute = WaterChecks.Floor();
+        for (int x = 15; x <= 25; x++)
+        for (int z = 15; z <= 25; z++) reroute.SetGeneratedBlock(x, 4, z, BlockType.Stone);
+        reroute.SetBlock(20, 5, 20, BlockType.WaterSource);
+        WaterChecks.Settle(reroute);
+        reroute.SetBlock(22, 4, 20, BlockType.Air); // Dig a hole 2 blocks east
+        WaterChecks.Settle(reroute);
+        Check(Water.IsWater(reroute.GetBlock(22, 3, 20)), "Digging a nearby drop-off did not re-route existing water down into the hole.");
     }
 
     private static void Currents()

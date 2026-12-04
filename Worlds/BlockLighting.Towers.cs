@@ -16,7 +16,7 @@ public sealed partial class BlockLighting
     private readonly HashSet<Point3> _towerSources=new();
     private Dictionary<ChunkAddress,byte[]> _towerPages=new();
     private byte[] _towerSnapshot;
-    private int _towerRevision,_towerRadius=-1;
+    private int _towerRevision,_towerRadius=-1,_towerSourcesVersion;
     private bool _towerDirty;
     private CancellationTokenSource _towerCancel;
     private Task<TowerResult> _towerJob;
@@ -24,10 +24,47 @@ public sealed partial class BlockLighting
     private sealed record TowerChunk(ChunkAddress Address,PaletteChunk Storage,HashSet<int> OpenRim);
     public bool TowerReady=>!_towerDirty&&_towerJob==null;
     internal int TowerLitChunks=>_towerPages.Count;
+    internal int TowerSourcesVersion=>_towerSourcesVersion;
+    internal int TowerSourceCount=>_towerSources.Count;
+    internal void CopyTowerSources(List<Point3> output)
+    {
+        output.Clear();
+        foreach(var lamp in _towerSources) output.Add(lamp);
+    }
+    internal void SyncRemoteTowers(ReadOnlySpan<Point3> activeLamps)
+    {
+        bool changed = false;
+        if (_towerSources.Count > 0)
+        {
+            var toRemove = new List<Point3>();
+            foreach (var existing in _towerSources)
+            {
+                bool found = false;
+                for (int i = 0; i < activeLamps.Length; i++)
+                    if (activeLamps[i] == existing) { found = true; break; }
+                if (!found) toRemove.Add(existing);
+            }
+            for (int i = 0; i < toRemove.Count; i++)
+            {
+                _towerSources.Remove(toRemove[i]);
+                Invalidate(toRemove[i]);
+                changed = true;
+            }
+        }
+        for (int i = 0; i < activeLamps.Length; i++)
+        {
+            if (_towerSources.Add(activeLamps[i]))
+            {
+                Invalidate(activeLamps[i]);
+                changed = true;
+            }
+        }
+        if (changed) { _towerSourcesVersion++; DirtyTowers(clear: true); }
+    }
     internal void SetTower(Point3 lamp,bool active)
     {
         if(active?_towerSources.Add(lamp):_towerSources.Remove(lamp)){
-            Invalidate(lamp);DirtyTowers(clear:true);
+            _towerSourcesVersion++;Invalidate(lamp);DirtyTowers(clear:true);
         }
     }
     internal void TowerTerrainChanged()=>DirtyTowers(clear:false);

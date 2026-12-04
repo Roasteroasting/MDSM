@@ -38,7 +38,7 @@ internal static class CommandChecks
     public static void Parsing()
     {
         var commands = new WorldCommands(); var session = Session();
-        foreach (string text in new[] { "", "give @p stone", "/", "/unknown", "/give", "/give @a stone", "/give @p 65535", "/give @p air", "/give @p stone 0", "/give @p stone -1", "/give @p stone 1.5", "/give @p stone 2147483648", "/spawn", "/spawn 7", "/spawn pig,cow", "/spawn zombie 33", "/spawn pig -1", "/time set NaN", "/time set 24000", "/time set -1", "/time set 1.5", "/gamemode 2", "/help items 0", "/help items 999", "/help time extra", "/help unknown" })
+        foreach (string text in new[] { "", "give @p stone", "/", "/unknown", "/give", "/give @z stone", "/give @p 65535", "/give @p air", "/give @p stone 0", "/give @p stone -1", "/give @p stone 1.5", "/give @p stone 2147483648", "/spawn", "/spawn 7", "/spawn pig,cow", "/spawn zombie 33", "/spawn pig -1", "/time set NaN", "/time set 24000", "/time set -1", "/time set 1.5", "/gamemode 2", "/help items 0", "/help items 999", "/help time extra", "/help unknown" })
         { int revision = session.World.Revision; double clock = session.World.Time.Seconds; Check(!Run(commands,session,text).Success && session.Inventory.Selected.IsEmpty && session.World.Revision == revision && session.World.Time.Seconds == clock && session.Mobs.Entities.Count == 0, "Invalid command mutated world state: " + text); }
         Check(!commands.Execute("/time set 1",null,new()).Success,"Menu command accessed missing session.");
         Check(!Run(commands,session,"/" + new string('x', 256)).Success,"Unbounded command input accepted.");
