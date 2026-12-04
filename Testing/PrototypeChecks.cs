@@ -162,6 +162,7 @@ internal static class PrototypeChecks
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,SeasonLeadChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,AdvancedProcessingChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,NetworkChecks.All));
+        checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,MultiplayerChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Registered content, states, palettes and atlas pages",ContentRegistrationChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Wool and carpet colors, dye batches and persistence",WoolChecks.Cpu)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Complete Creative category coverage and responsive icon tabs",CreativeCategoryChecks.Cpu)));
@@ -226,6 +227,7 @@ internal static class PrototypeChecks
         || name.Contains("Independent leaf loot probabilities", StringComparison.OrdinalIgnoreCase)
         || name.Contains("Wide registered content", StringComparison.OrdinalIgnoreCase)
         || name.Contains("localhost", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("loopback host", StringComparison.OrdinalIgnoreCase)
         || name.Contains("forged handshake", StringComparison.OrdinalIgnoreCase)
         || name.Contains("Regional relief", StringComparison.OrdinalIgnoreCase)
         || name.Contains("Bounded asynchronous chunk", StringComparison.OrdinalIgnoreCase)

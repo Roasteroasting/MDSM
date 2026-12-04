@@ -66,6 +66,7 @@ public sealed partial class World
         ChunkGameplay state=resident.Metadata==null?null:MDSM.Persistence.StreamingJson.Decode<ChunkGameplay>(resident.Metadata);
         if(state!=null)ChunkGameplay.Validate(resident.Address,state);
         var chunk=new Chunk(resident.Address.X,resident.Address.Z);
+        if(_slots.Length<ChunkSlotCapacity)Array.Resize(ref _slots,ChunkSlotCapacity);
         chunk.Slot=Array.FindIndex(_slots,c=>c==null);if(chunk.Slot<0)throw new InvalidOperationException("Chunk residency exceeded its bound.");_slots[chunk.Slot]=chunk;
         chunk.ShareStorage(resident.Storage);chunk.RebuildCaches();_resident.Add(resident.Address,chunk);RefreshResidents();
         Shelters.Invalidate(resident.Address);
@@ -80,5 +81,6 @@ public sealed partial class World
     private void RefreshResidents()
     {_residentChunks=new Chunk[_resident.Count];_resident.Values.CopyTo(_residentChunks,0);}
     internal void UpdateStreaming(ChunkAddress center){ChunkLifecycle.Update(center);RefreshSimulationWindow();}
+    internal void UpdateStreamingCenters(ReadOnlySpan<ChunkAddress> centers){ChunkLifecycle.UpdateCenters(centers);RefreshSimulationWindow();}
     internal void MarkStreamedDirty(long chunkX,long chunkZ)=>ChunkLifecycle?.Dirty(new(chunkX,chunkZ));
 }

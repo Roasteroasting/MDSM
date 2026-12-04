@@ -5132,3 +5132,57 @@ passed with 0 warnings/errors. `--fast-test --timings` passed 250/250 in 20.7 s
 (exit 0) in 25.9 s (down from ~210 s), and `--survival-graphics-test` passed
 (exit 0) in 160.0 s. Removed disposable `bin/headless-graphics-artifacts` and
 verified `git diff --check`. No publishing or Git commits were performed.
+
+
+
+2026-12-03: Multiplayer Phase 1 — session architecture, sync, persistence and avatars
+-------------------------------------------------------------------------------------
+Implemented Phase 1 of LAN / port-forward multiplayer on top of the existing
+LiteNetLib 2.1.5 transport layer, while leaving singleplayer launch and saves
+untouched unless hosting or joining is explicitly started:
+
+- Persistent player identity (`Core/GameSettings.cs`): added `PlayerId` (GUID)
+  and sanitized `PlayerName` (1–24 printable ASCII chars, default `"PLAYER"`)
+  to `GameSettings` and `SettingsStore`.
+- Wire protocol v2 (`Networking/NetworkProtocol.cs`, `Networking/NetworkEndpoint.cs`,
+  `Networking/MultiplayerMessages.cs`): bumped `NetworkProtocol.Version` to 2,
+  enabled `InteractionRequest` (opcode `PlayerJoin`), `PlayerInput`, `WorldState`
+  (`Snapshot`, `ClockAndWeather`, `PlayerCorrection`), `EntityLifecycle`
+  (`PlayerJoined`/`PlayerLeft`), and `EntityState` with strict length, finiteness,
+  range, and UTF-8 bounds validation. Chunk/discovery messages remain reserved
+  for Phases 2–4.
+- Multi-player Infinite chunk residency (`Worlds/Streaming/StreamingChunks.cs`,
+  `Worlds/StreamedWorld.cs`, `Persistence/StreamingSession.cs`): added
+  `UpdateCenters(ReadOnlySpan<ChunkAddress>)` / `UpdateStreamingCenters(...)`
+  so an Infinite listen host keeps chunks resident around both the host and
+  connected friends (up to radius 8 per remote player, dynamically expanding
+  `World._slots`) while singleplayer retains its exact single-center bound.
+- Per-friend persistence and session adapters (`Persistence/RemotePlayerStore.cs`,
+  `Networking/MultiplayerHost.cs`, `Networking/MultiplayerClient.cs`):
+  - `RemotePlayerStore` atomically saves/loads each friend's position, pose,
+    health, inventory, and armor in `<world-dir>/players/<guid>.json` using
+    `RuntimeContent` keys without modifying `world.dat`.
+  - `MultiplayerHost` manages `RemotePlayerSession`s, validates join/input
+    packets (rejecting stale sequences and correcting oversized teleports),
+    broadcasts 20 Hz player state + 1 Hz clock/weather/rules, and persists
+    friends on disconnect/save/stop.
+  - `MultiplayerClient` handles join handshake, smooth remote player
+    interpolation (`RemotePlayerVisual`), 20 Hz local input sending, and
+    clock/weather/correction reception.
+- Remote player rendering & `Game1` hooks (`Rendering/RemotePlayerRenderer.cs`,
+  `Core/Game1.cs`, `Gameplay/ViewBobbing.cs`, `Gameplay/ViewModelSwing.cs`):
+  renders friends as retro voxel humanoids matching `FirstPersonRenderer`'s arm
+  palette with walking/crouching/swinging animation, head pitch, world lighting,
+  fog, camera-relative double-precision positioning, and projected `PixelFont`
+  nametags. Keeps host world simulation running while menus are open when
+  hosting, saves remote players on world save, and cleans up on exit/return.
+
+Verification: `dotnet build MDSM.sln --no-restore -m:1` passed with 0 warnings/
+errors. `--fast-test` passed 251/251 in 21.3 s (including `MultiplayerChecks.Offline`:
+settings, codecs, `RemotePlayerStore`, and multi-center `StreamingChunks`).
+`--network-test` (3/3) and `--multiplayer-test` (2/2, real loopback host + two
+clients join, position/held-item sync, teleport correction, disconnect save, and
+reconnect resume) passed. Headless WSL/Xvfb Mesa `--multiplayer-graphics-test`
+passed (exit 0); inspected `remote-player-avatar.png` confirming voxel avatar
+and `FRIEND` nametag rendering, then removed `bin/headless-graphics-artifacts`.
+`git diff --check` passed. No publishing or Git commits were performed.

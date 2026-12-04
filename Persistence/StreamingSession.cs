@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
+using MDSM.Networking;
 using MDSM.Worlds;
 using MDSM.Worlds.Streaming;
 
@@ -7,6 +10,7 @@ namespace MDSM.Persistence;
 
 public sealed partial class GameSession
 {
+    private readonly List<ChunkAddress> _streamCenters = new();
     internal WorldPosition? PendingTeleport {get;private set;}
     internal string StreamingNotice {get;private set;}
     internal bool RequestTeleport(WorldPosition target)
@@ -15,7 +19,7 @@ public sealed partial class GameSession
         if(target.X< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.Z< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.X>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth||target.Z>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth)return false;
         PendingTeleport=target;Player.StopMovement();Mining.Reset();Bow.Cancel();Bobbing.Reset();Swing.Reset();return true;
     }
-    internal bool AdvanceStreaming(out bool reframed)
+    internal bool AdvanceStreaming(out bool reframed, MultiplayerHost host = null)
     {
         reframed=false;if(!World.IsInfinite)return true;
         WorldPosition target=PendingTeleport??Player.AbsolutePosition;
@@ -27,7 +31,13 @@ public sealed partial class GameSession
             foreach(var mob in Mobs.Entities)mob.FrameChanged();World.Weather.Reframe(delta);World.Particles.Reframe(delta);Bobbing.Reframe(delta);Sounds.Clear();
             Camera.Position=Player.EyePosition;reframed=true;
         }
-        var center=ChunkAddress.At((long)Math.Floor(target.X),(long)Math.Floor(target.Z));World.UpdateStreaming(center);
+        var center=ChunkAddress.At((long)Math.Floor(target.X),(long)Math.Floor(target.Z));
+        if(host!=null && host.IsRunning && host.PlayerCount>0)
+        {
+            host.FillChunkCenters(center,_streamCenters);
+            World.UpdateStreamingCenters(CollectionsMarshal.AsSpan(_streamCenters));
+        }
+        else World.UpdateStreaming(center);
         if(PendingTeleport.HasValue)Camera.Position=World.LocalPosition(target)+Vector3.Up*Gameplay.Player.StandingEyeHeight;
         if(World.ChunkLifecycle.Error!=null){StreamingNotice="CHUNK LOAD/SAVE FAILED: "+World.ChunkLifecycle.Error.Message;return false;}
         bool ready=true;for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++){long bx=(center.X+x)*16,bz=(center.Z+z)*16;if(Coordinates.Valid(bx,bz)&&Coordinates.Valid(bx+15,bz+15))ready&=World.IsLoaded(new(bx,0,bz));}

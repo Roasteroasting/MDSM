@@ -8,6 +8,7 @@ public sealed class ViewModelSwing
 {
     public const float Duration=.32f;
     private float _remaining;
+    internal bool Active => _remaining > 0;
     public float Progress=>_remaining<=0?0:1-_remaining/Duration;
     public void Trigger(){if(_remaining<=0)_remaining=Duration;}
     public void Update(float elapsed,bool mining)

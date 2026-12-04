@@ -12,6 +12,8 @@ public sealed class ViewBobbing
     private Vector3 _previous;
     private bool _initialized;
     private float _phase,_advance,_strength,_previousStrength;
+    internal float WalkPhase => _phase;
+    internal bool IsWalking => _strength > 0.05f;
     internal void Reframe(Vector3 delta){if(_initialized)_previous+=delta;}
     public Vector2 Offset => Translation(_phase,_strength);
     public void Update(Player player,bool enabled,float elapsed,World world=null)

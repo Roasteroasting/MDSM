@@ -67,8 +67,10 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private int _owner=Environment.CurrentManagedThreadId;
     internal void AdoptOwner(){if(_disposed)throw new ObjectDisposedException(nameof(StreamingChunks));_owner=Environment.CurrentManagedThreadId;}
     private ChunkAddress? _center;
+    private ChunkAddress[] _centers=Array.Empty<ChunkAddress>();
     private ChunkAddress[] _desired=Array.Empty<ChunkAddress>();
     private HashSet<ChunkAddress> _wanted=new();
+    private int _residentLimit;
     private bool _disposed;
     private bool _checkpointBusy;
     internal int LoadedDistance {get;}
@@ -78,7 +80,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal const int MaximumSaveWorkers=2;
     internal int LoadingCount=>_loading.Count;
     internal int SavingCount=>_saving.Count;
-    internal int MaximumResident=>(2*LoadedDistance+1)*(2*LoadedDistance+1);
+    internal int MaximumResident=>_residentLimit;
     internal int Count=>_loaded.Count;
     internal int InFlight=>_loading.Count+_saving.Count;
     internal Exception Error {get;private set;}
@@ -95,6 +97,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     {
         if(loaded is <2 or >32 || render<0 || simulation<0 || render>loaded-2 || simulation>loaded-2)throw new ArgumentOutOfRangeException(nameof(loaded));
         LoadedDistance=loaded;RenderDistance=render;SimulationDistance=simulation;
+        _residentLimit=(2*LoadedDistance+1)*(2*LoadedDistance+1);
         _store=new(directory);_generator=WorldGeneratorRegistry.Create(generatorKey??WorldGeneratorRegistry.Beta,seed,generatorVersion);
     }
     private void Owner(){if(Environment.CurrentManagedThreadId!=_owner)throw new InvalidOperationException("Chunk lifecycle must run on its owner thread.");ObjectDisposedException.ThrowIf(_disposed,this);}
@@ -114,16 +117,33 @@ internal sealed class StreamingChunks : IAsyncDisposable
         chunk.Storage[index]=MDSM.ContentModel.BlockStates.Default(block);chunk.Revision++;return true;
     }
     internal void RetryFailures(){Owner();_failed.Clear();Error=null;}
-    internal void Update(ChunkAddress center)
+    internal void Update(ChunkAddress center) => UpdateCenters(System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref center, 1));
+    internal void UpdateCenters(ReadOnlySpan<ChunkAddress> centers)
     {
-        Owner();Coordinates.Validate(center);
+        Owner();
+        if(centers.IsEmpty)throw new ArgumentException("At least one chunk center is required.",nameof(centers));
+        for(int i=0;i<centers.Length;i++)Coordinates.Validate(centers[i]);
         if(_checkpointBusy)return;
-        if(_center!=center)
+        if(!centers.SequenceEqual(_centers))
         {
-            _center=center;var desired=new List<ChunkAddress>();
-            for(int z=-LoadedDistance;z<=LoadedDistance;z++)for(int x=-LoadedDistance;x<=LoadedDistance;x++)
-            {var at=new ChunkAddress(center.X+x,center.Z+z);if(Coordinates.Valid(at.BlockX,at.BlockZ)&&Coordinates.Valid(at.BlockX+15,at.BlockZ+15))desired.Add(at);}
-            _desired=desired.OrderBy(a=>(a.X-center.X)*(a.X-center.X)+(a.Z-center.Z)*(a.Z-center.Z)).ToArray();_wanted=new(_desired);
+            _centers=centers.ToArray();_center=centers[0];
+            var wanted=new HashSet<ChunkAddress>();
+            int remoteRadius=Math.Min(LoadedDistance,8);
+            for(int c=0;c<centers.Length;c++)
+            {
+                ChunkAddress origin=centers[c];
+                int radius=c==0?LoadedDistance:remoteRadius;
+                for(int z=-radius;z<=radius;z++)for(int x=-radius;x<=radius;x++)
+                {var at=new ChunkAddress(origin.X+x,origin.Z+z);if(Coordinates.Valid(at.BlockX,at.BlockZ)&&Coordinates.Valid(at.BlockX+15,at.BlockZ+15))wanted.Add(at);}
+            }
+            var centerSnapshot=_centers;
+            _desired=wanted.OrderBy(a=>{
+                long best=long.MaxValue;
+                foreach(var o in centerSnapshot){long dx=a.X-o.X,dz=a.Z-o.Z,d=dx*dx+dz*dz;if(d<best)best=d;}
+                return best;
+            }).ToArray();
+            _wanted=wanted;
+            _residentLimit=Math.Max((2*LoadedDistance+1)*(2*LoadedDistance+1),_desired.Length);
             _failed.RemoveWhere(a=>!_wanted.Contains(a)&&!_loaded.ContainsKey(a));
             foreach(var job in _loading)if(!_wanted.Contains(job.Address))job.Cancellation.Cancel();
         }

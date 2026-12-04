@@ -33,6 +33,23 @@ public sealed class GameSettings
     public GameMode GameMode { get => _gameMode; set => _gameMode = Enum.IsDefined(value) ? value : GameMode.Survival; }
     public double DamageMultiplier => Difficulty is Difficulty.Peaceful or Difficulty.Easy ? .5 : Difficulty == Difficulty.Hard ? 1.5 : 1;
     public int? EffectiveFps => UncappedFps ? null : FpsCap;
+    public const int MaximumPlayerNameLength = 24;
+    private Guid _playerId = Guid.NewGuid();
+    private string _playerName = "PLAYER";
+    public Guid PlayerId { get => _playerId; set => _playerId = value == Guid.Empty ? Guid.NewGuid() : value; }
+    public string PlayerName { get => _playerName; set => _playerName = SanitizePlayerName(value); }
+    public static string SanitizePlayerName(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "PLAYER";
+        Span<char> clean = stackalloc char[MaximumPlayerNameLength];
+        int n = 0;
+        foreach (char c in value.Trim())
+        {
+            if (c >= ' ' && c <= '~' && n < MaximumPlayerNameLength) clean[n++] = c;
+        }
+        string result = new string(clean[..n]).Trim();
+        return result.Length == 0 ? "PLAYER" : result;
+    }
 }
 
 public sealed class SettingsStore
@@ -68,6 +85,10 @@ public sealed class SettingsStore
             ReadVolume("MobVolume",v=>settings.MobVolume=v);ReadVolume("InterfaceVolume",v=>settings.InterfaceVolume=v);
             ReadVolume("MusicVolume",v=>settings.MusicVolume=v);
             ReadVolume("Brightness",v=>settings.Brightness=v);
+            if (root.TryGetProperty("PlayerId", out var pid) && pid.ValueKind == JsonValueKind.String && Guid.TryParse(pid.GetString(), out Guid parsedId) && parsedId != Guid.Empty)
+                settings.PlayerId = parsedId;
+            if (root.TryGetProperty("PlayerName", out var pname) && pname.ValueKind == JsonValueKind.String)
+                settings.PlayerName = pname.GetString();
             void ReadVolume(string name,Action<float> assign)
             {if(root.TryGetProperty(name,out var element) && element.ValueKind==JsonValueKind.Number && element.TryGetSingle(out float volume))assign(volume);}
         }
@@ -88,7 +109,7 @@ public sealed class SettingsStore
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(file, new { settings.FpsCap, settings.UncappedFps, settings.ViewBobbing, settings.SmoothLighting, settings.LegacyVisualPrecision, settings.Brightness,
-                    settings.MasterVolume,settings.EffectsVolume,settings.MobVolume,settings.InterfaceVolume,settings.MusicVolume }, new JsonSerializerOptions { WriteIndented = true });
+                    settings.MasterVolume,settings.EffectsVolume,settings.MobVolume,settings.InterfaceVolume,settings.MusicVolume, settings.PlayerId, settings.PlayerName }, new JsonSerializerOptions { WriteIndented = true });
                 file.Flush(true);
             }
             if (File.Exists(FilePath)) File.Replace(temporary, FilePath, null);

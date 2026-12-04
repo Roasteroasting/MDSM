@@ -54,6 +54,8 @@ internal static class TestRunner
         ["--lighting-edit-benchmark"] = OvernightChecks.LightingEdits,
         ["--meat-test"] = Wrap(MeatChecks.Run),
         ["--mob-movement-test"] = MobMovementChecks.Run,
+        ["--multiplayer-test"] = MultiplayerChecks.Run,
+        ["--multiplayer-graphics-test"] = MultiplayerChecks.RunGraphics,
         ["--network-test"] = NetworkChecks.Run,
         ["--overnight-test"] = OvernightChecks.Run,
         ["--overnight-gameplay-test"] = OvernightGameplayChecks.Run,

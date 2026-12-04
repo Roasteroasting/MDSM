@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -11,6 +13,7 @@ using MDSM.Gameplay;
 using MDSM.Entities;
 using MDSM.Input;
 using MDSM.Inventories;
+using MDSM.Networking;
 using MDSM.Persistence;
 using MDSM.Rendering;
 using MDSM.UI;
@@ -47,6 +50,12 @@ public class Game1 : Game
     private FirstPersonRenderer _firstPerson;
     private PassiveMobRenderer _mobRenderer;
     private ProjectileRenderer _projectileRenderer;
+    private RemotePlayerRenderer _remotePlayers;
+    private MultiplayerHost _host;
+    private MultiplayerClient _client;
+    internal bool IsHosting => _host?.IsRunning == true;
+    internal bool IsMultiplayerClient => _client?.IsRunning == true;
+    internal IReadOnlyList<RemotePlayerVisual> ActiveRemotePlayers => IsHosting ? _host.RemoteVisuals : IsMultiplayerClient ? _client.RemoteVisuals : null;
     private AudioManager _audio;
     private WorldSoundtrack _soundtrack;
     private readonly SoundEvents _uiSounds=new();
@@ -122,6 +131,7 @@ public class Game1 : Game
         _firstPerson = new FirstPersonRenderer(GraphicsDevice, _atlas);
         _mobRenderer = new PassiveMobRenderer(GraphicsDevice, Content);
         _projectileRenderer=new ProjectileRenderer(GraphicsDevice,_atlas);
+        _remotePlayers = new RemotePlayerRenderer(GraphicsDevice);
         _mouseLook = new MouseLookInput();
         _previousKeyboard = Keyboard.GetState();
         _previousMouse = Mouse.GetState();
@@ -250,7 +260,14 @@ public class Game1 : Game
                 gameTime.ElapsedGameTime.TotalSeconds);
         }
         else
+        {
+            if (IsHosting && _session != null && State is GameState.Paused or GameState.Settings or GameState.Controls or GameState.About)
+                UpdateInterfaceWorld(gameTime);
             HandleMenuAction(_menu.Update(keyboard, _previousKeyboard, mouse, _previousMouse, GraphicsDevice.Viewport));
+        }
+
+        if (IsHosting && _session != null)
+            _host.Update(_session, _settings.PlayerId, _settings.PlayerName, _session.Bobbing.IsWalking, _session.Bobbing.WalkPhase, _session.Swing.Active, gameTime.ElapsedGameTime.TotalSeconds);
 
         if (_settingsDirty && (_settingsSaveDelay -= gameTime.ElapsedGameTime.TotalSeconds) <= 0) SaveSettings();
         RememberInput(keyboard, mouse);
@@ -368,10 +385,26 @@ public class Game1 : Game
     private bool PrepareWorldSimulation()
     {
         if(!_session.World.IsInfinite)return true;
-        bool ready=_session.AdvanceStreaming(out bool reframed);
+        bool ready=_session.AdvanceStreaming(out bool reframed, _host);
         if(reframed){_playerAudio.Reset();_audio.StopAll();}
         if(!ready){_notice=_session.StreamingNotice;_noticeSeconds=1;}
         return ready;
+    }
+
+    internal void StartHosting(IPAddress bindAddress, int port = NetworkOptions.DefaultServerPort, int maxClients = 8)
+    {
+        if (_session == null || !_session.World.IsInfinite)
+            throw new InvalidOperationException("Hosting requires an active Infinite world.");
+        StopHosting();
+        var store = new RemotePlayerStore(Path.Combine(_saves.RootDirectory, _session.Id));
+        _host = new MultiplayerHost(new NetworkOptions { BindAddress = bindAddress ?? IPAddress.Any, Port = port, MaximumClients = maxClients }, store);
+        _host.Start();
+    }
+
+    internal void StopHosting()
+    {
+        _host?.Dispose();
+        _host = null;
     }
 
     private bool UpdateInterfaceWorld(GameTime gameTime)
@@ -658,6 +691,7 @@ public class Game1 : Game
         }
         try
         {
+            _host?.SaveAll();
             if(_session.World.IsInfinite)
             {
                 _saveFinal=_returnAfterSave||_exitAfterSave;_infiniteSave=_saves.BeginInfiniteSave(_session.Id,_session.Capture());_autosaveElapsed=0;_notice="SAVING WORLD...";_noticeSeconds=3600;return false;
@@ -681,6 +715,8 @@ public class Game1 : Game
     }
     private void ReturnAfterSave()
     {
+        StopHosting();
+        _client?.Dispose(); _client = null;
         _session.CloseStreaming(checkpointIsCurrent:true);_renderer.Dispose();_renderer=null;_session=null;_saves.SetActiveWorld(null);_selection=null;
         _returnAfterSave=false;SetState(GameState.MainMenu);_menu.Message("WORLD SAVED.",seconds:3);
     }
@@ -852,6 +888,8 @@ public class Game1 : Game
             _renderer.Draw(_session.Camera, State == GameState.Playing && _presentation.HudVisible ? _selection : null, _session.Items, progress, _fallingInterpolation, State==GameState.Playing&&_session.Mining.Target==_selection?.Cell?_session.Mining.Target:null);
             _mobRenderer.Draw(_session.Camera, _session.Mobs,_session.Hostiles,_session.World,_settings.Brightness,
                 _session.Player.Position+new Vector3(0,1.28f,0)+_session.Camera.Right*.22f);
+            if (ActiveRemotePlayers is { Count: > 0 } remotes)
+                _remotePlayers.Draw(_session.Camera, remotes, _session.World, _settings.Brightness, GraphicsDevice.Viewport, _presentation.HudVisible);
             _projectileRenderer.Draw(_session.Camera,_session.Projectiles,_session.World,_settings.Brightness);
             _renderer.DrawWater(_session.Camera);
             _diagnostics.Mobs = _session.Mobs.Entities.Count+_session.Hostiles.Entities.Count; _diagnostics.Items = _session.Items.Entities.Count;
@@ -896,6 +934,9 @@ public class Game1 : Game
 
     protected override void UnloadContent()
     {
+        StopHosting();
+        _client?.Dispose();
+        _client = null;
         _session?.CloseStreaming(checkpointIsCurrent:_exitCheckpointReady);
         ReleaseMouse();
         _mouseLook?.Dispose();
@@ -910,6 +951,7 @@ public class Game1 : Game
         _hud?.Dispose();
         _firstPerson?.Dispose();
         _mobRenderer?.Dispose();
+        _remotePlayers?.Dispose();
         _projectileRenderer?.Dispose();
         _soundtrack?.Dispose();
         _audio?.Dispose();

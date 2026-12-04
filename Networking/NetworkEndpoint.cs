@@ -120,11 +120,11 @@ public abstract class NetworkEndpoint : IDisposable
                 _sessions[peer.Id]=ready;ConnectedCount++;
                 SendInternal(peer,MessageType.Acknowledge,packet.Payload.Span);Emit(new(NetworkEventKind.Connected,ready.Id));return;
             }
-            // Unreliable traffic can overtake the ordered acknowledgement; never process it before admission.
-            if(_server&&packet.Type==MessageType.DiagnosticUnreliable)return;
+            // Unreliable/sequenced traffic can overtake the ordered acknowledgement; never process it before admission.
+            if(_server&&packet.Type is MessageType.DiagnosticUnreliable or MessageType.PlayerInput)return;
             Drop(session,"Invalid handshake.");return;
         }
-        if(!NetworkProtocol.Diagnostic(packet.Type)){Drop(session,"Unexpected or reserved message.");return;}
+        if(!NetworkProtocol.Implemented(packet.Type)){Drop(session,"Unexpected or reserved message.");return;}
         Emit(new(NetworkEventKind.Message,session.Id,Packet:packet));
     }
     private void SendInternal(NetPeer peer,MessageType type,ReadOnlySpan<byte> payload)
@@ -137,7 +137,9 @@ public abstract class NetworkEndpoint : IDisposable
     }
     public bool Send(uint connectionId,MessageType type,ReadOnlySpan<byte> payload)
     {
-        Check();if(!NetworkProtocol.Diagnostic(type))throw new ArgumentException("Gameplay/discovery messages have no implemented schema yet.");
+        Check();
+        if(!NetworkProtocol.Implemented(type)||!NetworkProtocol.MaySend(type,_server))
+            throw new ArgumentException("Message type is not implemented or not permitted for this endpoint direction.");
         // Validate even when the requested connection no longer exists.
         var bytes=NetworkProtocol.Encode(type,payload);var route=NetworkProtocol.Route(type);
         foreach(var session in _sessions.Values)if(session.Id==connectionId&&session.Ready)
