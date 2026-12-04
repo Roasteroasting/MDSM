@@ -190,6 +190,8 @@ internal static class MultiplayerChecks
             Check(!LanDiscovery.TryParseAddress("   ", out _, out _, out _), "Blank address accepted.");
             var resolved = LanDiscovery.ResolveAsync("127.0.0.1:26955").GetAwaiter().GetResult();
             Check(resolved.Address.Equals(IPAddress.Loopback) && resolved.Port == 26955, "IPv4 ResolveAsync failed.");
+            using (var defaultClient = new MultiplayerClient())
+                Check(defaultClient.BindAddress.Equals(IPAddress.Any), "MultiplayerClient must bind IPAddress.Any (0.0.0.0) so LAN and port-forwarded WAN connections work.");
 
             // ChunkWireCodec compress -> slice -> out-of-order reassembly -> remote world apply/delta/unload
             var sourceChunk = new PaletteChunk();

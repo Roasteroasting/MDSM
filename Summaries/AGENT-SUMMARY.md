@@ -5429,3 +5429,20 @@ Verification: `dotnet build MDSM.sln --no-restore -m:1` (0 warnings/errors),
 above), and headless WSL `--interface-graphics-test` and
 `--multiplayer-graphics-test` all passed. Removed `bin/headless-graphics-artifacts`
 and verified `git diff --check`.
+
+### Multiplayer client non-loopback bind fix & WAN timeouts (2026-12-04)
+
+- Fixed a bug in `Networking/MultiplayerClient.cs` where the default
+  `NetworkOptions` omitted `BindAddress = IPAddress.Any` (`0.0.0.0`) and
+  inherited `IPAddress.Loopback` (`127.0.0.1`), preventing clients from
+  connecting to any non-loopback IP (both LAN and port-forwarded WAN).
+- Exposed `BindAddress` on `NetworkEndpoint` and `MultiplayerClient`, and
+  widened LiteNetLib connect/disconnect timers in `Networking/NetworkEndpoint.cs`
+  (`DisconnectTimeout = 10000`, `ReconnectDelay = 500`,
+  `MaxConnectAttempts = 10`) for WAN latency tolerance.
+- Added a regression assertion in `Testing/MultiplayerChecks.cs` verifying
+  `new MultiplayerClient().BindAddress.Equals(IPAddress.Any)`.
+
+Verification: `dotnet build MDSM.sln --no-restore -m:1` (0 errors),
+`--fast-test` (251/251 in 27.7 s), `--network-test` (3/3), and
+`--multiplayer-test` (5/5) all passed.

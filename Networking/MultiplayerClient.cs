@@ -54,6 +54,7 @@ public sealed class MultiplayerClient : IDisposable
     public int ReceivedContainerSyncs { get; private set; }
     public bool IsRunning => _client.IsRunning;
     public bool IsConnected => _client.ConnectedCount > 0;
+    public IPAddress BindAddress => _client.BindAddress;
     public uint LocalPeerId { get; private set; }
     public WorldSnapshotPacket? WorldSnapshot { get; private set; }
     public WorldClockPacket? LatestClock { get; private set; }
@@ -76,7 +77,13 @@ public sealed class MultiplayerClient : IDisposable
 
     public MultiplayerClient(NetworkOptions options = null)
     {
-        _client = new NetworkClient(options ?? new NetworkOptions { Port = 0, PacketsPerSecond = 512, MaximumQueuedEvents = 1024 });
+        _client = new NetworkClient(options ?? new NetworkOptions
+        {
+            BindAddress = IPAddress.Any,
+            Port = 0,
+            PacketsPerSecond = 512,
+            MaximumQueuedEvents = 1024
+        });
     }
 
     public void Connect(IPEndPoint endpoint, Guid playerId, string playerName)

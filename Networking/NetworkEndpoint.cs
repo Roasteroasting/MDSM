@@ -37,6 +37,7 @@ public abstract class NetworkEndpoint : IDisposable
     private NetPeer _connecting;
     public bool IsRunning=>_manager.IsRunning;
     public int LocalPort=>_manager.LocalPort;
+    public IPAddress BindAddress=>_options.BindAddress;
     public int QueuedEventCount=>_events.Count;
     public int ConnectedCount {get;private set;}
     public Guid ServerIdentity {get;private set;}
@@ -48,7 +49,7 @@ public abstract class NetworkEndpoint : IDisposable
         var listener=new EventBasedNetListener();
         _manager=new NetManager(listener){ChannelsCount=3,IPv6Enabled=false,AutoRecycle=true,
             MaxPacketPerManualReceive=options.PacketsPerPump,MaxFragmentsCount=1,MtuOverride=1200,
-            DisconnectTimeout=5000,ReconnectDelay=250,MaxConnectAttempts=4,
+            DisconnectTimeout=10000,ReconnectDelay=500,MaxConnectAttempts=10,
             UnconnectedMessagesEnabled=server,BroadcastReceiveEnabled=server};
         listener.ConnectionRequestEvent+=Request;
         listener.PeerConnectedEvent+=Connected;
