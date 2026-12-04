@@ -5060,3 +5060,47 @@ Headless WSL/Xvfb Mesa `--interface-graphics-test` passed (exit 0), verifying
 real double-click collection with 64-cap remainder and slow-click placement.
 Removed disposable `bin/headless-graphics-artifacts` and ran `git diff --check`.
 No publishing or Git commits were performed.
+
+
+
+2026-12-03: Test project separation, parallel runner and declarative content traits
+-----------------------------------------------------------------------------------
+Extracted the 19k-line `Testing/` suite out of the shipping `MDSM.csproj` binary
+into a dedicated `Testing/MDSM.Tests.csproj` console runner referenced alongside
+`MDSM.csproj` in a new `MDSM.sln`. `MDSM.csproj` now excludes `Testing/**/*.cs`,
+grants `<InternalsVisibleTo Include="MDSM.Tests" />`, and `Program.cs` is reduced
+from a 327-line / 101-branch test dispatcher to a 2-line pure game entry point.
+
+Deleted six completely unreferenced retired finite-world benchmark files from
+`Testing/`: `CompletionPerformanceChecks.cs`, `CompressionBenchmarks.cs`,
+`DungeonFrequencyChecks.cs`, `GameplayPerformanceChecks.cs`,
+`PerformanceChecks.cs`, and `WorldExpansionGraphicsChecks.cs`.
+
+Added `Testing/TestRunner.cs` with a lookup table for all active CPU/graphics
+switches, `--help`, `--list`, `--fast-test`, and `--filter <pattern>`. Parallelized
+`PrototypeChecks.Run()` across CPU cores (`Parallel.For`, up to 8 workers, after
+initializing `RuntimeContent`), cutting full 303-check CPU regression time from
+~6 minutes to ~115 s (`--fast-test` ~72 s; `--filter` sub-second). Updated
+`Tools/RunHeadlessGraphics.sh` (LF-preserved) to launch `MDSM.Tests.dll` from
+`Testing/bin/Debug/net9.0`, and updated `AGENTS.md` with the new test commands
+and declarative content-trait conventions.
+
+Streamlined game content wiring by adding optional declarative `BlockTraits`
+(`MiningProfile`, `SoundMaterial`) to `RuntimeContent.RegisterBlock` and
+optional `Category`, `FoodHealing`, and `FoodContainer` fields to
+`ItemDefinition` (including legacy food definitions in `Inventories/Items.cs`).
+Migrated `MaterialBlocks`, `WoodenTrapdoors`, `IndustrialContent`,
+`HouseholdElectrical`, `GlassConstruction`, `CoastalContent`, `StoneMaterials`,
+and `MeatContent` to declare their traits at registration time, removing the
+chained per-feature ternaries/switches from `Gameplay/MiningRules.cs`,
+`Audio/BlockSounds.cs`, `Inventories/CreativeCategories.cs`, and
+`Gameplay/ItemUse.cs`.
+
+Verification: `dotnet restore MDSM.sln`, `dotnet build MDSM.sln --no-restore -m:1`,
+and `dotnet build Tools/WikiExport/WikiExport.csproj --no-restore -m:1` all passed
+with 0 warnings and 0 errors. `--filter "mouse"` passed 4/4 in 0.2 s; `--fast-test`
+passed 295/295 in 71.7 s; full `--self-test` passed 301/303 in 114.8 s in-sandbox
+plus 3/3 `--network-test` outside sandbox (303/303 total). Headless WSL/Xvfb Mesa
+`Tools/RunHeadlessGraphics.sh --classic-hud-test` passed (exit 0) using
+`MDSM.Tests.dll`. Removed disposable `bin/headless-graphics-artifacts` and verified
+`git diff --check`. No publishing or Git commits were performed.

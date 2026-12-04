@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using MDSM.ContentModel;
+using MDSM.Gameplay;
 using MDSM.Inventories;
 using Microsoft.Xna.Framework;
 namespace MDSM.Worlds;
@@ -19,10 +20,13 @@ public static class CoastalContent
     {
         TextureRegistries.Terrain.Alias(new("mdsm:block/sugarcane/side"),99);
         Sugarcane=RuntimeContent.RegisterBlock(new("mdsm:sugarcane"),new("SUGARCANE",false,false,BlockShape.Cross,99,MiningSeconds:0));
-        ItemId Add(string key,string name,int sprite,int limit=64,BlockType? block=null){TextureRegistries.Items.Alias(new("mdsm:item/"+key),sprite);return RuntimeContent.RegisterItem(new("mdsm:"+key),new(name,StackLimit:limit,Sprite:sprite),block);}
-        Cane=Add("sugarcane","SUGARCANE",120,block:Sugarcane);
-        Sugar=Add("sugar","SUGAR",121);Milk=Add("milk_bucket","MILK BUCKET",122,1);
-        Butter=Add("butter","BUTTER",123);Shortbread=Add("scottish_shortbread","SCOTTISH SHORTBREAD",124,1);
+        ItemId Add(string key,string name,int sprite,int limit=64,BlockType? block=null,CreativeCategory? category=null,int healing=0,ItemId container=default)
+        {TextureRegistries.Items.Alias(new("mdsm:item/"+key),sprite);return RuntimeContent.RegisterItem(new("mdsm:"+key),new(name,StackLimit:limit,Sprite:sprite,Category:category,FoodHealing:healing,FoodContainer:container),block);}
+        Cane=Add("sugarcane","SUGARCANE",120,block:Sugarcane,category:CreativeCategory.NaturalBlocks);
+        Sugar=Add("sugar","SUGAR",121,category:CreativeCategory.Food);
+        Milk=Add("milk_bucket","MILK BUCKET",122,1,category:CreativeCategory.Food,healing:4,container:Items.Bucket);
+        Butter=Add("butter","BUTTER",123,category:CreativeCategory.Food);
+        Shortbread=Add("scottish_shortbread","SCOTTISH SHORTBREAD",124,1,category:CreativeCategory.Food,healing:8);
     }
 }
 
@@ -57,11 +61,12 @@ public static class StoneMaterials
     }
     internal static void Register()
     {
+        BlockTraits stoneTraits=new(Mining:new(MiningCategory.Mineral,2,ToolTier.Wood));
         BlockType Add(string key,string name,int tile,BlockShape shape=BlockShape.Cube,bool hidden=false){
             TextureRegistries.Terrain.Alias(new("mdsm:block/"+key+"/side"),tile);
             BlockStateSchema schema=shape is BlockShape.Slab or BlockShape.Stairs?new(new[]{("facing","north",new[]{"north","east","south","west"}),("half","bottom",new[]{"bottom","top"})}):null;
-            var b=RuntimeContent.RegisterBlock(new("mdsm:"+key),new(name,true,shape==BlockShape.Cube,shape,tile,Placeable:!hidden,MiningSeconds:3),schema);
-            if(!hidden)RuntimeContent.RegisterItem(new("mdsm:"+key),new(name),b);return b;
+            var b=RuntimeContent.RegisterBlock(new("mdsm:"+key),new(name,true,shape==BlockShape.Cube,shape,tile,Placeable:!hidden,MiningSeconds:3),schema,stoneTraits);
+            if(!hidden)RuntimeContent.RegisterItem(new("mdsm:"+key),new(name,Category:CreativeCategory.BuildingBlocks),b);return b;
         }
         SmoothStone=Add("smooth_stone","SMOOTH STONE",128);
         StoneSlab=Add("stone_slab","STONE SLAB",3,BlockShape.Slab);StoneStairs=Add("stone_stairs","STONE STAIRS",3,BlockShape.Stairs);
@@ -69,10 +74,10 @@ public static class StoneMaterials
         DoubleStone=Add("double_stone_slab","DOUBLE STONE SLAB",3,hidden:true);DoubleSmooth=Add("double_smooth_stone_slab","DOUBLE SMOOTH STONE SLAB",128,hidden:true);
         var values=new string[17];values[0]="undyed";for(int c=0;c<16;c++)values[c+1]=DyePalette.Name((DyeColor)c).ToLowerInvariant().Replace(' ','_');
         TextureRegistries.Terrain.Alias(new("mdsm:block/concrete/side"),127);
-        Concrete=RuntimeContent.RegisterBlock(new("mdsm:concrete"),new("CONCRETE",true,true,BlockShape.Cube,127,MiningSeconds:3),new(new[]{("color","undyed",values)}));
+        Concrete=RuntimeContent.RegisterBlock(new("mdsm:concrete"),new("CONCRETE",true,true,BlockShape.Cube,127,MiningSeconds:3),new(new[]{("color","undyed",values)}),stoneTraits);
         for(int c=-1;c<16;c++){
             string key=c<0?"concrete":values[c+1]+"_concrete",name=c<0?"CONCRETE":DyePalette.Name((DyeColor)c)+" CONCRETE";
-            var item=RuntimeContent.RegisterItem(new("mdsm:"+key),new(name),Concrete);Colors.Add(item,c);ConcreteItems[c+1]=item;
+            var item=RuntimeContent.RegisterItem(new("mdsm:"+key),new(name,Category:c>=0?CreativeCategory.ColoredBlocks:CreativeCategory.BuildingBlocks),Concrete);Colors.Add(item,c);ConcreteItems[c+1]=item;
         }
     }
     public static ShapedRecipe DyeRecipe(CraftingGrid grid)

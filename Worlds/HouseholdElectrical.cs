@@ -31,7 +31,7 @@ public static class HouseholdElectrical
             TextureRegistries.Terrain.Alias(new("mdsm:block/"+keys[i]+"/side"),135+i);
             var properties=new System.Collections.Generic.List<(string Name,string Default,string[] Values)>{("mount",i==5?"floor":i is 1 or 4 or 6?"north":"ceiling",mounts)};if(i==6)properties.Add(("open","false",new[]{"false","true"}));
             var b=RuntimeContent.RegisterBlock(new("mdsm:"+keys[i]),new(keys[i].Replace('_',' ').ToUpperInvariant(),false,false,BlockShape.Household,135+i,MiningSeconds:.45f),new BlockStateSchema(properties));
-            RuntimeContent.RegisterItem(new("mdsm:"+keys[i]),new(keys[i].Replace('_',' ').ToUpperInvariant()),b);
+            RuntimeContent.RegisterItem(new("mdsm:"+keys[i]),new(keys[i].Replace('_',' ').ToUpperInvariant(),Category:CreativeCategory.ElectricalBlocks),b);
             if(i==0)Bulb=b;else if(i==1)WallLamp=b;else if(i==2)CeilingLamp=b;else if(i==3)Lantern=b;else if(i==4)Outlet=b;else if(i==5)Cable=b;else LightSwitch=b;
         }
     }

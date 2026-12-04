@@ -1,5 +1,7 @@
 using System;
+using MDSM.Audio;
 using MDSM.ContentModel;
+using MDSM.Gameplay;
 using MDSM.Inventories;
 using Microsoft.Xna.Framework;
 namespace MDSM.Worlds;
@@ -31,16 +33,20 @@ public static class IndustrialContent
     internal static bool Controller(BlockType b)=>b==Axle||b==TowerBase;
     internal static void Register()
     {
-        BlockType Add(string key,string name,int tile,bool opaque,BlockShape shape=BlockShape.Cube,bool facing=false,int front=-1,int top=-1)
+        BlockType Add(string key,string name,int tile,bool opaque,BlockShape shape=BlockShape.Cube,bool facing=false,int front=-1,int top=-1,
+            bool wood=false,CreativeCategory category=CreativeCategory.ElectricalBlocks)
         {
             TextureRegistries.Terrain.Alias(new("mdsm:block/"+key+"/side"),tile);
             var schema=facing?new BlockStateSchema(new[]{("facing","north",new[]{"north","east","south","west"})}):null;
-            var b=RuntimeContent.RegisterBlock(new("mdsm:"+key),new(name,true,opaque,shape,tile,TopTile:top,BottomTile:top,MiningSeconds:3,FrontTile:front>=0?front:facing?tile:-1),schema);
-            RuntimeContent.RegisterItem(new("mdsm:"+key),new(name),b);return b;
+            var traits=wood
+                ? new BlockTraits(Mining:new(MiningCategory.Wood,3,ToolTier.None),Sound:SoundMaterial.Wood)
+                : new BlockTraits(Mining:new(MiningCategory.Mineral,3,ToolTier.Stone),Sound:SoundMaterial.Metal);
+            var b=RuntimeContent.RegisterBlock(new("mdsm:"+key),new(name,true,opaque,shape,tile,TopTile:top,BottomTile:top,MiningSeconds:3,FrontTile:front>=0?front:facing?tile:-1),schema,traits);
+            RuntimeContent.RegisterItem(new("mdsm:"+key),new(name,Category:category),b);return b;
         }
-        Axle=Add("water_wheel_axle","WATER WHEEL AXLE",117,false,BlockShape.Industrial,true);
+        Axle=Add("water_wheel_axle","WATER WHEEL AXLE",117,false,BlockShape.Industrial,true,wood:true);
         Battery=Add("electrical_battery","ELECTRICAL BATTERY",121,true,facing:true,front:122);
-        SteelSupport=Add("steel_support","STEEL SUPPORT",119,false,BlockShape.Industrial);
+        SteelSupport=Add("steel_support","STEEL SUPPORT",119,false,BlockShape.Industrial,category:CreativeCategory.BuildingBlocks);
         TowerBase=Add("moonlight_tower_base","MOONLIGHT TOWER BASE",108,true);
         ArcLamp=Add("tower_arc_lamp","TOWER ARC LAMP",120,false,BlockShape.Industrial);
         BatteryPanel=Add("battery_output_panel","BATTERY OUTPUT PANEL",106,true,facing:true,front:125,top:124);

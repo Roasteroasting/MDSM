@@ -2,16 +2,21 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using MDSM.Audio;
+using MDSM.Gameplay;
 using MDSM.Inventories;
 using MDSM.Worlds;
 
 namespace MDSM.ContentModel;
+
+public readonly record struct BlockTraits(MiningProfile? Mining = null, SoundMaterial? Sound = null);
 
 /// <summary>Process-local handles and independent placement links. Persist Keys, not handles.</summary>
 public static class RuntimeContent
 {
     private static readonly object Gate=new();
     private static readonly ConcurrentDictionary<BlockType,BlockDefinition> ExtendedBlocks=new();
+    private static readonly ConcurrentDictionary<BlockType,BlockTraits> BlockTraitMap=new();
     private static readonly ConcurrentDictionary<BlockType,ContentKey> BlockNames=new();
     private static readonly ConcurrentDictionary<ContentKey,BlockType> BlockHandles=new();
     private static readonly ConcurrentDictionary<ItemId,ItemDefinition> ItemDefinitions=new();
@@ -69,17 +74,21 @@ public static class RuntimeContent
     internal static void SetSprite(ItemId item,int sprite)
     {lock(Gate){ItemDefinitions[item]=ItemDefinitions[item] with{Sprite=sprite};_sprites=null;}}
     internal static BlockDefinition BlockDefinition(BlockType block)=>ExtendedBlocks.TryGetValue(block,out var value)?value:default;
+    internal static BlockTraits Traits(BlockType block)=>BlockTraitMap.TryGetValue(block,out var value)?value:default;
     internal static ItemDefinition ItemDefinition(ItemId item)=>ItemDefinitions.TryGetValue(item,out var value)?value:default;
     public static ContentKey Key(BlockType block)=>BlockNames[block];
     public static ContentKey Key(ItemId item)=>ItemNames[item];
     public static bool TryBlock(ContentKey key,out BlockType block)=>BlockHandles.TryGetValue(key,out block);
     public static bool TryItem(ContentKey key,out ItemId item)=>ItemHandles.TryGetValue(key,out item);
-    public static BlockType RegisterBlock(ContentKey key,BlockDefinition definition,BlockStateSchema schema=null)
+    public static BlockType RegisterBlock(ContentKey key,BlockDefinition definition,BlockStateSchema schema=null,BlockTraits traits=default)
     {
         lock(Gate)
         {
             if(key.Value==null||definition.Name==null||BlockHandles.ContainsKey(key))throw new ArgumentException("Invalid or duplicate block registration.");
-            var block=(BlockType)checked(_nextBlock++);ExtendedBlocks[block]=definition;BlockNames[block]=key;BlockHandles[key]=block;if(schema!=null)Schemas[block]=schema;return block;
+            var block=(BlockType)checked(_nextBlock++);ExtendedBlocks[block]=definition;BlockNames[block]=key;BlockHandles[key]=block;
+            if(schema!=null)Schemas[block]=schema;
+            if(traits!=default)BlockTraitMap[block]=traits;
+            return block;
         }
     }
     public static ItemId RegisterItem(ContentKey key,ItemDefinition definition,BlockType? placement=null,bool hidden=false)

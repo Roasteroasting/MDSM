@@ -31,7 +31,7 @@ public static class GlassConstruction
             if(shape==BlockShape.GlassDoor)Door=block;else if(shape==BlockShape.GlassTrapdoor)Trapdoor=block;else Railing=block;
             for(int c=0;c<colors.Length;c++){
                 string key=(c==0?"":colors[c]+"_stained_")+name;
-                var item=RuntimeContent.RegisterItem(new("mdsm:"+key),new(key.Replace('_',' ').ToUpperInvariant()),block);
+                var item=RuntimeContent.RegisterItem(new("mdsm:"+key),new(key.Replace('_',' ').ToUpperInvariant(),Category:c>0?CreativeCategory.ColoredBlocks:CreativeCategory.BuildingBlocks),block);
                 Products[item]=(block,c);ItemsByState[(block,c)]=item;
             }
         }

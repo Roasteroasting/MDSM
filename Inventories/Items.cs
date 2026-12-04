@@ -12,7 +12,8 @@ public enum ToolTier { None, Wood, Stone, Iron, Diamond, Obsidian }
 public enum ArmorSlot { None=-1, Helmet, Chestplate, Leggings, Boots }
 public enum ArmorMaterial { Leather, Wood, Stone, Iron, Diamond, Obsidian }
 public readonly record struct ItemDefinition(string Name, int StackLimit = 64, ToolKind Tool = ToolKind.None,
-    ToolTier Tier = ToolTier.None, int Durability = 0, int Sprite = -1, ArmorSlot Armor=ArmorSlot.None,int ArmorPoints=0)
+    ToolTier Tier = ToolTier.None, int Durability = 0, int Sprite = -1, ArmorSlot Armor=ArmorSlot.None,int ArmorPoints=0,
+    CreativeCategory? Category = null, int FoodHealing = 0, ItemId FoodContainer = default)
 {
     public float Efficiency => Tier switch { ToolTier.Wood => 2, ToolTier.Stone => 4, ToolTier.Iron => 6, ToolTier.Diamond => 8, ToolTier.Obsidian=>10, _ => 1 };
     public int AttackDamage => Tool == ToolKind.Sword ? Tier==ToolTier.Obsidian?9:3 + (int)Tier : Tool is >= ToolKind.Pickaxe and <= ToolKind.Shovel ? Tier==ToolTier.Obsidian?4:1 + (int)Tier / 2 : 0;
@@ -51,24 +52,24 @@ public static class Items
     {
         var definitions = new ItemDefinition[122+DyePalette.Count];
         string[] names = { "RAW PORKCHOP", "LEATHER", "FEATHER", "IRON INGOT", "COAL", "FLINT", "DIAMOND", "STICK", "ARROW", "STRING", "CHARCOAL" };
-        for (int i=0;i<names.Length;i++) definitions[i] = new(names[i], i==0?1:64, Sprite: i);
+        for (int i=0;i<names.Length;i++) definitions[i] = new(names[i], i==0?1:64, Sprite: i, FoodHealing: i==0?2:0);
         int[] uses = {59,131,250,1561};
         for(int tier=1;tier<=4;tier++)for(int kind=1;kind<=4;kind++)
             definitions[Tool((ToolTier)tier,(ToolKind)kind).Value-256] = new($"{(tier==1?"WOODEN":((ToolTier)tier).ToString())} {(ToolKind)kind}".ToUpperInvariant(),1,(ToolKind)kind,(ToolTier)tier,uses[tier-1],11+(tier-1)*4+kind-1);
         definitions[27]=new("BOW",1,ToolKind.Bow,ToolTier.None,384,27);
-        definitions[28]=new("APPLE",Sprite:29);
+        definitions[28]=new("APPLE",Sprite:29,FoodHealing:4);
         definitions[29]=new("SHEARS",1,ToolKind.Shears,Durability:238,Sprite:30);
-        definitions[30]=new("COOKED PORKCHOP",1,Sprite:31);
+        definitions[30]=new("COOKED PORKCHOP",1,Sprite:31,FoodHealing:8);
         string[] additions={"WHEAT SEEDS","WHEAT","BREAD","ROTTEN FLESH","BONE","BUCKET","WATER BUCKET","LAVA BUCKET"};
-        for(int i=0;i<additions.Length;i++)definitions[31+i]=new(additions[i],i>=6?1:64,Sprite:32+i);
+        for(int i=0;i<additions.Length;i++)definitions[31+i]=new(additions[i],i>=6?1:64,Sprite:32+i,FoodHealing:i==2?5:0);
         for(int tier=1;tier<=5;tier++)definitions[Tool((ToolTier)tier,ToolKind.Hoe).Value-256]=new($"{(ToolTier)tier} HOE".ToUpperInvariant(),1,ToolKind.Hoe,(ToolTier)tier,tier==5?10000:uses[tier-1],39+tier);
         for(int kind=1;kind<=4;kind++)definitions[Tool(ToolTier.Obsidian,(ToolKind)kind).Value-256]=new($"OBSIDIAN {(ToolKind)kind}".ToUpperInvariant(),1,(ToolKind)kind,ToolTier.Obsidian,10000,44+kind);
         int[,] points={{1,2,2,1},{1,3,3,1},{2,4,3,2},{2,6,5,2},{3,8,6,3},{4,10,8,4}};
         int[,] durability={{55,80,75,50},{80,120,110,75},{150,220,200,140},{180,250,225,165},{380,550,500,350},{2800,4000,3600,2500}};
         for(int material=0;material<6;material++)for(int slot=0;slot<4;slot++)
             definitions[48+material*4+slot]=new($"{(ArmorMaterial)material} {(ArmorSlot)slot}".ToUpperInvariant(),1,Durability:durability[material,slot],Sprite:49+material*4+slot,Armor:(ArmorSlot)slot,ArmorPoints:points[material,slot]);
-        definitions[72]=new("EGG",Sprite:74);definitions[73]=new("CARROT",Sprite:75);
-        definitions[74]=new("POTATO",Sprite:76);definitions[75]=new("BAKED POTATO",Sprite:77);
+        definitions[72]=new("EGG",Sprite:74);definitions[73]=new("CARROT",Sprite:75,FoodHealing:3);
+        definitions[74]=new("POTATO",Sprite:76,FoodHealing:1);definitions[75]=new("BAKED POTATO",Sprite:77,FoodHealing:5);
         definitions[76]=new("FLINT AND STEEL",1,ToolKind.FlintAndSteel,Durability:64,Sprite:78);
         definitions[77]=new("SNOWBALL",16,Sprite:79);
         definitions[78]=new("LEAD",Sprite:80);
@@ -82,7 +83,7 @@ public static class Items
         definitions[86]=new("UNFIRED CLAY POT",Sprite:88);
         definitions[87]=new("CERAMIC POT",Sprite:89);
         for(int i=0;i<DyePalette.Count;i++)definitions[88+i]=new(DyePalette.Name((DyeColor)i)+" DYE",Sprite:90+i);
-        definitions[104]=new("ROASTED CARROT",1,Sprite:106);definitions[105]=new("FRIED EGG",1,Sprite:107);definitions[106]=new("VEGETABLE STEW",1,Sprite:108);
+        definitions[104]=new("ROASTED CARROT",1,Sprite:106,FoodHealing:4);definitions[105]=new("FRIED EGG",1,Sprite:107,FoodHealing:4);definitions[106]=new("VEGETABLE STEW",1,Sprite:108,FoodHealing:8,FoodContainer:CeramicPot);
         for(int color=1;color<16;color++)definitions[WoolMaterials.Wool(color).Value-256]=new(DyePalette.Name((DyeColor)color)+" WOOL");
         for(int color=0;color<16;color++)definitions[WoolMaterials.Rug(color).Value-256]=new(DyePalette.Name((DyeColor)color)+" CARPET");
         return definitions;

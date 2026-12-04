@@ -13,8 +13,10 @@ internal static class PrototypeChecks
 {
     private const int TestGroundHeight = 5;
 
-    public static int Run()
+    public static int Run(string filter = null, bool fastOnly = false)
     {
+        // Ensure shared static registries initialize before parallel checks start.
+        _ = MDSM.ContentModel.RuntimeContent.Catalog.Length;
         (string Name, Action Check)[] checks =
         {
             ("Cactus side-only timed contact and bounded fire ambience/sparks",CactusFireChecks.Cpu),
@@ -174,22 +176,48 @@ internal static class PrototypeChecks
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,GameplayRefinementChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Wide registered content, reordered mappings and recoverable migration",RegisteredOverhaulChecks.Isolated)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Resident snapshot boundaries and immutable registered state copies",StreamingRegressionChecks.Run)));
-        foreach (var check in checks)
+        if (fastOnly)
+            checks = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(checks, c => !IsSlowCheck(c.Name)));
+        if (!string.IsNullOrEmpty(filter))
+            checks = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(checks, c => c.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)));
+        if (checks.Length == 0)
         {
+            Console.Error.WriteLine($"No CPU checks matched filter '{filter}'.");
+            return 2;
+        }
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var results = new (string Name, string Error, double Seconds)[checks.Length];
+        int degree = checks.Length <= 4 ? 1 : Math.Clamp(Environment.ProcessorCount - 1, 1, 8);
+        System.Threading.Tasks.Parallel.For(0, checks.Length, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = degree }, i =>
+        {
+            var itemWatch = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                check.Check();
-                Console.WriteLine($"PASS: {check.Name}");
+                checks[i].Check();
+                results[i] = (checks[i].Name, null, itemWatch.Elapsed.TotalSeconds);
             }
             catch (Exception exception)
             {
-                failures++;
-                Console.Error.WriteLine($"FAIL: {check.Name}: {exception.Message}");
+                results[i] = (checks[i].Name, exception.Message, itemWatch.Elapsed.TotalSeconds);
             }
+        });
+        foreach (var r in results)
+        {
+            if (r.Error == null) Console.WriteLine($"PASS: {r.Name}");
+            else { failures++; Console.Error.WriteLine($"FAIL: {r.Name}: {r.Error}"); }
         }
-        Console.WriteLine($"{checks.Length - failures}/{checks.Length} Infinite and shared regression checks passed.");
+        Console.WriteLine($"{checks.Length - failures}/{checks.Length} Infinite and shared regression checks passed in {watch.Elapsed.TotalSeconds:F1}s (workers={degree}).");
         return failures == 0 ? 0 : 1;
     }
+
+    private static bool IsSlowCheck(string name) =>
+        name.Contains("Infinite water", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Natural seeded basin", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Complete Infinite generation", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Independent leaf loot probabilities", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Wide registered content", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("localhost", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("forged handshake", StringComparison.OrdinalIgnoreCase);
 
     private static void CheckWorld()
     {

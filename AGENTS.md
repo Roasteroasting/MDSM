@@ -7,7 +7,7 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 ## Development targets
 
 - Infinite is the development target. Implement new features for Infinite worlds and exercise them through the streamed chunk lifecycle.
-- Legacy is the existing 1024×1024 world option. Limit Legacy changes to basic bug fixes unless the user asks for broader coverage. Use `dotnet run -- --legacy-smoke-test` only for basic Legacy bug triage.
+- Legacy is the existing 1024×1024 world option. Limit Legacy changes to basic bug fixes unless the user asks for broader coverage. Use `dotnet run --project Testing -- --legacy-smoke-test` only for basic Legacy bug triage.
 - Small, Normal, and Massive are retired. Keep them out of generation runs, benchmarks, and regression matrices. Compact, hand-built in-memory maps can still serve as fixtures for shared gameplay, rendering, and save-code tests.
 
 ## Development principles
@@ -29,7 +29,7 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 
 - Preserve compatibility with existing worlds and saves wherever possible. Respect gameplay settings and world-specific rules.
 - Give new items, blocks, and mechanics complete, meaningful behavior. Integrate them with crafting, inventory, Creative mode, drops, rendering, lighting, collision, and persistence as applicable.
-- Register blocks and items with stable namespaced keys through `RuntimeContent`, with explicit item placement links. Treat numeric handles as process-local; do not add byte/ushort capacities or infer item identities from block numbers. Store static properties in registered block states and dynamic inventories/timers in block entities.
+- Register blocks and items with stable namespaced keys through `RuntimeContent`, with explicit item placement links and declarative `BlockTraits` / `ItemDefinition` metadata (`MiningProfile`, `SoundMaterial`, `Category`, `FoodHealing`, `FoodContainer`) instead of adding per-feature switch branches. Treat numeric handles as process-local; do not add byte/ushort capacities or infer item identities from block numbers. Store static properties in registered block states and dynamic inventories/timers in block entities.
 - Preserve the registered save formats and legacy migration readers. Convert old worlds only through verified copies with retained original backups and recoverable directory switching; never narrow registered state/item handles into historical payloads.
 - Check progression for circular dependencies. Players must be able to obtain a required component before using machinery that depends on it.
 
@@ -50,7 +50,7 @@ MDSM (Mojang Don't Sue Me) is an original, open-source voxel survival sandbox in
 ## Testing and verification
 
 - Run `dotnet build` and focused checks for the change. Add regression coverage for substantial changes when practical. Cover relevant edge cases, especially chunk boundaries, save/load, world generation, and interactions between gameplay systems.
-- Use `dotnet run -- --self-test` for routine CPU regression, `dotnet run -- --graphics-test` for graphics regression, and `dotnet run -- --infinite-graphics-test` for sustained live Infinite profiling.
+- Use `dotnet run --project Testing -- --fast-test` or `--filter <pattern>` for rapid iteration, `--self-test` for full parallel CPU regression, `--graphics-test` for graphics regression (or `Tools/RunHeadlessGraphics.sh`), and `--infinite-graphics-test` for sustained live Infinite profiling.
 - Claim completion or verification only when the relevant checks have succeeded. Report build or test failures, unresolved problems, and important limitations.
 
 ## Verification artifact housekeeping
