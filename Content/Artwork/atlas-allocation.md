@@ -42,5 +42,5 @@ Meat items use item atlas slots 125-130: raw beef/steak, raw/cooked chicken,
 raw/cooked mutton. Terrain allocations are unchanged. See meat-art.md.
 
 Desert flora uses reclaimed terrain tiles 129-132 (brittlebush, desert marigold,
-bare prickly pear, fruiting prickly pear) and item atlas slot 131 (prickly pear
-fruit). Sources/importer: desert-flora-art.md.
+bare prickly pear, fruiting prickly pear) and item atlas slot 131 (tuna).
+Sources/importer: desert-flora-art.md.

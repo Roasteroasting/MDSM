@@ -21,7 +21,8 @@ internal static class LandscapeUpdateChecks
         ("Resumable exact lighting/mesh work, intervening queries and cancelled edits",Incremental),
         ("Visible cached command candidates and highlighted forward/reverse cycling",Completion),
         ("Fire floor/wall selection, damage bounds, underside rejection and saved attachment",Fire),
-        ("Cactus columns, support-loss accounting, bush geometry and item persistence",Plants)
+        ("Cactus columns, support-loss accounting, bush geometry and item persistence",Plants),
+        ("Desert flora registration, regrowth, harvesting, eating, drops, dyes and Infinite generation",DesertFlora)
     };
     private static void C(bool ok,string message)=>OvernightChecks.Check(ok,message);
     public static int Run(){int failed=0;foreach(var test in All)try{test.Check();Console.WriteLine("PASS: "+test.Name);}catch(Exception e){failed++;Console.Error.WriteLine("FAIL: "+test.Name+": "+e);}return failed==0?0:1;}
@@ -118,7 +119,7 @@ internal static class LandscapeUpdateChecks
         C(CreativeCatalog.All.Contains(DesertFloraContent.BrittlebushItem)
             && CreativeCatalog.All.Contains(DesertFloraContent.DesertMarigoldItem)
             && CreativeCatalog.All.Contains(DesertFloraContent.PricklyPearItem)
-            && CreativeCatalog.All.Contains(DesertFloraContent.PricklyPearFruit),
+            && CreativeCatalog.All.Contains(DesertFloraContent.Tuna),
             "New desert flora items missing from Creative catalog.");
         var w=PigChecks.Flat();var player=new Player(new(10,1,10));var inv=new Inventory();var drops=new MDSM.Entities.DroppedItems(w);
         w.SetBlock(20,0,20,BlockType.Sand);w.SetBlock(21,0,20,BlockType.Sand);w.SetBlock(22,0,20,BlockType.Sand);
@@ -135,22 +136,22 @@ internal static class LandscapeUpdateChecks
         C(DesertFloraContent.TryHarvest(w,new(22,1,20),inv,drops,false,new Random(173)),"Fruiting Prickly Pear harvest failed.");
         C(!DesertFloraContent.IsFruiting(w,new(22,1,20)),"Harvested Prickly Pear remained fruiting.");
         C(!DesertFloraContent.TryHarvest(w,new(22,1,20),inv,drops,false,new Random(173)),"Bare Prickly Pear harvested fruit.");
-        int fruitCount=Enumerable.Range(0,Inventory.SlotCount).Where(i=>inv[i].Item==DesertFloraContent.PricklyPearFruit).Sum(i=>inv[i].Count);
-        C(fruitCount is 1 or 2,"Harvested Prickly Pear Fruit count out of range.");
-        // Eating Prickly Pear Fruit heals 3 health.
+        int fruitCount=Enumerable.Range(0,Inventory.SlotCount).Where(i=>inv[i].Item==DesertFloraContent.Tuna).Sum(i=>inv[i].Count);
+        C(fruitCount is 1 or 2,"Harvested Tuna count out of range.");
+        // Eating Tuna heals 3 health.
         player.TakeDamage(6,false);int hpBefore=player.Health;
         inv.SelectedSlot=0;
-        C(ItemUse.TryConsume(player,inv,true,false) && player.Health==hpBefore+3,"Eating Prickly Pear Fruit did not heal 3 health.");
-        // Breaking a fruiting Prickly Pear drops both the plant and a fruit.
+        C(ItemUse.TryConsume(player,inv,true,false) && player.Health==hpBefore+3,"Eating Tuna did not heal 3 health.");
+        // Breaking a fruiting Prickly Pear drops both the plant and a tuna.
         DesertFloraContent.SetFruiting(w,new(22,1,20),true);
         var mining=new MiningController();
         C(mining.Update(w,drops,new BlockHit(new(22,1,20),new(0,1,0),1),true,1,inv),"Failed to break fruiting Prickly Pear.");
         C(drops.Entities.Any(d=>d.Item==DesertFloraContent.PricklyPearItem)
-            && drops.Entities.Any(d=>d.Item==DesertFloraContent.PricklyPearFruit),
-            "Breaking fruiting Prickly Pear did not drop both plant and fruit.");
+            && drops.Entities.Any(d=>d.Item==DesertFloraContent.Tuna),
+            "Breaking fruiting Prickly Pear did not drop both plant and tuna.");
         // Mortar & Pestle dye recipes.
         var grid=new CraftingGrid(2,CraftingStation.Mortar);
-        grid.SetSlot(0,new(DesertFloraContent.PricklyPearFruit,1));C(grid.Preview.Item==Items.Dye(DyeColor.Magenta),"Prickly Pear Fruit did not grind to Magenta Dye.");
+        grid.SetSlot(0,new(DesertFloraContent.Tuna,1));C(grid.Preview.Item==Items.Dye(DyeColor.Magenta),"Tuna did not grind to Magenta Dye.");
         grid.SetSlot(0,new(DesertFloraContent.DesertMarigoldItem,1));C(grid.Preview.Item==Items.Dye(DyeColor.Yellow),"Desert Marigold did not grind to Yellow Dye.");
         // Infinite desert generation populates all three new desert plants deterministically.
         var gen=new MDSM.Worlds.Streaming.BetaDensityGenerator(173);

@@ -33,7 +33,7 @@ public sealed partial class World
             count=MiningRules.Drops(previous,default,_supportLootRandom,loot,Blocks.Crop(previous) && WinterCrop(cell));
             if(previous==StoneMaterials.Concrete&&count>0)loot[0]=StoneMaterials.Drop(this,cell);
             if(WoolMaterials.Block(previous)){loot[0]=WoolMaterials.Drop(this,cell);count=1;}
-            if(DesertFloraContent.IsFruiting(this,cell)&&count<loot.Length)loot[count++]=DesertFloraContent.PricklyPearFruit;
+            if(DesertFloraContent.IsFruiting(this,cell)&&count<loot.Length)loot[count++]=DesertFloraContent.Tuna;
         }
         if (!ChangeWithSupportDrops(cell,next,LiveDrops,count,false,true)) return false;
         using (TemporaryOrigin(cell))
@@ -85,7 +85,7 @@ public sealed partial class World
                 int count=MiningRules.Drops(change.Previous,default,_supportLootRandom,loot,Blocks.Crop(change.Previous) && WinterCrop(p));
                 if(change.Previous==StoneMaterials.Concrete&&count>0)loot[0]=StoneMaterials.Drop(this,p);
                 if(WoolMaterials.Block(change.Previous)){loot[0]=WoolMaterials.Drop(this,p);count=1;}
-                if(DesertFloraContent.IsFruiting(this,p)&&count<loot.Length)loot[count++]=DesertFloraContent.PricklyPearFruit;
+                if(DesertFloraContent.IsFruiting(this,p)&&count<loot.Length)loot[count++]=DesertFloraContent.Tuna;
                 for(int i=0;i<count;i++)(drops??=new()).Add(new(p,change.Previous,loot[i]));
             }
             // The second half is structural cleanup, never another logical harvest.

@@ -15,7 +15,7 @@ public static class DesertFloraContent
     public const int DesertMarigoldTile = 130;
     public const int PricklyPearBareTile = 131;
     public const int PricklyPearFruitingTile = 132;
-    public const int PricklyPearFruitSprite = 131;
+    public const int TunaSprite = 131;
 
     public const double PricklyPearMinimumGrowth = 300;
     public const double PricklyPearMaximumGrowth = 600;
@@ -26,7 +26,7 @@ public static class DesertFloraContent
     public static ItemId BrittlebushItem { get; private set; }
     public static ItemId DesertMarigoldItem { get; private set; }
     public static ItemId PricklyPearItem { get; private set; }
-    public static ItemId PricklyPearFruit { get; private set; }
+    public static ItemId Tuna { get; private set; }
 
     internal static RegisteredBlockState BareState { get; private set; }
     internal static RegisteredBlockState FruitingState { get; private set; }
@@ -55,7 +55,7 @@ public static class DesertFloraContent
         if (!IsFruiting(world, cell)) return false;
         if (!SetFruiting(world, cell, false)) return false;
         int count = 1 + ((random?.Next(2)) ?? Math.Abs((int)((cell.X * 73856093L) ^ (cell.Z * 19349663L) ^ Environment.TickCount)) % 2);
-        ItemStack harvested = new(PricklyPearFruit, count);
+        ItemStack harvested = new(Tuna, count);
         ItemStack remainder = inventory != null ? inventory.Add(harvested) : harvested;
         if (!remainder.IsEmpty && drops != null) drops.TrySpawn(remainder, world.Center(cell), 0.25f);
         world.Sounds?.At(SoundKind.Pickup, world.Center(cell));
@@ -68,7 +68,7 @@ public static class DesertFloraContent
         TextureRegistries.Terrain.Alias(new("mdsm:block/desert_marigold/side"), DesertMarigoldTile);
         TextureRegistries.Terrain.Alias(new("mdsm:block/prickly_pear/bare"), PricklyPearBareTile);
         TextureRegistries.Terrain.Alias(new("mdsm:block/prickly_pear/fruiting"), PricklyPearFruitingTile);
-        TextureRegistries.Items.Alias(new("mdsm:item/prickly_pear_fruit"), PricklyPearFruitSprite);
+        TextureRegistries.Items.Alias(new("mdsm:item/tuna"), TunaSprite);
 
         Brittlebush = RuntimeContent.RegisterBlock(
             new("mdsm:brittlebush"),
@@ -101,8 +101,8 @@ public static class DesertFloraContent
         BareHandle = BlockStates.Intern(BareState);
         FruitingHandle = BlockStates.Intern(FruitingState);
 
-        PricklyPearFruit = RuntimeContent.RegisterItem(
-            new("mdsm:prickly_pear_fruit"),
-            new("PRICKLY PEAR FRUIT", StackLimit: 64, Sprite: PricklyPearFruitSprite, Category: CreativeCategory.Food, FoodHealing: 3));
+        Tuna = RuntimeContent.RegisterItem(
+            new("mdsm:tuna"),
+            new("TUNA", StackLimit: 64, Sprite: TunaSprite, Category: CreativeCategory.Food, FoodHealing: 3));
     }
 }

@@ -186,7 +186,7 @@ internal static class OvernightGraphicsChecks
             world.SetBlock(67,1,72,DesertFloraContent.PricklyPear);
             DesertFloraContent.SetFruiting(world,new(67,1,72),true);
             Session.Camera.Position=new(65.5f,2.6f,76.5f);Session.Camera.RestoreOrientation(0,-.22f);RenderingPerformanceChecks.Warm(F<WorldRenderer>("_renderer"),Session.Camera);Render("cacti-bush");
-            Session.Inventory.SetSlot(0,new(DesertFloraContent.PricklyPearFruit,1));Render("held-prickly-pear-fruit");
+            Session.Inventory.SetSlot(0,new(DesertFloraContent.Tuna,1));Render("held-tuna");
             Session.Inventory.SetSlot(0,new(Items.FromBlock(BlockType.Cactus),1));Render("held-cactus");Session.Inventory.SetSlot(0,new(Items.FromBlock(BlockType.DeadBush),1));Render("held-bush");
             // Render a SnowyForest tree with snow on its canopy and frosted recolored leaves.
             var snowWorld=PigChecks.Flat();snowWorld.Climate.VariedGeneration=true;

@@ -630,7 +630,7 @@ public sealed partial class MultiplayerHost : IDisposable
         { loot[0] = GlassConstruction.Item(block, GlassConstruction.Color(world, req.Cell)); lootCount = 1; }
         if (block == StoneMaterials.Concrete && lootCount > 0) loot[0] = StoneMaterials.Drop(world, req.Cell);
         if (WoolMaterials.Block(block)) { loot[0] = WoolMaterials.Drop(world, req.Cell); lootCount = 1; }
-        if (DesertFloraContent.IsFruiting(world, req.Cell) && lootCount < loot.Length) loot[lootCount++] = DesertFloraContent.PricklyPearFruit;
+        if (DesertFloraContent.IsFruiting(world, req.Cell) && lootCount < loot.Length) loot[lootCount++] = DesertFloraContent.Tuna;
 
         BlockContainer container = world.Containers.Get(req.Cell);
         int totalDrops = lootCount;
