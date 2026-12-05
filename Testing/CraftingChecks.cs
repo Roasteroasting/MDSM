@@ -32,7 +32,7 @@ internal static class CraftingChecks
     }
     public static void Recipes()
     {
-        Require(CraftingRecipes.All.Length == 317, "Survival recipe registry is incomplete.");
+        Require(CraftingRecipes.All.Length == 319, "Survival recipe registry is incomplete.");
         foreach (int width in new[] { 2, 3 }) for (int y = 0; y <= width - 2; y++) for (int x = 0; x <= width - 2; x++)
         {
             var grid = Fill(width, 3, x, y);
@@ -53,6 +53,25 @@ internal static class CraftingChecks
         pattern.SetSlot(0, new ItemStack(Planks, 2)); Require(pattern.PreviewFor(new[] { asymmetric }).Count == 2, "Extensible quantity recipe failed.");
         pattern.SetSlot(0, new ItemStack(Dirt, 1)); pattern.SetSlot(1, new ItemStack(Planks, 2)); pattern.SetSlot(2, new ItemStack(Table, 1)); pattern.SetSlot(3, default);
         Require(pattern.PreviewFor(new[] { asymmetric }).IsEmpty, "Implicit mirror was accepted.");
+
+        // Mortar & Pestle: Flint -> Flint Dust, and Charcoal + Flint Dust -> Gunpowder (strictly Charcoal, not Coal).
+        Require(Items.Name(PowderContent.FlintDust) == "FLINT DUST" && Items.Name(PowderContent.Gunpowder) == "GUNPOWDER", "Flint Dust or Gunpowder registration missing.");
+        Require(Items.Get(PowderContent.FlintDust).Category == CreativeCategory.Ingredients && Items.Get(PowderContent.Gunpowder).Category == CreativeCategory.Ingredients, "Flint Dust or Gunpowder category wrong.");
+        var mortar = new CraftingGrid(2, CraftingStation.Mortar);
+        mortar.SetSlot(0, new ItemStack(Items.Flint, 2));
+        Require(mortar.Preview == new ItemStack(PowderContent.FlintDust, 1), "Mortar did not grind Flint into Flint Dust.");
+        var standard = new CraftingGrid(2, CraftingStation.Standard);
+        standard.SetSlot(0, new ItemStack(Items.Flint, 1));
+        Require(standard.Preview.IsEmpty, "Standard crafting grid ground Flint into Flint Dust without a mortar.");
+
+        mortar.SetSlot(0, new ItemStack(Items.Charcoal, 1));
+        mortar.SetSlot(3, new ItemStack(PowderContent.FlintDust, 1));
+        Require(mortar.Preview == new ItemStack(PowderContent.Gunpowder, 1), "Mortar did not mix Charcoal and Flint Dust into Gunpowder.");
+        mortar.SetSlot(0, new ItemStack(Items.Coal, 1));
+        Require(mortar.Preview.IsEmpty, "Regular Coal was accepted instead of Charcoal for Gunpowder.");
+        standard.SetSlot(0, new ItemStack(Items.Charcoal, 1));
+        standard.SetSlot(1, new ItemStack(PowderContent.FlintDust, 1));
+        Require(standard.Preview.IsEmpty, "Standard crafting grid mixed Gunpowder without a mortar.");
     }
     public static void Transactions()
     {

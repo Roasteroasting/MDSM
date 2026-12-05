@@ -47,3 +47,6 @@ Sources/importer: desert-flora-art.md.
 
 Wooden boat uses item atlas slot 132 (wooden boat icon). The 3D boat model reuses
 terrain tile 7 (wooden planks) at 16 texels per block. Sources/importer: boat-art.md.
+
+Flint dust and gunpowder use item atlas slots 133 (flint dust) and 134 (gunpowder).
+Terrain allocations are unchanged. Sources/importer: powder-art.md.

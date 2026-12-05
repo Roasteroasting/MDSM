@@ -135,7 +135,7 @@ internal static class IndustrialChecks
         var dyes = new HashSet<ItemId>();
         foreach (var recipe in CraftingRecipes.All)
             if (recipe.Station == CraftingStation.Mortar) dyes.Add(recipe.Output.Item);
-        Check(dyes.SetEquals(Enum.GetValues<DyeColor>().Select(Items.Dye)) && Items.StackLimit(Items.MortarAndPestle) == 1,
+        Check(dyes.IsSupersetOf(Enum.GetValues<DyeColor>().Select(Items.Dye)) && Items.StackLimit(Items.MortarAndPestle) == 1,
             "Mortar palette or reuse metadata is incomplete.");
         ItemId redFlower = B(BlockType.RedFlower);
         Check(Grid(CraftingStation.Standard, 2, redFlower).Preview.IsEmpty, "Dye bypassed the mortar.");

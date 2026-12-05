@@ -5676,3 +5676,16 @@ and `--interface-graphics-test` all passed. Temporary preview PNGs removed and
   - `--fast-test`: 253/253 PASS.
   - Headless WSL (`Tools/RunHeadlessGraphics.sh`): `--door-graphics-test`, `--multiplayer-graphics-test`, and `--menu-style-test` all PASS; removed disposable `bin/headless-graphics-artifacts/`.
 - **Arrow damage tune ([Entities/Projectiles.cs](../Entities/Projectiles.cs), [Testing/ProgressionChecks.cs](../Testing/ProgressionChecks.cs)):** Bumped player-fired arrow damage from `1–5` (`1 + round(power * 4)`) to `2–7` (`2 + round(power * 5)`), raising `Projectiles.Validate` max arrow damage to `7` while preserving compatibility with saved `1–5` arrows. Verified with `dotnet build MDSM.sln --no-restore -m:1` and `--survival-test` / `--fast-test`.
+
+
+## Flint Dust & Gunpowder (Mortar & Pestle)
+
+- **Registered items ([Inventories/PowderContent.cs](../Inventories/PowderContent.cs), [ContentModel/RuntimeContent.cs](../ContentModel/RuntimeContent.cs)):**
+  - **Flint Dust (`mdsm:flint_dust`, `"FLINT DUST"`, item atlas slot 133):** Stack limit 64, `CreativeCategory.Ingredients`.
+  - **Gunpowder (`mdsm:gunpowder`, `"GUNPOWDER"`, item atlas slot 134):** Stack limit 64, `CreativeCategory.Ingredients`.
+- **Mortar & Pestle recipes ([Inventories/IndustrialRecipes.cs](../Inventories/IndustrialRecipes.cs)):**
+  - `1 Flint` in Mortar & Pestle (shapeless) → `1 Flint Dust`.
+  - `1 Charcoal + 1 Flint Dust` in Mortar & Pestle (shapeless) → `1 Gunpowder` (requires `Items.Charcoal` specifically; rejects `Items.Coal`).
+- **Artwork & Wiki ([Content/Artwork/flint-dust-item-source.png](../Content/Artwork/flint-dust-item-source.png), [Content/Artwork/gunpowder-item-source.png](../Content/Artwork/gunpowder-item-source.png), [Content/Artwork/powder-art.md](../Content/Artwork/powder-art.md), [Content/Artwork/atlas-allocation.md](../Content/Artwork/atlas-allocation.md), [Tools/ImportPowderTextures.ps1](../Tools/ImportPowderTextures.ps1), [Wiki/data.js](../Wiki/data.js), [Wiki/notes.js](../Wiki/notes.js)):**
+  - Generated 16×16 pixel-art item icons via `image-generator`, stored transparent editable sources in `Content/Artwork/`, imported into `Content/Items/items.png` slots 133–134, and regenerated `Wiki/data.js` & `Wiki/assets/items.png` via `Tools/WikiExport`.
+- **Verification:** `dotnet build MDSM.sln --no-restore -m:1` (0 warnings, 0 errors), `--crafting-test` PASS, `--fast-test` 253/253 PASS, and headless WSL `--held-item-test` PASS.

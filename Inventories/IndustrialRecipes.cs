@@ -97,6 +97,9 @@ internal static class IndustrialRecipes
         }) Grind(Items.Dye(color),Items.FromBlock(block));
         Grind(Items.Dye(DyeColor.Magenta),DesertFloraContent.Tuna);
         Grind(Items.Dye(DyeColor.Black),Items.Charcoal);
+        Grind(PowderContent.FlintDust,Items.Flint);
+        recipes.Add(new(2,1,new[]{new CraftingIngredient(Items.Charcoal),new CraftingIngredient(PowderContent.FlintDust)},
+            new(PowderContent.Gunpowder,1),shapeless:true,station:CraftingStation.Mortar));
         Blend(DyeColor.Cyan,DyeColor.Blue,DyeColor.Green);
         Blend(DyeColor.Lime,DyeColor.Green,DyeColor.White);
         Blend(DyeColor.LightBlue,DyeColor.Blue,DyeColor.White);

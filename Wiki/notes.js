@@ -154,7 +154,9 @@ const ordinaryItemNotes = {
   "Clay Ball":"Dig clay to collect four balls per block. Fire balls into bricks or craft them into an unfired pot.",
   Brick:"A fired clay ball. Four bricks make a brick block. Three make a mortar and pestle.",
   "Copper Wire":"Made from copper ingots at the metalworking bench. Place it to connect electrical blocks, or use it in electrical infrastructure and machine recipes. Wires have no capacity limit or transmission loss.",
-  "Mortar And Pestle":"Hold this reusable brick tool and right-click to open the grinding grid. Grind pigments or mix dyes inside it.",
+  "Mortar And Pestle":"Hold this reusable brick tool and right-click to open the grinding grid. Grind pigments, flint dust, or mix dyes and gunpowder inside it.",
+  "Flint Dust":"Ground from flint in a mortar and pestle. Mix with charcoal in a mortar and pestle to make gunpowder.",
+  Gunpowder:"Mixed from charcoal and flint dust in a mortar and pestle. Requires charcoal specifically rather than mined coal.",
   "Unfired Clay Pot":"A clay shape crafted from three clay balls. Fire it in a brick kiln.",
   "Ceramic Pot":"Fire an unfired clay pot in the primitive brick kiln. Used to craft electric furnaces and cookers and as the reusable vessel for vegetable stew. Eating stew returns its pot."
 };
