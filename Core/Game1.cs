@@ -30,6 +30,7 @@ public partial class Game1 : Game
     private readonly SettingsStore _settingsStore;
     private readonly GameSettings _settings;
     private readonly FrameLimiter _frameLimiter = new();
+    private readonly GlFramePacer _framePacer = new();
     private readonly SimulationClock _simulationClock = new();
     private readonly FrameDiagnostics _diagnostics = new();
     private readonly PresentationInput _presentation = new();
@@ -92,13 +93,13 @@ public partial class Game1 : Game
         _settingsStore = settingsStore ?? new SettingsStore(Path.Combine(Path.GetDirectoryName(_saves.RootDirectory), "settings.json"));
         _settings = _settingsStore.Load();
         IsFixedTimeStep = false; // Rendering is paced separately; gameplay uses SimulationClock.
-        InactiveSleepTime = TimeSpan.Zero; // The same FPS preference applies in every menu/focus state.
+        InactiveSleepTime = TimeSpan.Zero; // Unfocused pacing is handled explicitly by FrameLimiter.
         _graphics = new GraphicsDeviceManager(this)
         {
             PreferredBackBufferWidth = 1280,
             PreferredBackBufferHeight = 720,
             PreferredDepthStencilFormat = DepthFormat.Depth24,
-            SynchronizeWithVerticalRetrace = false
+            SynchronizeWithVerticalRetrace = _settings.VSync
         };
         Content.RootDirectory = "Content";
         Window.Title = "MDSM";
@@ -730,6 +731,7 @@ public partial class Game1 : Game
                     SetState(GameState.Settings);
                     break;
                 case MenuAction.SettingsChanged:
+                    ApplyPresentationSettings();
                     _session?.ApplySettings(_settings);
                     _settingsDirty = true;
                     _settingsSaveDelay = 0.5;
@@ -1068,10 +1070,20 @@ public partial class Game1 : Game
         base.OnExiting(sender, args);
     }
 
+    private void ApplyPresentationSettings()
+    {
+        if (_graphics.SynchronizeWithVerticalRetrace == _settings.VSync) return;
+        _graphics.SynchronizeWithVerticalRetrace = _settings.VSync;
+        _graphics.ApplyChanges();
+    }
+
     protected override void EndDraw()
     {
         base.EndDraw();
-        _frameLimiter.Wait(_settings);
+        _framePacer.EndFrame();
+        bool inGameplay = _creation != null || _created.HasValue
+            || (_session != null && State is GameState.Playing or GameState.Inventory or GameState.Command or GameState.SignEditing or GameState.Sleeping);
+        _frameLimiter.Wait(_settings, inGameplay, IsActive, IsHosting || IsMultiplayerClient);
     }
 
     protected override void Draw(GameTime gameTime)
@@ -1178,6 +1190,7 @@ public partial class Game1 : Game
         _projectileRenderer?.Dispose();
         _boatRenderer?.Dispose();
         _tntRenderer?.Dispose();
+        _framePacer.Dispose();
         _soundtrack?.Dispose();
         _audio?.Dispose();
         _atlas?.Dispose();

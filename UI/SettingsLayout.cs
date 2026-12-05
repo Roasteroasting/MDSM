@@ -8,7 +8,7 @@ namespace MDSM.UI;
 
 internal static class SettingsLayout
 {
-    private const int RowCount = 8;
+    private const int RowCount = 9;
 
     private static Rectangle Row(Viewport v,int row,int column=-1)
     {
@@ -25,9 +25,10 @@ internal static class SettingsLayout
     public static Rectangle Volume(Viewport viewport,int index)=>index==4?Row(viewport,0,1):Row(viewport,1+index/2,index%2);
     public static Rectangle Toggle(Viewport viewport)=>Row(viewport,4,0);
     public static Rectangle Bobbing(Viewport viewport)=>Row(viewport,4,1);
-    public static Rectangle Choice(Viewport viewport,int index)=>Row(viewport,5,index);
-    public static Rectangle Information(Viewport viewport,int index)=>Row(viewport,6,index);
-    public static Rectangle Back(Viewport viewport)=>Row(viewport,7);
+    public static Rectangle VSync(Viewport viewport)=>Row(viewport,5);
+    public static Rectangle Choice(Viewport viewport,int index)=>Row(viewport,6,index);
+    public static Rectangle Information(Viewport viewport,int index)=>Row(viewport,7,index);
+    public static Rectangle Back(Viewport viewport)=>Row(viewport,8);
     // Leave one pixel per FPS increment on wide windows, even in a half-width row.
     private static int Width(Viewport viewport) => Math.Min(754, Math.Max(32, viewport.Width - 32));
     public static int ValueAt(Rectangle slider, int x) => Math.Clamp(GameSettings.MinimumFps + (int)Math.Round(

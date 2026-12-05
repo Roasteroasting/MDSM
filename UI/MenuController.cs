@@ -133,7 +133,7 @@ internal sealed partial class MenuController : IDisposable
         _ => MainButtons
     };
     private int FocusOffset => _screen == GameState.WorldCreation ? 7
-        : _screen == GameState.Settings ? 12
+        : _screen == GameState.Settings ? 13
         : _screen == GameState.Multiplayer ? 4
         : _screen == GameState.HostMultiplayer ? 4
         : _screen is GameState.WorldSelection or GameState.WorldRename ? 1 : 0;
@@ -270,7 +270,7 @@ internal sealed partial class MenuController : IDisposable
 
         if (_screen == GameState.Settings)
         {
-            int oldCap = _settings.FpsCap; bool oldUncapped = _settings.UncappedFps,oldBobbing=_settings.ViewBobbing,oldSmooth=_settings.SmoothLighting;
+            int oldCap = _settings.FpsCap; bool oldUncapped = _settings.UncappedFps, oldVSync = _settings.VSync, oldBobbing = _settings.ViewBobbing, oldSmooth = _settings.SmoothLighting;
             Difficulty oldDifficulty = _settings.Difficulty; GameMode oldMode = _settings.GameMode;
             Rectangle slider = SettingsLayout.Slider(viewport), toggle = SettingsLayout.Toggle(viewport);
             if (click && slider.Contains(_mouse)) { _focus = 0; _draggingSlider = true; }
@@ -289,6 +289,8 @@ internal sealed partial class MenuController : IDisposable
             else if(_focus==2 && (Pressed(Keys.Space)||Pressed(Keys.Enter)))_settings.ViewBobbing=!_settings.ViewBobbing;
             if(click && SettingsLayout.SmoothLighting(viewport).Contains(_mouse)){_focus=10;_settings.SmoothLighting=!_settings.SmoothLighting;}
             else if(_focus==10 && (Pressed(Keys.Space)||Pressed(Keys.Enter)))_settings.SmoothLighting=!_settings.SmoothLighting;
+            if(click && SettingsLayout.VSync(viewport).Contains(_mouse)){_focus=12;_settings.VSync=!_settings.VSync;}
+            else if(_focus==12 && (Pressed(Keys.Space)||Pressed(Keys.Enter)))_settings.VSync=!_settings.VSync;
             for (int option = 0; option < 2; option++)
             {
                 bool clicked = click && SettingsLayout.Choice(viewport, option).Contains(_mouse);
@@ -299,7 +301,7 @@ internal sealed partial class MenuController : IDisposable
                 if (option == 0) _settings.Difficulty = (Difficulty)(((int)_settings.Difficulty + change + 4) % 4);
                 else _settings.GameMode = (GameMode)(((int)_settings.GameMode + change + 2) % 2);
             }
-            if (oldCap != _settings.FpsCap || oldUncapped != _settings.UncappedFps || oldBobbing!=_settings.ViewBobbing
+            if (oldCap != _settings.FpsCap || oldUncapped != _settings.UncappedFps || oldVSync != _settings.VSync || oldBobbing!=_settings.ViewBobbing
                 || oldSmooth!=_settings.SmoothLighting || oldDifficulty != _settings.Difficulty || oldMode != _settings.GameMode) return MenuAction.SettingsChanged;
             if (Pressed(Keys.Enter) && _focus < 5) return MenuAction.None;
         }
@@ -547,6 +549,7 @@ internal sealed partial class MenuController : IDisposable
             Rectangle toggle=SettingsLayout.Toggle(viewport),bobbing=SettingsLayout.Bobbing(viewport);
             Choice(toggle,"UNCAPPED FPS",1,_settings.UncappedFps);
             Choice(bobbing,"VIEW BOBBING",2,_settings.ViewBobbing);
+            Choice(SettingsLayout.VSync(viewport),"VSYNC",12,_settings.VSync);
             Choice(SettingsLayout.SmoothLighting(viewport),"SMOOTH LIGHTING",10,_settings.SmoothLighting);
             Choice(SettingsLayout.Choice(viewport,0),$"DIFFICULTY: {_settings.Difficulty}",3,enabled:WorldOptionsEnabled);
             Choice(SettingsLayout.Choice(viewport,1),$"MODE: {_settings.GameMode}",4,enabled:WorldOptionsEnabled);

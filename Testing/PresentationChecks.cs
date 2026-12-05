@@ -18,7 +18,22 @@ internal static class PresentationChecks
     public static void SettingsValues()
     {
         var settings = new GameSettings();
-        Require(settings.FpsCap == 60 && settings.EffectiveFps == 60 && !settings.UncappedFps, "Default timing changed.");
+        Require(settings.FpsCap == 60 && settings.EffectiveFps == 60 && !settings.UncappedFps && !settings.VSync, "Default timing changed.");
+        // Verify menu/unfocused/VSync frame pacing rules.
+        Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: true, isActive: true) == 60, "Capped gameplay target mismatch.");
+        Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: false, isActive: true) == 60, "Capped menu target mismatch.");
+        Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: true, isActive: false) == FrameLimiter.UnfocusedFps, "Unfocused singleplayer cap mismatch.");
+        Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: true, isActive: false, multiplayerActive: true) == FrameLimiter.UnfocusedMultiplayerFps, "Unfocused multiplayer cap mismatch.");
+        settings.FpsCap = 15;
+        Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: true, isActive: false) == 15, "Unfocused pacing exceeded user's lower FPS cap.");
+        settings.FpsCap = 165; settings.UncappedFps = true;
+        Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: true, isActive: true) == null, "Uncapped active gameplay must remain uncapped.");
+        Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: false, isActive: true) == FrameLimiter.MenuUncappedFps, "Uncapped menus must apply menu safeguard cap.");
+        Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: false, isActive: false) == FrameLimiter.UnfocusedFps, "Unfocused uncapped window must throttle.");
+        settings.VSync = true;
+        Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: true, isActive: true) == null, "Active VSync must let swap interval pace frames.");
+        Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: true, isActive: false) == FrameLimiter.UnfocusedFps, "Unfocused VSync window must still throttle.");
+        settings = new GameSettings();
         settings.FpsCap = int.MinValue; Require(settings.FpsCap == 5, "Minimum is not 5.");
         settings.FpsCap = int.MaxValue; Require(settings.FpsCap == 360, "Maximum is not 360.");
         Rectangle slider = SettingsLayout.Slider(new Viewport(0, 0, 1280, 720));
@@ -37,12 +52,12 @@ internal static class PresentationChecks
         {
             var viewport = new Viewport(0, 0, size.X, size.Y);
             Rectangle a = SettingsLayout.Slider(viewport), b = SettingsLayout.Toggle(viewport), c = SettingsLayout.Back(viewport);
-            Rectangle smooth = SettingsLayout.SmoothLighting(viewport), bobbing = SettingsLayout.Bobbing(viewport);
+            Rectangle smooth = SettingsLayout.SmoothLighting(viewport), bobbing = SettingsLayout.Bobbing(viewport), vsync = SettingsLayout.VSync(viewport);
             Rectangle music = SettingsLayout.Volume(viewport,4), brightness = SettingsLayout.Brightness(viewport);
             Require(a.Top == smooth.Top && a.Right < smooth.Left && smooth.Left == bobbing.Left && smooth.Bottom < bobbing.Top
                 && music.Top == brightness.Top && brightness.Right < music.Left && music.Left == smooth.Left,
                 "Settings controls are in the wrong rows or columns.");
-            Require(a.Left >= 0 && a.Right <= size.X && a.Top >= 22 && a.Bottom < b.Top && b.Bottom < c.Top && c.Bottom <= size.Y,
+            Require(a.Left >= 0 && a.Right <= size.X && a.Top >= 22 && a.Bottom < b.Top && b.Bottom < vsync.Top && vsync.Bottom < c.Top && c.Bottom <= size.Y,
                 "Settings controls overlap or leave the viewport.");
             Require(SettingsLayout.ValueAt(a, a.Left - 100) == 5 && SettingsLayout.ValueAt(a, a.Right + 100) == 360, "Slider dragging escaped bounds.");
         }
@@ -57,10 +72,10 @@ internal static class PresentationChecks
         {
             var store = new SettingsStore(path);
             Require(store.Load().EffectiveFps == 60 && store.LoadError == null, "Missing settings failed defaults.");
-            var settings = new GameSettings { FpsCap = 144, UncappedFps = true };
+            var settings = new GameSettings { FpsCap = 144, UncappedFps = true, VSync = true };
             store.Save(settings);
             var restarted = new SettingsStore(path).Load();
-            Require(restarted.FpsCap == 144 && restarted.UncappedFps, "Application restart lost settings.");
+            Require(restarted.FpsCap == 144 && restarted.UncappedFps && restarted.VSync, "Application restart lost settings.");
             settings.FpsCap = 240; store.Save(settings); restarted = store.Load();
             Require(restarted.FpsCap == 240 && restarted.EffectiveFps == null, "Uncapped slider value did not persist.");
             foreach (string malformed in new[] { "{", "[]", "null", "{\"FpsCap\":\"bad\"}", new string('x', 4097) })

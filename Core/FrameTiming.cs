@@ -7,11 +7,28 @@ namespace MDSM.Core;
 // Presentation pacing is separate from simulation. Sleep rather than spin while capped.
 internal sealed class FrameLimiter
 {
+    public const int MenuUncappedFps = 120;
+    public const int UnfocusedFps = 30;
+    public const int UnfocusedMultiplayerFps = 60;
+
     private double _deadline;
     private int _lastFps;
-    public void Wait(GameSettings settings)
+
+    internal static int? ResolveTargetFps(GameSettings settings, bool inGameplay = true, bool isActive = true, bool multiplayerActive = false)
     {
-        if (settings.EffectiveFps is not int fps) { _deadline = 0; _lastFps = 0; return; }
+        if (!isActive)
+        {
+            int backgroundCap = multiplayerActive ? UnfocusedMultiplayerFps : UnfocusedFps;
+            return settings.EffectiveFps is int userCap ? Math.Min(userCap, backgroundCap) : backgroundCap;
+        }
+        if (settings.VSync) return null;
+        if (settings.EffectiveFps is int cap) return cap;
+        return inGameplay ? null : MenuUncappedFps;
+    }
+
+    public void Wait(GameSettings settings, bool inGameplay = true, bool isActive = true, bool multiplayerActive = false)
+    {
+        if (ResolveTargetFps(settings, inGameplay, isActive, multiplayerActive) is not int fps) { _deadline = 0; _lastFps = 0; return; }
         long now = Stopwatch.GetTimestamp();
         double period = Stopwatch.Frequency / (double)fps;
         if (_lastFps != fps || _deadline == 0) _deadline = now;

@@ -34,6 +34,7 @@ public sealed class GameSettings
     private int _fpsCap = DefaultFps;
     public int FpsCap { get => _fpsCap; set => _fpsCap = Math.Clamp(value, MinimumFps, MaximumFps); }
     public bool UncappedFps { get; set; }
+    public bool VSync { get; set; }
     public bool ViewBobbing { get; set; } = true;
     public bool SmoothLighting { get; set; }
     public bool LegacyVisualPrecision { get; set; }
@@ -95,6 +96,8 @@ public sealed class SettingsStore
             if (root.TryGetProperty("FpsCap", out var cap) && cap.TryGetInt32(out int value)) settings.FpsCap = value;
             if (root.TryGetProperty("UncappedFps", out var uncapped) && uncapped.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 settings.UncappedFps = uncapped.GetBoolean();
+            if (root.TryGetProperty("VSync", out var vsync) && vsync.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                settings.VSync = vsync.GetBoolean();
             if(root.TryGetProperty("ViewBobbing",out var bobbing) && bobbing.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 settings.ViewBobbing=bobbing.GetBoolean();
             if(root.TryGetProperty("SmoothLighting",out var smooth) && smooth.ValueKind is JsonValueKind.True or JsonValueKind.False)
@@ -132,7 +135,7 @@ public sealed class SettingsStore
         {
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(file, new { settings.FpsCap, settings.UncappedFps, settings.ViewBobbing, settings.SmoothLighting, settings.LegacyVisualPrecision, settings.Brightness,
+                JsonSerializer.Serialize(file, new { settings.FpsCap, settings.UncappedFps, settings.VSync, settings.ViewBobbing, settings.SmoothLighting, settings.LegacyVisualPrecision, settings.Brightness,
                     settings.MasterVolume,settings.EffectsVolume,settings.MobVolume,settings.InterfaceVolume,settings.MusicVolume, settings.PlayerId, settings.PlayerName, settings.PlayerColor }, new JsonSerializerOptions { WriteIndented = true });
                 file.Flush(true);
             }

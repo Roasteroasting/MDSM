@@ -5713,3 +5713,19 @@ and `--interface-graphics-test` all passed. Temporary preview PNGs removed and
   - `--fast-test`: 253/253 PASS.
   - `--playtest-fixes-test`: PASS (Flint & Steel priming, 4.0s fuse, strong stone carving, Bedrock immunity, 100% cobblestone drops, chain-ignition, `TntStates` codec, plus live 2-client loopback).
   - Headless WSL (`Tools/RunHeadlessGraphics.sh`): `--held-item-test` and `--door-graphics-test` PASS; removed disposable `bin/headless-graphics-artifacts/`.
+
+
+## Presentation Pacing: VSync, OpenGL Fence Sync, Static Menu Panorama & Menu/Unfocused Safeguards
+
+- **VSync toggle ([Core/GameSettings.cs](../Core/GameSettings.cs), [UI/SettingsLayout.cs](../UI/SettingsLayout.cs), [UI/MenuController.cs](../UI/MenuController.cs), [Core/Game1.cs](../Core/Game1.cs)):**
+  - Added persistent `GameSettings.VSync` (defaults to `false` for backward compatibility) with a **VSYNC** checkbox in Settings (row 5, focus 12) that updates `_graphics.SynchronizeWithVerticalRetrace` live via `ApplyPresentationSettings()`.
+  - While active in the foreground with `VSync` enabled, `FrameLimiter` yields pacing to OpenGL's swap interval to prevent `Thread.Sleep` overshoot judder.
+- **OpenGL 1-frame-in-flight fence pacer & static panorama buffer ([Rendering/GlFramePacer.cs](../Rendering/GlFramePacer.cs), [Rendering/MenuPanorama.cs](../Rendering/MenuPanorama.cs), [Core/Game1.cs](../Core/Game1.cs)):**
+  - Added `GlFramePacer` resolving `glFenceSync` / `glClientWaitSync` / `glDeleteSync` through SDL2's `SDL_GL_GetProcAddress` (graceful no-op fallback if unavailable) and waiting on the *previous* frame's fence in `EndDraw()`, allowing full CPU/GPU overlap while capping queued frames to 1 so uncapped `SwapBuffers` cannot flood the OpenGL command queue and starve Windows DWM.
+  - Replaced per-frame `DrawUserPrimitives` in `MenuPanorama` with a single static `VertexBuffer` uploaded once at construction.
+- **Menu & unfocused frame pacing safeguards ([Core/FrameTiming.cs](../Core/FrameTiming.cs), [Core/Game1.cs](../Core/Game1.cs)):**
+  - Added `FrameLimiter.ResolveTargetFps`: when `UncappedFps` is enabled (and `VSync` is off), non-gameplay menus are capped at `120 FPS` (while world loading/meshing and active gameplay stay uncapped), and unfocused windows throttle to `30 FPS` (`60 FPS` when hosting or connected to multiplayer, never exceeding a lower user `FpsCap`).
+- **Verification ([Testing/PresentationChecks.cs](../Testing/PresentationChecks.cs), [Testing/InterfaceGraphicsChecks.cs](../Testing/InterfaceGraphicsChecks.cs), [Testing/LightingChecks.cs](../Testing/LightingChecks.cs)):**
+  - `dotnet build MDSM.sln --no-restore -m:1`: 0 warnings, 0 errors.
+  - `--fast-test`: 253/253 PASS (including VSync persistence/layout and all `FrameLimiter.ResolveTargetFps` states).
+  - Headless WSL (`Tools/RunHeadlessGraphics.sh`): `--menu-style-test` PASS (verified 1280×720 Settings layout screenshot) and `--interface-graphics-test` PASS (verified live keyboard VSync toggle, `SynchronizeWithVerticalRetrace`, persistence, and `GlFramePacer.Available`); removed disposable `bin/headless-graphics-artifacts/`.

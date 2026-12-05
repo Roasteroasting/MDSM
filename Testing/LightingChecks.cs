@@ -169,7 +169,7 @@ internal static class LightingChecks
         var populated=new HostilePopulation(w,new[]{new MobState(MobSpecies.Zombie,feet,0,20)});populated.ApplySettings(new(){Difficulty=Difficulty.Peaceful});Check(populated.Entities.Count==0,"Peaceful failed immediate removal.");
         foreach(Point size in new[]{new Point(320,240),new(640,480),new(1280,720)})
         {
-            var v=new Viewport(0,0,size.X,size.Y);Rectangle[] controls={SettingsLayout.Slider(v),SettingsLayout.Brightness(v),SettingsLayout.Volume(v,0),SettingsLayout.Volume(v,1),SettingsLayout.Volume(v,2),SettingsLayout.Volume(v,3),SettingsLayout.Toggle(v),SettingsLayout.Bobbing(v),SettingsLayout.Choice(v,0),SettingsLayout.Choice(v,1),SettingsLayout.Information(v,0),SettingsLayout.Information(v,1),SettingsLayout.Back(v)};
+            var v=new Viewport(0,0,size.X,size.Y);Rectangle[] controls={SettingsLayout.Slider(v),SettingsLayout.Brightness(v),SettingsLayout.Volume(v,0),SettingsLayout.Volume(v,1),SettingsLayout.Volume(v,2),SettingsLayout.Volume(v,3),SettingsLayout.Toggle(v),SettingsLayout.Bobbing(v),SettingsLayout.VSync(v),SettingsLayout.Choice(v,0),SettingsLayout.Choice(v,1),SettingsLayout.Information(v,0),SettingsLayout.Information(v,1),SettingsLayout.Back(v)};
             for(int i=0;i<controls.Length;i++){Check(controls[i].Top>=30 && controls[i].Bottom<=v.Height && controls[i].Left>=0 && controls[i].Right<=v.Width,"Settings leaves viewport.");for(int j=0;j<i;j++)Check(!controls[i].Intersects(controls[j]),"Integrated settings overlap.");}
         }
         Check(new GameSettings().GameMode==GameMode.Survival,"Default mode is not Survival.");
