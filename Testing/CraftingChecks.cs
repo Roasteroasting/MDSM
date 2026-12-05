@@ -32,7 +32,7 @@ internal static class CraftingChecks
     }
     public static void Recipes()
     {
-        Require(CraftingRecipes.All.Length == 319, "Survival recipe registry is incomplete.");
+        Require(CraftingRecipes.All.Length == 320, "Survival recipe registry is incomplete.");
         foreach (int width in new[] { 2, 3 }) for (int y = 0; y <= width - 2; y++) for (int x = 0; x <= width - 2; x++)
         {
             var grid = Fill(width, 3, x, y);
@@ -54,24 +54,34 @@ internal static class CraftingChecks
         pattern.SetSlot(0, new ItemStack(Dirt, 1)); pattern.SetSlot(1, new ItemStack(Planks, 2)); pattern.SetSlot(2, new ItemStack(Table, 1)); pattern.SetSlot(3, default);
         Require(pattern.PreviewFor(new[] { asymmetric }).IsEmpty, "Implicit mirror was accepted.");
 
-        // Mortar & Pestle: Flint -> Flint Dust, and Charcoal + Flint Dust -> Gunpowder (strictly Charcoal, not Coal).
+        // Mortar & Pestle: Flint -> 3x Flint Dust, and Charcoal + Flint Dust -> 3x Gunpowder (strictly Charcoal, not Coal).
         Require(Items.Name(PowderContent.FlintDust) == "FLINT DUST" && Items.Name(PowderContent.Gunpowder) == "GUNPOWDER", "Flint Dust or Gunpowder registration missing.");
         Require(Items.Get(PowderContent.FlintDust).Category == CreativeCategory.Ingredients && Items.Get(PowderContent.Gunpowder).Category == CreativeCategory.Ingredients, "Flint Dust or Gunpowder category wrong.");
         var mortar = new CraftingGrid(2, CraftingStation.Mortar);
         mortar.SetSlot(0, new ItemStack(Items.Flint, 2));
-        Require(mortar.Preview == new ItemStack(PowderContent.FlintDust, 1), "Mortar did not grind Flint into Flint Dust.");
+        Require(mortar.Preview == new ItemStack(PowderContent.FlintDust, 3), "Mortar did not grind Flint into 3 Flint Dust.");
         var standard = new CraftingGrid(2, CraftingStation.Standard);
         standard.SetSlot(0, new ItemStack(Items.Flint, 1));
         Require(standard.Preview.IsEmpty, "Standard crafting grid ground Flint into Flint Dust without a mortar.");
 
         mortar.SetSlot(0, new ItemStack(Items.Charcoal, 1));
         mortar.SetSlot(3, new ItemStack(PowderContent.FlintDust, 1));
-        Require(mortar.Preview == new ItemStack(PowderContent.Gunpowder, 1), "Mortar did not mix Charcoal and Flint Dust into Gunpowder.");
+        Require(mortar.Preview == new ItemStack(PowderContent.Gunpowder, 3), "Mortar did not mix Charcoal and Flint Dust into 3 Gunpowder.");
         mortar.SetSlot(0, new ItemStack(Items.Coal, 1));
         Require(mortar.Preview.IsEmpty, "Regular Coal was accepted instead of Charcoal for Gunpowder.");
         standard.SetSlot(0, new ItemStack(Items.Charcoal, 1));
         standard.SetSlot(1, new ItemStack(PowderContent.FlintDust, 1));
         Require(standard.Preview.IsEmpty, "Standard crafting grid mixed Gunpowder without a mortar.");
+
+        // TNT: 4 Gravel + 4 Sand + 1 Gunpowder -> 4 TNT at the Metalworking Bench only.
+        var bench = new CraftingGrid(3, CraftingStation.Metalworking);
+        ItemId sand = Items.FromBlock(BlockType.Sand), gravel = Items.FromBlock(BlockType.Gravel);
+        ItemId[] tntPattern = { gravel, sand, gravel, sand, PowderContent.Gunpowder, sand, gravel, sand, gravel };
+        for (int i = 0; i < 9; i++) bench.SetSlot(i, new ItemStack(tntPattern[i], 1));
+        Require(bench.Preview == new ItemStack(MDSM.Entities.TntContent.Item, 4), "Metalworking Bench did not craft 4 TNT.");
+        var table = new CraftingGrid(3, CraftingStation.Standard);
+        for (int i = 0; i < 9; i++) table.SetSlot(i, new ItemStack(tntPattern[i], 1));
+        Require(table.Preview.IsEmpty, "Standard Crafting Table crafted TNT instead of requiring Metalworking Bench.");
     }
     public static void Transactions()
     {

@@ -1277,4 +1277,27 @@ public sealed partial class MultiplayerHost
             _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeBoatStates(list.ToArray()));
         }
     }
+
+    private void BroadcastTnt(GameSession session)
+    {
+        if (_peers.Count == 0) return;
+        var all = session.Tnt.Active;
+        var list = new List<RemoteTntSnapshot>(Math.Min(all.Count, 24));
+        foreach (var peer in _peers.Values)
+        {
+            if (!peer.Joined || peer.Player == null) continue;
+            list.Clear();
+            WorldPosition center = peer.Player.AbsolutePosition;
+            for (int i = 0; i < all.Count && list.Count < 24; i++)
+            {
+                var t = all[i];
+                if (t.Detonated) continue;
+                if (HorizontalDistanceSq(center, t.AbsolutePosition) > 128.0 * 128.0) continue;
+                list.Add(new(t.NetworkId, t.AbsolutePosition, t.FuseSeconds));
+            }
+            if (list.Count == 0 && !peer.HadTnt) continue;
+            peer.HadTnt = list.Count > 0;
+            _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeTntStates(list.ToArray()));
+        }
+    }
 }

@@ -134,6 +134,7 @@ public sealed class RemotePlayerSession
     internal bool BoatCrouch;
     internal bool WasInBoat;
     internal bool HadBoats;
+    internal bool HadTnt;
     internal double TeleportGraceSeconds;
     internal WorldPosition TeleportTarget;
     internal double KnockbackHoldSeconds;
@@ -310,6 +311,7 @@ public sealed partial class MultiplayerHost : IDisposable
             BroadcastStates(session, hostWalking, hostWalkPhase, hostSwinging);
             ReplicateWorldEntities(session);
             BroadcastBoats(session);
+            BroadcastTnt(session);
         }
 
         bool clockDirty = session.Player.Settings.Difficulty != _lastDifficulty
@@ -726,9 +728,19 @@ public sealed partial class MultiplayerHost : IDisposable
         byte facing = (byte)(((int)MathF.Round(req.Yaw / MathHelper.PiOver2) + 4) % 4);
         Point3 support = new(-req.Normal.X, -req.Normal.Y, -req.Normal.Z);
 
-        // 1. Flint & Steel ignition
+        // 1. Flint & Steel ignition (primes TNT or ignites fire)
         if (held.Item == Items.FlintAndSteel)
         {
+            if (world.GetBlock(req.Cell.X, req.Cell.Y, req.Cell.Z) == TntContent.Block)
+            {
+                if (session.Tnt.TryPrimeBlock(req.Cell))
+                {
+                    if (!creative) peer.Inventory.WearSelected();
+                    peer.InventoryDirty = true;
+                    BroadcastTnt(session);
+                }
+                return;
+            }
             if (world.IsLoaded(hit.PlacementCell) && world.Fire.Ignite(hit.PlacementCell, support))
             {
                 if (!creative) peer.Inventory.WearSelected();

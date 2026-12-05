@@ -78,6 +78,11 @@ internal static class IndustrialRecipes
             iron,glass,iron,wire,Items.FromBlock(BlockType.BrickKiln),wire,Items.Brick,Items.CopperIngot,Items.Brick);
         Shape(3,3,Items.FromBlock(BlockType.ElectricCooker),1,CraftingStation.Metalworking,
             iron,Items.CeramicPot,iron,wire,Items.FromBlock(BlockType.Smoker),wire,iron,Items.CopperIngot,iron);
+        ItemId sand=Items.FromBlock(BlockType.Sand), gravel=Items.FromBlock(BlockType.Gravel);
+        Shape(3,3,MDSM.Entities.TntContent.Item,4,CraftingStation.Metalworking,
+            gravel,sand,gravel,
+            sand,PowderContent.Gunpowder,sand,
+            gravel,sand,gravel);
         foreach(var shape in new[]{GlassConstruction.Door,GlassConstruction.Trapdoor,GlassConstruction.Railing})foreach(DyeColor dye in Enum.GetValues<DyeColor>()){var clear=GlassConstruction.Item(shape,0);Shape(3,3,GlassConstruction.Item(shape,(int)dye+1),8,CraftingStation.Standard,clear,clear,clear,clear,Items.Dye(dye),clear,clear,clear,clear);}
         foreach(GlassProduct product in new[]{GlassProduct.Slab,GlassProduct.Stairs,GlassProduct.Vase})
         foreach(DyeColor color in Enum.GetValues<DyeColor>())
@@ -97,9 +102,10 @@ internal static class IndustrialRecipes
         }) Grind(Items.Dye(color),Items.FromBlock(block));
         Grind(Items.Dye(DyeColor.Magenta),DesertFloraContent.Tuna);
         Grind(Items.Dye(DyeColor.Black),Items.Charcoal);
-        Grind(PowderContent.FlintDust,Items.Flint);
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(Items.Flint)},new(PowderContent.FlintDust,3),
+            shapeless:true,station:CraftingStation.Mortar));
         recipes.Add(new(2,1,new[]{new CraftingIngredient(Items.Charcoal),new CraftingIngredient(PowderContent.FlintDust)},
-            new(PowderContent.Gunpowder,1),shapeless:true,station:CraftingStation.Mortar));
+            new(PowderContent.Gunpowder,3),shapeless:true,station:CraftingStation.Mortar));
         Blend(DyeColor.Cyan,DyeColor.Blue,DyeColor.Green);
         Blend(DyeColor.Lime,DyeColor.Green,DyeColor.White);
         Blend(DyeColor.LightBlue,DyeColor.Blue,DyeColor.White);

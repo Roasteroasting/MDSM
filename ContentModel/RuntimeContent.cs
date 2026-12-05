@@ -62,6 +62,7 @@ public static class RuntimeContent
         DesertFloraContent.Register();
         MDSM.Entities.BoatContent.Register();
         PowderContent.Register();
+        MDSM.Entities.TntContent.Register();
         PortableBlockSprites.Register();
         RebuildCatalog();
     }

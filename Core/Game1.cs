@@ -51,6 +51,7 @@ public partial class Game1 : Game
     private PassiveMobRenderer _mobRenderer;
     private ProjectileRenderer _projectileRenderer;
     private BoatRenderer _boatRenderer;
+    private TntRenderer _tntRenderer;
     private RemotePlayerRenderer _remotePlayers;
     private MultiplayerHost _host;
     private MultiplayerClient _client;
@@ -133,6 +134,7 @@ public partial class Game1 : Game
         _mobRenderer = new PassiveMobRenderer(GraphicsDevice, Content);
         _projectileRenderer=new ProjectileRenderer(GraphicsDevice,_atlas);
         _boatRenderer=new BoatRenderer(GraphicsDevice,_atlas);
+        _tntRenderer=new TntRenderer(GraphicsDevice,_atlas);
         _remotePlayers = new RemotePlayerRenderer(GraphicsDevice);
         _mouseLook = new MouseLookInput();
         _previousKeyboard = Keyboard.GetState();
@@ -574,6 +576,7 @@ public partial class Game1 : Game
                 _session.Mobs.TickRemoteInterpolation(dt);
                 _session.Hostiles.TickRemoteInterpolation(dt);
                 if (_session.Boats.RidingBoat == null) _session.Boats.TickRemoteInterpolation(dt, player);
+                _session.Tnt.TickRemoteInterpolation(dt);
                 continue;
             }
             world.Fluids.Update(dt,Math.Min(64,fluidBudget));
@@ -595,6 +598,8 @@ public partial class Game1 : Game
                 _session.Hostiles.Update(dt, player, _session.Projectiles, _session.Mobs, _hostRemotePlayers);
                 _session.Projectiles.Update(dt, _session.Mobs, _session.Items, _session.ProjectileWear, _session.Hostiles, player, _hostRemotePlayers,
                     pvpEnabled: _host.PvpEnabled, onPlayerHit: (victim, kind) => _host.NotifyProjectileHitPlayer(_session, victim, kind));
+                _session.Tnt.Update(dt, _session.Items, player, _hostRemotePlayers, _session.Mobs, _session.Hostiles, _session.Boats,
+                    victim => _host.NotifyProjectileHitPlayer(_session, victim, ProjectileKind.Arrow));
             }
             else
             {
@@ -603,6 +608,7 @@ public partial class Game1 : Game
                     camera.Position, camera.Forward, _selection, held, dt,_session.Inventory,_session.Hostiles,player.Creative,_session.Boats,player);
                 _session.Hostiles.Update(dt,player,_session.Projectiles,_session.Mobs);
                 _session.Projectiles.Update(dt,_session.Mobs,_session.Items,_session.ProjectileWear,_session.Hostiles,player);
+                _session.Tnt.Update(dt,_session.Items,player,null,_session.Mobs,_session.Hostiles,_session.Boats);
             }
             _session.Items.Update(player, _session.Inventory, dt);
             _session.Hazards.Update(_session,dt);
@@ -1090,6 +1096,7 @@ public partial class Game1 : Game
                 _remotePlayers.Draw(_session.Camera, remotes, _session.World, _settings.Brightness, GraphicsDevice.Viewport, _presentation.HudVisible);
             _projectileRenderer.Draw(_session.Camera,_session.Projectiles,_session.World,_settings.Brightness);
             _boatRenderer.Draw(_session.Camera,_session.Boats,_session.World,_settings.Brightness);
+            _tntRenderer.Draw(_session.Camera,_session.Tnt,_session.World,_settings.Brightness);
             _renderer.DrawWater(_session.Camera);
             _diagnostics.Mobs = _session.Mobs.Entities.Count+_session.Hostiles.Entities.Count; _diagnostics.Items = _session.Items.Entities.Count;
             _diagnostics.FallingBlocks = _session.World.Gravity.Active.Count;
@@ -1170,6 +1177,7 @@ public partial class Game1 : Game
         _remotePlayers?.Dispose();
         _projectileRenderer?.Dispose();
         _boatRenderer?.Dispose();
+        _tntRenderer?.Dispose();
         _soundtrack?.Dispose();
         _audio?.Dispose();
         _atlas?.Dispose();

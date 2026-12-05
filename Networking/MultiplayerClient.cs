@@ -486,6 +486,10 @@ public sealed class MultiplayerClient : IDisposable
                         if (MultiplayerCodec.TryDecodeBoatStates(span, out var boatSnapshots) && session != null)
                             session.Boats.SyncRemoteBoats(boatSnapshots, ServerPeerId != 0 ? ServerPeerId : LocalPeerId, session.Player);
                         break;
+                    case WorldStateKind.TntStates:
+                        if (MultiplayerCodec.TryDecodeTntStates(span, out var tntSnapshots) && session != null)
+                            session.Tnt.SyncRemote(tntSnapshots);
+                        break;
                 }
                 break;
 

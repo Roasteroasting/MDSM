@@ -7,9 +7,10 @@ Coordinates below are inclusive pixel bounds; tile numbers are zero-based.
 
 | Tiles | Pixel bounds | Availability |
 | --- | --- | --- |
-| 133-134 | (80,128)-(111,143) | Available: 2 tiles |
+| (none) | — | Available: 0 reclaimed tiles |
 
-Total: **2 reclaimed tiles**. Their pixels are transparent and current glass
+Total: **0 reclaimed tiles** (all reclaimed tiles 117–134 are now allocated). Next fresh
+terrain allocation starts at tile 147 (`48,144`). Their pixels are transparent and current glass
 and wool rendering uses shared glass tile 18 and wool tile 15 with dye tinting.
 These positions are not reserved for procedurally drawn artwork.
 
@@ -50,3 +51,6 @@ terrain tile 7 (wooden planks) at 16 texels per block. Sources/importer: boat-ar
 
 Flint dust and gunpowder use item atlas slots 133 (flint dust) and 134 (gunpowder).
 Terrain allocations are unchanged. Sources/importer: powder-art.md.
+
+TNT uses reclaimed terrain tiles 133 (side) and 134 (top) plus terrain tile 146 (bottom).
+Sources/importer: tnt-art.md (`Tools/ImportAtlasTiles.ps1`).

@@ -33,7 +33,7 @@ public enum WorldStateKind : byte
 {
     Snapshot = 1, ClockAndWeather = 2, PlayerCorrection = 3, BlockDelta = 4,
     InventorySync = 5, ContainerSync = 6, ContainerClose = 7, PlayerVitals = 8,
-    SleepState = 9, SignSync = 10, ChatBroadcast = 11, MachineStats = 12, TowerLights = 13, BoatStates = 14
+    SleepState = 9, SignSync = 10, ChatBroadcast = 11, MachineStats = 12, TowerLights = 13, BoatStates = 14, TntStates = 15
 }
 public enum EntityLifecycleKind : byte
 {

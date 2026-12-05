@@ -32,8 +32,17 @@ public static class SurvivalInteractions
         if(item==Items.FlintAndSteel)
         {
             BlockHit? target=BlockRaycaster.Cast(session.World,session.Camera.Position,session.Camera.Forward);
-            if(target is BlockHit h && h.HasPlacementFace && session.World.Fire.Ignite(h.PlacementCell,new(-h.Normal.X,-h.Normal.Y,-h.Normal.Z)))
-            {if(!session.Player.Creative)session.Inventory.WearSelected();session.Swing.Trigger();session.Sounds.Local(SoundKind.Ignite);}
+            if(target is BlockHit h)
+            {
+                if(session.World.GetBlock(h.Cell.X,h.Cell.Y,h.Cell.Z)==TntContent.Block)
+                {
+                    if(session.Tnt.TryPrimeBlock(h.Cell))
+                    {if(!session.Player.Creative)session.Inventory.WearSelected();session.Swing.Trigger();}
+                    return true;
+                }
+                if(h.HasPlacementFace && session.World.Fire.Ignite(h.PlacementCell,new(-h.Normal.X,-h.Normal.Y,-h.Normal.Z)))
+                {if(!session.Player.Creative)session.Inventory.WearSelected();session.Swing.Trigger();session.Sounds.Local(SoundKind.Ignite);}
+            }
             return true;
         }
         if(item==Items.Snowball){if(session.Projectiles.ThrowSnowball(session.Inventory,session.Camera.Position,session.Camera.Forward,session.Player.Creative,session.Player))session.Swing.Trigger();return true;}

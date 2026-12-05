@@ -98,7 +98,8 @@ const blockNotes = {
   Sandstone: "Forms in thin layers after natural sand, before stone. Craft it in a 2 × 2 square of sand.",
   CopperBlock: "A metal building block that stores nine copper ingots and can be unpacked in crafting.",
   Clay: "Found in shallow water, sandy shores and wet riverbeds. Breaking one block yields four clay balls.",
-  BrickBlock: "A solid building block crafted from four fired bricks. Eight brick blocks make a brick kiln."
+  BrickBlock: "A solid building block crafted from four fired bricks. Eight brick blocks make a brick kiln.",
+  TNT: "An explosive mining block crafted four at a time at the Metalworking Bench from four gravel, four sand, and one gunpowder. Right-click with Flint and Steel to prime a 4-second fuse (which also chain-ignites adjacent TNT). Carves large mining pockets with lower block blast resistance than ordinary explosions, cannot destroy bedrock, and always drops 100% of blown-up blocks."
 };
 
 const ordinaryItemNotes = {
@@ -146,7 +147,7 @@ const ordinaryItemNotes = {
   "Roasted Carrot":"Cook one carrot in an electric cooker for two seconds at full power. Restores 4 health.",
   "Fried Egg":"Cook one egg in an electric cooker for two seconds at full power. Restores 4 health.",
   "Vegetable Stew":"Cook one carrot, one potato and one ceramic pot in an electric cooker for four seconds at full power. Restores 8 health and returns the ceramic pot when eaten.",
-  "Flint And Steel":"Right-click a suitable surface to ignite it. Successful Survival ignition uses durability.",
+  "Flint And Steel":"Right-click a suitable surface to ignite it, or right-click TNT to prime its 4-second fuse. Successful Survival ignition uses durability.",
   Snowball:"Right-click to throw. It can knock back mobs without dealing direct damage.",
   Lead:"Right-click a passive mob to leash it, then right-click a fence to tie it there. A lead can be recovered by unleashing when conditions permit.",
   "Running Boots":"Iron-level boots that enable a 1.3× ground sprint when equipped. Use left Alt to toggle it. The bonus does not apply during flight.",
@@ -155,8 +156,8 @@ const ordinaryItemNotes = {
   Brick:"A fired clay ball. Four bricks make a brick block. Three make a mortar and pestle.",
   "Copper Wire":"Made from copper ingots at the metalworking bench. Place it to connect electrical blocks, or use it in electrical infrastructure and machine recipes. Wires have no capacity limit or transmission loss.",
   "Mortar And Pestle":"Hold this reusable brick tool and right-click to open the grinding grid. Grind pigments, flint dust, or mix dyes and gunpowder inside it.",
-  "Flint Dust":"Ground from flint in a mortar and pestle. Mix with charcoal in a mortar and pestle to make gunpowder.",
-  Gunpowder:"Mixed from charcoal and flint dust in a mortar and pestle. Requires charcoal specifically rather than mined coal.",
+  "Flint Dust":"Ground three at a time from one flint in a mortar and pestle. Mix with charcoal in a mortar and pestle to make gunpowder.",
+  Gunpowder:"Mixed three at a time from one charcoal and one flint dust in a mortar and pestle (requires charcoal specifically, not mined coal). Used at the Metalworking Bench with sand and gravel to craft TNT.",
   "Unfired Clay Pot":"A clay shape crafted from three clay balls. Fire it in a brick kiln.",
   "Ceramic Pot":"Fire an unfired clay pot in the primitive brick kiln. Used to craft electric furnaces and cookers and as the reusable vessel for vegetable stew. Eating stew returns its pot."
 };

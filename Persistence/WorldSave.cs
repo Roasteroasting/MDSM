@@ -37,6 +37,7 @@ public sealed partial class GameSession
     public DroppedItems Items { get; }
     public Projectiles Projectiles { get; }
     public BoatCollection Boats { get; }
+    public TntCollection Tnt { get; }
     public BowController Bow { get; }=new();
     public ViewBobbing Bobbing { get; }=new();
     public ViewModelSwing Swing { get; }=new();
@@ -87,6 +88,7 @@ public sealed partial class GameSession
         World.Sounds=Sounds;
         Projectiles=new Projectiles(World,save.Arrows,save.Snowballs);
         Boats=new BoatCollection(World,save.Boats);
+        Tnt=new TntCollection(World);
         Mobs = new PassiveMobPopulation(World, save.Pigs, save.Mobs, save.Population);
         Hostiles=new HostilePopulation(World,save.Hostiles);
         World.LiveMobs=Mobs;

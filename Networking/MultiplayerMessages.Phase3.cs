@@ -1140,6 +1140,48 @@ public static partial class MultiplayerCodec
         }
         return true;
     }
+
+    public static byte[] EncodeTntStates(MDSM.Entities.RemoteTntSnapshot[] tnt)
+    {
+        int count = Math.Min(tnt?.Length ?? 0, 24);
+        var buf = new byte[3 + count * 32];
+        buf[0] = (byte)WorldStateKind.TntStates;
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(1), (ushort)count);
+        int o = 3;
+        for (int i = 0; i < count; i++)
+        {
+            var t = tnt[i];
+            BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(o), t.NetworkId); o += 4;
+            BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), t.Position.X); o += 8;
+            BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), t.Position.Y); o += 8;
+            BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), t.Position.Z); o += 8;
+            BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(o), t.FuseSeconds); o += 4;
+        }
+        return buf;
+    }
+
+    public static bool TryDecodeTntStates(ReadOnlySpan<byte> data, out MDSM.Entities.RemoteTntSnapshot[] tnt)
+    {
+        tnt = Array.Empty<MDSM.Entities.RemoteTntSnapshot>();
+        if (data.Length < 3 || data[0] != (byte)WorldStateKind.TntStates) return false;
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(1));
+        if (count > 24 || data.Length != 3 + count * 32) return false;
+        tnt = count == 0 ? Array.Empty<MDSM.Entities.RemoteTntSnapshot>() : new MDSM.Entities.RemoteTntSnapshot[count];
+        int o = 3;
+        for (int i = 0; i < count; i++)
+        {
+            uint id = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(o)); o += 4;
+            var pos = new WorldPosition(
+                BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o)),
+                BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o + 8)),
+                BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o + 16)));
+            o += 24;
+            float fuse = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(o)); o += 4;
+            if (!ValidPosition(pos) || !Finite(fuse) || fuse < 0 || fuse > 30f) return false;
+            tnt[i] = new(id, pos, fuse);
+        }
+        return true;
+    }
 }
 
 public enum BoatActionKind : byte { Place = 1, ToggleMount = 2, Hit = 3, Steer = 4 }

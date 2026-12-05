@@ -50,6 +50,7 @@ internal static class PlaytestFixesChecks
         CheckUncappedCreativeFlightAndPersistence();
         CheckPickBlockThroughFluids();
         CheckNonFullBlockUvDensity();
+        CheckTntBehavior();
     }
 
     private static void CheckHostColorLayout()
@@ -357,6 +358,78 @@ internal static class PlaytestFixesChecks
             builder.BuildBlock(world, cell);
             VerifyQuads(builder, $"Placed {b}");
         }
+    }
+
+    private static void CheckTntBehavior()
+    {
+        var session = CommandChecks.Session();
+        var world = session.World;
+        // Build a solid 11x11x11 Stone cube with a Bedrock floor directly under TNT and one adjacent chain TNT.
+        for (int x = 15; x <= 25; x++)
+        for (int y = 2; y <= 12; y++)
+        for (int z = 15; z <= 25; z++)
+            world.SetBlock(x, y, z, y == 2 ? BlockType.Bedrock : BlockType.Stone);
+
+        var tntCell = new Point3(20, 6, 20);
+        var chainCell = new Point3(22, 6, 20);
+        var bedrockBelow = new Point3(20, 5, 20);
+        world.SetBlock(bedrockBelow.X, bedrockBelow.Y, bedrockBelow.Z, BlockType.Bedrock);
+        world.SetBlock(tntCell.X, tntCell.Y, tntCell.Z, TntContent.Block);
+        world.SetBlock(chainCell.X, chainCell.Y, chainCell.Z, TntContent.Block);
+        // Clear a pocket for player to stand and prime TNT with Flint & Steel.
+        world.SetBlock(20, 6, 18, BlockType.Air);
+        world.SetBlock(20, 7, 18, BlockType.Air);
+        world.SetBlock(20, 6, 19, BlockType.Air);
+        world.SetBlock(20, 7, 19, BlockType.Air);
+        session.Player.Teleport(new Vector3(20.5f, 6f, 18.5f));
+        session.Camera.Position = new Vector3(20.5f, 6.5f, 18.5f);
+        session.Camera.RestoreOrientation(MathF.PI, 0f); // Look toward +Z (20, 6, 20)
+        session.Inventory.SetSlot(0, new ItemStack(Items.FlintAndSteel, 1));
+        session.Inventory.SelectedSlot = 0;
+        int durBefore = session.Inventory[0].Durability;
+
+        int stoneBefore = 0;
+        for (int x = 15; x <= 25; x++)
+        for (int y = 2; y <= 12; y++)
+        for (int z = 15; z <= 25; z++)
+            if (world.GetBlock(x, y, z) == BlockType.Stone) stoneBefore++;
+
+        Require(SurvivalInteractions.BeforeBlocks(session), "Flint and Steel did not prime TNT.");
+        Require(world.GetBlock(tntCell.X, tntCell.Y, tntCell.Z) == BlockType.Air, "Primed TNT block was not removed.");
+        Require(session.Inventory[0].Durability == durBefore - 1, "Priming TNT did not wear Flint and Steel.");
+        Require(session.Tnt.Active.Count == 1 && MathF.Abs(session.Tnt.Active[0].FuseSeconds - 4.0f) < 0.01f,
+            "Primed TNT did not spawn with 4.0s fuse.");
+
+        // Advance 3.8s: must not have detonated yet.
+        for (int i = 0; i < 76; i++) session.Tnt.Update(0.05f, session.Items);
+        Require(session.Tnt.Active.Count == 1, "TNT detonated before 4.0 seconds.");
+
+        // Advance another 0.3s: detonates, destroys stone cavern, preserves bedrock, drops 100%, and chain-ignites adjacent TNT!
+        for (int i = 0; i < 6; i++) session.Tnt.Update(0.05f, session.Items);
+        Require(world.GetBlock(bedrockBelow.X, bedrockBelow.Y, bedrockBelow.Z) == BlockType.Bedrock, "TNT destroyed Bedrock!");
+        Require(session.Tnt.Active.Count == 1, "Adjacent TNT was not chain-ignited by blast.");
+
+        int stoneAfter = 0;
+        for (int x = 15; x <= 25; x++)
+        for (int y = 2; y <= 12; y++)
+        for (int z = 15; z <= 25; z++)
+            if (world.GetBlock(x, y, z) == BlockType.Stone) stoneAfter++;
+        int destroyedStone = stoneBefore - stoneAfter;
+        Require(destroyedStone >= 60, $"TNT blast in solid stone was too weak ({destroyedStone} stone destroyed).");
+
+        int droppedCobble = 0;
+        ItemId cobble = Items.FromBlock(BlockType.Cobblestone);
+        foreach (var d in session.Items.Entities)
+            if (d.Item == cobble) droppedCobble += d.Count;
+        Require(droppedCobble == destroyedStone,
+            $"TNT did not drop 100% of destroyed stone ({droppedCobble} cobblestone dropped vs {destroyedStone} stone destroyed).");
+
+        // Codec round-trip for multiplayer TntStates.
+        var snaps = new[] { new RemoteTntSnapshot(7, new WorldPosition(20.5, 6.5, 20.5), 2.75f) };
+        byte[] encoded = MultiplayerCodec.EncodeTntStates(snaps);
+        Require(MultiplayerCodec.TryDecodeTntStates(encoded, out var decoded) && decoded.Length == 1
+            && decoded[0].NetworkId == 7 && MathF.Abs(decoded[0].FuseSeconds - 2.75f) < 1e-4f,
+            "TntStates multiplayer codec failed.");
     }
 
     private static void CheckMultiplayerBoatsCombatAndDeadVisibility()
