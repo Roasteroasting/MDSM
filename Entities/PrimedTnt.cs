@@ -451,7 +451,7 @@ public sealed class TntCollection
         var profile = MiningRules.Profile(block);
         return profile.Category switch
         {
-            MiningCategory.Mineral => 0.45f,
+            MiningCategory.Mineral => 0.80f,
             MiningCategory.Wood => 0.25f,
             MiningCategory.Earth => 0.15f,
             _ => 0.10f
