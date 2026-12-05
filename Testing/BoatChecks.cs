@@ -49,12 +49,19 @@ internal static class BoatChecks
             "Failed to place Wooden Boat on water.");
         C(inv[0].IsEmpty && boats.Entities.Count == 1, "Placing Wooden Boat in Survival did not consume item.");
 
-        // Drop a second boat underwater and confirm it floats up to the water surface.
+        // Drop a second boat underwater and confirm it floats up to the water surface and exhibits Beta's subtle buoyancy bob.
         var submerged = new Boat(w, new(25.5f, 1.5f, 20.5f), 0);
-        for (int i = 0; i < 360; i++) submerged.Update(w, 1f / 120f, Vector3.Zero, false);
+        for (int i = 0; i < 600; i++) submerged.Update(w, 1f / 120f, Vector3.Zero, false);
         float surface = 4 + Water.Height(BlockType.WaterSource);
-        C(submerged.InWater && submerged.Position.Y > surface - 0.55f && submerged.Position.Y < surface + 0.15f,
-            $"Submerged boat did not float cleanly to water surface: Y={submerged.Position.Y:F3}, surface={surface:F3}.");
+        float minBob = float.MaxValue, maxBob = float.MinValue;
+        for (int i = 0; i < 240; i++)
+        {
+            submerged.Update(w, 1f / 120f, Vector3.Zero, false);
+            minBob = MathF.Min(minBob, submerged.Position.Y);
+            maxBob = MathF.Max(maxBob, submerged.Position.Y);
+        }
+        C(submerged.InWater && minBob > surface - 0.55f && maxBob < surface + 0.15f && (maxBob - minBob) > 0.005f,
+            $"Submerged boat did not float/bob cleanly at water surface: Y={minBob:F4}..{maxBob:F4}, surface={surface:F3}.");
 
         // 3. Mounting, exact Beta 1.7.3 lowered eye height, sluggish molasses acceleration, wide drift turn, and glide.
         boats.MountLocal(player, boat);

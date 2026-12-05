@@ -23,8 +23,13 @@ public sealed class Boat
     // Beta 1.7.3 drag: 0.99/tick in water -> -20*ln(0.99); 0.5/tick on ground -> -20*ln(0.5).
     private const float WaterDragRate = 0.2010067f;
     private const float LandDragRate = 13.8629436f;
-    private const float AirGravity = 16.0f; // 0.04 b/tick at 20 Hz -> 16 b/s^2
-    private const float WaterBuoyancyRate = 16.0f;
+    private const float VerticalDragRate = 1.0258659f; // -20 * ln(0.95)
+    private const float WaterBuoyancyRate = 16.0f; // 0.04 b/tick at 20 Hz -> 16 b/s^2
+    private const float SubmergedRiseAccel = 2.8f; // 0.007 b/tick at 20 Hz -> 2.8 b/s^2
+    private const float BetaTickSeconds = 0.05f;
+    private float _buoyancyTickElapsed;
+    private float _sampledSubmersion;
+    private bool _hasBuoyancySample;
 
     public Guid Id { get; internal set; }
     internal uint NetworkId { get; set; }
@@ -131,43 +136,49 @@ public sealed class Boat
         HurtTime = MathF.Max(0, HurtTime - dt);
         DamageTaken = MathF.Max(0, DamageTaken - 20f * dt);
 
-        // Beta 1.7.3 5-slice buoyancy sampling across [Y - 0.125, Y + Height - 0.125].
-        float submersion = 0f;
-        const int slices = 5;
-        float sliceHeight = Height / slices;
-        for (int i = 0; i < slices; i++)
+        // Exact Beta 1.7.3 5-slice buoyancy sampled on the 20 Hz (0.05 s) tick clock.
+        // Because 5 discrete slices yield 0.4 or 0.6 (never 0.5) against light 0.95/tick
+        // vertical drag, the boat naturally exhibits Beta 1.7.3's subtle waterline bobbing.
+        _buoyancyTickElapsed += dt;
+        if (!_hasBuoyancySample || _buoyancyTickElapsed >= BetaTickSeconds)
         {
-            float lo = Position.Y - 0.125f + i * sliceHeight;
-            float hi = lo + sliceHeight;
-            var sliceBox = new BoundingBox(
-                new Vector3(Position.X - HalfWidth + 0.05f, lo, Position.Z - HalfWidth + 0.05f),
-                new Vector3(Position.X + HalfWidth - 0.05f, hi, Position.Z + HalfWidth - 0.05f));
-            if (Water.Intersects(world, sliceBox)) submersion += 1f / slices;
+            if (_hasBuoyancySample) _buoyancyTickElapsed %= BetaTickSeconds;
+            else _buoyancyTickElapsed = 0;
+            _hasBuoyancySample = true;
+            float sampled = 0f;
+            const int slices = 5;
+            float sliceHeight = Height / slices;
+            for (int i = 0; i < slices; i++)
+            {
+                float lo = Position.Y - 0.125f + i * sliceHeight;
+                float hi = lo + sliceHeight;
+                var sliceBox = new BoundingBox(
+                    new Vector3(Position.X - HalfWidth + 0.05f, lo, Position.Z - HalfWidth + 0.05f),
+                    new Vector3(Position.X + HalfWidth - 0.05f, hi, Position.Z + HalfWidth - 0.05f));
+                if (Water.Intersects(world, sliceBox)) sampled += 1f / slices;
+            }
+            _sampledSubmersion = sampled;
         }
+        float submersion = _sampledSubmersion;
         InWater = submersion > 0f;
 
         Vector3 current = Vector3.Zero;
         if (InWater) Water.Intersects(world, Bounds, out current);
 
         Vector3 vel = Velocity;
-        // Vertical buoyancy vs gravity.
-        if (submersion <= 0f)
-        {
-            vel.Y = MathF.Max(vel.Y - AirGravity * dt, -30f);
-            vel.Y *= MathF.Exp(-1.026f * dt); // 0.95/tick vertical damping
-        }
-        else if (submersion < 1f)
+        // Exact Beta 1.7.3 vertical buoyancy + 0.95/tick vertical drag.
+        if (submersion < 1f)
         {
             float buoy = WaterBuoyancyRate * (submersion * 2.0f - 1.0f);
-            vel.Y += buoy * dt;
-            vel.Y *= MathF.Exp(-6.5f * dt);
+            vel.Y = MathF.Max(vel.Y + buoy * dt, -30f);
         }
         else
         {
-            // Fully submerged: rise smoothly back to the water surface.
-            vel.Y = MathF.Min(vel.Y + WaterBuoyancyRate * dt, 4.0f);
-            vel.Y *= MathF.Exp(-4.5f * dt);
+            // Beta 1.7.3 submerged rise: halve downward velocity per tick, add +0.007 b/tick.
+            if (vel.Y < 0f) vel.Y *= MathF.Exp(-13.8629436f * dt);
+            vel.Y = MathF.Min(vel.Y + SubmergedRiseAccel * dt, 3.0f);
         }
+        vel.Y *= MathF.Exp(-VerticalDragRate * dt);
 
         // River/stream current gently pushes boats (Beta Entity.handleWaterMovement 0.014/tick).
         if (InWater && current.LengthSquared() > 0.0001f)
