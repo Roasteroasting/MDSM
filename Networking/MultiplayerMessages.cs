@@ -26,13 +26,13 @@ public enum InteractionKind : byte
     PlayerJoin = 1, BlockBreak = 2, BlockPlace = 3, BlockUse = 4,
     InventoryAction = 5, ContainerOpen = 6, EatItem = 7, AttackEntity = 8,
     RespawnRequest = 9, DropSelected = 10, ProjectileFire = 11,
-    InteractEntity = 12, BedSleep = 13, SignEdit = 14, ChatMessage = 15, PickBlock = 16
+    InteractEntity = 12, BedSleep = 13, SignEdit = 14, ChatMessage = 15, PickBlock = 16, BoatAction = 17
 }
 public enum WorldStateKind : byte
 {
     Snapshot = 1, ClockAndWeather = 2, PlayerCorrection = 3, BlockDelta = 4,
     InventorySync = 5, ContainerSync = 6, ContainerClose = 7, PlayerVitals = 8,
-    SleepState = 9, SignSync = 10, ChatBroadcast = 11, MachineStats = 12, TowerLights = 13
+    SleepState = 9, SignSync = 10, ChatBroadcast = 11, MachineStats = 12, TowerLights = 13, BoatStates = 14
 }
 public enum EntityLifecycleKind : byte
 {

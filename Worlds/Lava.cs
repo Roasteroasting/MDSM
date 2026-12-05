@@ -13,6 +13,25 @@ public static class Lava
     public static float Height(BlockType block)=>IsLava(block)?(8-(Decay(block)>=8?0:Decay(block)))/9f:0;
     public static float CornerHeight(World world,int x,int y,int z)
         => Water.LiquidCornerHeight(world,world.OriginX+x,y,world.OriginZ+z,true);
+    // Beta 1.7.3 lava drag (0.5 per 20 Hz tick -> k = -20 * ln(0.5)).
+    internal const float DragRate = 13.8629436f;
+
+    public static BoundingBox BodyBounds(BoundingBox bounds)
+    {
+        float minY = bounds.Min.Y + 0.4f;
+        float maxY = bounds.Max.Y - 0.4f;
+        if (maxY < minY) { float mid = (bounds.Min.Y + bounds.Max.Y) * 0.5f; minY = maxY = mid; }
+        float minX = bounds.Min.X + 0.1f;
+        float maxX = bounds.Max.X - 0.1f;
+        if (maxX < minX) { float mid = (bounds.Min.X + bounds.Max.X) * 0.5f; minX = maxX = mid; }
+        float minZ = bounds.Min.Z + 0.1f;
+        float maxZ = bounds.Max.Z - 0.1f;
+        if (maxZ < minZ) { float mid = (bounds.Min.Z + bounds.Max.Z) * 0.5f; minZ = maxZ = mid; }
+        return new(new Vector3(minX, minY, minZ), new Vector3(maxX, maxY, maxZ));
+    }
+
+    public static bool BodyIntersects(World world, BoundingBox bounds) => Intersects(world, BodyBounds(bounds));
+
     public static bool Intersects(World world,BoundingBox bounds)
     {
         for(int cz=Math.Max(world.LocalMinZ/16,(int)MathF.Floor(bounds.Min.Z/16));cz<=Math.Min((world.LocalMaxZ-1)/16,(int)MathF.Floor(bounds.Max.Z/16));cz++)

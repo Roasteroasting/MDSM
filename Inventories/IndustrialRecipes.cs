@@ -31,6 +31,7 @@ internal static class IndustrialRecipes
         Shape(2,2,Items.FromBlock(HouseholdElectrical.LightSwitch),2,CraftingStation.Standard,fixtureCopper,fixtureIron,Items.CeramicPot,Items.CopperWire);
         ItemId bricks=Items.FromBlock(BlockType.BrickBlock), planks=Items.FromBlock(BlockType.WoodenPlanks);
         Shape(3,2,Items.FromBlock(WoodenTrapdoors.Block),2,CraftingStation.Standard,planks,planks,planks,planks,planks,planks);
+        Shape(3,2,MDSM.Entities.BoatContent.WoodenBoat,1,CraftingStation.Standard,planks,default,planks,planks,planks,planks);
         Shape(2,2,bricks,1,CraftingStation.Standard,Items.Brick,Items.Brick,Items.Brick,Items.Brick);
         Shape(3,3,Items.FromBlock(BlockType.BrickKiln),1,CraftingStation.Standard,
             bricks,bricks,bricks,bricks,default,bricks,bricks,bricks,bricks);

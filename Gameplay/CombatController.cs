@@ -36,15 +36,22 @@ public sealed class CombatController
     public PassiveMob Target { get; private set; }
 
     public void Update(World world, PassiveMobPopulation pigs, DroppedItems items, MiningController mining,
-        Vector3 origin, Vector3 direction, BlockHit? block, bool held, float elapsed,Inventory inventory=null,HostilePopulation hostiles=null,bool creative=false)
+        Vector3 origin, Vector3 direction, BlockHit? block, bool held, float elapsed,Inventory inventory=null,HostilePopulation hostiles=null,bool creative=false,BoatCollection boats=null,Player player=null)
     {
         if (!float.IsFinite(elapsed) || elapsed < 0) return;
         _cooldown = Math.Max(0, _cooldown - elapsed);
         Target = EntityRaycaster.Cast(world, pigs, origin, direction,hostiles:hostiles);
-        if (Target == null) { mining.Update(world, items, block, held, elapsed,inventory,creative); return; }
+        Boat boatTarget = Target == null && boats != null ? boats.Raycast(origin, direction) : null;
+        if (Target == null && boatTarget == null) { mining.Update(world, items, block, held, elapsed,inventory,creative); return; }
         mining.Update(world,items,null,false,elapsed,inventory,creative);
         if(held && _cooldown<=0)
         {
+            if (boatTarget != null)
+            {
+                if (boats.TryHit(boatTarget, items, inventory?.Selected ?? default, creative, player))
+                    _cooldown = AttackCooldown;
+                return;
+            }
             ItemStack tool=inventory?.Selected??default;int damage=Items.Get(tool.Item).AttackDamage;
             bool hit=(int)Target.Species>=4?hostiles.Hit(Target,damage>0?damage:Random.Shared.Next(1,3),origin,items):damage>0?pigs.Hit(Target,damage,origin,items):pigs.Punch(Target,origin,items);
             if(hit){world.Sounds?.At(SoundKind.Swing,origin);_cooldown=AttackCooldown;if(!creative && inventory!=null && MiningRules.Wears(tool))inventory.WearSelected();}

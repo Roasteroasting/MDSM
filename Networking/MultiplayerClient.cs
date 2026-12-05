@@ -185,6 +185,12 @@ public sealed class MultiplayerClient : IDisposable
         return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeInteractEntity(new InteractEntityRequestPacket(entityId, hotbarSlot)));
     }
 
+    public void SendBoatAction(BoatActionRequestPacket packet)
+    {
+        if (!IsConnected || !WorldSnapshot.HasValue) return;
+        _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeBoatAction(packet));
+    }
+
     public bool SendBedSleep(bool enter, Point3 cell)
     {
         if (!IsConnected || !WorldSnapshot.HasValue) return false;
@@ -472,6 +478,10 @@ public sealed class MultiplayerClient : IDisposable
                             }
                             else _remoteTowerLampsDirty = true;
                         }
+                        break;
+                    case WorldStateKind.BoatStates:
+                        if (MultiplayerCodec.TryDecodeBoatStates(span, out var boatSnapshots) && session != null)
+                            session.Boats.SyncRemoteBoats(boatSnapshots, LocalPeerId, session.Player);
                         break;
                 }
                 break;

@@ -18,6 +18,7 @@ internal static class TestRunner
         ["--advanced-processing-test"] = AdvancedProcessingChecks.Run,
         ["--battery-bank-test"] = Wrap(BatteryBankChecks.Run),
         ["--bed-sleep-test"] = BedSleepChecks.Run,
+        ["--boat-test"] = Wrap(BoatChecks.Run),
         ["--bobbing-test"] = ClassicBobbingChecks.Run,
         ["--coastal-test"] = Wrap(CoastalChecks.Run),
         ["--collision-test"] = CollisionUpdateChecks.Run,
@@ -165,7 +166,10 @@ internal static class TestRunner
         if (args.Length == 2 && args[1] == "--timings" && args[0] is "--self-test" or "--fast-test")
             return PrototypeChecks.Run(fastOnly: args[0] == "--fast-test", showTimings: true);
         if (args.Length == 1 && Suites.TryGetValue(args[0], out var suite))
+        {
+            _ = MDSM.ContentModel.RuntimeContent.Catalog.Length;
             return suite();
+        }
 
         Console.Error.WriteLine($"Unknown test switch: {string.Join(' ', args)}. Run with --help or --list.");
         return 2;

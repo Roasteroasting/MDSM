@@ -452,6 +452,19 @@ public partial class Game1
         // 1. Left-click: PvP attack remote player, attack mob, or mine block on host.
         uint? aimPeer = FindAimedRemotePlayer();
         PassiveMob aimMob = aimPeer.HasValue ? null : EntityRaycaster.Cast(world, _session.Mobs, camera.Position, camera.Forward, hostiles: _session.Hostiles);
+        if (_session.Boats.RidingBoat != null)
+        {
+            Vector3 move = Vector3.Zero;
+            if (keyboard.IsKeyDown(Keys.W)) move += camera.HorizontalForward;
+            if (keyboard.IsKeyDown(Keys.S)) move -= camera.HorizontalForward;
+            if (keyboard.IsKeyDown(Keys.D)) move += camera.Right;
+            if (keyboard.IsKeyDown(Keys.A)) move -= camera.Right;
+            if (move.LengthSquared() > 1f) move.Normalize();
+            _client.SendBoatAction(new(BoatActionKind.Steer, _session.Boats.RidingBoat.NetworkId, slot,
+                move.X, 0, move.Z, camera.Yaw, keyboard.IsKeyDown(Keys.LeftShift)));
+        }
+
+        Boat aimBoat = aimPeer.HasValue || aimMob != null ? null : _session.Boats.Raycast(camera.Position, camera.Forward);
         if (aimPeer.HasValue)
         {
             _selection = null;
@@ -474,6 +487,19 @@ public partial class Game1
             if (held && _remoteAttackCooldown <= 0 && aimMob.NetworkId >= MultiplayerCodec.WorldEntityIdStart)
             {
                 _client.SendAttackEntity(aimMob.NetworkId, slot);
+                _session.Swing.Trigger();
+                _session.Sounds.At(SoundKind.Swing, camera.Position);
+                _remoteAttackCooldown = CombatController.AttackCooldown;
+            }
+        }
+        else if (aimBoat != null)
+        {
+            _selection = null;
+            _remoteMiningTarget = null;
+            _remoteMiningElapsed = 0;
+            if (held && _remoteAttackCooldown <= 0 && aimBoat.NetworkId > 0)
+            {
+                _client.SendBoatAction(new(BoatActionKind.Hit, aimBoat.NetworkId, slot, 0, 0, 0, camera.Yaw));
                 _session.Swing.Trigger();
                 _session.Sounds.At(SoundKind.Swing, camera.Position);
                 _remoteAttackCooldown = CombatController.AttackCooldown;
@@ -572,6 +598,18 @@ public partial class Game1
         bool placeOnFunctional = (keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift)) && !selected.IsEmpty;
 
         // 3. Mortar & Pestle handheld station.
+        Boat interactBoat = _session.Boats.Raycast(camera.Position, camera.Forward);
+        if (interactBoat != null && interactBoat.NetworkId > 0)
+        {
+            _client.SendBoatAction(new(BoatActionKind.ToggleMount, interactBoat.NetworkId, slot, 0, 0, 0, camera.Yaw));
+            return;
+        }
+        if (selected.Item == BoatContent.WoodenBoat)
+        {
+            _client.SendBoatAction(new(BoatActionKind.Place, 0, slot, camera.Forward.X, camera.Forward.Y, camera.Forward.Z, camera.Yaw));
+            _session.Swing.Trigger();
+            return;
+        }
         if (selected.Item == Items.MortarAndPestle)
         {
             _client.SendInventoryAction(new(InventoryActionKind.OpenCrafting, 2, Flags: (byte)CraftingStation.Mortar));

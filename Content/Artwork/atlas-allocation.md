@@ -44,3 +44,6 @@ raw/cooked mutton. Terrain allocations are unchanged. See meat-art.md.
 Desert flora uses reclaimed terrain tiles 129-132 (brittlebush, desert marigold,
 bare prickly pear, fruiting prickly pear) and item atlas slot 131 (tuna).
 Sources/importer: desert-flora-art.md.
+
+Wooden boat uses item atlas slot 132 (wooden boat icon). The 3D boat model reuses
+terrain tile 7 (wooden planks) at 16 texels per block. Sources/importer: boat-art.md.

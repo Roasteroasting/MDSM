@@ -13,7 +13,7 @@ namespace MDSM.Persistence;
 public sealed record WorldSave(World World, string Name, Vector3 PlayerPosition, float Yaw, float Pitch,
     Inventory Inventory = null, DroppedItemState[] DroppedItems = null, int Health = Player.MaximumHealth, PigState[] Pigs = null,
     MobState[] Mobs = null, MobPopulationState Population = null,ArrowState[] Arrows=null,MobState[] Hostiles=null,double ExactHealth=-1,ArrowState[] Snowballs=null,BurningState PlayerFire=default,
-    MDSM.Worlds.Streaming.WorldPosition? ExactPosition=null); // Mobs contains non-pig species.
+    MDSM.Worlds.Streaming.WorldPosition? ExactPosition=null,BoatState[] Boats=null); // Mobs contains non-pig species.
 
 public sealed record WorldMetadata(string Name, int Seed, Vector3 PlayerPosition, float Yaw, float Pitch,
     WorldSize Size = WorldSize.Normal, int Version = 1, int StoredHeight = World.Height)
@@ -36,6 +36,7 @@ public sealed partial class GameSession
     public CraftingGrid Crafting { get; private set; } = new(2);
     public DroppedItems Items { get; }
     public Projectiles Projectiles { get; }
+    public BoatCollection Boats { get; }
     public BowController Bow { get; }=new();
     public ViewBobbing Bobbing { get; }=new();
     public ViewModelSwing Swing { get; }=new();
@@ -85,10 +86,11 @@ public sealed partial class GameSession
         World.LiveDrops=Items;
         World.Sounds=Sounds;
         Projectiles=new Projectiles(World,save.Arrows,save.Snowballs);
+        Boats=new BoatCollection(World,save.Boats);
         Mobs = new PassiveMobPopulation(World, save.Pigs, save.Mobs, save.Population);
         Hostiles=new HostilePopulation(World,save.Hostiles);
         World.LiveMobs=Mobs;
-        World.LiveHostiles=Hostiles;World.LiveProjectiles=Projectiles;
+        World.LiveHostiles=Hostiles;World.LiveProjectiles=Projectiles;World.LiveBoats=Boats;
         World.RefreshSimulationWindow();
         Player = new Player(save.PlayerPosition, save.Health,Inventory);
         Player.Bind(World);
@@ -108,7 +110,7 @@ public sealed partial class GameSession
         if (!TryReturnInterfaceItems())
             throw new System.InvalidOperationException("Make room for held items and crafting ingredients before saving.");
         return new(World, Name, Player.Position, Sleep.IsSleeping?Sleep.ReturnYaw:Camera.Yaw, Sleep.IsSleeping?Sleep.ReturnPitch:Camera.Pitch, Inventory.Clone(), Items.Capture(), Player.Health,
-            Mobs.CapturePigs(), Mobs.CaptureOthers(), Mobs.CapturePopulation(),Projectiles.Capture(),Hostiles.Capture(),Player.HealthValue,Projectiles.CaptureSnowballs(),Player.Burning.Capture(),World.IsInfinite?Player.AbsolutePosition:null);
+            Mobs.CapturePigs(), Mobs.CaptureOthers(), Mobs.CapturePopulation(),Projectiles.Capture(),Hostiles.Capture(),Player.HealthValue,Projectiles.CaptureSnowballs(),Player.Burning.Capture(),World.IsInfinite?Player.AbsolutePosition:null,Boats.Capture());
     }
 
     public bool TryOpenCrafting(int width,CraftingStation station=CraftingStation.Standard)
@@ -176,6 +178,7 @@ public sealed partial class GameSession
     {
         if (!Player.IsDead || _deathHandled) return false;
         Sleep.Cancel(Camera);
+        Boats.DismountLocal(Player);
         _deathHandled = true;
         ContainerCell=null;Bow.Cancel();
         UndroppedDeathItems = false;

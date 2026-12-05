@@ -10,6 +10,7 @@ internal sealed record ChunkVegetation(Point3[] Leaves,CellTimer[] Decay,CellTim
 internal readonly record struct LocatedMob(MobState State,WorldPosition Position);
 internal readonly record struct LocatedDrop(DroppedItemState State,WorldPosition Position);
 internal readonly record struct LocatedArrow(ArrowState State,WorldPosition Position);
+internal readonly record struct LocatedBoat(BoatState State,WorldPosition Position);
 internal readonly record struct SignState(Point3 Cell,string Text);
 internal sealed record ChunkGameplay
 {
@@ -29,6 +30,7 @@ internal sealed record ChunkGameplay
     public LocatedMob[] Hostile {get;init;}=Array.Empty<LocatedMob>();
     public LocatedDrop[] Drops {get;init;}=Array.Empty<LocatedDrop>();
     public LocatedArrow[] Arrows {get;init;}=Array.Empty<LocatedArrow>();
+    public LocatedBoat[] Boats {get;init;}=Array.Empty<LocatedBoat>();
     public MobRespawnState[] Respawns {get;init;}=Array.Empty<MobRespawnState>();
     // Only the complete owner chunk is persisted; replicas used by mesh workers are read-only.
     internal static bool Owns(ChunkAddress a,Point3 p)=>ChunkAddress.At(p.X,p.Z)==a;
@@ -43,7 +45,7 @@ internal sealed record ChunkGameplay
             .Concat(state.Vegetation.Leaves).Concat(state.Vegetation.Decay.Select(s=>s.Cell)).Concat(state.Vegetation.Saplings.Select(s=>s.Cell))
             .Concat(state.Crops.Select(s=>s.Cell)).Concat(state.Hydration).Concat(state.Fire.Select(s=>s.Cell)).Concat(state.Water).Concat(state.Lava).Concat(state.Gravity))
             if(!Owns(a,p)||p.Y<0||p.Y>=128)throw new System.IO.InvalidDataException("Chunk metadata escapes its owner.");
-        foreach(var p in state.Passive.Select(s=>s.Position).Concat(state.Hostile.Select(s=>s.Position)).Concat(state.Drops.Select(s=>s.Position)).Concat(state.Arrows.Select(s=>s.Position)))
+        foreach(var p in state.Passive.Select(s=>s.Position).Concat(state.Hostile.Select(s=>s.Position)).Concat(state.Drops.Select(s=>s.Position)).Concat(state.Arrows.Select(s=>s.Position)).Concat((state.Boats??Array.Empty<LocatedBoat>()).Select(s=>s.Position)))
             if(!Owns(a,p)||!double.IsFinite(p.X)||!double.IsFinite(p.Y)||!double.IsFinite(p.Z))throw new System.IO.InvalidDataException("Invalid entity owner/position.");
         foreach(var falling in state.Falling)if(ChunkAddress.At(falling.X,falling.Z)!=a)throw new System.IO.InvalidDataException("Falling block escapes its owner.");
         foreach(var pending in state.Respawns)if(pending.Home is not Point3 home||!Owns(a,home))throw new System.IO.InvalidDataException("Replacement escapes its owner.");

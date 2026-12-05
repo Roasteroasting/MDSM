@@ -140,12 +140,14 @@ internal static class WaterChecks
     {
         var world=Floor();
         for(int z=10;z<=30;z++)for(int x=10;x<=110;x++)for(int y=1;y<=5;y++)world.SetGeneratedBlock(x,y,z,BlockType.WaterSource);
-        float surface=5+Water.Height(BlockType.WaterSource);double referencePeriod=0;
+        float surface=5+Water.Height(BlockType.WaterSource);
+        float waterline=surface-Water.BodyVerticalInset;
+        double referencePeriod=0;
         foreach(bool travelling in new[]{false,true})foreach(int fps in new[]{30,60,144,360})
         {
             var player=new Player(new(15.5f,1,15.5f));float minimum=float.MaxValue,maximum=0,windowMin=float.MaxValue,windowMax=0;
             int sign=0,peaks=0;double firstPeak=0,lastPeak=0;
-            for(int frame=0;frame<fps*30;frame++)
+            for(int frame=0;frame<fps*24;frame++)
             {
                 float before=player.Position.Y;player.Update(world,travelling?Vector3.Right:Vector3.Zero,false,1f/fps,swimUp:true);
                 Require(!world.IntersectsSolid(player.Bounds)&&player.Health==20,"Surface swimming damaged or embedded the player.");
@@ -160,36 +162,37 @@ internal static class WaterChecks
                 windowMin=Math.Min(windowMin,player.Position.Y);windowMax=Math.Max(windowMax,player.Position.Y);
                 if((frame+1)%(fps*2)==0)
                 {
-                    Require(windowMin<surface-.2f&&windowMax>surface+.02f,"Held Space stopped producing complete in/out strokes during extended travel.");
+                    Require(windowMin<waterline-.01f&&windowMax>waterline+.01f,"Held Space stopped naturally crossing the Beta 1.7.3 waterline during extended travel.");
                     windowMin=float.MaxValue;windowMax=0;
                 }
             }
             double period=(lastPeak-firstPeak)/(peaks-1);
-            Require(peaks>20&&period>.5&&period<1.2,$"Surface strokes are missing or excessively rapid: peaks={peaks}, period={period}, Y={minimum}..{maximum}.");
-            Require(maximum>surface+.18f&&maximum<surface+.35f&&minimum>surface-.4f,"Surface stroke lift is insufficient or excessive.");
-            if(referencePeriod==0)referencePeriod=period;else Require(Math.Abs(referencePeriod-period)<.05,"Stroke timing depends on frame rate or horizontal travel.");
-            if(travelling)Require(player.Position.X>60,"Travel test did not cross the water surface.");
+            Require(peaks>20&&period>.2&&period<.8,$"Beta surface bobbing missing or out of range: peaks={peaks}, period={period}, Y={minimum}..{maximum}.");
+            Require(maximum>waterline+.01f&&maximum<surface&&minimum>waterline-.45f&&minimum+Player.StandingEyeHeight>surface+.7f,$"Surface bobbing height or eye clearance is invalid: Y={minimum:F3}..{maximum:F3}, waterline={waterline:F3}.");
+            if(referencePeriod==0)referencePeriod=period;else Require(Math.Abs(referencePeriod-period)<.05,"Beta surface bobbing timing depends on frame rate or horizontal travel.");
+            if(travelling)Require(player.Position.X>50,"Travel test did not cross the water surface.");
             float floating=player.Position.Y;for(int i=0;i<fps;i++)player.Update(world,Vector3.Zero,false,1f/fps);
-            Require(player.Position.Y<floating-.5f,"Releasing Space did not resume sinking.");
-            Console.WriteLine($"Surface strokes {fps} Hz, travelling={travelling}: period {period:F3}s, Y {minimum:F3}..{maximum:F3}");
+            Require(player.Position.Y<floating-1.2f,"Releasing Space did not resume Beta sinking.");
+            Console.WriteLine($"Beta surface bob {fps} Hz, travelling={travelling}: period {period:F3}s, Y {minimum:F3}..{maximum:F3}");
         }
         foreach(int fps in new[]{30,60,144,360})
         {
-            // Source water ends slightly below the full-block shore's top face.
-            for(int z=10;z<=30;z++)for(int x=50;x<=55;x++)for(int y=1;y<=6;y++)world.SetGeneratedBlock(x,y,z,BlockType.Stone);
-            var player=new Player(new(47.5f,5.6f,15.5f));
+            // Flush full-block shore (y=1..5 -> top face Y=6.0, just above water surface 5.889).
+            for(int z=10;z<=30;z++)for(int x=50;x<=55;x++)for(int y=1;y<=5;y++)world.SetGeneratedBlock(x,y,z,BlockType.Stone);
+            var player=new Player(new(47.5f,5.4f,15.5f));
             for(int i=0;i<fps*4&&player.Position.X<=51;i++)player.Update(world,Vector3.Right,false,1f/fps,swimUp:true);
-            Require(player.Position.X>51&&player.Position.Y>=6&&!world.IntersectsSolid(player.Bounds),$"Held Space could not climb a full-block shoreline: {fps} Hz {player.Position}.");
-            for(int z=10;z<=30;z++)for(int x=49;x<=55;x++)world.SetGeneratedBlock(x,8,z,BlockType.Stone);
-            var covered=new Player(new(47.5f,5.6f,15.5f));
+            Require(player.Position.X>51&&player.Position.Y>=6&&!world.IntersectsSolid(player.Bounds),$"Beta shoreline auto-hop could not climb a flush shoreline: {fps} Hz {player.Position}.");
+            // Low overhead ceiling (y=7 -> only 1 block headroom above shore top Y=6.0) must block climbing.
+            for(int z=10;z<=30;z++)for(int x=49;x<=55;x++)world.SetGeneratedBlock(x,7,z,BlockType.Stone);
+            var covered=new Player(new(47.5f,5.4f,15.5f));
             for(int i=0;i<fps*4;i++)
             {
                 covered.Update(world,Vector3.Right,false,1f/fps,swimUp:true);
-                Require(!world.IntersectsSolid(covered.Bounds),"Shore exit stroke bypassed overhead collision.");
+                Require(!world.IntersectsSolid(covered.Bounds),"Shore exit hop bypassed overhead collision.");
             }
-            Require(covered.Position.X<50,"Shore exit stroke climbed without headroom.");
-            for(int z=10;z<=30;z++)for(int x=49;x<=55;x++)world.SetGeneratedBlock(x,8,z,BlockType.Air);
-            for(int z=10;z<=30;z++)for(int x=50;x<=55;x++){world.SetGeneratedBlock(x,6,z,BlockType.Air);for(int y=1;y<=5;y++)world.SetGeneratedBlock(x,y,z,BlockType.WaterSource);}
+            Require(covered.Position.X<50,"Shore exit hop climbed without headroom.");
+            for(int z=10;z<=30;z++)for(int x=49;x<=55;x++)world.SetGeneratedBlock(x,7,z,BlockType.Air);
+            for(int z=10;z<=30;z++)for(int x=50;x<=55;x++)for(int y=1;y<=5;y++)world.SetGeneratedBlock(x,y,z,BlockType.WaterSource);
         }
     }
     public static void Swimming()
@@ -200,9 +203,21 @@ internal static class WaterChecks
         for(int i=0;i<120;i++){dry.Update(world,Vector3.Right,false,1f/120);wet.Update(world,Vector3.Right,false,1f/120);}
         float dryStart=dry.Position.X,wetStart=wet.Position.X;
         for (int i = 0; i < 120; i++) { dry.Update(world, Vector3.Right, false, 1f / 120); wet.Update(world, Vector3.Right, false, 1f / 120); }
-        Require(MathF.Abs(dry.Position.X-dryStart-Player.MoveSpeed) < 0.001f && MathF.Abs(wet.Position.X-wetStart-Player.MoveSpeed*.45f) < 0.001f, "Water speed reduction changed normal movement.");
-        for (int i = 0; i < 180; i++) wet.Update(world, Vector3.Zero, false, 1f / 120, swimUp: true);
-        Require(wet.Position.Y > 4.5f && wet.Health == 20 && !world.IntersectsSolid(wet.Bounds), "Space swimming failed or collided with water.");
+        Require(MathF.Abs(dry.Position.X-dryStart-Player.MoveSpeed) < 0.001f && MathF.Abs(wet.Position.X-wetStart-2.0f) < 0.03f, $"Beta water speed mismatch: dry={dry.Position.X-dryStart:F3}, wet={wet.Position.X-wetStart:F3}.");
+        for (int i = 0; i < 240; i++) wet.Update(world, Vector3.Zero, false, 1f / 120, swimUp: true);
+        Require(wet.Position.Y > 4.5f && wet.Health == 20 && !world.IntersectsSolid(wet.Bounds), $"Space swimming failed or collided with water: Y={wet.Position.Y:F3}.");
+        // Shallow flowing water (<0.4 blocks deep) does not trigger Beta body immersion.
+        world.SetGeneratedBlock(60, 1, 50, Water.Flow(6));
+        var puddle = new Player(new Vector3(60.5f, 1, 50.5f));
+        puddle.Update(world, Vector3.Zero, false, 1f / 120);
+        Require(!puddle.InWater, "Ankle-deep flowing puddle falsely triggered Beta water swimming.");
+        // Beta lava drag slows movement to ~0.8 b/s.
+        for (int z = 60; z <= 70; z++) for (int x = 60; x <= 70; x++) for (int y = 1; y <= 3; y++) world.SetGeneratedBlock(x, y, z, BlockType.LavaSource);
+        var lavaPlayer = new Player(new Vector3(62.5f, 1, 65.5f));
+        for (int i = 0; i < 60; i++) lavaPlayer.Update(world, Vector3.Right, false, 1f / 120);
+        float lavaStart = lavaPlayer.Position.X;
+        for (int i = 0; i < 60; i++) lavaPlayer.Update(world, Vector3.Right, false, 1f / 120);
+        Require(lavaPlayer.InLava && MathF.Abs((lavaPlayer.Position.X - lavaStart) * 2f - 0.8f) < 0.05f, $"Beta lava movement mismatch: speed={(lavaPlayer.Position.X - lavaStart) * 2f:F3}.");
         var fall = new Player(new Vector3(20, 30, 20));
         for (int i = 0; i < 1200; i++) fall.Update(world, Vector3.Zero, false, 1f / 120);
         Require(fall.Health == 20 && fall.Grounded && fall.Position.Y == 1, "Water did not cancel fall damage/resist descent or terrain collision failed.");

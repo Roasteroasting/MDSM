@@ -13,6 +13,7 @@ public sealed partial class World
     private Chunk[] _simulationChunks;
     private int _simulationCentersRevision=-1;
     internal Projectiles LiveProjectiles {get;set;}
+    internal BoatCollection LiveBoats {get;set;}
     internal bool IsSimulated(Point3 p)
     {
         if(!IsInfinite)return true;
@@ -32,11 +33,11 @@ public sealed partial class World
             Hydration=Farming.CaptureHydration(a),Fire=Fire.CaptureChunk(a),
             Water=Fluids.CaptureChunk(a),Lava=LavaFlow.CaptureChunk(a),Gravity=Gravity.CaptureQueued(a),Falling=Gravity.CaptureActive(a),
             Passive=LiveMobs?.CaptureChunk(a)??Array.Empty<LocatedMob>(),Hostile=LiveHostiles?.CaptureChunk(a)??Array.Empty<LocatedMob>(),Drops=LiveDrops?.CaptureChunk(a)??Array.Empty<LocatedDrop>(),
-            Arrows=LiveProjectiles?.CaptureChunk(a)??Array.Empty<LocatedArrow>(),Respawns=LiveMobs?.CapturePending(a)??Array.Empty<MobRespawnState>()
+            Arrows=LiveProjectiles?.CaptureChunk(a)??Array.Empty<LocatedArrow>(),Boats=LiveBoats?.CaptureChunk(a)??Array.Empty<LocatedBoat>(),Respawns=LiveMobs?.CapturePending(a)??Array.Empty<MobRespawnState>()
         };
         if(_sleeping.TryGetValue(a,out var frozen))state=frozen with
         {
-            Passive=frozen.Passive.Concat(state.Passive).ToArray(),Hostile=frozen.Hostile.Concat(state.Hostile).ToArray(),Drops=frozen.Drops.Concat(state.Drops).ToArray(),Arrows=frozen.Arrows.Concat(state.Arrows).ToArray(),
+            Passive=frozen.Passive.Concat(state.Passive).ToArray(),Hostile=frozen.Hostile.Concat(state.Hostile).ToArray(),Drops=frozen.Drops.Concat(state.Drops).ToArray(),Arrows=frozen.Arrows.Concat(state.Arrows).ToArray(),Boats=(frozen.Boats??Array.Empty<LocatedBoat>()).Concat(state.Boats??Array.Empty<LocatedBoat>()).ToArray(),
             Respawns=frozen.Respawns.Concat(state.Respawns).ToArray(),Water=frozen.Water.Concat(state.Water).Distinct().ToArray(),Lava=frozen.Lava.Concat(state.Lava).Distinct().ToArray(),Gravity=frozen.Gravity.Concat(state.Gravity).Distinct().ToArray(),Falling=frozen.Falling.Concat(state.Falling).ToArray(),
             Vegetation=new(frozen.Vegetation.Leaves.Concat(state.Vegetation.Leaves).Distinct().ToArray(),frozen.Vegetation.Decay.Concat(state.Vegetation.Decay).DistinctBy(p=>p.Cell).ToArray(),frozen.Vegetation.Saplings.Concat(state.Vegetation.Saplings).DistinctBy(p=>p.Cell).ToArray()),
             Crops=frozen.Crops.Concat(state.Crops).DistinctBy(p=>p.Cell).ToArray(),Hydration=frozen.Hydration.Concat(state.Hydration).Distinct().ToArray(),Fire=frozen.Fire.Concat(state.Fire).DistinctBy(p=>p.Cell).ToArray()
@@ -64,7 +65,7 @@ public sealed partial class World
         if(IsInfinite && (LiveMobs==null || !IsSimulated(new(a.BlockX,0,a.BlockZ)))){_sleeping[a]=state;return;}
         Vegetation.RestoreChunk(state.Vegetation);Farming.Restore(state.Crops);Farming.RestoreHydration(state.Hydration);Fire.Restore(state.Fire);
         Fluids.RestoreChunk(state.Water);LavaFlow.RestoreChunk(state.Lava);Gravity.RestoreChunk(state.Gravity,state.Falling);
-        LiveMobs?.AttachChunk(state.Passive,state.Respawns);LiveHostiles?.AttachChunk(state.Hostile);LiveDrops?.AttachChunk(state.Drops);LiveProjectiles?.AttachChunk(state.Arrows);
+        LiveMobs?.AttachChunk(state.Passive,state.Respawns);LiveHostiles?.AttachChunk(state.Hostile);LiveDrops?.AttachChunk(state.Drops);LiveProjectiles?.AttachChunk(state.Arrows);LiveBoats?.AttachChunk(state.Boats);
         if(TryGetChunkAt(a.BlockX,a.BlockZ,out var caneChunk))CheckCaneChunk(caneChunk);
     }
     internal void ClearDormantHostiles()
@@ -83,7 +84,7 @@ public sealed partial class World
     private void DetachGameplay(ChunkAddress a,bool statics)
     {
         Vegetation.DetachChunk(a);Farming.DetachChunk(a);Fire.DetachChunk(a);Fluids.DetachChunk(a);LavaFlow.DetachChunk(a);Gravity.DetachChunk(a);
-        LiveMobs?.DetachChunk(a);LiveHostiles?.DetachChunk(a);LiveDrops?.DetachChunk(a);LiveProjectiles?.DetachChunk(a);
+        LiveMobs?.DetachChunk(a);LiveHostiles?.DetachChunk(a);LiveDrops?.DetachChunk(a);LiveProjectiles?.DetachChunk(a);LiveBoats?.DetachChunk(a);
         if(statics)
         {
             Electricity.Detach(a);

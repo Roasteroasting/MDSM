@@ -50,6 +50,7 @@ public partial class Game1 : Game
     private FirstPersonRenderer _firstPerson;
     private PassiveMobRenderer _mobRenderer;
     private ProjectileRenderer _projectileRenderer;
+    private BoatRenderer _boatRenderer;
     private RemotePlayerRenderer _remotePlayers;
     private MultiplayerHost _host;
     private MultiplayerClient _client;
@@ -131,6 +132,7 @@ public partial class Game1 : Game
         _firstPerson = new FirstPersonRenderer(GraphicsDevice, _atlas);
         _mobRenderer = new PassiveMobRenderer(GraphicsDevice, Content);
         _projectileRenderer=new ProjectileRenderer(GraphicsDevice,_atlas);
+        _boatRenderer=new BoatRenderer(GraphicsDevice,_atlas);
         _remotePlayers = new RemotePlayerRenderer(GraphicsDevice);
         _mouseLook = new MouseLookInput();
         _previousKeyboard = Keyboard.GetState();
@@ -492,7 +494,7 @@ public partial class Game1 : Game
             }
             _selection = BlockRaycaster.Cast(world, camera.Position, camera.Forward);
         }
-        if ((IsHosting && FindAimedRemotePlayer().HasValue) || EntityRaycaster.Cast(world, _session.Mobs, camera.Position, camera.Forward,hostiles:_session.Hostiles) != null) _selection = null;
+        if ((IsHosting && FindAimedRemotePlayer().HasValue) || EntityRaycaster.Cast(world, _session.Mobs, camera.Position, camera.Forward,hostiles:_session.Hostiles) != null || _session.Boats.Raycast(camera.Position, camera.Forward) != null) _selection = null;
     }
 
     private bool PrepareWorldSimulation()
@@ -536,7 +538,24 @@ public partial class Game1 : Game
             world.Particles.Update(world,dt);
             world.Fire.Update(dt);
             world.Fire.UpdatePresentation(camera.Position,dt);
-            player.Update(world, movement, _pendingJump || jump, dt, crouch, swimUp, fastFlight);
+            if (_session.Boats.RidingBoat != null && !IsMultiplayerClient)
+            {
+                _session.Boats.Update(dt, player, movement, crouch, _session.Items, player.Creative,
+                    IsHosting && _host.PlayerCount > 0 ? _host.GetRemoteBoatInput : null);
+            }
+            else if (IsMultiplayerClient && _session.Boats.RidingBoat != null)
+            {
+                _session.Boats.TickRemoteInterpolation(dt, player);
+                player.Breath.Update(player, world, dt);
+                player.TickInvulnerability(dt);
+            }
+            else
+            {
+                player.Update(world, movement, _pendingJump || jump, dt, crouch, swimUp, fastFlight);
+                if (!IsMultiplayerClient)
+                    _session.Boats.Update(dt, player, Vector3.Zero, false, _session.Items, player.Creative,
+                        IsHosting && _host.PlayerCount > 0 ? _host.GetRemoteBoatInput : null);
+            }
             _session.Bobbing.Update(player,_settings.ViewBobbing,dt,world);
             _session.Hand.Update(_session.Inventory,camera,dt);
             _playerAudio.Update(player,world,dt);
@@ -549,6 +568,7 @@ public partial class Game1 : Game
                 _session.Items.TickRemoteVisuals(dt);
                 _session.Mobs.TickRemoteInterpolation(dt);
                 _session.Hostiles.TickRemoteInterpolation(dt);
+                if (_session.Boats.RidingBoat == null) _session.Boats.TickRemoteInterpolation(dt, player);
                 continue;
             }
             world.Fluids.Update(dt,Math.Min(64,fluidBudget));
@@ -566,7 +586,7 @@ public partial class Game1 : Game
                 _host.FillRemotePassivePlayers(_hostRemotePassivePlayers);
                 _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items, _session.Inventory.Selected.Item, _hostRemotePassivePlayers);
                 _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
-                    camera.Position, camera.Forward, _selection, held, dt, _session.Inventory, _session.Hostiles, player.Creative);
+                    camera.Position, camera.Forward, _selection, held, dt, _session.Inventory, _session.Hostiles, player.Creative, _session.Boats, player);
                 _session.Hostiles.Update(dt, player, _session.Projectiles, _session.Mobs, _hostRemotePlayers);
                 _session.Projectiles.Update(dt, _session.Mobs, _session.Items, _session.ProjectileWear, _session.Hostiles, player, _hostRemotePlayers);
             }
@@ -574,7 +594,7 @@ public partial class Game1 : Game
             {
                 _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items,_session.Inventory.Selected.Item);
                 _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
-                    camera.Position, camera.Forward, _selection, held, dt,_session.Inventory,_session.Hostiles,player.Creative);
+                    camera.Position, camera.Forward, _selection, held, dt,_session.Inventory,_session.Hostiles,player.Creative,_session.Boats,player);
                 _session.Hostiles.Update(dt,player,_session.Projectiles,_session.Mobs);
                 _session.Projectiles.Update(dt,_session.Mobs,_session.Items,_session.ProjectileWear,_session.Hostiles,player);
             }
@@ -1063,6 +1083,7 @@ public partial class Game1 : Game
             if (ActiveRemotePlayers is { Count: > 0 } remotes)
                 _remotePlayers.Draw(_session.Camera, remotes, _session.World, _settings.Brightness, GraphicsDevice.Viewport, _presentation.HudVisible);
             _projectileRenderer.Draw(_session.Camera,_session.Projectiles,_session.World,_settings.Brightness);
+            _boatRenderer.Draw(_session.Camera,_session.Boats,_session.World,_settings.Brightness);
             _renderer.DrawWater(_session.Camera);
             _diagnostics.Mobs = _session.Mobs.Entities.Count+_session.Hostiles.Entities.Count; _diagnostics.Items = _session.Items.Entities.Count;
             _diagnostics.FallingBlocks = _session.World.Gravity.Active.Count;
@@ -1142,6 +1163,7 @@ public partial class Game1 : Game
         _mobRenderer?.Dispose();
         _remotePlayers?.Dispose();
         _projectileRenderer?.Dispose();
+        _boatRenderer?.Dispose();
         _soundtrack?.Dispose();
         _audio?.Dispose();
         _atlas?.Dispose();

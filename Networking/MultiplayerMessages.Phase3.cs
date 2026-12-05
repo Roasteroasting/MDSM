@@ -1056,4 +1056,92 @@ public static partial class MultiplayerCodec
         packet = new(lamps);
         return true;
     }
+
+    public static byte[] EncodeBoatAction(BoatActionRequestPacket packet)
+    {
+        if (!Enum.IsDefined(packet.Kind) || packet.HotbarSlot >= Inventory.HotbarSlots
+            || !Finite(packet.X) || !Finite(packet.Y) || !Finite(packet.Z) || !Finite(packet.Yaw))
+            throw new ArgumentException("Invalid boat action request.");
+        var buf = new byte[24];
+        buf[0] = (byte)InteractionKind.BoatAction;
+        buf[1] = (byte)packet.Kind;
+        buf[2] = packet.HotbarSlot;
+        buf[3] = (byte)(packet.Flag ? 1 : 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(4), packet.BoatId);
+        BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(8), packet.X);
+        BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(12), packet.Y);
+        BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(16), packet.Z);
+        BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(20), packet.Yaw);
+        return buf;
+    }
+
+    public static bool TryDecodeBoatAction(ReadOnlySpan<byte> data, out BoatActionRequestPacket packet)
+    {
+        packet = default;
+        if (data.Length != 24 || data[0] != (byte)InteractionKind.BoatAction) return false;
+        var kind = (BoatActionKind)data[1];
+        byte slot = data[2];
+        if (!Enum.IsDefined(kind) || slot >= Inventory.HotbarSlots || data[3] > 1) return false;
+        uint boatId = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(4));
+        float x = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(8));
+        float y = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(12));
+        float z = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(16));
+        float yaw = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(20));
+        if (!Finite(x) || !Finite(y) || !Finite(z) || !Finite(yaw)) return false;
+        packet = new(kind, boatId, slot, x, y, z, yaw, data[3] == 1);
+        return true;
+    }
+
+    public static byte[] EncodeBoatStates(MDSM.Entities.RemoteBoatSnapshot[] boats)
+    {
+        int count = Math.Min(boats?.Length ?? 0, 24);
+        var buf = new byte[3 + count * 44];
+        buf[0] = (byte)WorldStateKind.BoatStates;
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(1), (ushort)count);
+        int o = 3;
+        for (int i = 0; i < count; i++)
+        {
+            var b = boats[i];
+            BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(o), b.NetworkId); o += 4;
+            BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), b.Position.X); o += 8;
+            BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), b.Position.Y); o += 8;
+            BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), b.Position.Z); o += 8;
+            BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(o), b.Yaw); o += 4;
+            BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(o), b.DamageTaken); o += 4;
+            BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(o), b.HurtTime); o += 4;
+            BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(o), b.RiderPeerId); o += 4;
+        }
+        return buf;
+    }
+
+    public static bool TryDecodeBoatStates(ReadOnlySpan<byte> data, out MDSM.Entities.RemoteBoatSnapshot[] boats)
+    {
+        boats = Array.Empty<MDSM.Entities.RemoteBoatSnapshot>();
+        if (data.Length < 3 || data[0] != (byte)WorldStateKind.BoatStates) return false;
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(1));
+        if (count > 24 || data.Length != 3 + count * 44) return false;
+        boats = count == 0 ? Array.Empty<MDSM.Entities.RemoteBoatSnapshot>() : new MDSM.Entities.RemoteBoatSnapshot[count];
+        int o = 3;
+        for (int i = 0; i < count; i++)
+        {
+            uint id = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(o)); o += 4;
+            var pos = new WorldPosition(
+                BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o)),
+                BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o + 8)),
+                BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o + 16)));
+            o += 24;
+            float yaw = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(o)); o += 4;
+            float dmg = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(o)); o += 4;
+            float hurt = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(o)); o += 4;
+            uint rider = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(o)); o += 4;
+            if (!ValidPosition(pos) || !Finite(yaw) || !Finite(dmg) || !Finite(hurt)) return false;
+            boats[i] = new(id, pos, yaw, dmg, hurt, rider);
+        }
+        return true;
+    }
 }
+
+public enum BoatActionKind : byte { Place = 1, ToggleMount = 2, Hit = 3, Steer = 4 }
+
+public readonly record struct BoatActionRequestPacket(BoatActionKind Kind, uint BoatId, byte HotbarSlot,
+    float X, float Y, float Z, float Yaw, bool Flag = false);

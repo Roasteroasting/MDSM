@@ -15,6 +15,8 @@ public sealed class Player
     public const int MaximumHealth = 20;
     public const float StandingEyeHeight = 1.62f;
     public const float CrouchingEyeHeight = 1.50f;
+    // Exact Beta 1.7.3 seated eye height in a boat: boat.posY (minY+0.3) + getMountedYOffset (-0.3) + player.getYOffset (1.62-0.50) = minY + 1.12.
+    public const float SeatedEyeHeight = 1.12f;
     public const float MoveSpeed = 4.3f;
     internal const float SprintMultiplier = 1.3f;
     public const float CreativeFlightBoostMultiplier = 3f;
@@ -40,9 +42,14 @@ public sealed class Player
     public BurningStatus Burning {get;}=new();
     private bool _wasCreative, _canStep;
     private float _verticalSpeed;
-    private bool _surfaceSwimming;
-    private bool _surfaceDiving;
     private Vector3 _horizontalSpeed;
+    private float _fluidTickRemaining;
+    private bool _latchedInWater;
+    private const float BetaTickSeconds = 0.05f;
+    public bool InWater { get; private set; }
+    public bool InLava { get; private set; }
+    public bool InBoat { get; internal set; }
+    internal Vector3 Velocity => new(_horizontalSpeed.X, _verticalSpeed, _horizontalSpeed.Z);
     private readonly FallTracker _fall = new();
     private double _health;
     private readonly Inventory _equipment;
@@ -68,7 +75,7 @@ public sealed class Player
             HurtSeconds = Math.Max(0, HurtSeconds - (float)elapsed);
         }
     }
-    public Vector3 EyePosition => Position + new Vector3(0, Crouching ? CrouchingEyeHeight : StandingEyeHeight, 0);
+    public Vector3 EyePosition => Position + new Vector3(0, InBoat ? SeatedEyeHeight : Crouching ? CrouchingEyeHeight : StandingEyeHeight, 0);
     public bool Grounded { get; private set; }
     public BoundingBox Bounds => BoundsAt(Position);
 
@@ -113,7 +120,21 @@ public sealed class Player
     }
     public void StopMovement()
     {
-        _verticalSpeed = 0; _surfaceSwimming=false; _surfaceDiving=false; _horizontalSpeed=Vector3.Zero; Grounded = false; Crouching = false; _canStep=false; _fall.Reset(Position.Y);
+        _verticalSpeed = 0; _horizontalSpeed=Vector3.Zero; _fluidTickRemaining=0; _latchedInWater=false; InWater=false; InLava=false; Grounded = false; Crouching = false; _canStep=false; _fall.Reset(Position.Y);
+    }
+    internal void SetBoatPose(World world, Vector3 feetPosition)
+    {
+        Bind(world);
+        Position = feetPosition;
+        _verticalSpeed = 0;
+        _horizontalSpeed = Vector3.Zero;
+        _fluidTickRemaining = 0;
+        _latchedInWater = false;
+        Grounded = false;
+        Crouching = false;
+        InWater = false;
+        InLava = false;
+        _fall.Reset(Position.Y);
     }
     public void StopCrouching() => Crouching = false;
 
@@ -151,82 +172,118 @@ public sealed class Player
         if (movement.LengthSquared() > 1)
             movement.Normalize();
 
-        bool swimming = Water.Intersects(world, Bounds, out Vector3 current);
-        float surface=0, surfaceDisplacement=0;
-        bool surfaceStroke=(swimUp||jump)&&(swimming||(_surfaceSwimming&&!Grounded))&&TrySwimSurface(world,out surface);
-        _surfaceSwimming=surfaceStroke;
-        if(!surfaceStroke)_surfaceDiving=false;
-        bool jumping = jump && Grounded && !swimming;
-        bool protectEdge = Crouching && Grounded && !jumping && HasSupport(world, Position);
+        // Substep near/in water at 120 Hz so Beta 1.7.3 surface bobbing and shore hops
+        // remain consistent across 30/60/120/144/360 Hz callers without artificial stroke states.
+        bool nearFluid = Water.Intersects(world, Bounds) || Lava.Intersects(world, Bounds);
+        int substeps = nearFluid ? Math.Max(1, (int)MathF.Ceiling(dt * 120f - 0.0001f)) : 1;
+        float subDt = dt / substeps;
+        bool jumpEdge = jump;
+        for (int sub = 0; sub < substeps; sub++)
+        {
+            StepMotion(world, movement, jumpEdge, subDt, swimUp || jump);
+            jumpEdge = false;
+        }
+
+        if (!IsDead && Position.Y < -16)
+            MoveToSpawn(world); // Existing void recovery grants no healing or new damage type.
+    }
+
+    private void StepMotion(World world, Vector3 movement, bool jump, float dt, bool swimUp)
+    {
+        bool bodyInWater = Water.BodyIntersects(world, Bounds, out Vector3 current);
+        // Beta 1.7.3 evaluates isInWater() on a steady 20 Hz (0.05 s) tick clock.
+        // Sampling surface crossings on that fixed 0.05 s clock reproduces Beta's exact
+        // natural bobbing identically at 30/60/120/144/360 Hz while keeping fall entry instant.
+        bool inWater;
+        if (!swimUp || _verticalSpeed < -2.5f || (!bodyInWater && !Water.Intersects(world, Bounds)))
+        {
+            inWater = bodyInWater;
+            _latchedInWater = inWater;
+            _fluidTickRemaining = 0;
+        }
+        else
+        {
+            _fluidTickRemaining += dt;
+            if (_fluidTickRemaining >= BetaTickSeconds)
+            {
+                _fluidTickRemaining %= BetaTickSeconds;
+                _latchedInWater = bodyInWater;
+            }
+            inWater = _latchedInWater;
+        }
+        bool inLava = !inWater && Lava.BodyIntersects(world, Bounds);
+        bool touchingWater = inWater || bodyInWater || Water.Intersects(world, Bounds);
+        InWater = inWater;
+        InLava = inLava;
+
+        bool jumping = jump && Grounded && !inWater && !inLava;
+        bool protectEdge = Crouching && Grounded && !jumping && !inWater && !inLava && HasSupport(world, Position);
         if (jumping)
         {
             _verticalSpeed = JumpSpeed;
             Sounds?.Local(SoundKind.Jump);
         }
 
-        if(surfaceStroke)
+        Vector3 displacement;
+        if (inWater || inLava)
         {
-            // Complete one stroke before pushing up again: simply touching water
-            // on the return cannot restart it. Airborne motion uses normal gravity.
+            // Authentic Minecraft Beta 1.7.3 fluid physics converted to continuous exponential form:
+            // Water: drag 0.8/tick (k = -20*ln(0.8)), move thrust 0.02/tick -> 2.0 b/s,
+            //        current 0.014/tick -> 1.4 b/s, gravity -0.02/tick -> -2.0 b/s,
+            //        hold Space +0.04/tick -> +2.0 b/s net climb.
+            // Lava:  drag 0.5/tick (k = -20*ln(0.5)), move thrust 0.02/tick -> 0.8 b/s,
+            //        gravity -0.02/tick -> -0.8 b/s, hold Space +0.04/tick -> +0.8 b/s net climb.
             _fall.Reset(Position.Y);
-            float offset=Position.Y-surface,initial=offset;
-            int strokes=Math.Max(1,(int)MathF.Ceiling(dt*240));float stepTime=dt/strokes;
-            for(int i=0;i<strokes;i++)
-            {
-                if(_surfaceDiving && offset<=-.28f)_surfaceDiving=false;
-                if(!_surfaceDiving && offset>=0)
-                {
-                    _surfaceDiving=true;
-                    // A deliberate swim into a low bank needs a stronger exit
-                    // stroke than bobbing in open water. Clearance is still swept
-                    // by ordinary movement collision, including overhead blocks.
-                    Vector3 ahead=Position+movement*.2f;
-                    if(movement.LengthSquared()>0 && world.IntersectsSolid(BoundsAt(ahead))
-                        && !world.IntersectsSolid(BoundsAt(ahead+Vector3.Up*1.2f)))
-                        _verticalSpeed=JumpSpeed;
-                }
-                if(!_surfaceDiving){_verticalSpeed=3.6f;offset+=_verticalSpeed*stepTime;}
-                else if(offset>=0)
-                {offset+=_verticalSpeed*stepTime-.5f*Gravity*stepTime*stepTime;_verticalSpeed-=Gravity*stepTime;}
-                else
-                {
-                    // Water brakes descent; the next stroke starts only after a
-                    // meaningful dip, rather than at the air/water contact boundary.
-                    float decay=MathF.Exp(-24*stepTime),relative=_verticalSpeed+.65f;
-                    offset+=-.65f*stepTime+relative*(1-decay)/24;
-                    _verticalSpeed=-.65f+relative*decay;
-                }
-            }
-            surfaceDisplacement=offset-initial;
+            float drag = inWater ? Water.DragRate : Lava.DragRate;
+            float maxSwim = inWater ? 2.0f : 0.8f;
+            float sneakScale = Crouching ? 0.3f : 1.0f;
+            Vector3 horizTarget = movement * (maxSwim * sneakScale);
+            if (inWater) horizTarget += new Vector3(current.X, 0, current.Z) * Water.CurrentSpeed;
+            float vertTarget = (swimUp ? maxSwim : -maxSwim) + (inWater ? current.Y * Water.CurrentSpeed : 0f);
+
+            float decay = MathF.Exp(-drag * dt);
+            float invDrag = (1f - decay) / drag;
+            Vector3 horizDisp = horizTarget * dt + (_horizontalSpeed - horizTarget) * invDrag;
+            float vertDisp = vertTarget * dt + (_verticalSpeed - vertTarget) * invDrag;
+            _horizontalSpeed = horizTarget + (_horizontalSpeed - horizTarget) * decay;
+            _verticalSpeed = vertTarget + (_verticalSpeed - vertTarget) * decay;
+            displacement = new Vector3(horizDisp.X, vertDisp, horizDisp.Z);
         }
-        else if (swimming)
-        {
-            _fall.Reset(Position.Y);
-            _verticalSpeed = swimUp || jump ? 2.8f : MathF.Max(-2, _verticalSpeed * MathF.Exp(-3 * dt) - 4 * dt);
-        }
-        else { _fall.Observe(Position.Y); _verticalSpeed = MathF.Max(_verticalSpeed - Gravity * dt, -TerminalVelocity); }
-        bool sprinting = BootSprintActive && !swimming && !Crouching;
-        float speed = sprinting ? MoveSpeed * SprintMultiplier : MoveSpeed;
-        Vector3 target=movement*speed*(swimming ? .45f : 1)*(Crouching ? .35f : 1);
-        // Give a sprint jump its horizontal launch speed before air control takes over.
-        if (sprinting && jumping && movement!=Vector3.Zero) _horizontalSpeed=target;
-        else if(movement.LengthSquared()==0)_horizontalSpeed*=MathF.Exp(-(swimming?8:Grounded?24:2)*dt);
         else
         {
-            Vector3 change=target-_horizontalSpeed;float acceleration=(swimming?12:Grounded?60:12)*dt;
-            _horizontalSpeed+=change.LengthSquared()<=acceleration*acceleration?change:Vector3.Normalize(change)*acceleration;
+            if (touchingWater) _fall.Reset(Position.Y);
+            else _fall.Observe(Position.Y);
+
+            // Air / dry ground movement (with gentle air control at the crest of a water-surface bob).
+            float nextVertical = MathF.Max(_verticalSpeed - Gravity * dt, -TerminalVelocity);
+            float vertDisp = 0.5f * (_verticalSpeed + nextVertical) * dt;
+            _verticalSpeed = nextVertical;
+
+            bool sprinting = BootSprintActive && !touchingWater && !Crouching;
+            float speed = sprinting ? MoveSpeed * SprintMultiplier : MoveSpeed;
+            float surfaceCap = touchingWater && !Grounded ? 2.0f : speed;
+            Vector3 target = movement * surfaceCap * (Crouching ? 0.35f : 1f);
+            if (sprinting && jumping && movement != Vector3.Zero) _horizontalSpeed = target;
+            else if (movement.LengthSquared() == 0) _horizontalSpeed *= MathF.Exp(-(Grounded ? 24f : touchingWater ? 4.46f : 2f) * dt);
+            else
+            {
+                Vector3 change = target - _horizontalSpeed;
+                float acceleration = (Grounded ? 60f : touchingWater ? 8.9f : 12f) * dt;
+                _horizontalSpeed += change.LengthSquared() <= acceleration * acceleration ? change : Vector3.Normalize(change) * acceleration;
+            }
+            displacement = new Vector3(_horizontalSpeed.X * dt, vertDisp, _horizontalSpeed.Z * dt);
         }
-        Vector3 displacement = (_horizontalSpeed + current*Water.CurrentSpeed)*dt
-            + new Vector3(0, surfaceStroke ? surfaceDisplacement : _verticalSpeed * dt, 0);
+
         // Each step is narrower than a block, so fast falls cannot tunnel through terrain.
         int steps = Math.Max(1, (int)MathF.Ceiling(displacement.Length() / 0.2f));
         Vector3 step = displacement / steps;
-        _canStep = Grounded && !jumping && !swimming;
+        _canStep = Grounded && !jumping && !inWater && !inLava;
         Grounded = false;
+        bool collidedHorizontally = false;
         for (int i = 0; i < steps; i++)
         {
-            if(MoveAxis(world, protectEdge ? SupportedMovement(world, step.X, 0) : step.X, 0))_horizontalSpeed.X=0;
-            if(MoveAxis(world, protectEdge ? SupportedMovement(world, step.Z, 2) : step.Z, 2))_horizontalSpeed.Z=0;
+            if (MoveAxis(world, protectEdge ? SupportedMovement(world, step.X, 0) : step.X, 0)) { _horizontalSpeed.X = 0; collidedHorizontally = true; }
+            if (MoveAxis(world, protectEdge ? SupportedMovement(world, step.Z, 2) : step.Z, 2)) { _horizontalSpeed.Z = 0; collidedHorizontally = true; }
             if (MoveAxis(world, step.Y, 1))
             {
                 if (step.Y < 0)
@@ -234,29 +291,22 @@ public sealed class Player
                 _verticalSpeed = 0;
                 step.Y = 0;
             }
-            _fall.Observe(Position.Y);
+            if (!touchingWater) _fall.Observe(Position.Y);
         }
 
-        if (swimming || Water.Intersects(world, Bounds)) _fall.Reset(Position.Y);
-        else if (Grounded) TakeDamage(_fall.Land(Position.Y));
-
-        if (!IsDead && Position.Y < -16)
-            MoveToSpawn(world); // Existing void recovery grants no healing or new damage type.
-    }
-
-    private bool TrySwimSurface(World world,out float surface)
-    {
-        surface=float.NegativeInfinity;
-        var bounds=Bounds;
-        for(int x=(int)MathF.Floor(bounds.Min.X);x<=(int)MathF.Floor(bounds.Max.X);x++)
-        for(int z=(int)MathF.Floor(bounds.Min.Z);z<=(int)MathF.Floor(bounds.Max.Z);z++)
-        for(int y=(int)MathF.Floor(Position.Y-.45f);y<=(int)MathF.Floor(Position.Y+.6f);y++)
+        // Beta 1.7.3 EntityLiving shoreline auto-hop: when colliding horizontally in water/lava
+        // and the offset (+0.6 Y) is clear of solids and liquids, apply 0.3 b/tick (6.0 b/s) lift.
+        if (collidedHorizontally && (inWater || inLava || (touchingWater && swimUp)) && movement.LengthSquared() > 0)
         {
-            if(!Water.IsWater(world.GetBlock(world.OriginX+x,y,world.OriginZ+z))||Water.IsWater(world.GetBlock(world.OriginX+x,y+1,world.OriginZ+z)))continue;
-            float height=y+(Water.CornerHeight(world,x,y,z)+Water.CornerHeight(world,x+1,y,z)+Water.CornerHeight(world,x,y,z+1)+Water.CornerHeight(world,x+1,y,z+1))*.25f;
-            if(height>=Position.Y-.45f&&height<=Position.Y+.6f)surface=MathF.Max(surface,height);
+            Vector3 probeDir = Vector3.Normalize(new Vector3(movement.X, 0, movement.Z));
+            BoundingBox probeBox = BoundsAt(Position + probeDir * 0.15f + new Vector3(0, 0.6f, 0));
+            if (!world.IntersectsSolid(probeBox) && !Water.Intersects(world, probeBox) && !Lava.Intersects(world, probeBox))
+                _verticalSpeed = MathF.Max(_verticalSpeed, 6.0f);
         }
-        return float.IsFinite(surface);
+
+        bool wetAfter = inWater || Water.Intersects(world, Bounds);
+        if (wetAfter) _fall.Reset(Position.Y);
+        else if (Grounded) TakeDamage(_fall.Land(Position.Y));
     }
 
     private static bool HasSupport(World world, Vector3 feet) => world.IntersectsSolid(new BoundingBox(

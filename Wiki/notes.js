@@ -102,6 +102,7 @@ const blockNotes = {
 };
 
 const ordinaryItemNotes = {
+  "Wooden Boat":"Craft from five wooden planks in a U-shape at a crafting table. Right-click water (or the top of a solid block) to place it, then right-click the boat to sit inside it. Uses classic Beta 1.7.3 boat handling: steer with WASD in your camera look direction with slow, heavy acceleration, wide drifty turns, long water glide, and near-immobile dry-land friction. Press Left Shift or right-click the boat to dismount safely. Punching a boat breaks it and returns the boat item; slamming headlong into a solid wall at cruising speed shatters it into three wooden planks and two sticks.",
   Tuna:"Edible magenta prickly pear fruit harvested by right-clicking fruiting prickly pear cacti in deserts (1-2 per harvest) or by breaking a fruiting plant (1). Restores 3 health when eaten and grinds into magenta dye in a mortar and pestle.",
   Sugarcane:"A shoreline plant. Plant beside water on grass or sand; stalks grow to three blocks. One sugarcane crafts into one sugar in either crafting grid.",
   Sugar:"Food crafting ingredient made from one sugarcane in either crafting grid. Cannot be eaten alone. Used in Scottish shortbread.",

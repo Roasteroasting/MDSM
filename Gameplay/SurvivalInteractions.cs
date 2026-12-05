@@ -12,7 +12,14 @@ public static class SurvivalInteractions
 {
     public static bool BeforeBlocks(GameSession session)
     {
+        if(session.Boats.TryInteract(session.Player,session.Camera.Position,session.Camera.Forward))return true;
         ItemId item=session.Inventory.Selected.Item;
+        if(item==BoatContent.WoodenBoat)
+        {
+            if(session.Boats.TryPlace(session.Inventory,session.Camera.Position,session.Camera.Forward,session.Camera.Yaw,session.Player.Creative,out _))
+                session.Swing.Trigger();
+            return true;
+        }
         if(item==Items.Lead || item==default)
         {
             var target=EntityRaycaster.Cast(session.World,session.Mobs,session.Camera.Position,session.Camera.Forward);

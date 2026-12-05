@@ -10,8 +10,12 @@ public static class Water
     public static bool IsWater(BlockType block) => block is >= BlockType.WaterSource and <= BlockType.WaterFalling
         or >= BlockType.WaterFalling1 and <= BlockType.WaterFalling7;
     public static bool IsSource(BlockType block) => block == BlockType.WaterSource;
-    // Approximate Beta's steady drift within MDSM's swept movement and drag.
-    internal const float CurrentSpeed = 1.1f;
+    // Beta 1.7.3 Entity.handleWaterMovement() tests boundingBox.expand(0, -0.4, 0).contract(0.001).
+    internal const float BodyVerticalInset = 0.401f;
+    internal const float BodyHorizontalInset = 0.001f;
+    // Beta 1.7.3 fluid drag (0.8 per 20 Hz tick -> k = -20 * ln(0.8)) and steady current drift (0.014 / 0.2 * 20 = 1.4 b/s).
+    internal const float DragRate = 4.4628710f;
+    internal const float CurrentSpeed = 1.4f;
     internal static int Decay(BlockType block) => block >= BlockType.WaterFalling1
         ? 9 + (int)block - (int)BlockType.WaterFalling1 : (int)block - (int)BlockType.WaterSource;
     public static int Level(BlockType block) => IsWater(block) ? Decay(block) : -1;
@@ -44,6 +48,24 @@ public static class Water
         }
         return weight == 0 ? 0 : sum / weight;
     }
+
+    public static BoundingBox BodyBounds(BoundingBox bounds)
+    {
+        float minY = bounds.Min.Y + BodyVerticalInset;
+        float maxY = bounds.Max.Y - BodyVerticalInset;
+        if (maxY < minY) { float mid = (bounds.Min.Y + bounds.Max.Y) * 0.5f; minY = maxY = mid; }
+        float minX = bounds.Min.X + BodyHorizontalInset;
+        float maxX = bounds.Max.X - BodyHorizontalInset;
+        if (maxX < minX) { float mid = (bounds.Min.X + bounds.Max.X) * 0.5f; minX = maxX = mid; }
+        float minZ = bounds.Min.Z + BodyHorizontalInset;
+        float maxZ = bounds.Max.Z - BodyHorizontalInset;
+        if (maxZ < minZ) { float mid = (bounds.Min.Z + bounds.Max.Z) * 0.5f; minZ = maxZ = mid; }
+        return new(new Vector3(minX, minY, minZ), new Vector3(maxX, maxY, maxZ));
+    }
+
+    public static bool BodyIntersects(World world, BoundingBox bounds) => Sample(world, BodyBounds(bounds), false, out _);
+
+    internal static bool BodyIntersects(World world, BoundingBox bounds, out Vector3 current) => Sample(world, BodyBounds(bounds), true, out current);
 
     public static bool Intersects(World world, BoundingBox bounds) => Sample(world,bounds,false,out _);
 

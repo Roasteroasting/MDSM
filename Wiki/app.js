@@ -210,6 +210,7 @@ const referencePages = [
   {name:"Glass shapes and vases",url:"guide.html#glass",words:"glass slabs stairs vases flower dye stained"},
   {name:"Sugarcane, dairy and shortbread",url:"guide.html#coastal-food",words:"sugarcane sugar milk butter shortbread cow bucket coastal"},
   {name:"Desert flora and prickly pear",url:"guide.html#desert-flora",words:"desert brittlebush marigold prickly pear tuna fruit harvest cactus dye"},
+  {name:"Swimming and wooden boats",url:"guide.html#water-and-boats",words:"water swim swimming lava current boat wooden boat ride sail paddle crash"},
   {name:"Multiplayer",url:"guide.html#multiplayer",words:"multiplayer lan host join server ip port chat tab op deop pvp players avatar"},
   {name:"Terrain generation",url:"world.html",words:"biomes caves ores clay dungeons far lands seas rivers desert snowy"},
   {name:"Gameplay guide",url:"guide.html",words:"controls commands farming lighting mobs survival seasons multiplayer"}

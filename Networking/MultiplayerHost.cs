@@ -130,6 +130,8 @@ public sealed class RemotePlayerSession
     internal double LastSyncedBurning;
     internal bool Sleeping;
     internal Point3 BedCell;
+    internal Vector3 BoatMovement;
+    internal bool BoatCrouch;
     internal double TeleportGraceSeconds;
     internal WorldPosition TeleportTarget;
     internal readonly HashSet<uint> TrackedEntities = new();
@@ -296,6 +298,7 @@ public sealed partial class MultiplayerHost : IDisposable
             _stateElapsed = 0;
             BroadcastStates(session, hostWalking, hostWalkPhase, hostSwinging);
             ReplicateWorldEntities(session);
+            BroadcastBoats(session);
         }
 
         bool clockDirty = session.Player.Settings.Difficulty != _lastDifficulty
@@ -332,6 +335,7 @@ public sealed partial class MultiplayerHost : IDisposable
                 {
                     if (leaving.Joined)
                     {
+                        session.Boats.DismountRemote(leaving.ConnectionId, leaving.Player);
                         ReturnPeerInterfaceItems(session, leaving);
                         SavePeer(leaving);
                         RemoveVisual(leaving.ConnectionId);
@@ -533,6 +537,10 @@ public sealed partial class MultiplayerHost : IDisposable
                 case InteractionKind.PickBlock:
                     if (peer.Joined && MultiplayerCodec.TryDecodePickBlock(span, out var pickReq))
                         HandlePickBlock(session, peer, pickReq);
+                    break;
+                case InteractionKind.BoatAction:
+                    if (peer.Joined && MultiplayerCodec.TryDecodeBoatAction(span, out var boatReq))
+                        HandleBoatAction(session, peer, boatReq);
                     break;
             }
             return;

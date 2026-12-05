@@ -187,6 +187,17 @@ internal static class OvernightGraphicsChecks
             DesertFloraContent.SetFruiting(world,new(67,1,72),true);
             Session.Camera.Position=new(65.5f,2.6f,76.5f);Session.Camera.RestoreOrientation(0,-.22f);RenderingPerformanceChecks.Warm(F<WorldRenderer>("_renderer"),Session.Camera);Render("cacti-bush");
             Session.Inventory.SetSlot(0,new(DesertFloraContent.Tuna,1));Render("held-tuna");
+            Session.Inventory.SetSlot(0,new(BoatContent.WoodenBoat,1));Render("held-boat");
+            // Render a Wooden Boat floating on water to verify proportional plank hull UVs on GPU.
+            for(int dz=76;dz<=82;dz++)for(int dx=62;dx<=68;dx++){world.SetBlock(dx,0,dz,BlockType.Sand);world.SetBlock(dx,1,dz,BlockType.WaterSource);}
+            Session.Inventory.SetSlot(0,new(BoatContent.WoodenBoat,1));
+            C(Session.Boats.TryPlace(Session.Inventory,new(65.5f,3.2f,79.5f),Vector3.Down,0.4f,true,out var gpuBoat),"GPU boat placement failed.");
+            for(int i=0;i<60;i++)Session.Boats.Update(1f/120f,Session.Player,Vector3.Zero,false,Session.Items,true);
+            Session.Camera.Position=new(65.5f,3.0f,83.2f);Session.Camera.RestoreOrientation(0,-.35f);RenderingPerformanceChecks.Warm(F<WorldRenderer>("_renderer"),Session.Camera);Render("wooden-boat");
+            // Seated first-person POV inside the boat (exact Beta 1.7.3 lowered eye height: boat.minY + 1.12).
+            Session.Boats.MountLocal(Session.Player,gpuBoat);
+            Session.Camera.Position=Session.Player.EyePosition;Session.Camera.RestoreOrientation(0.4f,-.45f);Render("boat-seated");
+            Session.Boats.DismountLocal(Session.Player);
             Session.Inventory.SetSlot(0,new(Items.FromBlock(BlockType.Cactus),1));Render("held-cactus");Session.Inventory.SetSlot(0,new(Items.FromBlock(BlockType.DeadBush),1));Render("held-bush");
             // Render a SnowyForest tree with snow on its canopy and frosted recolored leaves.
             var snowWorld=PigChecks.Flat();snowWorld.Climate.VariedGeneration=true;

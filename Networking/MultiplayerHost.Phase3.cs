@@ -67,7 +67,7 @@ public sealed partial class MultiplayerHost
     private void ReturnPeerInterfaceItems(GameSession session, RemotePlayerSession peer)
     {
         if (peer.Player == null) return;
-        using var _ = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
+        using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
         Vector3 forward = HorizontalForward(peer.Yaw);
         if (!peer.InventoryInteraction.TryReturnCursor()
             && DropPlacement.TryFind(session.World, peer.Player, forward, !peer.Player.IsDead, out Vector3 cursorPos))
@@ -110,7 +110,7 @@ public sealed partial class MultiplayerHost
     private void HandleInventoryAction(GameSession session, RemotePlayerSession peer, InventoryActionPacket action)
     {
         if (peer.Player == null || peer.Player.IsDead) return;
-        using var _ = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
+        using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
         Inventory inv = peer.Inventory;
         InventoryInteraction interaction = peer.InventoryInteraction;
         BlockContainer container = peer.ContainerCell.HasValue ? session.World.Containers.View(peer.ContainerCell.Value) : null;
@@ -301,7 +301,7 @@ public sealed partial class MultiplayerHost
     {
         remaining = stack;
         if (stack.IsEmpty) return false;
-        using var _ = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
+        using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
         int amount = whole ? stack.Count : 1;
         Vector3 forward = HorizontalForward(peer.Yaw);
         if (!DropPlacement.TryFind(session.World, peer.Player, forward, true, out Vector3 pos)) return false;
@@ -337,7 +337,7 @@ public sealed partial class MultiplayerHost
     private void HandleAttackEntity(GameSession session, RemotePlayerSession peer, AttackEntityRequestPacket req)
     {
         if (peer.Player == null || peer.Player.IsDead || peer.AttackCooldown > 0) return;
-        using var _ = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
+        using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
         peer.Inventory.SelectedSlot = req.HotbarSlot;
         ItemStack tool = peer.Inventory.Selected;
         int damage = Items.Get(tool.Item).AttackDamage;
@@ -416,7 +416,7 @@ public sealed partial class MultiplayerHost
     private void HandleInteractEntity(GameSession session, RemotePlayerSession peer, InteractEntityRequestPacket req)
     {
         if (peer.Player == null || peer.Player.IsDead) return;
-        using var _ = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
+        using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
         peer.Inventory.SelectedSlot = req.HotbarSlot;
         PassiveMob target = session.Mobs.FindByNetworkId(req.EntityId);
         if (target == null || target.IsDead) return;
@@ -658,7 +658,7 @@ public sealed partial class MultiplayerHost
     private void HandleProjectileFire(GameSession session, RemotePlayerSession peer, ProjectileFireRequestPacket req)
     {
         if (peer.Player == null || peer.Player.IsDead) return;
-        using var _ = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
+        using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
         peer.Inventory.SelectedSlot = req.HotbarSlot;
         Vector3 localOrigin = session.World.LocalPosition(req.Origin);
         if (Vector3.DistanceSquared(localOrigin, peer.Player.EyePosition) > 9f)
@@ -699,7 +699,7 @@ public sealed partial class MultiplayerHost
         foreach (var peer in _peers.Values)
         {
             if (!peer.Joined || peer.Player == null) continue;
-            using var _ = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
+            using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
             peer.PlayerSettings.Difficulty = session.Player.Settings.Difficulty;
             peer.Player.Settings = peer.PlayerSettings;
             peer.Player.TickInvulnerability(dt);
@@ -795,7 +795,7 @@ public sealed partial class MultiplayerHost
 
     private void DropPeerDeathInventory(GameSession session, RemotePlayerSession peer)
     {
-        using var _ = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
+        using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
         ReturnPeerInterfaceItems(session, peer);
         Vector3 center = peer.Player.Position + Vector3.Up * 0.5f;
         for (int i = 0; i < Inventory.SlotCount; i++)
@@ -823,7 +823,7 @@ public sealed partial class MultiplayerHost
         foreach (var peer in _peers.Values)
         {
             if (!peer.Joined || peer.Player == null) continue;
-            using var _ = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
+            using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
 
             if (peer.InventoryDirty)
             {
@@ -939,7 +939,7 @@ public sealed partial class MultiplayerHost
         foreach (var peer in _peers.Values)
         {
             if (!peer.Joined || peer.Player == null) continue;
-            using var _ = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
+            using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
             WorldPosition center = peer.Player.AbsolutePosition;
             _liveEntityScratch.Clear();
 
@@ -1119,5 +1119,76 @@ public sealed partial class MultiplayerHost
     {
         double dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z;
         return dx * dx + dy * dy + dz * dz;
+    }
+
+    internal (Player Player, Vector3 Movement, bool Crouch) GetRemoteBoatInput(uint peerId)
+    {
+        if (_peers.TryGetValue(peerId, out var peer) && peer.Joined && peer.Player != null)
+            return (peer.Player, peer.BoatMovement, peer.BoatCrouch);
+        return (null, Vector3.Zero, false);
+    }
+
+    private void HandleBoatAction(GameSession session, RemotePlayerSession peer, BoatActionRequestPacket req)
+    {
+        if (peer.Player == null || peer.Player.IsDead) return;
+        peer.Inventory.SelectedSlot = req.HotbarSlot;
+        using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
+        switch (req.Kind)
+        {
+            case BoatActionKind.Place:
+                if (peer.Inventory.Selected.Item != BoatContent.WoodenBoat) return;
+                Vector3 dir = new(req.X, req.Y, req.Z);
+                if (dir.LengthSquared() < 0.0001f) return;
+                dir.Normalize();
+                if (session.Boats.TryPlace(peer.Inventory, peer.Player.EyePosition, dir, req.Yaw, peer.Player.Creative, out _))
+                    peer.InventoryDirty = true;
+                break;
+            case BoatActionKind.ToggleMount:
+                Boat target = session.Boats.FindByNetworkId(req.BoatId);
+                if (target != null && Vector3.DistanceSquared(peer.Player.EyePosition, target.Position) <= MaximumInteractReach * MaximumInteractReach)
+                {
+                    if (session.Boats.TryToggleRemoteRider(peer.ConnectionId, peer.Player, target))
+                    {
+                        peer.BoatMovement = Vector3.Zero;
+                        peer.BoatCrouch = false;
+                    }
+                }
+                break;
+            case BoatActionKind.Hit:
+                if (peer.AttackCooldown > 0) return;
+                Boat hitBoat = session.Boats.FindByNetworkId(req.BoatId);
+                if (hitBoat != null && Vector3.DistanceSquared(peer.Player.EyePosition, hitBoat.Position) <= MaximumInteractReach * MaximumInteractReach)
+                {
+                    if (session.Boats.TryHit(hitBoat, session.Items, peer.Inventory.Selected, peer.Player.Creative, session.Player))
+                        peer.AttackCooldown = CombatController.AttackCooldown;
+                }
+                break;
+            case BoatActionKind.Steer:
+                peer.BoatMovement = new Vector3(Math.Clamp(req.X, -1f, 1f), 0, Math.Clamp(req.Z, -1f, 1f));
+                peer.BoatCrouch = req.Flag;
+                break;
+        }
+    }
+
+    private void BroadcastBoats(GameSession session)
+    {
+        if (_peers.Count == 0) return;
+        var all = session.Boats.Entities;
+        var list = new List<RemoteBoatSnapshot>(Math.Min(all.Count, 24));
+        foreach (var peer in _peers.Values)
+        {
+            if (!peer.Joined || peer.Player == null) continue;
+            list.Clear();
+            WorldPosition center = peer.Player.AbsolutePosition;
+            for (int i = 0; i < all.Count && list.Count < 24; i++)
+            {
+                var b = all[i];
+                if (b.Broken) continue;
+                if (HorizontalDistanceSq(center, b.AbsolutePosition) > 128.0 * 128.0 && b.RiderPeerId != peer.ConnectionId) continue;
+                uint rider = b.HasLocalRider ? uint.MaxValue : b.RiderPeerId;
+                list.Add(new(b.NetworkId, b.AbsolutePosition, b.Yaw, b.DamageTaken, b.HurtTime, rider));
+            }
+            _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeBoatStates(list.ToArray()));
+        }
     }
 }

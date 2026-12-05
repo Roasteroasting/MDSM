@@ -14,7 +14,8 @@ public sealed class PlayerAudio
     public void Reset(){_initialized=false;_waterSoundCooldown=0;}
     public void Update(Player player,World world,float elapsedSeconds=1f/120)
     {
-        bool water=Water.Intersects(world,player.Bounds);
+        if (player.InBoat) { _water = false; _grounded = false; _feet = player.Position; _distance = _swimDistance = 0; _peak = player.Position.Y; return; }
+        bool water=Water.BodyIntersects(world,player.Bounds);
         if(float.IsFinite(elapsedSeconds)&&elapsedSeconds>0)_waterSoundCooldown=Math.Max(0,_waterSoundCooldown-elapsedSeconds);
         Vector3 delta=player.Position-_feet;
         if(!_initialized || delta.LengthSquared()>9){_initialized=true;_distance=_swimDistance=0;_peak=player.Position.Y;_waterSoundCooldown=0;Remember();return;}

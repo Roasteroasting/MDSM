@@ -60,6 +60,7 @@ public static class RuntimeContent
         StoneMaterials.Register();
         MeatContent.Register();
         DesertFloraContent.Register();
+        MDSM.Entities.BoatContent.Register();
         PortableBlockSprites.Register();
         RebuildCatalog();
     }
