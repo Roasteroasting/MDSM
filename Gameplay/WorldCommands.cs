@@ -21,8 +21,64 @@ internal sealed class WorldCommands
     private readonly Random _random = new();
     private const string HelpUsage = "/help [give|spawn|kill|time|season|gamemode|locate|tp|op|deop|precision|items [page]|mobs]";
     private const string SeasonUsage = "/season <winter|summer|spring|autumn>";
-    private const string Overview = HelpUsage + "\n/give <@p|@a|player> <item> [quantity]\n/spawn <mob> [quantity]\n/kill <@p|@a|player> OR /kill @e [type=<entity>]\n/time set <0-23999|day|noon|sunset|night|midnight|sunrise>\n/time query\n" + SeasonUsage + "\n/gamemode <survival|creative> [player|@a]\n/locate dungeon\n/tp [source] <targetPlayer|x y z>\n/op <player>  /deop <player>\n/precision <modern|legacy>";
+    private const string Overview = HelpUsage + "\n/give <@p|@a|player> <item> [quantity]\n/spawn <mob> [quantity]\n/kill <@p|@a|player> OR /kill @e [type=<entity>]\n/time set <0-23999|day|noon|sunset|night|midnight|sunrise>\n/time query\n" + SeasonUsage + "\n/gamemode <survival|creative> [player|@a]\n/locate dungeon\n/tp [source] <targetPlayer|x y z>\n/op <player>  /deop <player>\n/precision <modern|legacy>\nTip: Put quotes around names with spaces, e.g. /op \"wd gaster\".";
     private static CommandResult Error(string text) => new(false, text);
+
+    internal static bool TryTokenize(string text, out string[] tokens, out string error)
+    {
+        tokens = Array.Empty<string>();
+        error = null;
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        var list = new List<string>();
+        var current = new System.Text.StringBuilder();
+        bool inQuotes = false, hasToken = false;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (inQuotes)
+            {
+                if (c == '\\' && i + 1 < text.Length && text[i + 1] is '"' or '\\')
+                {
+                    current.Append(text[++i]);
+                }
+                else if (c == '"')
+                {
+                    inQuotes = false;
+                }
+                else
+                {
+                    current.Append(c);
+                }
+            }
+            else if (char.IsWhiteSpace(c))
+            {
+                if (hasToken)
+                {
+                    list.Add(current.ToString());
+                    current.Clear();
+                    hasToken = false;
+                }
+            }
+            else if (c == '"')
+            {
+                inQuotes = true;
+                hasToken = true;
+            }
+            else
+            {
+                current.Append(c);
+                hasToken = true;
+            }
+        }
+        if (inQuotes)
+        {
+            error = "Unclosed quotation mark in command.";
+            return false;
+        }
+        if (hasToken) list.Add(current.ToString());
+        tokens = list.ToArray();
+        return true;
+    }
 
     private readonly record struct CommandTarget(string Name, Player Player, Inventory Inventory, GameSettings Settings, RemotePlayerSession Peer);
 
@@ -32,7 +88,8 @@ internal sealed class WorldCommands
         Player senderPlayer = senderPeer?.Player ?? session?.Player;
         if (session == null || senderPlayer == null || senderPlayer.IsDead) return Error("Commands require a living player in a world.");
         if (string.IsNullOrWhiteSpace(text) || text.Length > 256 || !text.TrimStart().StartsWith('/')) return Error("Commands begin with /. Use /help.");
-        string[] args = text.Trim().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        if (!TryTokenize(text.Trim(), out string[] args, out string parseError)) return Error(parseError);
+        if (args.Length == 0) return Error("Commands begin with /. Use /help.");
         string command = args[0].ToLowerInvariant();
 
         if (command is "/op" or "/deop")
@@ -233,7 +290,8 @@ internal sealed class WorldCommands
     private static bool TryTeleportTarget(CommandTarget target, WorldPosition dest, GameSession session, MultiplayerHost host, bool allowFluid, out string error)
     {
         error = "Unsafe destination: outside world, blocked, occupied, or in water/lava/fire. Nothing moved.";
-        if (!dest.Valid || dest.Y < 0 || dest.Y > World.Height + 16) return false;
+        double maxY = target.Player.Creative ? 1_000_000 : World.Height + 16;
+        if (!dest.Valid || dest.Y < 0 || dest.Y > maxY) return false;
         if (session.World.IsInfinite)
         {
             if (dest.X < -Coordinates.MaximumBlock + Player.HalfWidth || dest.Z < -Coordinates.MaximumBlock + Player.HalfWidth
@@ -458,8 +516,8 @@ internal sealed class WorldCommands
             "precision" => new(true,"/precision <modern|legacy>\nOptional visual camera snapping at large coordinates.\nModern is the default. Physics, targeting, saves and Far Lands noise are unchanged."),
             "locate" => new(true,"/locate dungeon\nFind the nearest intact chest-bearing dungeon, including in older saves.\nReports floor-center coordinates and a /tp command. Does not teleport you."),
             "tp" => new(true,"/tp <player> - Teleport yourself to another player.\n/tp <source|@a> <target> - Teleport player(s) to target.\n/tp [target|@a] <x> <y> <z> - Teleport to coordinates (~ relative).\nUses feet coordinates; preserves health, inventory and facing."),
-            "op" => new(true,"/op <player>\nGrant operator permissions to a multiplayer player so they can run commands."),
-            "deop" => new(true,"/deop <player>\nRevoke operator permissions from a multiplayer player."),
+            "op" => new(true,"/op <player>\nGrant operator permissions to a multiplayer player so they can run commands.\nWrap names containing spaces in quotes, e.g. /op \"wd gaster\"."),
+            "deop" => new(true,"/deop <player>\nRevoke operator permissions from a multiplayer player.\nWrap names containing spaces in quotes, e.g. /deop \"wd gaster\"."),
             "spawn" => new(true, "/spawn <mob name_or_ID> [quantity 1-32]\nExample: /spawn sheep 3\nFinds safe nearby ground; respects entity limits and Peaceful.\nExplicit passive mobs do not increase respawn targets."),
             "kill" => new(true, "/kill <@p|@a|player> - Kill target player(s), including in Creative.\n/kill @e - Remove ALL entities, including death loot.\n/kill @e type=<entity> - Filter targets.\nTypes: mob, passive, hostile, player, item, arrow,\nsnowball, falling_block, or a mob species name/ID.\nExample: /kill @e type=pig"),
             "mobs" => new(true, string.Join("\n", Enum.GetValues<MobSpecies>().Select(s => $"{(byte)s}: {s.ToString().ToLowerInvariant()}"))),

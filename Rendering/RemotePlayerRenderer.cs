@@ -71,6 +71,7 @@ internal sealed class RemotePlayerRenderer : IDisposable
             for (int i = 0; i < players.Count; i++)
             {
                 RemotePlayerVisual remote = players[i];
+                if ((remote.Flags & PlayerPoseFlags.Dead) != 0) continue;
                 Vector3 local = world.LocalPosition(remote.Position);
                 var bounds = new BoundingBox(local + new Vector3(-0.6f, 0, -0.6f), local + new Vector3(0.6f, 2.0f, 0.6f));
                 if (!_frustum.Intersects(bounds)) continue;
@@ -141,7 +142,7 @@ internal sealed class RemotePlayerRenderer : IDisposable
         for (int i = 0; i < players.Count; i++)
         {
             RemotePlayerVisual remote = players[i];
-            if (string.IsNullOrEmpty(remote.Name)) continue;
+            if ((remote.Flags & PlayerPoseFlags.Dead) != 0 || string.IsNullOrEmpty(remote.Name)) continue;
             Vector3 local = world.LocalPosition(remote.Position);
             if (Vector3.DistanceSquared(local, camera.Position) > 64f * 64f) continue;
             Vector3 anchor = local + Vector3.Up * (((remote.Flags & PlayerPoseFlags.Crouching) != 0 ? 2.08f : 2.26f));

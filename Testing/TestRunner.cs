@@ -61,6 +61,7 @@ internal static class TestRunner
         ["--overnight-test"] = OvernightChecks.Run,
         ["--overnight-gameplay-test"] = OvernightGameplayChecks.Run,
         ["--placement-update-test"] = PlacementUpdateChecks.Run,
+        ["--playtest-fixes-test"] = Wrap(PlaytestFixesChecks.Run),
         ["--refinement-test"] = RefinementChecks.Run,
         ["--registered-compatibility-test"] = Wrap(() =>
         {

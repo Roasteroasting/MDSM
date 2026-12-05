@@ -132,8 +132,11 @@ public sealed class RemotePlayerSession
     internal Point3 BedCell;
     internal Vector3 BoatMovement;
     internal bool BoatCrouch;
+    internal bool WasInBoat;
+    internal bool HadBoats;
     internal double TeleportGraceSeconds;
     internal WorldPosition TeleportTarget;
+    internal double KnockbackHoldSeconds;
     internal readonly HashSet<uint> TrackedEntities = new();
     internal readonly Dictionary<uint, WorldEntitySnapshot> SentEntities = new();
     public ChunkAddress ChunkCenter => Player == null ? new(0, 0) : ChunkAddress.At((long)Math.Floor(Player.AbsolutePosition.X), (long)Math.Floor(Player.AbsolutePosition.Z));
@@ -264,7 +267,15 @@ public sealed partial class MultiplayerHost : IDisposable
     public void Update(GameSession session, Guid hostPlayerId, string hostName, bool hostWalking, float hostWalkPhase, bool hostSwinging, double elapsedSeconds, byte hostColor = 0)
     {
         if (_disposed || !IsRunning) return;
-        _hostColor = PlayerColors.Clamp(hostColor);
+        byte clampedColor = PlayerColors.Clamp(hostColor);
+        bool hostColorChanged = clampedColor != _hostColor;
+        _hostColor = clampedColor;
+        if (hostColorChanged && _visuals.Count > 0)
+        {
+            var hostUpdate = new EntityLifecyclePacket(EntityLifecycleKind.PlayerJoined, 0, hostPlayerId, hostName,
+                session.Player.AbsolutePosition, session.Camera.Yaw, session.Camera.Pitch, _hostColor);
+            BroadcastLifecycle(hostUpdate);
+        }
         _discoveryWorldName = session.Name ?? "MDSM World";
         _discoveryHostName = hostName ?? "HOST";
         _discoveryGameMode = session.Player.Settings.GameMode;
@@ -575,22 +586,42 @@ public sealed partial class MultiplayerHost : IDisposable
                     return; // Ignore stale pre-teleport client inputs still in flight.
                 peer.TeleportGraceSeconds = 0;
             }
-            WorldPosition current = peer.Player.AbsolutePosition;
-            double dx = input.Position.X - current.X, dy = input.Position.Y - current.Y, dz = input.Position.Z - current.Z;
-            if (dx * dx + dy * dy + dz * dz > MaximumMoveDistancePerPacket * MaximumMoveDistancePerPacket)
+            if (peer.KnockbackHoldSeconds > 0)
             {
-                SendCorrection(peer);
-                return;
+                WorldPosition cur = peer.Player.AbsolutePosition;
+                double kdx = input.Position.X - cur.X, kdy = input.Position.Y - cur.Y, kdz = input.Position.Z - cur.Z;
+                if (kdx * kdx + kdy * kdy + kdz * kdz > 0.04)
+                {
+                    peer.Yaw = input.Yaw;
+                    peer.Pitch = input.Pitch;
+                    return; // Ignore stale pre-knockback client positions while correction is in flight.
+                }
+                peer.KnockbackHoldSeconds = 0;
             }
-            peer.Player.SetRemotePose(input.Position, (input.Flags & PlayerPoseFlags.Crouching) != 0);
+            PlayerPoseFlags clientFlags = input.Flags & ~(PlayerPoseFlags.Hurt | PlayerPoseFlags.Dead);
+            peer.Player.SetFlightEnabled((clientFlags & PlayerPoseFlags.Flying) != 0);
             peer.Yaw = input.Yaw;
             peer.Pitch = input.Pitch;
             peer.WalkPhase = input.WalkPhase;
-            peer.Flags = input.Flags;
+            peer.Flags = clientFlags;
             peer.HeldItemKey = input.HeldItemKey;
-            UpdatePeerFall(session.World, peer, (input.Flags & PlayerPoseFlags.Grounded) != 0);
+            if (!peer.Player.InBoat)
+            {
+                WorldPosition current = peer.Player.AbsolutePosition;
+                double dx = input.Position.X - current.X, dy = input.Position.Y - current.Y, dz = input.Position.Z - current.Z;
+                if (dx * dx + dy * dy + dz * dz > MaximumMoveDistancePerPacket * MaximumMoveDistancePerPacket)
+                {
+                    SendCorrection(peer);
+                    return;
+                }
+                peer.Player.SetRemotePose(input.Position, (clientFlags & PlayerPoseFlags.Crouching) != 0);
+                UpdatePeerFall(session.World, peer, (clientFlags & PlayerPoseFlags.Grounded) != 0);
+            }
             ItemId held = !string.IsNullOrEmpty(input.HeldItemKey) && RuntimeContent.TryItem(new ContentKey(input.HeldItemKey), out var item) ? item : default;
-            peer.Visual?.ApplyState(input.Position, input.Yaw, input.Pitch, input.WalkPhase, input.Flags, held);
+            PlayerPoseFlags authoritativeFlags = clientFlags
+                | (peer.Player.HurtSeconds > 0.01f ? PlayerPoseFlags.Hurt : PlayerPoseFlags.None)
+                | (peer.Player.IsDead ? PlayerPoseFlags.Dead : PlayerPoseFlags.None);
+            peer.Visual?.ApplyState(peer.Player.AbsolutePosition, input.Yaw, input.Pitch, input.WalkPhase, authoritativeFlags, held);
         }
     }
 
@@ -856,6 +887,7 @@ public sealed partial class MultiplayerHost : IDisposable
         peer.Player = new Player(session.World.LocalPosition(spawn), (int)Math.Ceiling(health), peer.Inventory);
         peer.Player.Bind(session.World);
         peer.Player.SetAbsolute(spawn);
+        peer.Player.SetFlightEnabled(false);
         peer.Player.RestoreFraction(health);
         peer.LastKnownHealth = peer.Player.HealthValue;
         peer.Fall.Reset((float)spawn.Y);
@@ -883,7 +915,8 @@ public sealed partial class MultiplayerHost : IDisposable
             spawn,
             session.Name,
             hostName,
-            session.World.ChunkLifecycle?.GeneratorKey.Value ?? WorldGeneratorRegistry.Beta.Value);
+            session.World.ChunkLifecycle?.GeneratorKey.Value ?? WorldGeneratorRegistry.Beta.Value,
+            peer.ConnectionId);
 
         _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeWorldSnapshot(snapshot));
         SendCorrection(peer);
@@ -922,7 +955,8 @@ public sealed partial class MultiplayerHost : IDisposable
             | (hostWalking ? PlayerPoseFlags.Walking : PlayerPoseFlags.None)
             | (hostSwinging ? PlayerPoseFlags.Swinging : PlayerPoseFlags.None)
             | (session.Player.Flying ? PlayerPoseFlags.Flying : PlayerPoseFlags.None)
-            | (session.Player.HurtSeconds > 0.01f ? PlayerPoseFlags.Hurt : PlayerPoseFlags.None);
+            | (session.Player.HurtSeconds > 0.01f ? PlayerPoseFlags.Hurt : PlayerPoseFlags.None)
+            | (session.Player.IsDead ? PlayerPoseFlags.Dead : PlayerPoseFlags.None);
         string hostHeld = session.Inventory.Selected.IsEmpty ? "" : RuntimeContent.Key(session.Inventory.Selected.Item).Value;
         byte[] hostBytes = MultiplayerCodec.EncodeEntityState(new EntityStatePacket(
             tick, 0, session.Player.AbsolutePosition, session.Camera.Yaw, session.Camera.Pitch, hostWalkPhase, hostFlags, hostHeld));
@@ -936,7 +970,9 @@ public sealed partial class MultiplayerHost : IDisposable
         foreach (var source in _peers.Values)
         {
             if (!source.Joined || source.Player == null) continue;
-            var srcFlags = source.Flags | (source.Player.HurtSeconds > 0.01f ? PlayerPoseFlags.Hurt : PlayerPoseFlags.None);
+            var srcFlags = (source.Flags & ~(PlayerPoseFlags.Hurt | PlayerPoseFlags.Dead))
+                | (source.Player.HurtSeconds > 0.01f ? PlayerPoseFlags.Hurt : PlayerPoseFlags.None)
+                | (source.Player.IsDead ? PlayerPoseFlags.Dead : PlayerPoseFlags.None);
             if (source.Visual != null) source.Visual.Flags = srcFlags;
             byte[] sourceBytes = MultiplayerCodec.EncodeEntityState(new EntityStatePacket(
                 tick, source.ConnectionId, source.Player.AbsolutePosition, source.Yaw, source.Pitch, source.WalkPhase, srcFlags, source.HeldItemKey));

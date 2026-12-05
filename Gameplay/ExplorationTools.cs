@@ -25,11 +25,10 @@ internal static class ExplorationTools
             BlockType.FarmlandDry or BlockType.FarmlandWet=>BlockType.Dirt,_=>block
         };
         ItemId item;
-        if(Water.IsWater(block))item=Items.WaterBucket;
-        else if(StoneMaterials.IsDouble(block))item=Items.FromBlock(StoneMaterials.Single(block));
+        if(Water.IsWater(block) || Lava.IsLava(block))return false;
+        if(StoneMaterials.IsDouble(block))item=Items.FromBlock(StoneMaterials.Single(block));
         else if(block==StoneMaterials.Concrete)item=StoneMaterials.Drop(world,target.Cell);
         else if(WoolMaterials.Block(block))item=WoolMaterials.Drop(world,target.Cell);
-        else if(Lava.IsLava(block))item=Items.LavaBucket;
         else if(Blocks.Crop(block))item=block>=BlockType.Potato1?Items.Potato:block>=BlockType.Carrot1?Items.Carrot:Items.WheatSeeds;
         else if(Blocks.IsPlaceable(block)&&Items.TryFromBlock(block,out var registered))item=registered;
         else return false;
@@ -79,7 +78,7 @@ internal static class ExplorationTools
         var world=session.World;var player=session.Player;
         if(!float.IsFinite(destination.X)||!float.IsFinite(destination.Y)||!float.IsFinite(destination.Z)
             ||destination.X<world.LocalMinX+Player.HalfWidth||destination.Z<world.LocalMinZ+Player.HalfWidth||destination.X>world.LocalMaxX-Player.HalfWidth||destination.Z>world.LocalMaxZ-Player.HalfWidth
-            ||destination.Y<0||destination.Y+Player.BodyHeight>World.Height+(player.Creative?16:0))return false;
+            ||destination.Y<0||(!player.Creative && destination.Y+Player.BodyHeight>World.Height)||destination.Y>1_000_000)return false;
         var bounds=new BoundingBox(destination+new Vector3(-Player.HalfWidth,0,-Player.HalfWidth),destination+new Vector3(Player.HalfWidth,Player.BodyHeight,Player.HalfWidth));
         if(world.IntersectsSolid(bounds)||Water.Intersects(world,bounds)||Lava.Intersects(world,bounds)||world.Fire.Contact(bounds))return false;
         foreach(var mob in session.Mobs.Entities)if(World.Overlaps(bounds,mob.Bounds))return false;

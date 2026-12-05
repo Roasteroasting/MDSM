@@ -168,12 +168,28 @@ internal sealed partial class InventoryScreen : IDisposable
     }
     public void Open() {SelectedCategory=CreativeCategory.Search;Message="";SearchFocused=false;SearchText="";EndRightDrag();ClearDoubleClick();Filter();}
     public void CannotClose() => Message = "MAKE ROOM FOR HELD ITEMS AND INGREDIENTS.";
-    public void Update(GameSession session, MouseState mouse, MouseState previous, Viewport viewport, bool shift = false, bool dropPressed = false, double elapsedSeconds = 0, MultiplayerClient remoteClient = null)
+    public void Update(GameSession session, MouseState mouse, MouseState previous, Viewport viewport, bool shift = false, bool dropPressed = false, double elapsedSeconds = 0, MultiplayerClient remoteClient = null, bool quickDeletePressed = false)
     {
         if (_doubleClickRemaining > 0 && elapsedSeconds > 0 && double.IsFinite(elapsedSeconds))
         {
             _doubleClickRemaining -= elapsedSeconds;
             if (_doubleClickRemaining <= 0) ClearDoubleClick();
+        }
+        if (quickDeletePressed)
+        {
+            if (!session.Player.Creative) return;
+            EndRightDrag(); ClearDoubleClick();
+            if (remoteClient != null)
+            {
+                SendRemoteQuickDeleteHovered(session, remoteClient, mouse.Position, viewport, _creativeItems);
+                return;
+            }
+            if (TryQuickDeleteHovered(session, mouse.Position, viewport, _creativeItems))
+            {
+                session.Sounds.Local(SoundKind.InventoryMove);
+                Message = "";
+            }
+            return;
         }
         if (dropPressed)
         {
@@ -494,6 +510,91 @@ internal sealed partial class InventoryScreen : IDisposable
                     return;
                 }
         }
+    }
+    private void SendRemoteQuickDeleteHovered(GameSession session, MultiplayerClient client, Point mouse, Viewport viewport, bool creativeItems)
+    {
+        if (!session.Player.Creative) return;
+        if (!session.InventoryInteraction.Cursor.IsEmpty)
+        {
+            client.SendInventoryAction(new(InventoryActionKind.DeleteCursor));
+            session.Sounds.Local(SoundKind.InventoryMove);
+            Message = "";
+            return;
+        }
+        bool creative = session.ActiveContainer == null && session.Crafting.Width == 2 && session.Crafting.Station == CraftingStation.Standard;
+        int rows = session.ActiveContainer?.Block == BlockType.Chest ? session.ActiveContainer.SlotCount / 9 : 0;
+        for (int slot = 0; slot < Inventory.SlotCount; slot++)
+            if ((!creative || !creativeItems || slot < 9) && InventoryLayout.Slot(viewport, slot, creative, rows).Contains(mouse))
+            {
+                if (!session.Inventory[slot].IsEmpty) { client.SendInventoryAction(new(InventoryActionKind.QuickDelete, 0, (short)slot)); session.Sounds.Local(SoundKind.InventoryMove); Message = ""; }
+                return;
+            }
+        BlockContainer container = session.ActiveContainer;
+        if (container == null && session.Crafting.Width == 2 && session.Crafting.Station == CraftingStation.Standard && (!creative || !creativeItems))
+            for (int slot = 0; slot < 4; slot++)
+                if (InventoryLayout.Equipment(viewport, slot, creative).Contains(mouse))
+                {
+                    if (!session.Inventory.Equipped(slot).IsEmpty) { client.SendInventoryAction(new(InventoryActionKind.QuickDelete, 3, (short)slot)); session.Sounds.Local(SoundKind.InventoryMove); Message = ""; }
+                    return;
+                }
+        if (container != null)
+        {
+            for (int slot = 0; slot < container.SlotCount; slot++)
+                if (InventoryLayout.ContainerSlot(viewport, container.Block, slot, creative, rows).Contains(mouse))
+                {
+                    if (!container[slot].IsEmpty) { client.SendInventoryAction(new(InventoryActionKind.QuickDelete, 2, (short)slot)); session.Sounds.Local(SoundKind.InventoryMove); Message = ""; }
+                    return;
+                }
+        }
+        else if (!creative)
+            for (int slot = 0; slot < session.Crafting.SlotCount; slot++)
+                if (InventoryLayout.CraftingSlot(viewport, session.Crafting.Width, slot, creative).Contains(mouse))
+                {
+                    if (!session.Crafting[slot].IsEmpty) { client.SendInventoryAction(new(InventoryActionKind.QuickDelete, 1, (short)slot)); session.Sounds.Local(SoundKind.InventoryMove); Message = ""; }
+                    return;
+                }
+    }
+    internal static bool TryQuickDeleteHovered(GameSession session, Point mouse, Viewport viewport, bool creativeItems = false)
+    {
+        if (!session.Player.Creative) return false;
+        if (!session.InventoryInteraction.Cursor.IsEmpty) return session.InventoryInteraction.DeleteCursor();
+        bool creative = session.ActiveContainer == null && session.Crafting.Width == 2 && session.Crafting.Station == CraftingStation.Standard;
+        int rows = session.ActiveContainer?.Block == BlockType.Chest ? session.ActiveContainer.SlotCount / 9 : 0;
+        for (int slot = 0; slot < Inventory.SlotCount; slot++)
+            if ((!creative || !creativeItems || slot < 9) && InventoryLayout.Slot(viewport, slot, creative, rows).Contains(mouse))
+            {
+                if (session.Inventory[slot].IsEmpty) return false;
+                session.Inventory.SetSlot(slot, default);
+                return true;
+            }
+        BlockContainer container = session.ActiveContainer;
+        if (container == null && session.Crafting.Width == 2 && session.Crafting.Station == CraftingStation.Standard && (!creative || !creativeItems))
+            for (int slot = 0; slot < 4; slot++)
+                if (InventoryLayout.Equipment(viewport, slot, creative).Contains(mouse))
+                {
+                    if (session.Inventory.Equipped(slot).IsEmpty) return false;
+                    session.Inventory.SetEquipment(slot, default);
+                    return true;
+                }
+        if (container != null)
+        {
+            for (int slot = 0; slot < container.SlotCount; slot++)
+                if (InventoryLayout.ContainerSlot(viewport, container.Block, slot, creative, rows).Contains(mouse))
+                {
+                    if (container[slot].IsEmpty) return false;
+                    container.SetSlot(slot, default);
+                    return true;
+                }
+        }
+        else if (!creative)
+            for (int slot = 0; slot < session.Crafting.SlotCount; slot++)
+                if (InventoryLayout.CraftingSlot(viewport, session.Crafting.Width, slot, creative).Contains(mouse))
+                {
+                    if (session.Crafting[slot].IsEmpty) return false;
+                    session.Crafting.SetSlot(slot, default);
+                    return true;
+                }
+        return false;
     }
     private void SendRemoteDropHovered(GameSession session, MultiplayerClient client, Point mouse, Viewport viewport, bool wholeStack, bool creativeItems)
     {

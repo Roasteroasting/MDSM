@@ -154,6 +154,7 @@ internal static class PrototypeChecks
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Industrial repairs and quick transfers",IndustrialRepairChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Animal meats, food, cooking and streamed persistence",MeatChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Wooden boats, buoyancy, steering, crashes, persistence and sync",BoatChecks.Run)));
+        checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,PlaytestFixesChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Sugarcane, dairy, shortbread, concrete and stone",CoastalChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Polarized battery banks and variable machine speed",BatteryBankChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Running Boots recipe, armor, movement and persistence",RunningBootsChecks.Boots)));

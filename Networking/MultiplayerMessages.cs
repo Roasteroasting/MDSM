@@ -18,7 +18,8 @@ public enum PlayerPoseFlags : byte
     Swinging = 1 << 2,
     Flying = 1 << 3,
     Grounded = 1 << 4,
-    Hurt = 1 << 5
+    Hurt = 1 << 5,
+    Dead = 1 << 6
 }
 
 public enum InteractionKind : byte
@@ -60,7 +61,7 @@ public readonly record struct PlayerInputPacket(uint Sequence, WorldPosition Pos
 
 public readonly record struct WorldSnapshotPacket(int Seed, int GeneratorVersion, GameMode GameMode, Difficulty Difficulty,
     bool AllowCheats, double TimeOfDay, bool WeatherActive, double WeatherX, double WeatherZ, float WeatherRadius,
-    WorldPosition Spawn, string WorldName, string HostName, string GeneratorKey);
+    WorldPosition Spawn, string WorldName, string HostName, string GeneratorKey, uint AssignedPeerId = 0);
 
 public readonly record struct WorldClockPacket(double TimeOfDay, bool WeatherActive, double WeatherX, double WeatherZ,
     float WeatherRadius, GameMode GameMode, Difficulty Difficulty);
@@ -82,7 +83,7 @@ public static partial class MultiplayerCodec
 
     private static bool Finite(double v) => double.IsFinite(v);
     private static bool Finite(float v) => float.IsFinite(v);
-    private static bool ValidPosition(WorldPosition p) => p.Valid && Math.Abs(p.X) <= Coordinates.MaximumBlock + 16 && Math.Abs(p.Z) <= Coordinates.MaximumBlock + 16 && p.Y is >= -64 and <= 512;
+    private static bool ValidPosition(WorldPosition p) => p.Valid && Math.Abs(p.X) <= Coordinates.MaximumBlock + 16 && Math.Abs(p.Z) <= Coordinates.MaximumBlock + 16 && p.Y is >= -64 and <= 1_000_000;
 
     private static byte[] Utf8Bytes(string text, int maxBytes)
     {
@@ -179,7 +180,7 @@ public static partial class MultiplayerCodec
         byte[] worldName = Utf8Bytes(packet.WorldName ?? "", MaximumWorldNameBytes);
         byte[] hostName = Utf8Bytes(GameSettings.SanitizePlayerName(packet.HostName), MaximumNameBytes);
         byte[] genKey = Utf8Bytes(packet.GeneratorKey ?? "", MaximumKeyBytes);
-        int total = 1 + 4 + 4 + 1 + 1 + 1 + 8 + 1 + 8 + 8 + 4 + 24 + 1 + worldName.Length + 1 + hostName.Length + 1 + genKey.Length;
+        int total = 1 + 4 + 4 + 1 + 1 + 1 + 8 + 1 + 8 + 8 + 4 + 24 + 1 + worldName.Length + 1 + hostName.Length + 1 + genKey.Length + 4;
         var buf = new byte[total];
         int o = 0;
         buf[o++] = (byte)WorldStateKind.Snapshot;
@@ -198,7 +199,8 @@ public static partial class MultiplayerCodec
         BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(o), packet.Spawn.Z); o += 8;
         buf[o++] = (byte)worldName.Length; worldName.CopyTo(buf.AsSpan(o)); o += worldName.Length;
         buf[o++] = (byte)hostName.Length; hostName.CopyTo(buf.AsSpan(o)); o += hostName.Length;
-        buf[o++] = (byte)genKey.Length; genKey.CopyTo(buf.AsSpan(o));
+        buf[o++] = (byte)genKey.Length; genKey.CopyTo(buf.AsSpan(o)); o += genKey.Length;
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(o), packet.AssignedPeerId);
         return buf;
     }
 
@@ -228,11 +230,13 @@ public static partial class MultiplayerCodec
             return false;
         if (!TryReadString(data, ref o, MaximumWorldNameBytes, out string worldName)
             || !TryReadString(data, ref o, MaximumNameBytes, out string hostName)
-            || !TryReadString(data, ref o, MaximumKeyBytes, out string genKey)
-            || o != data.Length)
+            || !TryReadString(data, ref o, MaximumKeyBytes, out string genKey))
             return false;
+        uint assignedPeerId = 0;
+        if (o + 4 == data.Length) { assignedPeerId = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(o)); o += 4; }
+        if (o != data.Length) return false;
         packet = new(seed, genVersion, mode, diff, cheatsByte == 1, time, weatherActive == 1, weatherX, weatherZ, weatherRadius, spawn,
-            worldName, GameSettings.SanitizePlayerName(hostName), genKey);
+            worldName, GameSettings.SanitizePlayerName(hostName), genKey, assignedPeerId);
         return true;
     }
 

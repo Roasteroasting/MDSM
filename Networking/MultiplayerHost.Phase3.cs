@@ -276,6 +276,26 @@ public sealed partial class MultiplayerHost
                 }
                 break;
 
+            case InventoryActionKind.QuickDelete:
+                if (creative)
+                {
+                    if (!interaction.Cursor.IsEmpty)
+                        interaction.DeleteCursor();
+                    else if (action.Region == 0 && action.Slot >= 0 && action.Slot < Inventory.SlotCount)
+                        inv.SetSlot(action.Slot, default);
+                    else if (action.Region == 1 && container == null && action.Slot >= 0 && action.Slot < peer.Crafting.SlotCount)
+                        peer.Crafting.SetSlot(action.Slot, default);
+                    else if (action.Region == 2 && container != null && action.Slot >= 0 && action.Slot < container.SlotCount)
+                    {
+                        container.SetSlot(action.Slot, default);
+                        touchedContainer = true;
+                    }
+                    else if (action.Region == 3 && container == null && action.Slot >= 0 && action.Slot < 4)
+                        inv.SetEquipment(action.Slot, default);
+                    peer.InventoryDirty = true;
+                }
+                break;
+
             case InventoryActionKind.SelectRecipe:
                 if (container != null && AdvancedProcessing.Machine(container.Block))
                 {
@@ -364,6 +384,8 @@ public sealed partial class MultiplayerHost
                 if (!creative && MiningRules.Wears(tool)) { peer.Inventory.WearSelected(); peer.InventoryDirty = true; }
                 if (victimPeer != null)
                 {
+                    if (victimPeer.Visual != null)
+                        victimPeer.Visual.Flags |= PlayerPoseFlags.Hurt | (victimPeer.Player.IsDead ? PlayerPoseFlags.Dead : PlayerPoseFlags.None);
                     if (victimPeer.Player.IsDead) DropPeerDeathInventory(session, victimPeer);
                     victimPeer.InventoryDirty = true;
                     victimPeer.VitalsDirty = true;
@@ -407,10 +429,44 @@ public sealed partial class MultiplayerHost
         int damage = Math.Max(1, Items.Get(tool.Item).AttackDamage);
         if (!victimPeer.Player.TakeDamage(damage, invulnerability: true, bypassArmor: false, invulnerabilitySeconds: 0.35)) return false;
         if (!session.Player.Creative && MiningRules.Wears(tool)) session.Inventory.WearSelected();
+        if (victimPeer.Visual != null)
+            victimPeer.Visual.Flags |= PlayerPoseFlags.Hurt | (victimPeer.Player.IsDead ? PlayerPoseFlags.Dead : PlayerPoseFlags.None);
         if (victimPeer.Player.IsDead) DropPeerDeathInventory(session, victimPeer);
         victimPeer.InventoryDirty = true;
         victimPeer.VitalsDirty = true;
         return true;
+    }
+
+    internal void NotifyProjectileHitPlayer(GameSession session, Player victim, ProjectileKind kind)
+    {
+        if (victim == null || ReferenceEquals(victim, session.Player)) return;
+        foreach (var peer in _peers.Values)
+        {
+            if (!peer.Joined || !ReferenceEquals(peer.Player, victim)) continue;
+            if (peer.Visual != null)
+            {
+                peer.Visual.Flags |= PlayerPoseFlags.Hurt | (peer.Player.IsDead ? PlayerPoseFlags.Dead : PlayerPoseFlags.None);
+            }
+            if (peer.Player.IsDead)
+            {
+                peer.LastKnownHealth = 0;
+                peer.Sleeping = false;
+                DropPeerDeathInventory(session, peer);
+                peer.InventoryDirty = true;
+            }
+            else if (kind == ProjectileKind.Arrow)
+            {
+                peer.LastKnownHealth = peer.Player.HealthValue;
+                peer.InventoryDirty = true;
+            }
+            peer.VitalsDirty = true;
+            if (!peer.Player.IsDead && !peer.Player.InBoat)
+            {
+                peer.KnockbackHoldSeconds = 0.18;
+                SendCorrection(peer);
+            }
+            break;
+        }
     }
 
     private void HandleInteractEntity(GameSession session, RemotePlayerSession peer, InteractEntityRequestPacket req)
@@ -667,8 +723,8 @@ public sealed partial class MultiplayerHost
         if (dir.LengthSquared() < 0.0001f) return;
         bool creative = peer.Player.Settings.GameMode == GameMode.Creative;
         bool fired = req.Kind == ProjectileKind.Snowball
-            ? session.Projectiles.ThrowSnowball(peer.Inventory, localOrigin, dir, creative)
-            : peer.Inventory.Selected.Item == Items.Bow && session.Projectiles.Shoot(peer.Inventory, localOrigin, dir, Math.Clamp(req.Power, 0.1f, 1f), peer.Inventory.Selected.InstanceId, creative);
+            ? session.Projectiles.ThrowSnowball(peer.Inventory, localOrigin, dir, creative, peer.Player)
+            : peer.Inventory.Selected.Item == Items.Bow && session.Projectiles.Shoot(peer.Inventory, localOrigin, dir, Math.Clamp(req.Power, 0.1f, 1f), peer.Inventory.Selected.InstanceId, creative, peer.Player);
         if (fired) peer.InventoryDirty = true;
     }
 
@@ -684,6 +740,9 @@ public sealed partial class MultiplayerHost
         peer.CactusSeconds = 0;
         peer.LavaSeconds = 0;
         peer.Sleeping = false;
+        peer.WasInBoat = false;
+        peer.BoatCrouch = false;
+        session.Boats.DismountRemote(peer.ConnectionId, peer.Player);
         peer.LastKnownHealth = peer.Player.HealthValue;
         peer.LastSyncedBreath = peer.Player.Breath.Remaining;
         peer.LastSyncedBurning = 0;
@@ -704,13 +763,28 @@ public sealed partial class MultiplayerHost
             peer.Player.Settings = peer.PlayerSettings;
             peer.Player.TickInvulnerability(dt);
             if (peer.TeleportGraceSeconds > 0) peer.TeleportGraceSeconds = Math.Max(0, peer.TeleportGraceSeconds - dt);
+            if (peer.KnockbackHoldSeconds > 0) peer.KnockbackHoldSeconds = Math.Max(0, peer.KnockbackHoldSeconds - dt);
             if (peer.AttackCooldown > 0) peer.AttackCooldown = Math.Max(0, peer.AttackCooldown - dt);
+            if (peer.WasInBoat && !peer.Player.InBoat)
+            {
+                peer.WasInBoat = false;
+                peer.BoatMovement = Vector3.Zero;
+                peer.BoatCrouch = false;
+                if (!peer.Player.IsDead) SendCorrection(peer);
+                BroadcastBoats(session);
+            }
+            else if (peer.Player.InBoat)
+            {
+                peer.WasInBoat = true;
+            }
             if (peer.Player.IsDead)
             {
+                if (peer.Visual != null) peer.Visual.Flags |= PlayerPoseFlags.Dead;
                 if (peer.LastKnownHealth > 0)
                 {
                     peer.LastKnownHealth = 0;
                     peer.Sleeping = false;
+                    session.Boats.DismountRemote(peer.ConnectionId, peer.Player);
                     DropPeerDeathInventory(session, peer);
                     peer.VitalsDirty = true;
                 }
@@ -1141,16 +1215,23 @@ public sealed partial class MultiplayerHost
                 if (dir.LengthSquared() < 0.0001f) return;
                 dir.Normalize();
                 if (session.Boats.TryPlace(peer.Inventory, peer.Player.EyePosition, dir, req.Yaw, peer.Player.Creative, out _))
+                {
                     peer.InventoryDirty = true;
+                    BroadcastBoats(session);
+                }
                 break;
             case BoatActionKind.ToggleMount:
                 Boat target = session.Boats.FindByNetworkId(req.BoatId);
                 if (target != null && Vector3.DistanceSquared(peer.Player.EyePosition, target.Position) <= MaximumInteractReach * MaximumInteractReach)
                 {
+                    bool wasInBoat = peer.Player.InBoat;
                     if (session.Boats.TryToggleRemoteRider(peer.ConnectionId, peer.Player, target))
                     {
                         peer.BoatMovement = Vector3.Zero;
                         peer.BoatCrouch = false;
+                        peer.WasInBoat = peer.Player.InBoat;
+                        if (wasInBoat && !peer.Player.InBoat) SendCorrection(peer);
+                        BroadcastBoats(session);
                     }
                 }
                 break;
@@ -1160,7 +1241,10 @@ public sealed partial class MultiplayerHost
                 if (hitBoat != null && Vector3.DistanceSquared(peer.Player.EyePosition, hitBoat.Position) <= MaximumInteractReach * MaximumInteractReach)
                 {
                     if (session.Boats.TryHit(hitBoat, session.Items, peer.Inventory.Selected, peer.Player.Creative, session.Player))
+                    {
                         peer.AttackCooldown = CombatController.AttackCooldown;
+                        BroadcastBoats(session);
+                    }
                 }
                 break;
             case BoatActionKind.Steer:
@@ -1188,6 +1272,8 @@ public sealed partial class MultiplayerHost
                 uint rider = b.HasLocalRider ? uint.MaxValue : b.RiderPeerId;
                 list.Add(new(b.NetworkId, b.AbsolutePosition, b.Yaw, b.DamageTaken, b.HurtTime, rider));
             }
+            if (list.Count == 0 && !peer.HadBoats) continue;
+            peer.HadBoats = list.Count > 0;
             _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeBoatStates(list.ToArray()));
         }
     }

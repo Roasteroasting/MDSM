@@ -315,9 +315,14 @@ public partial class Game1 : Game
                 else if (_session.TryReturnInterfaceItems()) { _session.CloseInterface();SetState(GameState.Playing); }
                 else _inventoryScreen.CannotClose();
             }
-            else _inventoryScreen.Update(_session, mouse, _previousMouse, GraphicsDevice.Viewport,
-                keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift), !_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.Q),
-                gameTime.ElapsedGameTime.TotalSeconds, IsMultiplayerClient ? _client : null);
+            else
+            {
+                bool invShift = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
+                _inventoryScreen.Update(_session, mouse, _previousMouse, GraphicsDevice.Viewport,
+                    invShift, !_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.Q),
+                    gameTime.ElapsedGameTime.TotalSeconds, IsMultiplayerClient ? _client : null,
+                    !_inventoryScreen.SearchFocused && invShift && Pressed(keyboard, Keys.X));
+            }
         }
         else
         {
@@ -392,7 +397,7 @@ public partial class Game1 : Game
         _selection = BlockRaycaster.Cast(world, camera.Position, camera.Forward);
         if(!_awaitMouseRelease && mouse.MiddleButton==ButtonState.Pressed && _previousMouse.MiddleButton==ButtonState.Released && player.Creative)
         {
-            BlockHit? pickHit = BlockRaycaster.Cast(world, camera.Position, camera.Forward, includeFluids: true);
+            BlockHit? pickHit = BlockRaycaster.Cast(world, camera.Position, camera.Forward, includeFluids: false);
             if (IsMultiplayerClient)
             {
                 if (pickHit is BlockHit ph) { _client.SendPickBlock(ph.Cell); _session.Mining.Reset(); _session.Bow.Cancel(); }
@@ -474,7 +479,7 @@ public partial class Game1 : Game
                 if(_session.Sleep.IsSleeping)SetState(GameState.Sleeping);
                 return;
             }
-            _session.Bow.Update(_session.Inventory,_session.Projectiles,camera.Position,camera.Forward,mouse.RightButton==ButtonState.Pressed,(float)gameTime.ElapsedGameTime.TotalSeconds,player.Creative);
+            _session.Bow.Update(_session.Inventory,_session.Projectiles,camera.Position,camera.Forward,mouse.RightButton==ButtonState.Pressed,(float)gameTime.ElapsedGameTime.TotalSeconds,player.Creative,player);
             ItemUse.TryConsume(player, _session.Inventory, mouse.RightButton == ButtonState.Pressed,
                 _previousMouse.RightButton == ButtonState.Pressed);
             if(player.IsDead){EnterDeath();return;}
@@ -588,7 +593,8 @@ public partial class Game1 : Game
                 _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
                     camera.Position, camera.Forward, _selection, held, dt, _session.Inventory, _session.Hostiles, player.Creative, _session.Boats, player);
                 _session.Hostiles.Update(dt, player, _session.Projectiles, _session.Mobs, _hostRemotePlayers);
-                _session.Projectiles.Update(dt, _session.Mobs, _session.Items, _session.ProjectileWear, _session.Hostiles, player, _hostRemotePlayers);
+                _session.Projectiles.Update(dt, _session.Mobs, _session.Items, _session.ProjectileWear, _session.Hostiles, player, _hostRemotePlayers,
+                    pvpEnabled: _host.PvpEnabled, onPlayerHit: (victim, kind) => _host.NotifyProjectileHitPlayer(_session, victim, kind));
             }
             else
             {

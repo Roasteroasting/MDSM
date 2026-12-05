@@ -35,9 +35,8 @@ public static class MiningRules
         if(Blocks.Get(block).MiningSeconds<0)return -1;
         MiningProfile profile=Profile(block);ItemDefinition tool=Items.Get(held.Item);
         if(block==BlockType.Leaves && tool.Tool==ToolKind.Shears)return .10f;
-        if(profile.Category==MiningCategory.Mineral && tool.Tool!=ToolKind.Pickaxe && block!=BlockType.Sandstone)return -1;
         float efficiency=Suitable(profile,tool)?tool.Efficiency:1;
-        float penalty=profile.Required>tool.Tier && profile.Category==MiningCategory.Mineral?4:1;
+        float penalty=!Harvests(block,held) && profile.Category==MiningCategory.Mineral?4:1;
         // Preserve tier ratios and hand hardness; appropriate tools now take 1.6x longer.
         return profile.Hardness*1.5f*penalty/efficiency*(Suitable(profile,tool) && tool.Tier!=ToolTier.None?1.6f:1);
     }

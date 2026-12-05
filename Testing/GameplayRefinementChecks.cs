@@ -226,7 +226,7 @@ internal static class GameplayRefinementChecks
         for(int i=0;i<120;i++)collision.Update(world,Vector3.UnitX,false,1f/120,fastFlight:true);Check(collision.Position.X<=21.7001f,"Boosted Creative flight became noclip.");
         var ceiling=new Player(new(20,World.Height+15,20)){Settings=new(){GameMode=GameMode.Creative}};
         for(int i=0;i<10;i++)ceiling.Update(world,Vector3.Zero,false,.1f,swimUp:true);
-        Check(ceiling.Position.Y<=World.Height+16,"Flight escaped saveable world height.");
+        Check(ceiling.Position.Y>World.Height+16,"Creative flight hit an artificial altitude ceiling.");
     }
     public static void Steps()
     {

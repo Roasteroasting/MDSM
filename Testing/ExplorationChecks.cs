@@ -31,12 +31,15 @@ internal static class ExplorationChecks
         for(int i=0;i<Inventory.SlotCount;i++)s.Inventory.SetSlot(i,new(Items.Stick,64));
         C(!ExplorationTools.Pick(s,hit) && Enumerable.Range(0,36).All(i=>s.Inventory[i].Item==Items.Stick && s.Inventory[i].Count==64),"Full inventory lost items.");
         s.Inventory.SetSlot(22,default);C(ExplorationTools.Pick(s,hit)&&s.Inventory[22].Count==64 && s.Inventory.Selected.Item==Items.FromBlock(BlockType.Stone),"Safe relocation of occupied hotbar stack failed.");
-        foreach(var pair in new[]{(BlockType.WaterSource,Items.WaterBucket),(BlockType.DoorUpper,Items.FromBlock(BlockType.Door)),(BlockType.Wheat7,Items.WheatSeeds),(BlockType.Fire,default(ItemId))})
+        foreach(var pair in new[]{(BlockType.WaterSource,default(ItemId)),(BlockType.LavaSource,default(ItemId)),(BlockType.DoorUpper,Items.FromBlock(BlockType.Door)),(BlockType.Wheat7,Items.WheatSeeds),(BlockType.Fire,default(ItemId))})
         {
             // Loading fixtures may contain multipart blocks; no placement rules are bypassed in gameplay.
             s.World.SetGeneratedBlock(20,1,20,pair.Item1);for(int i=0;i<36;i++)s.Inventory.SetSlot(i,default);
             bool picked=ExplorationTools.Pick(s,hit);C(pair.Item2==default?!picked:picked && s.Inventory.Selected.Item==pair.Item2,"Special block picked the wrong registered item.");
         }
+        s.World.SetGeneratedBlock(20,1,20,BlockType.WaterSource);s.World.SetGeneratedBlock(21,1,20,BlockType.Stone);
+        BlockHit? throughFluid=BlockRaycaster.Cast(s.World,new Vector3(19.2f,1.5f,20.5f),Vector3.UnitX,includeFluids:false);
+        C(throughFluid is BlockHit tf && tf.Cell==new Point3(21,1,20) && ExplorationTools.Pick(s,throughFluid) && s.Inventory.Selected.Item==Items.FromBlock(BlockType.Stone),"Pick-block did not pass through water to pick solid block behind it.");
     }
     private static void Teleport()
     {

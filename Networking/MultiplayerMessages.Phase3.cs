@@ -25,7 +25,8 @@ public enum InventoryActionKind : byte
     OpenCrafting = 10,
     CloseInterface = 11,
     SelectHotbar = 12,
-    EquipSelected = 13
+    EquipSelected = 13,
+    QuickDelete = 14
 }
 
 [Flags]

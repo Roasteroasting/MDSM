@@ -65,6 +65,7 @@ internal static class MenuInformation
         "Left click outside panel - Drop cursor stack",
         "Q / Shift+Q - Drop one / stack from cursor or hovered real slot",
         "Creative browser: Left click - Grant one / Shift+Left click - Full stack",
+        "Creative inventory: Shift+X - Quick-delete hovered slot or cursor stack",
         "Creative browser: mouse wheel - Scroll items",
         "Creative browser: click Search and type an item name or ID",
         "",

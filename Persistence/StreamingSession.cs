@@ -16,7 +16,7 @@ public sealed partial class GameSession
     internal string StreamingNotice {get;private set;}
     internal bool RequestTeleport(WorldPosition target, bool allowFluid = false)
     {
-        if(!World.IsInfinite||!target.Valid||target.Y<0||target.Y>Worlds.World.Height+16)return false;
+        if(!World.IsInfinite||!target.Valid||target.Y<0||target.Y>(Player.Creative?1_000_000:Worlds.World.Height+16))return false;
         if(target.X< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.Z< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.X>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth||target.Z>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth)return false;
         Boats.DismountLocal(Player);
         PendingTeleport=target;_pendingTeleportAllowFluid=allowFluid;Player.StopMovement();Mining.Reset();Bow.Cancel();Bobbing.Reset();Swing.Reset();Hand.Reset();return true;

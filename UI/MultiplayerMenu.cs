@@ -159,19 +159,36 @@ internal sealed partial class MenuController
             if (click && HostControlBounds(viewport, 0).Contains(_mouse) && !_isHosting)
             { _focus = 0; _selectAll = false; return MenuAction.None; }
 
+            // Host player color swatch row (focus index 1)
+            for (int c = 0; c < PlayerColors.Count; c++)
+            {
+                if (click && HostColorSwatchBounds(viewport, c).Contains(_mouse))
+                {
+                    _focus = 1;
+                    _selectAll = false;
+                    _settings.PlayerColor = (byte)c;
+                    return MenuAction.SettingsChanged;
+                }
+            }
+            if (_focus == 1)
+            {
+                if (Pressed(Keys.Left)) { _settings.PlayerColor = PlayerColors.Clamp(_settings.PlayerColor - 1); return MenuAction.SettingsChanged; }
+                if (Pressed(Keys.Right) || Pressed(Keys.Space)) { _settings.PlayerColor = PlayerColors.Clamp(_settings.PlayerColor + 1); return MenuAction.SettingsChanged; }
+            }
+
             if (!_isHosting)
             {
-                bool clickedMax = click && HostControlBounds(viewport, 1).Contains(_mouse);
-                if (clickedMax) _focus = 1;
-                if (clickedMax || (_focus == 1 && (Pressed(Keys.Right) || Pressed(Keys.Space) || Pressed(Keys.Enter))))
+                bool clickedMax = click && HostControlBounds(viewport, 2).Contains(_mouse);
+                if (clickedMax) _focus = 2;
+                if (clickedMax || (_focus == 2 && (Pressed(Keys.Right) || Pressed(Keys.Space) || Pressed(Keys.Enter))))
                     HostMaxPlayers = HostMaxPlayers >= 8 ? 2 : HostMaxPlayers + 1;
-                else if (_focus == 1 && Pressed(Keys.Left))
+                else if (_focus == 2 && Pressed(Keys.Left))
                     HostMaxPlayers = HostMaxPlayers <= 2 ? 8 : HostMaxPlayers - 1;
             }
 
-            bool clickedLan = click && HostControlBounds(viewport, 2).Contains(_mouse);
-            if (clickedLan) _focus = 2;
-            if (clickedLan || (_focus == 2 && (Pressed(Keys.Left) || Pressed(Keys.Right) || Pressed(Keys.Space) || Pressed(Keys.Enter))))
+            bool clickedLan = click && HostControlBounds(viewport, 3).Contains(_mouse);
+            if (clickedLan) _focus = 3;
+            if (clickedLan || (_focus == 3 && (Pressed(Keys.Left) || Pressed(Keys.Right) || Pressed(Keys.Space) || Pressed(Keys.Enter))))
                 HostLanBroadcast = !HostLanBroadcast;
         }
         return MenuAction.None;
@@ -230,28 +247,51 @@ internal sealed partial class MenuController
         bool compact = v.Height < 400;
         int w = Math.Min(compact ? 300 : 560, v.Width - 20);
         int x = (v.Width - w) / 2;
-        if (compact) return new(x, 30, w, 36);
-        int titleY = Math.Max(20, v.Height / 2 - 205);
-        return new(x, titleY + 40, w, 62);
+        if (compact) return new(x, 26, w, 34);
+        int titleY = Math.Max(20, v.Height / 2 - 225);
+        return new(x, titleY + 38, w, 58);
     }
 
     private static Rectangle HostControlBounds(Viewport v, int index)
     {
         bool compact = v.Height < 400;
         Rectangle status = HostStatusBounds(v);
-        if (compact) return new(status.X, status.Bottom + 14 + index * 30, status.Width, 22);
-        int y = index == 0 ? status.Bottom + 28 : status.Bottom + 28 + 38 + 14 + (index - 1) * 52;
-        return new(status.X, y, status.Width, 38);
+        if (compact)
+        {
+            return index switch
+            {
+                0 => new(status.X, status.Bottom + 12, status.Width, 20),
+                1 => new(status.X, status.Bottom + 46, status.Width, 16),
+                2 => new(status.X, status.Bottom + 68, status.Width, 22),
+                _ => new(status.X, status.Bottom + 96, status.Width, 22)
+            };
+        }
+        return index switch
+        {
+            0 => new(status.X, status.Bottom + 24, status.Width, 36),
+            1 => new(status.X, status.Bottom + 84, status.Width, 28),
+            2 => new(status.X, status.Bottom + 124, status.Width, 36),
+            _ => new(status.X, status.Bottom + 170, status.Width, 36)
+        };
+    }
+
+    internal static Rectangle HostColorSwatchBounds(Viewport v, int index)
+    {
+        Rectangle row = HostControlBounds(v, 1);
+        int gap = v.Height < 400 ? 4 : 8;
+        int count = PlayerColors.Count;
+        int swatchW = Math.Max(12, (row.Width - gap * (count - 1)) / count);
+        return new(row.X + index * (swatchW + gap), row.Y, swatchW, row.Height);
     }
 
     private static Rectangle HostButtonBounds(Viewport v, int index)
     {
         bool compact = v.Height < 400;
-        Rectangle last = HostControlBounds(v, 2);
+        Rectangle last = HostControlBounds(v, 3);
         int gap = compact ? 8 : 16;
         int w = (last.Width - gap) / 2;
-        int h = compact ? 26 : 44;
-        int top = last.Bottom + (compact ? 10 : 22);
+        int h = compact ? 24 : 42;
+        int top = last.Bottom + (compact ? 8 : 18);
         return new(last.X + index * (w + gap), top, w, h);
     }
 
@@ -322,14 +362,28 @@ internal sealed partial class MenuController
 
         DrawCustomField(HostControlBounds(viewport, 0), 0, "UDP PORT (1024-65535)", HostPortText, "26950", textScale, editable: !_isHosting);
 
-        Rectangle maxBounds = HostControlBounds(viewport, 1);
-        MenuChrome.Control(_sprites, _pixel, maxBounds, maxBounds.Contains(_mouse), enabled: !_isHosting, keyboardFocus: _keyboardNavigation && _focus == 1);
+        Rectangle colorRow = HostControlBounds(viewport, 1);
+        string colorLabel = $"PLAYER COLOR: {PlayerColors.Name(_settings.PlayerColor)}";
+        Text(colorLabel, colorRow.X, colorRow.Y - (compact ? 9 : 16), compact ? 1 : Math.Min(scale, 2), _focus == 1 && _keyboardNavigation ? Color.Yellow : Color.LightGray);
+        for (int c = 0; c < PlayerColors.Count; c++)
+        {
+            Rectangle sw = HostColorSwatchBounds(viewport, c);
+            bool selected = _settings.PlayerColor == c;
+            bool hovered = sw.Contains(_mouse);
+            Color border = selected ? Color.White : hovered ? Color.LightGray : new Color(35, 35, 35);
+            Fill(sw, border);
+            int pad = selected ? (compact ? 2 : 3) : 1;
+            Fill(new Rectangle(sw.X + pad, sw.Y + pad, Math.Max(1, sw.Width - pad * 2), Math.Max(1, sw.Height - pad * 2)), PlayerColors.Get((byte)c));
+        }
+
+        Rectangle maxBounds = HostControlBounds(viewport, 2);
+        MenuChrome.Control(_sprites, _pixel, maxBounds, maxBounds.Contains(_mouse), enabled: !_isHosting, keyboardFocus: _keyboardNavigation && _focus == 2);
         string maxLabel = $"MAX PLAYERS: {HostMaxPlayers}";
         int maxScale = Math.Clamp((maxBounds.Width - 16) / Math.Max(1, maxLabel.Length * 6), 1, textScale);
         Text(maxLabel, maxBounds.Center.X - maxLabel.Length * 3 * maxScale, maxBounds.Center.Y - 3 * maxScale, maxScale, !_isHosting ? Color.White : Color.Gray);
 
-        Rectangle lanBounds = HostControlBounds(viewport, 2);
-        MenuChrome.Control(_sprites, _pixel, lanBounds, lanBounds.Contains(_mouse), enabled: true, keyboardFocus: _keyboardNavigation && _focus == 2);
+        Rectangle lanBounds = HostControlBounds(viewport, 3);
+        MenuChrome.Control(_sprites, _pixel, lanBounds, lanBounds.Contains(_mouse), enabled: true, keyboardFocus: _keyboardNavigation && _focus == 3);
         string lanLabel = $"LAN BROADCAST: {(HostLanBroadcast ? "ON" : "OFF")}";
         int lanScale = Math.Clamp((lanBounds.Width - 16) / Math.Max(1, lanLabel.Length * 6), 1, textScale);
         Text(lanLabel, lanBounds.Center.X - lanLabel.Length * 3 * lanScale, lanBounds.Center.Y - 3 * lanScale, lanScale, Color.White);

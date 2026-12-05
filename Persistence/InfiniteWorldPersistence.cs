@@ -97,7 +97,7 @@ internal static class InfiniteWorldPersistence
         var s=StreamingJson.Decode<InfiniteManifest>(bytes[40..]);
         try{WorldSerializer.ValidateName(s.Name);}catch(ArgumentException e){throw new InvalidDataException("Invalid Infinite world name.",e);}
         if(s.Version is not (1 or 2)||s.Generator<1||!s.Position.Valid||!s.Spawn.Valid||s.Position.X>=Coordinates.MaximumBlock||s.Position.Z>=Coordinates.MaximumBlock||s.Spawn.X>=Coordinates.MaximumBlock||s.Spawn.Z>=Coordinates.MaximumBlock||s.Spawn.Y<0||s.Spawn.Y>144
-            ||!double.IsFinite(s.Position.X)||!double.IsFinite(s.Position.Y)||!double.IsFinite(s.Position.Z)||s.Position.Y< -16||s.Position.Y>256
+            ||!double.IsFinite(s.Position.X)||!double.IsFinite(s.Position.Y)||!double.IsFinite(s.Position.Z)||s.Position.Y< -16||s.Position.Y>1_000_000
             ||!double.IsFinite(s.Health)||s.Health<0||s.Health>20||!float.IsFinite(s.Yaw)||!float.IsFinite(s.Pitch)||s.Inventory?.Length!=36||s.Armor?.Length!=4||s.Selected is <0 or >8
             ||!Enum.IsDefined(s.Mode)||!Enum.IsDefined(s.Difficulty)||!Enum.IsDefined(s.Seasons)||s.OriginX%16!=0||s.OriginZ%16!=0||!Coordinates.Valid(s.OriginX,s.OriginZ))throw new InvalidDataException("Invalid Infinite world/player data.");
         return s;

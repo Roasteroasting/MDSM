@@ -88,6 +88,7 @@ public partial class Game1
         for (int i = 0; i < remotes.Count; i++)
         {
             var r = remotes[i];
+            if ((r.Flags & PlayerPoseFlags.Dead) != 0) continue;
             Vector3 feet = world.LocalPosition(r.Position);
             var box = new BoundingBox(feet + new Vector3(-hitHalf, -0.05f, -hitHalf), feet + new Vector3(hitHalf, hitHeight, hitHalf));
             float? hit = ray.Intersects(box);
@@ -464,7 +465,7 @@ public partial class Game1
                 move.X, 0, move.Z, camera.Yaw, keyboard.IsKeyDown(Keys.LeftShift)));
         }
 
-        Boat aimBoat = aimPeer.HasValue || aimMob != null ? null : _session.Boats.Raycast(camera.Position, camera.Forward);
+        Boat aimBoat = aimPeer.HasValue || aimMob != null ? null : _session.Boats.Raycast(camera.Position, camera.Forward, ignore: _session.Boats.RidingBoat);
         if (aimPeer.HasValue)
         {
             _selection = null;

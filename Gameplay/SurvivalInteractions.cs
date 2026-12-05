@@ -36,7 +36,7 @@ public static class SurvivalInteractions
             {if(!session.Player.Creative)session.Inventory.WearSelected();session.Swing.Trigger();session.Sounds.Local(SoundKind.Ignite);}
             return true;
         }
-        if(item==Items.Snowball){if(session.Projectiles.ThrowSnowball(session.Inventory,session.Camera.Position,session.Camera.Forward,session.Player.Creative))session.Swing.Trigger();return true;}
+        if(item==Items.Snowball){if(session.Projectiles.ThrowSnowball(session.Inventory,session.Camera.Position,session.Camera.Forward,session.Player.Creative,session.Player))session.Swing.Trigger();return true;}
         if(PassiveMobPopulation.IsBreedingFood(item))
         {
             PassiveMob mob=EntityRaycaster.Cast(session.World,session.Mobs,session.Camera.Position,session.Camera.Forward);

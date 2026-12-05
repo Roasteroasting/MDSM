@@ -59,6 +59,7 @@ public sealed class MultiplayerClient : IDisposable
     public bool IsConnected => _client.ConnectedCount > 0;
     public IPAddress BindAddress => _client.BindAddress;
     public uint LocalPeerId { get; private set; }
+    public uint ServerPeerId { get; private set; }
     public WorldSnapshotPacket? WorldSnapshot { get; private set; }
     public WorldClockPacket? LatestClock { get; private set; }
     public PlayerCorrectionPacket? PendingCorrection { get; private set; }
@@ -355,6 +356,7 @@ public sealed class MultiplayerClient : IDisposable
             case NetworkEventKind.Overflow:
                 DisconnectedReason = string.IsNullOrEmpty(e.Detail) ? "Disconnected from server." : e.Detail;
                 LocalPeerId = 0;
+                ServerPeerId = 0;
                 _remoteByPeer.Clear();
                 _visuals.Clear();
                 _subscribed.Clear();
@@ -380,6 +382,7 @@ public sealed class MultiplayerClient : IDisposable
                         if (MultiplayerCodec.TryDecodeWorldSnapshot(span, out var snap))
                         {
                             WorldSnapshot = snap;
+                            if (snap.AssignedPeerId != 0) ServerPeerId = snap.AssignedPeerId;
                             ApplyClock(localWorld, snap.TimeOfDay, snap.WeatherActive, snap.WeatherX, snap.WeatherZ, snap.WeatherRadius, snap.GameMode, snap.Difficulty);
                         }
                         break;
@@ -481,7 +484,7 @@ public sealed class MultiplayerClient : IDisposable
                         break;
                     case WorldStateKind.BoatStates:
                         if (MultiplayerCodec.TryDecodeBoatStates(span, out var boatSnapshots) && session != null)
-                            session.Boats.SyncRemoteBoats(boatSnapshots, LocalPeerId, session.Player);
+                            session.Boats.SyncRemoteBoats(boatSnapshots, ServerPeerId != 0 ? ServerPeerId : LocalPeerId, session.Player);
                         break;
                 }
                 break;
@@ -506,7 +509,8 @@ public sealed class MultiplayerClient : IDisposable
                     case EntityLifecycleKind.PlayerJoined:
                     case EntityLifecycleKind.PlayerLeft:
                         if (!MultiplayerCodec.TryDecodeEntityLifecycle(span, out var life)) return;
-                        if (life.Kind == EntityLifecycleKind.PlayerJoined && life.PeerId != LocalPeerId)
+                        uint selfPeerId = ServerPeerId != 0 ? ServerPeerId : LocalPeerId;
+                        if (life.Kind == EntityLifecycleKind.PlayerJoined && life.PeerId != selfPeerId)
                         {
                             if (_remoteByPeer.TryGetValue(life.PeerId, out var existing))
                             {

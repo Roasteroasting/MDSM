@@ -12,9 +12,29 @@ internal static class CommandCompletion
     public static string[] Candidates(string text,int caret,out int start,out int end)
     {
         caret=Math.Clamp(caret,0,text.Length);start=caret;end=caret;
-        while(start>0 && !char.IsWhiteSpace(text[start-1]))start--;
-        while(end<text.Length && !char.IsWhiteSpace(text[end]))end++;
-        string prefix=text[start..caret];string[] before=text[..start].Split(' ',StringSplitOptions.RemoveEmptyEntries);
+        bool inQuotes=false;
+        int tokenStart=0;
+        for(int i=0;i<caret;i++)
+        {
+            char c=text[i];
+            if(inQuotes)
+            {
+                if(c=='\\'&&i+1<caret&&text[i+1] is '"' or '\\'){i++;continue;}
+                if(c=='"')inQuotes=false;
+            }
+            else if(char.IsWhiteSpace(c))tokenStart=i+1;
+            else if(c=='"')inQuotes=true;
+        }
+        start=tokenStart;
+        if(inQuotes)
+        {
+            while(end<text.Length&&text[end]!='"')end++;
+            if(end<text.Length&&text[end]=='"')end++;
+        }
+        else while(end<text.Length&&!char.IsWhiteSpace(text[end]))end++;
+        string prefix=text[start..caret];
+        string beforeText=text[..start];
+        if(!WorldCommands.TryTokenize(beforeText,out string[] before,out _))before=beforeText.Split(' ',StringSplitOptions.RemoveEmptyEntries);
         var options=new List<string>();
         if(before.Length==0)options.AddRange(new[]{"/give","/spawn","/kill","/time","/season","/gamemode","/help","/locate","/tp","/precision","/op","/deop"});
         else switch(before[0].ToLowerInvariant())

@@ -94,7 +94,14 @@ internal static class ProgressionChecks
         var world=PigChecks.Flat();var items=new DroppedItems(world);var inventory=new Inventory();var mining=new MiningController(173);
         var cell=new Point3(15,4,16);var hit=new BlockHit(cell,new Point3(0,1,0),2);
         foreach(BlockType block in new[]{BlockType.Stone,BlockType.Cobblestone,BlockType.CoalOre,BlockType.IronOre,BlockType.DiamondOre,BlockType.Furnace})
-        {world.SetBlock(cell.X,cell.Y,cell.Z,block);Require(!mining.Update(world,items,hit,true,100,inventory) && mining.Progress==0,"Fist broke a mineral.");world.SetBlock(cell.X,cell.Y,cell.Z,BlockType.Air);}
+        {
+            world.SetBlock(cell.X,cell.Y,cell.Z,block);int before=items.Entities.Count;
+            float fistTime=MiningRules.Seconds(block,default);
+            float pickTime=MiningRules.Seconds(block,Stack(Items.Tool(ToolTier.Diamond,ToolKind.Pickaxe)));
+            Require(fistTime>pickTime*2,"Wrong tool/fist did not mine significantly slower than a pickaxe.");
+            Require(mining.Update(world,items,hit,true,100,inventory) && world.GetBlock(cell.X,cell.Y,cell.Z)==BlockType.Air,"Fist could not break a mineral.");
+            Require(items.Entities.Count==before,"Wrong tool/fist dropped a mineral.");
+        }
         for(int tier=1;tier<=4;tier++)
         {
             var pick=Stack(Items.Tool((ToolTier)tier,ToolKind.Pickaxe));inventory.SetSlot(0,pick);

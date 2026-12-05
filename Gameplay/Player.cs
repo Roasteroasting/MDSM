@@ -101,6 +101,26 @@ public sealed class Player
         Sounds?.Local(IsDead?SoundKind.PlayerDeath:SoundKind.PlayerHurt);
         if(invulnerability)_invulnerable=Math.Max(0,invulnerabilitySeconds);if(IsDead)StopMovement();return true;
     }
+    internal bool ApplyKnockbackHit(World world, Vector3 direction, double invulnerabilitySeconds = 0.5)
+    {
+        if (Creative || IsDead || _invulnerable > 0) return false;
+        HurtSeconds = 0.25f;
+        _invulnerable = Math.Max(0, invulnerabilitySeconds);
+        Sounds?.Local(SoundKind.PlayerHurt);
+        ApplyProjectileKnockback(world, direction, 0.45f, 3.2f);
+        return true;
+    }
+    internal void ApplyProjectileKnockback(World world, Vector3 direction, float horizontalDistance = 0.4f, float liftSpeed = 2.8f)
+    {
+        if (Creative || IsDead || InBoat || world == null) return;
+        Vector3 push = new(direction.X, 0, direction.Z);
+        if (push.LengthSquared() <= 0.0001f) return;
+        push.Normalize();
+        Bind(world);
+        MoveAxis(world, push.X * horizontalDistance, 0);
+        MoveAxis(world, push.Z * horizontalDistance, 2);
+        _verticalSpeed = MathF.Max(_verticalSpeed, liftSpeed);
+    }
     internal void RestoreFraction(double health)
     {if(!double.IsFinite(health)||health<0||health>20)throw new ArgumentException("Invalid fractional health.");_health=health;}
     // An explicit command death bypasses damage, difficulty, armor and Creative
@@ -335,7 +355,7 @@ public sealed class Player
 
         Vector3 next = Position;
         if (axis == 0) next.X = Math.Clamp(next.X + amount, world.LocalMinX + HalfWidth, world.LocalMaxX - HalfWidth);
-        else if (axis == 1) next.Y = Flying ? Math.Clamp(next.Y + amount, 0, World.Height + 16) : next.Y + amount;
+        else if (axis == 1) next.Y = Flying ? MathF.Max(0, next.Y + amount) : next.Y + amount;
         else next.Z = Math.Clamp(next.Z + amount, world.LocalMinZ + HalfWidth, world.LocalMaxZ - HalfWidth);
 
         BoundingBox bounds = BoundsAt(next);
@@ -381,7 +401,7 @@ public sealed class Player
         // from below. Apply those existing world limits before searching for an exit.
         if (!float.IsFinite(Position.X) || !float.IsFinite(Position.Y) || !float.IsFinite(Position.Z)) return false;
         Vector3 bounded = new(Math.Clamp(Position.X, world.LocalMinX + HalfWidth, world.LocalMaxX - HalfWidth),
-            Flying ? Math.Clamp(Position.Y, 0, World.Height + 16) : Position.Y,
+            Flying ? MathF.Max(0, Position.Y) : Position.Y,
             Math.Clamp(Position.Z, world.LocalMinZ + HalfWidth, world.LocalMaxZ - HalfWidth));
         if (bounded != Position) { Position = bounded; StopMovement(); }
         if (!world.IntersectsSolid(Bounds)) return true;
@@ -401,7 +421,7 @@ public sealed class Player
             {
                 if (candidate.X < world.LocalMinX + HalfWidth || candidate.X > world.LocalMaxX - HalfWidth
                     || candidate.Z < world.LocalMinZ + HalfWidth || candidate.Z > world.LocalMaxZ - HalfWidth
-                    || candidate.Y < 0 || candidate.Y > World.Height + 16) break;
+                    || candidate.Y < 0 || (!Flying && candidate.Y > World.Height + 16)) break;
                 float distance = Vector3.DistanceSquared(candidate, Position);
                 if (distance >= shortest) break;
                 BoundingBox bounds = BoundsAt(candidate);

@@ -86,6 +86,16 @@ internal sealed partial class ChunkMeshBuilder
             Vector3 min=new(0,0,7f/16),max=new(1,1,9f/16);
             foreach(Face face in Faces)PaneFace(origin+min*size,origin+max*size,min,max,face,definition.SideTile,face.Normal.X!=0,block);
         }
+        else if(block==BlockType.Carpet||definition.Shape is BlockShape.Snow or BlockShape.Farmland)
+        {
+            float height=block==BlockType.Carpet?1f/16:definition.Shape==BlockShape.Snow?3f/16:15f/16;
+            int rows=block==BlockType.Carpet?1:definition.Shape==BlockShape.Snow?3:15;
+            Vector3 extent=new(1,height,1);
+            foreach(Face face in Faces)
+                AddQuad(origin+face.A*extent*size,origin+face.B*extent*size,origin+face.C*extent*size,origin+face.D*extent*size,
+                    Blocks.Tile(block,face.Normal),new Color(DyePalette.Tint(block).ToVector3()*face.Shade),false,
+                    face.Normal.Y==0?new Rectangle(0,16-rows,16,rows):null);
+        }
         else
             foreach (Face face in Faces)
                 AddQuad(origin + face.A * size, origin + face.B * size, origin + face.C * size, origin + face.D * size,
@@ -114,8 +124,7 @@ internal sealed partial class ChunkMeshBuilder
         if(shape==BlockShape.Bed){AppendBed(new(0,0,0),0,false);AppendBed(new(0,0,-1),0,true);return;}
         if(shape is BlockShape.Fence or BlockShape.Gate){AppendFenceItem(shape);return;}
         AppendItem(block,Vector3.Zero);
-        float height=block==BlockType.Carpet?1f/16:shape==BlockShape.Farmland?15f/16:shape==BlockShape.Snow?1f/8:1;
-        for(int i=0;i<VertexCount;i++)Vertices[i].Position=Vertices[i].Position/(DroppedItem.Radius*2)*new Vector3(1,height,1);
+        for(int i=0;i<VertexCount;i++)Vertices[i].Position=Vertices[i].Position/(DroppedItem.Radius*2);
         if(shape==BlockShape.Stairs)for(int i=0;i<VertexCount;i++)Vertices[i].Position=Vector3.Transform(Vertices[i].Position,Matrix.CreateRotationY(MathHelper.Pi));
     }
 
@@ -272,7 +281,8 @@ internal sealed partial class ChunkMeshBuilder
                     }
                     Vector3 size=boxes[i].Max-boxes[i].Min;
                     AddQuad(boxes[i].Min+face.A*size,boxes[i].Min+face.B*size,boxes[i].Min+face.C*size,boxes[i].Min+face.D*size,Blocks.Tile(block,face.Normal),new Color(new Vector3(face.Shade)),false,
-                        definition.Shape==BlockShape.Snow && face.Normal.Y==0?new Rectangle(0,13,16,3):null);
+                        definition.Shape==BlockShape.Snow && face.Normal.Y==0?new Rectangle(0,13,16,3)
+                        :definition.Shape==BlockShape.Farmland && face.Normal.Y==0?new Rectangle(0,1,16,15):null);
                 }
                 continue;
             }

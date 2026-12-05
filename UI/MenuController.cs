@@ -135,7 +135,7 @@ internal sealed partial class MenuController : IDisposable
     private int FocusOffset => _screen == GameState.WorldCreation ? 7
         : _screen == GameState.Settings ? 12
         : _screen == GameState.Multiplayer ? 4
-        : _screen == GameState.HostMultiplayer ? 3
+        : _screen == GameState.HostMultiplayer ? 4
         : _screen is GameState.WorldSelection or GameState.WorldRename ? 1 : 0;
     private static int VolumeFocus(int index)=>index==4?11:6+index;
 
@@ -393,7 +393,12 @@ internal sealed partial class MenuController : IDisposable
             }
             if (_screen == GameState.Multiplayer && _focus == 3) return _lanGames.Count > 0 ? MenuAction.ConnectLan : MenuAction.None;
             if (_screen == GameState.HostMultiplayer && _focus == 0) return MenuAction.ToggleHosting;
-            if (_screen == GameState.HostMultiplayer && _focus is 1 or 2) return MenuAction.None;
+            if (_screen == GameState.HostMultiplayer && _focus == 1)
+            {
+                _settings.PlayerColor = PlayerColors.Clamp(_settings.PlayerColor + 1);
+                return MenuAction.SettingsChanged;
+            }
+            if (_screen == GameState.HostMultiplayer && _focus is 2 or 3) return MenuAction.None;
             return CanActivate(Buttons[_focus - FocusOffset].Action) ? Buttons[_focus - FocusOffset].Action : MenuAction.None;
         }
         return MenuAction.None;
