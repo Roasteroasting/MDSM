@@ -86,7 +86,7 @@ public sealed partial class Projectiles
             || direction.LengthSquared()<.00001f || origin.X<_world.LocalMinX || origin.X>=_world.LocalMaxX || origin.Z<_world.LocalMinZ || origin.Z>=_world.LocalMaxZ || origin.Y<0 || origin.Y>MaximumAltitude)return false;
         if(!creative && !inventory.Consume(Items.Arrow))return false;
         direction.Normalize();power=Math.Clamp(power,0,1);
-        _arrows.Add(new ArrowState(origin,direction*(12+18*power),0,1+(int)MathF.Round(power*4),creative?Guid.NewGuid():bow){Global=_world.IsInfinite?_world.AbsolutePosition(origin):null,Owner=owner,Collectible=!creative});Sounds?.At(SoundKind.BowShoot,origin);return true;
+        _arrows.Add(new ArrowState(origin,direction*(12+18*power),0,2+(int)MathF.Round(power*5),creative?Guid.NewGuid():bow){Global=_world.IsInfinite?_world.AbsolutePosition(origin):null,Owner=owner,Collectible=!creative});Sounds?.At(SoundKind.BowShoot,origin);return true;
     }
     public bool ShootHostile(Vector3 origin,Vector3 velocity)
     {if(_arrows.Count>=Maximum)return false;var arrow=new ArrowState(origin,velocity,0,2,Guid.NewGuid(),true){Global=_world.IsInfinite?_world.AbsolutePosition(origin):null};Validate(arrow,_world);_arrows.Add(arrow);Sounds?.At(SoundKind.BowShoot,origin);return true;}
@@ -183,7 +183,7 @@ public sealed partial class Projectiles
         Vector3 p=state.Position,v=state.Velocity;
         if(!float.IsFinite(p.LengthSquared()) || !float.IsFinite(v.LengthSquared()) || p.X<world.LocalMinX || p.X>=world.LocalMaxX || p.Z<world.LocalMinZ || p.Z>=world.LocalMaxZ
             || p.Y<0 || p.Y>MaximumAltitude || v.LengthSquared()>100000 || !float.IsFinite(state.Age) || state.Age<0 || state.Age>=Lifetime
-            || (state.Kind==ProjectileKind.Arrow?state.Damage<1 || state.Damage>5:state.Kind!=ProjectileKind.Snowball || state.Damage!=0 || state.Hostile) || state.Bow==Guid.Empty)throw new InvalidDataException("Invalid projectile state.");
+            || (state.Kind==ProjectileKind.Arrow?state.Damage<1 || state.Damage>7:state.Kind!=ProjectileKind.Snowball || state.Damage!=0 || state.Hostile) || state.Bow==Guid.Empty)throw new InvalidDataException("Invalid projectile state.");
     }
 }
 

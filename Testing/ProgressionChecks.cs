@@ -209,8 +209,8 @@ internal static class ProgressionChecks
         session.InventoryInteraction.Click(0,false);session.World.Containers.Get(cell).Click(0,session.InventoryInteraction,false);
         session=new GameSession("reload",Decode(Encode(session.Capture())));
         session.Projectiles.Update(.3f,session.Mobs,session.Items,session.WearEquipment);
-        Require(session.Mobs.Entities[0].Health==5 && session.World.Containers.Get(cell)[0].Durability==1 && session.Player.Health==20,"Projectile hit did not wear the original stored bow once.");
-        session.Projectiles.Update(.5f,session.Mobs,session.Items,session.WearEquipment);Require(session.Mobs.Entities[0].Health==5,"Arrow repeated damage after impact.");
+        Require(session.Mobs.Entities[0].Health==3 && session.World.Containers.Get(cell)[0].Durability==1 && session.Player.Health==20,"Projectile hit did not wear the original stored bow once.");
+        session.Projectiles.Update(.5f,session.Mobs,session.Items,session.WearEquipment);Require(session.Mobs.Entities[0].Health==3,"Arrow repeated damage after impact.");
         var wall=Session();wall.Inventory.SetSlot(0,Stack(Items.Bow));wall.Inventory.SetSlot(1,Stack(Items.Arrow,2));wall.World.SetBlock(40,1,38,BlockType.Glass);
         wall.Projectiles.Shoot(wall.Inventory,origin,Vector3.Forward,1,wall.Inventory[0].InstanceId);wall.Projectiles.Update(.5f,wall.Mobs,wall.Items,wall.WearEquipment);
         Require(wall.Projectiles.Arrows.Count==0 && wall.Inventory[0].Durability==384,"Block collision failed or missed shot wore bow.");

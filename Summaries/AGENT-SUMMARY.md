@@ -5675,3 +5675,4 @@ and `--interface-graphics-test` all passed. Temporary preview PNGs removed and
   - `--multiplayer-test`: 6/6 PASS (all loopback & parity suites).
   - `--fast-test`: 253/253 PASS.
   - Headless WSL (`Tools/RunHeadlessGraphics.sh`): `--door-graphics-test`, `--multiplayer-graphics-test`, and `--menu-style-test` all PASS; removed disposable `bin/headless-graphics-artifacts/`.
+- **Arrow damage tune ([Entities/Projectiles.cs](../Entities/Projectiles.cs), [Testing/ProgressionChecks.cs](../Testing/ProgressionChecks.cs)):** Bumped player-fired arrow damage from `1–5` (`1 + round(power * 4)`) to `2–7` (`2 + round(power * 5)`), raising `Projectiles.Validate` max arrow damage to `7` while preserving compatibility with saved `1–5` arrows. Verified with `dotnet build MDSM.sln --no-restore -m:1` and `--survival-test` / `--fast-test`.
