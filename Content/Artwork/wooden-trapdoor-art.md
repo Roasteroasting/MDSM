@@ -2,7 +2,7 @@
 
 Built-in imagegen outputs are saved as `wooden-trapdoor-block-source.png` and
 `wooden-trapdoor-item-source.png` in this directory. The importer
-`Tools/ImportWoodenTrapdoorTextures.ps1` samples them into terrain tile 145
+`Tools/ImportAtlasTiles.ps1` samples them into terrain tile 145
 (16,144) and item tile 118 (96,112), preserving all other atlas pixels.
 
 Block prompt: opaque square original retro voxel 16x16 logical pixel wooden

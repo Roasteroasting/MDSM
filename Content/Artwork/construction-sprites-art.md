@@ -6,7 +6,7 @@ Terrain artwork: iron-block-source.png (tile142, 224,128), coal-block-source.png
 
 Item artwork, tiles110–117 in order: `wooden-door-item-source.png`, `sign-item-source.png`, `solar-panel-item-source.png`, `household-cable-item-source.png`, `outlet-item-source.png`, `light-switch-item-source.png`, `glass-door-item-source.png`, `glass-trapdoor-item-source.png`. Copper wire reuses its existing item tile85. Stained door/hatch items share the clear artwork with renderer-applied dye tint.
 
-`Tools/ImportConstructionSprites.ps1` copies nearest-neighbor samples into these atlas tiles only. Existing pixels elsewhere remain unchanged. Item sources preserve their generated transparent backgrounds; block sources are opaque. Geometry remains in code, while all artwork comes from editable PNGs.
+`Tools/ImportAtlasTiles.ps1` copies nearest-neighbor samples into these atlas tiles only. Existing pixels elsewhere remain unchanged. Item sources preserve their generated transparent backgrounds; block sources are opaque. Geometry remains in code, while all artwork comes from editable PNGs.
 
 ## Prompts
 

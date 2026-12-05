@@ -1,7 +1,7 @@
 # Glassmaking artwork
 
 Created with the built-in imagegen tool, then imported by
-`Tools/ImportGlassConstructionArt.ps1` using nearest-neighbor pixel sampling.
+`Tools/ImportAtlasTiles.ps1` using nearest-neighbor pixel sampling.
 Generated alpha is preserved. Runtime glass shapes share the original glass tile
 18 and railing clips share the existing machine casing tile 116; no glass artwork
 is duplicated. New texture aliases are registered through TextureRegistries.

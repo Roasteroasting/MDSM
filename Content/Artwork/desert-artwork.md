@@ -1,7 +1,7 @@
 # Desert vegetation artwork
 
 The editable runtime artwork is in [terrain.png](../Blocks/terrain.png). Existing
-tiles are unchanged by [ImportDesertArtwork.ps1](../../Tools/ImportDesertArtwork.ps1),
+tiles are unchanged by [ImportAtlasTiles.ps1](../../Tools/ImportAtlasTiles.ps1),
 which writes only these four 16x16 positions:
 
 | Tile | Use |

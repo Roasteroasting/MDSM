@@ -2,7 +2,7 @@
 
 Generated with the built-in imagegen skill/tool. Source: `battery-terminals-source.png`.
 Six 16x16 atlas crops sample exact nearest-neighbor source pixels in a 2x3 sheet;
-`Tools/ImportBatteryTerminalTextures.ps1` is the reproducible importer. Only terrain
+`Tools/ImportAtlasTiles.ps1` is the reproducible importer. Only terrain
 tiles 121-126 are replaced. No procedural painting or new item sprites are used.
 
 Prompt: A production pixel-art voxel-game material texture source sheet, exactly

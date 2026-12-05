@@ -1,4 +1,4 @@
-﻿# Industrialization milestone 5 artwork
+# Industrialization milestone 5 artwork
 
 Generated with the built-in imagegen skill/tool (no API/CLI fallback).
 
@@ -7,7 +7,7 @@ Sources retained in this directory:
 - `industrial-final-materials-source.png`: one four-quadrant material sheet.
 - `steel-ingot-source.png`: one transparent steel inventory sprite.
 
-`Tools/ImportIndustrialFinalTextures.ps1` samples exact source pixels at nearest
+`Tools/ImportAtlasTiles.ps1` samples exact source pixels at nearest
 pixel centers into terrain tiles 117-120 and item tile 119. It does not draw or
 synthesize artwork. Reclaimed terrain allocation is recorded in
 `atlas-allocation.md`; the tower base aliases existing output-panel tile 108.

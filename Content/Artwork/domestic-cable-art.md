@@ -5,7 +5,7 @@ Created with the built-in imagegen skill. Selected original source images:
 - `household-cable-source.png`: terrain tile 140, top-left (192, 128).
 - `light-switch-source.png`: terrain tile 141, top-left (208, 128).
 
-`Tools/ImportDomesticCableTextures.ps1` samples each source into its 16x16
+`Tools/ImportAtlasTiles.ps1` samples each source into its 16x16
 destination using nearest-neighbor selection. It preserves every other atlas
 pixel. Models load the named PNG texture aliases; no runtime artwork generation
 is used. Inventory and held models share the block textures.

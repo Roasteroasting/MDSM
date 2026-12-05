@@ -2,7 +2,7 @@
 
 Generated with the imagegen skill on 2026-11-28. Source sheets live here as
 `creative-search-source.png` and `creative-backpack-source.png`.
-`Tools/ImportCreativeTabIcons.ps1` nearest-samples each source into a 16x16 icon,
+`Tools/ImportAtlasTiles.ps1` nearest-samples each source into a 16x16 icon,
 preserving alpha, and packs them into `Content/UI/creative-tabs.png` (32x16).
 Tile 0 is Search; tile 1 is Inventory. These are UI-only icons, with no new item
 IDs or changes to the block/item atlases. Frames and selected-tab indicators are

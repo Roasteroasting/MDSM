@@ -3,7 +3,7 @@
 Generated with the built-in imagegen skill/tool. Editable source sheets are
 `coastal-materials-source.png` (one column, three rows) and
 `coastal-items-source.png` (two columns, three rows; last cell empty).
-`Tools/ImportCoastalTextures.ps1` copies nearest-neighbor source pixels into the
+`Tools/ImportAtlasTiles.ps1` copies nearest-neighbor source pixels into the
 existing atlases. It paints no procedural artwork. Source alpha is preserved.
 
 Terrain allocations: 99 sugarcane, 127 neutral concrete, 128 smooth stone.

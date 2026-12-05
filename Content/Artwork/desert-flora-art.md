@@ -11,6 +11,6 @@ Generated with the built-in `image-generator` tool and keyed/sampled cleanly to 
 - `desert-flora-item-source.png` (16x16 transparent inventory sprite):
   - Item tile 131: Tuna (`mdsm:item/tuna`) — vibrant magenta-crimson pear-shaped prickly pear fruit with 1px dark outline and green stem nub.
 
-`Tools/ImportDesertFloraTextures.ps1` copies exact pixels from the source sheets into
+`Tools/ImportAtlasTiles.ps1` copies exact pixels from the source sheets into
 `Content/Blocks/terrain.png` (reclaimed tiles 129–132) and `Content/Items/items.png`
 (tile 131), preserving all neighboring atlas artwork.

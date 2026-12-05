@@ -16,7 +16,7 @@ growth stages in the third; unused cells transparent. The brief specified
 frames, and recognizable progressive crop heights. Moss and snow are tileable
 block surfaces; vegetation, fire and item silhouettes use transparency.
 
-[ImportSurvivalArtwork.ps1](../../Tools/ImportSurvivalArtwork.ps1) samples cell
+[ImportAtlasTiles.ps1](../../Tools/ImportAtlasTiles.ps1) samples cell
 centers with nearest-neighbor selection, writes only the assignments below,
 and converts cutout alpha to 0/255. Existing artwork is not resampled or redrawn.
 The importer does not write font data. Sign text uses a separate chunk-mesh batch

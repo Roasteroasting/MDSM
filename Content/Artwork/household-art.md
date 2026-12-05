@@ -7,7 +7,7 @@ Created with the built-in imagegen skill. Original selected outputs are saved he
 - household-lantern-source.png -> terrain tile 138 (160, 128).
 - household-outlet-source.png -> terrain tile 139 (176, 128).
 
-`Tools/ImportHouseholdTextures.ps1` performs nearest-neighbor pixel sampling into
+`Tools/ImportAtlasTiles.ps1` performs nearest-neighbor pixel sampling into
 these atlas regions only. Materials and model textures are loaded from the PNG;
 no texture artwork is synthesized at runtime. Existing casing and copper textures
 are shared by brackets, caps and cages. Block and inventory geometry share the

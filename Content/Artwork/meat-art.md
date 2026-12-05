@@ -1,7 +1,7 @@
 # Meat item artwork
 
 Source: meat-items-source.png, generated with the built-in imagegen skill.
-Tools/ImportMeatTextures.ps1 copies exact nearest-neighbor source pixels into
+Tools/ImportAtlasTiles.ps1 copies exact nearest-neighbor source pixels into
 confirmed-empty item atlas tiles 125-130, in row-major order: raw beef, steak,
 raw chicken, cooked chicken, raw mutton, cooked mutton. No terrain pixels or
 pre-existing item artwork are changed; the owner's edited sprites are preserved.
