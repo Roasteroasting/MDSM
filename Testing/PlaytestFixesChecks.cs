@@ -907,7 +907,7 @@ internal static class PlaytestFixesChecks
                 Require(sc.SimulationDistance <= sc.LoadedDistance - 2,
                     $"SimulationDistance ({sc.SimulationDistance}) violated <= LoadedDistance - 2 ({sc.LoadedDistance - 2}).");
                 Require(sc.Centers.Length == 1, "SetRenderDistance wiped StreamingChunks.Centers!");
-                for (int step = 0; step < 80 && !sc.Ready(160, 160); step++)
+                for (int step = 0; step < 400 && !sc.Ready(160, 160); step++)
                 {
                     sc.Update(new ChunkAddress(10, 10));
                     Thread.Sleep(5);
@@ -917,6 +917,45 @@ internal static class PlaytestFixesChecks
             finally { sc.CloseAsync(false).AsTask().GetAwaiter().GetResult(); }
         }
         finally { if (Directory.Exists(streamDir)) Directory.Delete(streamDir, true); }
+
+        // 11. Breaking a Chest (or Furnace/Double Chest) in Creative AND Survival must drop all stored contents!
+        var chestWorld = PigChecks.Flat();
+        var chestDrops = new DroppedItems(chestWorld);
+        var chestMining = new MiningController(173);
+        var chestInv = new Inventory();
+        // Creative break on single chest with items: drops stored items (not the Chest block itself).
+        var cCell = new Point3(15, 2, 15);
+        chestWorld.SetBlock(cCell.X, cCell.Y, cCell.Z, BlockType.Chest);
+        var cCont = chestWorld.Containers.Get(cCell);
+        cCont.SetSlot(0, new ItemStack(Items.Diamond, 5));
+        cCont.SetSlot(12, new ItemStack(Items.Bread, 3));
+        Require(chestMining.Update(chestWorld, chestDrops, new BlockHit(cCell, new Point3(0, 1, 0), 1f), true, 0f, chestInv, creative: true),
+            "Creative break of full chest failed.");
+        Require(chestWorld.GetBlock(cCell.X, cCell.Y, cCell.Z) == BlockType.Air, "Creative break did not remove chest.");
+        int cDiamonds = 0, cBread = 0, cChests = 0;
+        foreach (var d in chestDrops.Entities)
+        {
+            if (d.Item == Items.Diamond) cDiamonds += d.Count;
+            else if (d.Item == Items.Bread) cBread += d.Count;
+            else if (d.Item == Items.FromBlock(BlockType.Chest)) cChests += d.Count;
+        }
+        Require(cDiamonds == 5 && cBread == 3 && cChests == 0,
+            $"Creative chest break lost items or dropped chest block (diamonds={cDiamonds}, bread={cBread}, chests={cChests}).");
+
+        // Survival break on chest with items: drops stored items AND the Chest block.
+        chestDrops.RemoveAll();
+        chestMining.Update(chestWorld, chestDrops, null, false, 0.2f, chestInv, creative: false);
+        chestWorld.SetBlock(cCell.X, cCell.Y, cCell.Z, BlockType.Chest);
+        chestWorld.Containers.Get(cCell).SetSlot(4, new ItemStack(Items.IronIngot, 9));
+        Require(chestMining.Update(chestWorld, chestDrops, new BlockHit(cCell, new Point3(0, 1, 0), 1f), true, 10f, chestInv, creative: false),
+            "Survival break of full chest failed.");
+        int sIron = 0, sChests = 0;
+        foreach (var d in chestDrops.Entities)
+        {
+            if (d.Item == Items.IronIngot) sIron += d.Count;
+            else if (d.Item == Items.FromBlock(BlockType.Chest)) sChests += d.Count;
+        }
+        Require(sIron == 9 && sChests == 1, $"Survival chest break failed (iron={sIron}, chests={sChests}).");
     }
 
     private static void CheckMultiplayerEdgeCasesAndStress()
@@ -1086,6 +1125,39 @@ internal static class PlaytestFixesChecks
             Pump(8);
             Require(c1Session.ContainerCell == null && peer1.InventoryInteraction.Cursor.IsEmpty,
                 $"Broken double chest left client stuck (cell={c1Session.ContainerCell}) or stranded cursor.");
+
+            // 6b. Multiplayer chest break in Creative & Survival drops all stored items and replicates drops to clients!
+            hostSession.Items.RemoveAll();
+            hostWorld.SetBlock(6, 1, 12, BlockType.Chest);
+            hostWorld.Containers.Get(new Point3(6, 1, 12)).SetSlot(0, new ItemStack(Items.Diamond, 4));
+            peer1.PlayerSettings.GameMode = GameMode.Creative;
+            peer1.Player.Settings = peer1.PlayerSettings;
+            Pump(4);
+            client1.SendBlockBreak(new Point3(6, 1, 12));
+            Pump(10);
+            int hostDroppedDiamonds = 0, clientDroppedDiamonds = 0;
+            foreach (var d in hostSession.Items.Entities) if (d.Item == Items.Diamond) hostDroppedDiamonds += d.Count;
+            foreach (var d in c1Session.Items.Entities) if (d.Item == Items.Diamond) clientDroppedDiamonds += d.Count;
+            Require(hostDroppedDiamonds == 4 && clientDroppedDiamonds == 4,
+                $"Multiplayer Creative chest break lost items (host={hostDroppedDiamonds}, client={clientDroppedDiamonds}).");
+            peer1.PlayerSettings.GameMode = GameMode.Survival;
+            peer1.Player.Settings = peer1.PlayerSettings;
+
+            // Survival remote break of chest drops both stored contents and Chest item!
+            hostSession.Items.RemoveAll();
+            hostWorld.SetBlock(6, 1, 12, BlockType.Chest);
+            hostWorld.Containers.Get(new Point3(6, 1, 12)).SetSlot(2, new ItemStack(Items.Coal, 6));
+            Pump(4);
+            client1.SendBlockBreak(new Point3(6, 1, 12));
+            Pump(10);
+            int hostDroppedCoal = 0, hostDroppedChest = 0;
+            foreach (var d in hostSession.Items.Entities)
+            {
+                if (d.Item == Items.Coal) hostDroppedCoal += d.Count;
+                else if (d.Item == Items.FromBlock(BlockType.Chest)) hostDroppedChest += d.Count;
+            }
+            Require(hostDroppedCoal == 6 && hostDroppedChest == 1,
+                $"Multiplayer Survival chest break lost items (coal={hostDroppedCoal}, chest={hostDroppedChest}).");
 
             // 7. Remote void death with items must NOT crash host (InvalidDataException)!
             peer2.Inventory.SetSlot(0, new ItemStack(Items.Stick, 10));

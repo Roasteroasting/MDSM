@@ -467,6 +467,12 @@ public sealed partial class MultiplayerHost : IDisposable
     private void OnWorldBlockChanged(Point3 cell)
     {
         if (_visuals.Count > 0 && _dirtyBlocks.Count < 32768) _dirtyBlocks.Add(cell);
+        foreach (var peer in _peers.Values)
+        {
+            if (peer.Joined && peer.ContainerCell is Point3 open
+                && (open == cell || (open.Y == cell.Y && Math.Abs(open.X - cell.X) + Math.Abs(open.Z - cell.Z) == 1)))
+                peer.ContainerDirty = true;
+        }
     }
 
     private void PumpChunkTransfers(World world)
@@ -827,13 +833,22 @@ public sealed partial class MultiplayerHost : IDisposable
         if (creative && !Lava.Fluid(block))
         {
             BlockContainer contents = world.Containers.Get(req.Cell);
+            int contentDrops = 0;
+            if (contents != null)
+                for (int i = 0; i < contents.SlotCount; i++)
+                    if (!contents[i].IsEmpty) contentDrops++;
+            if (contentDrops > 0 && !session.Items.CanSpawn(contentDrops)) return;
             world.Containers.Detach(req.Cell);
-            bool removedCreative = world.RemoveHarvestedBlock(req.Cell, session.Items, 0, creative: true);
+            bool removedCreative = world.RemoveHarvestedBlock(req.Cell, session.Items, contentDrops, creative: true);
             if (!removedCreative) world.Containers.Reattach(contents);
             else
             {
-                world.Sounds?.Block(MDSM.Audio.SoundKind.Break, block, world.Center(req.Cell));
-                world.Particles.Burst(block, world.Center(req.Cell));
+                Vector3 creativeCenter = world.Center(req.Cell);
+                world.Sounds?.Block(MDSM.Audio.SoundKind.Break, block, creativeCenter);
+                world.Particles.Burst(block, creativeCenter);
+                if (contents != null)
+                    for (int i = 0; i < contents.SlotCount; i++)
+                        if (!contents[i].IsEmpty) session.Items.TrySpawn(contents[i], creativeCenter, 0.35f);
             }
             return;
         }

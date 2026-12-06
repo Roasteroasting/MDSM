@@ -46,11 +46,24 @@ public sealed class MiningController
         if (creative && Blocks.IsRenderable(block) && !Lava.Fluid(block))
         {
             BlockContainer contents = world.Containers.Get(hit.Cell);
+            int contentDrops = 0;
+            if (contents != null)
+                for (int i = 0; i < contents.SlotCount; i++)
+                    if (!contents[i].IsEmpty) contentDrops++;
+            if (contentDrops > 0 && items != null && !items.CanSpawn(contentDrops)) return false;
             world.Containers.Detach(hit.Cell);
-            bool changed = world.RemoveHarvestedBlock(hit.Cell,items,0,creative:true);
+            bool changed = world.RemoveHarvestedBlock(hit.Cell, items, contentDrops, creative: true);
             if (!changed) world.Containers.Reattach(contents);
-            if(changed){world.Sounds?.Block(SoundKind.Break,block,world.Center(hit.Cell));world.Particles.Burst(block,world.Center(hit.Cell));}
-            Reset();if(changed)CooldownRemaining=BreakCooldownSeconds;return changed;
+            if (changed)
+            {
+                Vector3 creativeCenter = world.Center(hit.Cell);
+                world.Sounds?.Block(SoundKind.Break, block, creativeCenter);
+                world.Particles.Burst(block, creativeCenter);
+                if (contents != null && items != null)
+                    for (int i = 0; i < contents.SlotCount; i++)
+                        if (!contents[i].IsEmpty) items.TrySpawn(contents[i], creativeCenter, .35f);
+            }
+            Reset(); if (changed) CooldownRemaining = BreakCooldownSeconds; return changed;
         }
         float seconds = MiningRules.Seconds(block,tool);
         if (!Blocks.IsRenderable(block) || seconds < 0)
