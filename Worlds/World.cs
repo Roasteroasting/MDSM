@@ -133,8 +133,8 @@ public sealed partial class World
                 int x=random.Next(pond.Left+2,pond.Right-2),z=random.Next(pond.Top+2,pond.Bottom-2);
                 int y=SurfaceY(x,z);
                 if(GetBlock(x,y,z) is not (BlockType.Sand or BlockType.Grass) || GetBlock(x,y+1,z)!=BlockType.Air)continue;
-                if(Climate.At(x,z)!=Biome.Temperate || !Farming.Hydrated(new(x,y,z)))continue;
-                if(ShoreCropPatch.TryPlant(new(x,y,z),random,Climate.At,SurfaceY,GetBlock,SetGeneratedBlock,Farming.Hydrated,crops))break;
+                if(Climate.At(x,z)!=Biome.Temperate || !Farming.Hydrated(new(x,y,z),2))continue;
+                if(ShoreCropPatch.TryPlant(new(x,y,z),random,Climate.At,SurfaceY,GetBlock,SetGeneratedBlock,cell=>Farming.Hydrated(cell,2),crops))break;
             }
         }
         Farming.Restore(crops.ToArray());

@@ -32,7 +32,7 @@ internal static class CraftingChecks
     }
     public static void Recipes()
     {
-        Require(CraftingRecipes.All.Length == 320, "Survival recipe registry is incomplete.");
+        Require(CraftingRecipes.All.Length == 322, "Survival recipe registry is incomplete.");
         foreach (int width in new[] { 2, 3 }) for (int y = 0; y <= width - 2; y++) for (int x = 0; x <= width - 2; x++)
         {
             var grid = Fill(width, 3, x, y);
@@ -78,6 +78,55 @@ internal static class CraftingChecks
         ItemId sand = Items.FromBlock(BlockType.Sand), gravel = Items.FromBlock(BlockType.Gravel);
         ItemId[] tntPattern = { gravel, sand, gravel, sand, PowderContent.Gunpowder, sand, gravel, sand, gravel };
         for (int i = 0; i < 9; i++) bench.SetSlot(i, new ItemStack(tntPattern[i], 1));
+
+        // Bowl (3x2 plank V-shape -> 3 Bowls), Mashed Potatoes (Mortar, inedible), Potato Knish & Cooked Mashed Potatoes (Electric Cooker).
+        var bowlGrid = new CraftingGrid(3, CraftingStation.Standard);
+        bowlGrid.SetSlot(0, new ItemStack(Planks, 1));
+        bowlGrid.SetSlot(2, new ItemStack(Planks, 1));
+        bowlGrid.SetSlot(4, new ItemStack(Planks, 1));
+        Require(bowlGrid.Preview == new ItemStack(PotatoContent.Bowl, 3), "Bowl crafting recipe did not yield 3 bowls.");
+
+        var potatoMortar = new CraftingGrid(2, CraftingStation.Mortar);
+        potatoMortar.SetSlot(0, new ItemStack(Items.Potato, 1));
+        Require(potatoMortar.Preview == new ItemStack(PotatoContent.MashedPotatoes, 1), "Mortar did not grind Potato into Mashed Potatoes.");
+        var potatoStandard = new CraftingGrid(2, CraftingStation.Standard);
+        potatoStandard.SetSlot(0, new ItemStack(Items.Potato, 1));
+        Require(potatoStandard.Preview.IsEmpty, "Standard crafting grid ground Potato into Mashed Potatoes without a mortar.");
+
+        var eaterInv = new Inventory();
+        var eater = new Player(new Vector3(10, 1, 10), 10, eaterInv);
+        eaterInv.SetSlot(0, new ItemStack(PotatoContent.MashedPotatoes, 1));
+        Require(!ItemUse.TryConsume(eater, eaterInv, true, false) && eater.Health == 10, "Raw Mashed Potatoes must be inedible.");
+
+        // Electric Cooker: Mashed Potatoes + Wheat -> Potato Knish (choice 10).
+        var knishCooker = new BlockContainer(default, BlockType.ElectricCooker, null);
+        Require(knishCooker.SelectRecipe(10), "Could not select Potato Knish recipe in Electric Cooker.");
+        knishCooker.SetSlot(0, new ItemStack(PotatoContent.MashedPotatoes, 1));
+        knishCooker.SetSlot(1, new ItemStack(Items.Wheat, 1));
+        knishCooker.ReceivePower(400, 4);
+        Require(knishCooker[3] == new ItemStack(PotatoContent.PotatoKnish, 1) && knishCooker[0].IsEmpty && knishCooker[1].IsEmpty,
+            "Electric Cooker did not produce Potato Knish.");
+        eaterInv.SetSlot(0, new ItemStack(PotatoContent.PotatoKnish, 1));
+        Require(ItemUse.TryConsume(eater, eaterInv, true, false) && eater.Health == 17 && eaterInv[0].IsEmpty,
+            "Eating Potato Knish did not heal 7 HP and consume item.");
+
+        // Electric Cooker: Mashed Potatoes + Bowl -> Cooked Mashed Potatoes (choice 11), consuming Bowl and returning Bowl when eaten.
+        var mashCooker = new BlockContainer(default, BlockType.ElectricCooker, null);
+        Require(mashCooker.SelectRecipe(11), "Could not select Cooked Mashed Potatoes recipe in Electric Cooker.");
+        mashCooker.SetSlot(0, new ItemStack(PotatoContent.MashedPotatoes, 1));
+        mashCooker.SetSlot(1, new ItemStack(PotatoContent.Bowl, 1));
+        mashCooker.ReceivePower(400, 3);
+        Require(mashCooker[3] == new ItemStack(PotatoContent.CookedMashedPotatoes, 1) && mashCooker[0].IsEmpty && mashCooker[1].IsEmpty,
+            "Electric Cooker did not produce Cooked Mashed Potatoes or failed to consume Bowl.");
+        var restoredMashCooker = new BlockContainer(default, BlockType.ElectricCooker, null);
+        restoredMashCooker.Restore(mashCooker.Capture());
+        Require(restoredMashCooker[3] == new ItemStack(PotatoContent.CookedMashedPotatoes, 1),
+            "Cooked Mashed Potatoes output failed Electric Cooker save/restore validation.");
+
+        var bowlEater = new Player(new Vector3(10, 1, 10), 10, eaterInv);
+        eaterInv.SetSlot(0, new ItemStack(PotatoContent.CookedMashedPotatoes, 1));
+        Require(ItemUse.TryConsume(bowlEater, eaterInv, true, false) && bowlEater.Health == 16 && eaterInv[0] == new ItemStack(PotatoContent.Bowl, 1),
+            "Eating Cooked Mashed Potatoes did not heal 6 HP and return an empty Bowl.");
         Require(bench.Preview == new ItemStack(MDSM.Entities.TntContent.Item, 4), "Metalworking Bench did not craft 4 TNT.");
         var table = new CraftingGrid(3, CraftingStation.Standard);
         for (int i = 0; i < 9; i++) table.SetSlot(i, new ItemStack(tntPattern[i], 1));

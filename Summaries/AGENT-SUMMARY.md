@@ -5729,3 +5729,26 @@ and `--interface-graphics-test` all passed. Temporary preview PNGs removed and
   - `dotnet build MDSM.sln --no-restore -m:1`: 0 warnings, 0 errors.
   - `--fast-test`: 253/253 PASS (including VSync persistence/layout and all `FrameLimiter.ResolveTargetFps` states).
   - Headless WSL (`Tools/RunHeadlessGraphics.sh`): `--menu-style-test` PASS (verified 1280×720 Settings layout screenshot) and `--interface-graphics-test` PASS (verified live keyboard VSync toggle, `SynchronizeWithVerticalRetrace`, persistence, and `GlFramePacer.Available`); removed disposable `bin/headless-graphics-artifacts/`.
+- **Farmland hydration radius ([Worlds/FarmingSimulation.cs](../Worlds/FarmingSimulation.cs), [Worlds/World.cs](../Worlds/World.cs), [Testing/CompletionChecks.cs](../Testing/CompletionChecks.cs), [Wiki/notes.js](../Wiki/notes.js), [Wiki/guide.html](../Wiki/guide.html)):** Increased horizontal farmland hydration radius (`FarmingSimulation.HydrationRadius`) from `2` to `4` blocks (hydrating a 9×9 area around a water block, ±1 block vertically) while preserving deterministic 2-block pond-shore crop worldgen in `World.GenerateShoreCrops`.
+
+
+## Bowls, Mashed Potatoes, Potato Knishes & Cooked Mashed Potatoes
+
+- **Registered items ([Inventories/PotatoContent.cs](../Inventories/PotatoContent.cs), [ContentModel/RuntimeContent.cs](../ContentModel/RuntimeContent.cs)):**
+  - **Bowl (`mdsm:bowl`, `"BOWL"`, item atlas slot 135):** Stack limit 64, `CreativeCategory.Ingredients`.
+  - **Mashed Potatoes (`mdsm:mashed_potatoes`, `"MASHED POTATOES"`, item atlas slot 136):** Stack limit 64, `CreativeCategory.Food`, inedible (`FoodHealing: 0`).
+  - **Potato Knish (`mdsm:potato_knish`, `"POTATO KNISH"`, item atlas slot 137):** Stack limit 1, `CreativeCategory.Food`, edible (`FoodHealing: 7`).
+  - **Cooked Mashed Potatoes (`mdsm:cooked_mashed_potatoes`, `"COOKED MASHED POTATOES"`, item atlas slot 138):** Stack limit 1, `CreativeCategory.Food`, edible (`FoodHealing: 6`, `FoodContainer: Bowl` — eating returns 1 empty Bowl).
+- **Recipes & Electric Cooker UI ([Inventories/IndustrialRecipes.cs](../Inventories/IndustrialRecipes.cs), [Worlds/AdvancedProcessing.cs](../Worlds/AdvancedProcessing.cs), [Worlds/BlockContainer.Electric.cs](../Worlds/BlockContainer.Electric.cs), [UI/ElectricMachineScreen.cs](../UI/ElectricMachineScreen.cs)):**
+  - **Crafting Table:** 3×2 bucket-shaped V of wooden planks → **3 Bowls**.
+  - **Mortar & Pestle:** `1 Potato` (shapeless) → **1 Mashed Potatoes**.
+  - **Electric Cooker (choice 10, `"POTATO KNISH"`):** `1 Mashed Potatoes + 1 Wheat` → **1 Potato Knish** (4 reference seconds at 400 W).
+  - **Electric Cooker (choice 11, `"MASHED POTATO BOWL"`):** `1 Mashed Potatoes + 1 Bowl` → **1 Cooked Mashed Potatoes** (3 reference seconds at 400 W; consumes Bowl in cooker, returns empty Bowl when eaten).
+- **Artwork & Wiki ([Content/Artwork/potato-dishes-art.md](../Content/Artwork/potato-dishes-art.md), [Content/Artwork/atlas-allocation.md](../Content/Artwork/atlas-allocation.md), [Wiki/data.js](../Wiki/data.js), [Wiki/notes.js](../Wiki/notes.js), [Wiki/guide.html](../Wiki/guide.html)):**
+  - Generated 16×16 pixel-art icons via `image-generator`, stored transparent PNG sources in `Content/Artwork/`, imported into `Content/Items/items.png` slots 135–138 via `Tools/ImportAtlasTiles.ps1`, regenerated `Wiki/data.js` (`394` inventory entries, `322` crafting recipes, `133` electric processing recipes), and updated `Wiki/notes.js` and `Wiki/guide.html`.
+- **Verification ([Testing/CraftingChecks.cs](../Testing/CraftingChecks.cs), [Testing/CompletionChecks.cs](../Testing/CompletionChecks.cs), [Testing/ProgressionChecks.cs](../Testing/ProgressionChecks.cs)):**
+  - `dotnet build MDSM.sln --no-restore -m:1`: 0 warnings, 0 errors.
+  - `--crafting-test`: PASS (Bowl 3× recipe, Mortar-only Mashed Potatoes, inedible check, Electric Cooker Potato Knish + 7 HP eat, Electric Cooker Cooked Mashed Potatoes + Bowl consumption + save/restore + 6 HP eat & empty Bowl return).
+  - `--advanced-processing-test`: PASS.
+  - `--fast-test`: 253/253 PASS.
+  - Headless WSL (`Tools/RunHeadlessGraphics.sh`): `--held-item-test` PASS; removed disposable `bin/headless-graphics-artifacts/`.

@@ -54,3 +54,6 @@ Terrain allocations are unchanged. Sources/importer: powder-art.md.
 
 TNT uses reclaimed terrain tiles 133 (side) and 134 (top) plus terrain tile 146 (bottom).
 Sources/importer: tnt-art.md (`Tools/ImportAtlasTiles.ps1`).
+
+Bowl, mashed potatoes, potato knish, and cooked mashed potatoes use item atlas slots
+135–138. Terrain allocations are unchanged. Sources/importer: potato-dishes-art.md.

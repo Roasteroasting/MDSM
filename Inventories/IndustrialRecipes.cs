@@ -32,6 +32,7 @@ internal static class IndustrialRecipes
         ItemId bricks=Items.FromBlock(BlockType.BrickBlock), planks=Items.FromBlock(BlockType.WoodenPlanks);
         Shape(3,2,Items.FromBlock(WoodenTrapdoors.Block),2,CraftingStation.Standard,planks,planks,planks,planks,planks,planks);
         Shape(3,2,MDSM.Entities.BoatContent.WoodenBoat,1,CraftingStation.Standard,planks,default,planks,planks,planks,planks);
+        Shape(3,2,PotatoContent.Bowl,3,CraftingStation.Standard,planks,default,planks,default,planks,default);
         Shape(2,2,bricks,1,CraftingStation.Standard,Items.Brick,Items.Brick,Items.Brick,Items.Brick);
         Shape(3,3,Items.FromBlock(BlockType.BrickKiln),1,CraftingStation.Standard,
             bricks,bricks,bricks,bricks,default,bricks,bricks,bricks,bricks);
@@ -106,6 +107,7 @@ internal static class IndustrialRecipes
             shapeless:true,station:CraftingStation.Mortar));
         recipes.Add(new(2,1,new[]{new CraftingIngredient(Items.Charcoal),new CraftingIngredient(PowderContent.FlintDust)},
             new(PowderContent.Gunpowder,3),shapeless:true,station:CraftingStation.Mortar));
+        Grind(PotatoContent.MashedPotatoes,Items.Potato);
         Blend(DyeColor.Cyan,DyeColor.Blue,DyeColor.Green);
         Blend(DyeColor.Lime,DyeColor.Green,DyeColor.White);
         Blend(DyeColor.LightBlue,DyeColor.Blue,DyeColor.White);

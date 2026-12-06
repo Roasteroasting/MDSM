@@ -31,6 +31,7 @@ internal sealed partial class InventoryScreen
             Text(PixelFont.Fit(product,20),name.X,name.Y,_menuScale,MdsmUiStyle.Ink);
             var recipe=machine.PreviewRecipe;
             string material=machine.Block==BlockType.ElectricGlassKiln?$"{recipe.Amount} GLASS > {recipe.Quantity}":
+                machine.SelectedRecipe==10?"MASHED POTATO+WHEAT":machine.SelectedRecipe==11?"MASHED POTATO+BOWL":
                 machine.SelectedRecipe==7?"1 RAW BEEF":machine.SelectedRecipe==8?"1 RAW CHICKEN":machine.SelectedRecipe==9?"1 RAW MUTTON":machine.SelectedRecipe==5?"1 MILK > 3 BUTTER":machine.SelectedRecipe==6?"SUGAR+2 BUTTER+3 WHT":machine.SelectedRecipe==4?"CARROT+POTATO+POT":machine.SelectedRecipe==0?"1 RAW PORK":machine.SelectedRecipe==1?"1 POTATO":machine.SelectedRecipe==2?"1 CARROT":"1 EGG";
             Label(material,28,MdsmUiStyle.Ink);
             Label("MIN "+ElectricalBalance.Power(machine.MinimumWatts),38,MdsmUiStyle.Light);

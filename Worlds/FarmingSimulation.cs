@@ -10,7 +10,7 @@ namespace MDSM.Worlds;
 public readonly record struct CropState(Point3 Cell,double Remaining,double StageSeconds);
 public sealed partial class FarmingSimulation(World world)
 {
-    public const int MaximumCrops=65536,Budget=256;
+    public const int MaximumCrops=65536,Budget=256,HydrationRadius=4;
     private sealed class Crop { public double Remaining,Interval,Due,Checked,Rate=1;public int Version;public bool Wet; }
     private readonly Dictionary<Point3,Crop> _crops=new();
     private readonly PriorityQueue<(Point3 Cell,int Version),double> _growth=new();
@@ -20,9 +20,10 @@ public sealed partial class FarmingSimulation(World world)
     public int LastProcessed { get; private set; }
     public int Count=>_crops.Count;
     internal bool CanPlant=>_crops.Count<MaximumCrops;
-    public bool Hydrated(Point3 p)
+    public bool Hydrated(Point3 p)=>Hydrated(p,HydrationRadius);
+    internal bool Hydrated(Point3 p,int radius)
     {
-        for(int y=p.Y-1;y<=p.Y+1;y++)for(long z=p.Z-2;z<=p.Z+2;z++)for(long x=p.X-2;x<=p.X+2;x++)if(Water.IsWater(world.GetBlock(x,y,z)))return true;
+        for(int y=p.Y-1;y<=p.Y+1;y++)for(long z=p.Z-radius;z<=p.Z+radius;z++)for(long x=p.X-radius;x<=p.X+radius;x++)if(Water.IsWater(world.GetBlock(x,y,z)))return true;
         return false;
     }
     private void Queue(Point3 p){if(_queued.Add(p))_hydration.Enqueue(p);}
@@ -30,7 +31,7 @@ public sealed partial class FarmingSimulation(World world)
     {
         if(Blocks.Soil(next))Queue(p);
         if(Water.IsWater(old)!=Water.IsWater(next))
-            for(int y=p.Y-1;y<=p.Y+1;y++)for(long z=p.Z-2;z<=p.Z+2;z++)for(long x=p.X-2;x<=p.X+2;x++)
+            for(int y=p.Y-1;y<=p.Y+1;y++)for(long z=p.Z-HydrationRadius;z<=p.Z+HydrationRadius;z++)for(long x=p.X-HydrationRadius;x<=p.X+HydrationRadius;x++)
                 if(Blocks.Soil(world.GetBlock(x,y,z)))Queue(new(x,y,z));
         if(Blocks.Crop(old) && !Blocks.Crop(next))
         {

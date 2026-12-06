@@ -37,7 +37,7 @@ internal static class CompletionChecks
     public static int Run(){int failures=0;foreach(var test in All)try{test.Check();Console.WriteLine("PASS: "+test.Name);}catch(Exception e){failures++;Console.Error.WriteLine("FAIL: "+test.Name+": "+e);}Console.WriteLine($"{All.Length-failures}/{All.Length} completion checks passed.");return failures==0?0:1;}
     public static void Recipes()
     {
-        Check(CraftingRecipes.All.Length==320,"Missing crafting recipes.");var outputs=new HashSet<ItemId>();
+        Check(CraftingRecipes.All.Length==322,"Missing crafting recipes.");var outputs=new HashSet<ItemId>();
         foreach(var recipe in CraftingRecipes.All)
         {
             outputs.Add(recipe.Output.Item);var pattern=(CraftingIngredient[])typeof(ShapedRecipe).GetField("_ingredients",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(recipe);
@@ -120,12 +120,12 @@ internal static class CompletionChecks
         var world=PigChecks.Flat();var inv=new Inventory();inv.SetSlot(0,S(Items.Tool(ToolTier.Wood,ToolKind.Hoe)));Point3 soil=new(20,0,20);
         Check(world.Farming.Till(soil,inv) && world.GetBlock(20,0,20)==BlockType.FarmlandDry && inv.Selected.Durability==58,"Tilling or successful durability failed.");
         Check(!world.Farming.Till(soil,inv) && inv.Selected.Durability==58,"Unsuccessful tilling wore Hoe.");
-        world.SetBlock(22,1,22,BlockType.WaterSource);world.Farming.Update(1);Check(world.GetBlock(20,0,20)==BlockType.FarmlandWet && !world.Farming.Hydrated(new(19,0,20)),"Hydration radius/height incorrect.");
+        world.SetBlock(24,1,24,BlockType.WaterSource);world.Farming.Update(1);Check(world.GetBlock(20,0,20)==BlockType.FarmlandWet && !world.Farming.Hydrated(new(19,0,20)),"Hydration radius/height incorrect.");
         inv.SetSlot(0,S(Items.WheatSeeds,3));Check(world.Farming.Plant(soil,inv) && inv.Selected.Count==2 && !world.Farming.Plant(new(21,0,20),inv),"Seed planting restrictions failed.");
         double interval=world.Farming.Capture().Single().StageSeconds;Check(interval*6 is >=600 and <=2400,"Crop total outside 10-40 minutes.");
         world.Farming.Update(interval+.001);Check(world.GetBlock(20,1,20)==BlockType.Wheat2,"Crop skipped stages.");
-        world.SetBlock(22,1,22,BlockType.Air);world.Farming.Update(1);BlockType paused=world.GetBlock(20,1,20);world.Farming.Update(1000);Check(world.GetBlock(20,1,20)==paused,"Dry crop continued growing.");
-        world.SetBlock(22,1,22,BlockType.WaterSource);world.Farming.Update(1);for(int i=0;i<6;i++)world.Farming.Update(interval+.001);Check(world.GetBlock(20,1,20)==BlockType.Wheat7,"Wet crop did not mature.");
+        world.SetBlock(24,1,24,BlockType.Air);world.Farming.Update(1);BlockType paused=world.GetBlock(20,1,20);world.Farming.Update(1000);Check(world.GetBlock(20,1,20)==paused,"Dry crop continued growing.");
+        world.SetBlock(24,1,24,BlockType.WaterSource);world.Farming.Update(1);for(int i=0;i<6;i++)world.Farming.Update(interval+.001);Check(world.GetBlock(20,1,20)==BlockType.Wheat7,"Wet crop did not mature.");
         var items=new DroppedItems(world);var mining=new MiningController(173);Check(mining.Update(world,items,new BlockHit(new(20,1,20),default,1),true,0),"Crop could not harvest.");
         Check(items.Entities.Count(d=>d.Item==Items.Wheat)==1 && items.Entities.Count(d=>d.Item==Items.WheatSeeds) is >=1 and <=4,"Mature harvest not guaranteed.");
         world.SetBlock(20,1,20,BlockType.Wheat1);int count=items.Entities.Count;mining.Update(world,items,new(new(20,1,20),default,1),true,.15f);Check(items.Entities.Count==count+1 && items.Entities[^1].Item==Items.WheatSeeds,"Immature crop did not return one seed.");
