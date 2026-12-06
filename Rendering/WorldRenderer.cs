@@ -205,7 +205,7 @@ public sealed partial class WorldRenderer : IDisposable
         VisibleChunks = 0;
         _world.Lighting.UpdateTowers();
         Prepare(camera);
-        if(!camera.Underwater)_sky.Draw(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ);
+        if(!camera.Underwater)_sky.DrawSky(camera,_world.Time);
         foreach (int index in _region.Indices)
         {
             ChunkMesh mesh = _meshes[index];
@@ -252,7 +252,7 @@ public sealed partial class WorldRenderer : IDisposable
             DrawSelection(hit, camera, miningProgress);
     }
 
-    public void DrawWater(Camera camera) { _burning.Draw(camera,_world);_water.Brightness=Brightness;_water.Draw(camera);_particles.Draw(camera,_world,Brightness);if(!camera.Underwater)_weather.Draw(camera,_world); }
+    public void DrawWater(Camera camera) { _burning.Draw(camera,_world);_water.Brightness=Brightness;_water.Draw(camera);if(!camera.Underwater)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ);_particles.Draw(camera,_world,Brightness);if(!camera.Underwater)_weather.Draw(camera,_world); }
     internal void DrawUnderwater(Camera camera)=>_underwater.Draw(camera);
 
     private void DrawSelection(BlockHit hit, Camera camera, float miningProgress)

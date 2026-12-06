@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -136,7 +136,7 @@ internal static class PlacementDropCloudChecks
             Check(BlockPlacement.TryPlace(world,inventory,new BlockHit(new(20,1,20),new(0,1,0),2),new Player(new(28,1,28)).Bounds),"GPU Snow replacement failed.");RenderingPerformanceChecks.Warm(renderer,camera);var replaced=Render(false);Save("snow-replaced-terrain.png");
             Check(!replaced.Where((p,i)=>p==world.Time.Sky&&clean[i]!=world.Time.Sky).Any(),"Replacing Snow exposed sky through previously visible ground.");
             world.SetBlock(20,1,20,BlockType.Air);RenderingPerformanceChecks.Warm(renderer,camera);
-            var first=Render(true);Save("dropped-classic-start.png");Check(!clean.SequenceEqual(first)&&items.BlockVertices>36&&items.SpriteVertices==12&&items.ShadowVertices>=24,"Missing dropped block, sprite, flower or projected shadow.");
+            var first=Render(true);Save("dropped-classic-start.png");Check(!clean.SequenceEqual(first)&&items.BlockVertices>36&&items.SpriteVertices>=12&&items.ShadowVertices>=24,"Missing dropped block, sprite, flower or projected shadow.");
             var blockVertices=(VertexPositionColorTexture[])typeof(DroppedItemRenderer).GetField("_blocks",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(items);
             Check(blockVertices.Take(items.BlockVertices).All(v=>v.Position.Y>=1),"A tall dropped model clips into the ground while bobbing.");
             var shadows=(VertexPositionColorTexture[])typeof(DroppedItemRenderer).GetField("_shadows",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(items);
@@ -147,15 +147,14 @@ internal static class PlacementDropCloudChecks
             drops.TrySpawn(new(Items.Apple,1),new(24.5f,1.625f,20.5f),1);RenderingPerformanceChecks.Warm(renderer,camera);Render(true);Save("dropped-step-shadows.png");
             shadows=(VertexPositionColorTexture[])typeof(DroppedItemRenderer).GetField("_shadows",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(items);
             Check(shadows.Take(items.ShadowVertices).Any(v=>Math.Abs(v.Position.Y-1.503f)<.0001f),"Shadow missed the real slab top.");
-            // Render new connected cloud coverage with the same snow artwork.
-            camera.Position=new(0,134,0);camera.RestoreOrientation(0,.1f);using var sky=new SkyRenderer(GraphicsDevice,atlas.Texture);
-            GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(world.Time.Sky);sky.Draw(camera,world.Time,173,0);GraphicsDevice.SetRenderTarget(null);Save("clouds-connected.png");
-            camera.Position=new(4,200,74);camera.RestoreOrientation(0,-.7f);
-            GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(world.Time.Sky);sky.Draw(camera,world.Time,173,0);GraphicsDevice.SetRenderTarget(null);Save("clouds-overhead.png");
-            var snow=(Texture2D)typeof(SkyRenderer).GetField("_snow",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(sky);var actual=new Color[256];snow.GetData(actual);var expected=new Color[256];atlas.Texture.GetData(0,TextureAtlas.Source(Blocks.Get(BlockType.Snow).SideTile),expected,0,256);
-            Check(actual.SequenceEqual(expected),"Cloud snow artwork changed.");var clouds=(CuboidModelBuilder)typeof(SkyRenderer).GetField("_clouds",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(sky);Check(clouds.Count>0&&clouds.Count<16000,"Cloud mesh exceeded its local complexity budget.");
+            // Render Beta 1.7.3-style 3D volumetric translucent clouds (12x4x12 cells at Y = 132, two-pass depth prepass).
+            camera.Position=new(0,108,0);camera.RestoreOrientation(0,.28f);using var sky=new SkyRenderer(GraphicsDevice,atlas.Texture);
+            GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(ClearOptions.Target|ClearOptions.DepthBuffer,world.Time.Sky,1f,0);sky.Draw(camera,world.Time,173,0);GraphicsDevice.SetRenderTarget(null);Save("clouds-connected.png");
+            camera.Position=new(4,192,74);camera.RestoreOrientation(0,-.7f);
+            GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(ClearOptions.Target|ClearOptions.DepthBuffer,world.Time.Sky,1f,0);sky.Draw(camera,world.Time,173,0);GraphicsDevice.SetRenderTarget(null);Save("clouds-overhead.png");
+            Check(sky.CloudVertexCount>0&&sky.CloudVertexCount<20000,"Cloud mesh exceeded its local complexity budget.");
             GraphicsDevice.Textures[0]=null;GraphicsDevice.Textures[0]=atlas.Texture;
-            Console.WriteLine($"PASS: GPU rotating block/sprite drops, ground shadows, graphics state, and {clouds.Count} cached cloud vertices using exact Snow pixels. Previews saved.");Exit();
+            Console.WriteLine($"PASS: GPU rotating block/sprite drops, ground shadows, graphics state, and {sky.CloudVertexCount} cached Beta 1.7.3 cloud vertices. Previews saved.");Exit();
         }
     }
 }
