@@ -110,6 +110,30 @@ public sealed class Weather
             int y=_world.SurfaceY(x,z);if(y>=0 && y+1<World.Height && _world.GetBlock(x,y+1,z)==BlockType.Air)_world.SetBlock(x,y+1,z,BlockType.Snow);
         }
     }
+    public void SetClear()
+    {
+        _remaining=0;
+        _next=180+Next()*300;
+        _snowTick=0;
+    }
+    public void SetRain(MDSM.Worlds.Streaming.WorldPosition center)
+    {
+        _remaining=240;
+        _next=180+Next()*300;
+        _radius=_world.IsInfinite?256f:Math.Max(128f,_world.Width);
+        if(_world.IsInfinite)
+        {
+            _absoluteX=center.X;_absoluteZ=center.Z;
+            _x=(float)(_absoluteX-_world.OriginX);
+            _z=(float)(_absoluteZ-_world.OriginZ);
+        }
+        else
+        {
+            _x=Math.Clamp((float)center.X,0,_world.Width);
+            _z=Math.Clamp((float)center.Z,0,_world.Depth);
+            _absoluteX=_x;_absoluteZ=_z;
+        }
+    }
     internal void Reframe(Vector3 delta){if(_world.IsInfinite){_x=(float)(_absoluteX-_world.OriginX);_z=(float)(_absoluteZ-_world.OriginZ);}else{_x+=delta.X;_z+=delta.Z;}}
     public WeatherState Capture()=>new(_next,_remaining,_x,_z,_radius,_random,MotionSeconds);
     public void Restore(WeatherState s)

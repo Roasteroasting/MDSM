@@ -19,9 +19,10 @@ internal sealed class WorldCommands
 {
     public const int MaximumGive = Inventory.SlotCount * ItemStack.Maximum, MaximumSpawn = 32;
     private readonly Random _random = new();
-    private const string HelpUsage = "/help [give|spawn|kill|time|season|gamemode|locate|tp|op|deop|precision|items [page]|mobs]";
+    private const string HelpUsage = "/help [give|spawn|kill|time|weather|season|gamemode|locate|tp|op|deop|precision|items [page]|mobs]";
+    private const string WeatherUsage = "/weather [clear|rain]";
     private const string SeasonUsage = "/season <winter|summer|spring|autumn>";
-    private const string Overview = HelpUsage + "\n/give <@p|@a|player> <item> [quantity]\n/spawn <mob> [quantity]\n/kill <@p|@a|player> OR /kill @e [type=<entity>]\n/time set <0-23999|day|noon|sunset|night|midnight|sunrise>\n/time query\n" + SeasonUsage + "\n/gamemode <survival|creative> [player|@a]\n/locate dungeon\n/tp [source] <targetPlayer|x y z>\n/op <player>  /deop <player>\n/precision <modern|legacy>\nTip: Put quotes around names with spaces, e.g. /op \"wd gaster\".";
+    private const string Overview = HelpUsage + "\n/give <@p|@a|player> <item> [quantity]\n/spawn <mob> [quantity]\n/kill <@p|@a|player> OR /kill @e [type=<entity>]\n/time set <0-23999|day|noon|sunset|night|midnight|sunrise>\n/time query\n" + WeatherUsage + "\n" + SeasonUsage + "\n/gamemode <survival|creative> [player|@a]\n/locate dungeon\n/tp [source] <targetPlayer|x y z>\n/op <player>  /deop <player>\n/precision <modern|legacy>\nTip: Put quotes around names with spaces, e.g. /op \"wd gaster\".";
     private static CommandResult Error(string text) => new(false, text);
 
     internal static bool TryTokenize(string text, out string[] tokens, out string error)
@@ -141,6 +142,26 @@ internal sealed class WorldCommands
                 if (ticks < 0 && (!int.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out ticks) || ticks is < 0 or > 23999)) return Error("Time must be a whole number 0-23999 or a named preset. Use /help time.");
                 session.World.Time.Restore(ticks * (WorldTime.DaySeconds / 24000));
                 return new(true, $"Time set to {ticks} / 24000.");
+            case "/weather":
+                if (args.Length == 1)
+                    return new(true, session.World.Weather.Active
+                        ? $"Weather: rain ({(int)Math.Ceiling(session.World.Weather.Remaining)}s remaining). Use {WeatherUsage}."
+                        : $"Weather: clear. Use {WeatherUsage}.");
+                if (args.Length != 2) return Error("Usage: " + WeatherUsage);
+                string weatherArg = args[1].ToLowerInvariant();
+                if (weatherArg == "clear")
+                {
+                    session.World.Weather.SetClear();
+                    if (host != null) foreach (var peer in host.Peers.Values) if (peer.Joined) peer.ClockDirty = true;
+                    return new(true, "Weather set to clear.");
+                }
+                if (weatherArg == "rain")
+                {
+                    session.World.Weather.SetRain(senderPlayer.AbsolutePosition);
+                    if (host != null) foreach (var peer in host.Peers.Values) if (peer.Joined) peer.ClockDirty = true;
+                    return new(true, "Weather set to rain.");
+                }
+                return Error("Usage: " + WeatherUsage);
             case "/season":
                 if (args.Length != 2) return Error("Usage: " + SeasonUsage);
                 Season? season = args[1].ToLowerInvariant() switch
@@ -522,6 +543,7 @@ internal sealed class WorldCommands
             "kill" => new(true, "/kill <@p|@a|player> - Kill target player(s), including in Creative.\n/kill @e - Remove ALL entities, including death loot.\n/kill @e type=<entity> - Filter targets.\nTypes: mob, passive, hostile, player, item, arrow,\nsnowball, falling_block, or a mob species name/ID.\nExample: /kill @e type=pig"),
             "mobs" => new(true, string.Join("\n", Enum.GetValues<MobSpecies>().Select(s => $"{(byte)s}: {s.ToString().ToLowerInvariant()}"))),
             "time" => new(true, "/time set <0-23999|sunrise|day|noon|sunset|night|midnight>\n/time query\n0 sunrise, 1000 day, 6000 noon, 12000 sunset,\n14000 night, 18000 midnight. 20 ticks = 1 gameplay second."),
+            "weather" => new(true, WeatherUsage + "\nQuery the current weather, clear active precipitation,\nor start rain (snow in snowy biomes) centered on you."),
             "season" => new(true, SeasonUsage + "\nRequires Seasons: On and Allow Cheats: On.\nReload the world to resume using the local calendar."),
             "gamemode" => new(true, "/gamemode <survival|creative> [player|@a]\nDefaults to yourself. Specify a player name for one player, or @a for everyone.\nPreserves inventory and equipment."),
             _ => Error("Unknown help topic. Use /help.")

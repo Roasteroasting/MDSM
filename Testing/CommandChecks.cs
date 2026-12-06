@@ -20,6 +20,7 @@ internal static class CommandChecks
         ("Command validation, help pages and complete registry name/ID resolution", Parsing),
         ("Atomic command grants, stack limits and fresh equipment metadata", Giving),
         ("Numeric and named world-time commands with no simulation catch-up", Time),
+        ("Weather command, rain/clear control, completion and persistence", WeatherCommand),
         ("Season command, immutable world rules, calendar overrides and completion", Seasons),
         ("Safe species summons, shared limits and unchanged natural respawn targets", Spawning),
         ("Blocked summon search, fluids, headroom, edges and Peaceful", SpawnSafety),
@@ -72,6 +73,48 @@ internal static class CommandChecks
         foreach(var preset in new[]{("sunrise",0),("day",1000),("noon",6000),("sunset",12000),("night",14000),("midnight",18000)})
         { Good(commands,session,"/time set "+preset.Item1); Check(Math.Abs(session.World.Time.Seconds-preset.Item2*.05)<.000001,"Preset is inconsistent with numeric time."); }
         Check(session.World.Time.SunlightLevel==0,"Midnight retained daylight."); Good(commands,session,"/time set day");Check(session.World.Time.SunlightLevel==14,"Day did not restore effective sunlight.");
+    }
+    public static void WeatherCommand()
+    {
+        var commands = new WorldCommands();
+        var session = Session();
+        var world = session.World;
+
+        world.AllowCheats = false;
+        Check(!Run(commands, session, "/weather rain").Success && !world.Weather.Active,
+            "Weather command bypassed the cheat gate.");
+        world.AllowCheats = true;
+
+        Check(Run(commands, session, "/weather").Success && Run(commands, session, "/weather").Message.Contains("clear", StringComparison.OrdinalIgnoreCase),
+            "Weather query did not report clear weather.");
+
+        Good(commands, session, "/WEATHER rain");
+        Check(world.Weather.Active && world.Weather.Remaining > 200 && world.Weather.Precipitation(40, 40),
+            "/weather rain did not activate precipitation at player position.");
+        Check(Run(commands, session, "/weather").Message.Contains("rain", StringComparison.OrdinalIgnoreCase),
+            "Weather query did not report active rain.");
+
+        foreach (string invalid in new[] { "/weather snow", "/weather thunder", "/weather clear extra" })
+            Check(!Run(commands, session, invalid).Success && world.Weather.Active,
+                "Invalid weather syntax altered active weather: " + invalid);
+
+        using (var stream = new MemoryStream())
+        {
+            WorldSerializer.Write(stream, session.Capture());
+            stream.Position = 0;
+            var loaded = WorldSerializer.Read(stream).World;
+            Check(loaded.Weather.Active && loaded.Weather.Precipitation(40, 40),
+                "Rain set by /weather rain did not survive save/load.");
+        }
+
+        Good(commands, session, "/weather clear");
+        Check(!world.Weather.Active && world.Weather.Remaining == 0 && !world.Weather.Precipitation(40, 40),
+            "/weather clear did not clear active precipitation.");
+
+        Good(commands, session, "/help weather");
+        Check(CommandCompletion.Candidates("/we", 3, out _, out _).SequenceEqual(new[] { "/weather" }) &&
+            CommandCompletion.Candidates("/weather ", 9, out _, out _).SequenceEqual(new[] { "clear", "rain" }),
+            "Weather completion candidates are missing or incorrect.");
     }
     public static void Seasons()
     {
