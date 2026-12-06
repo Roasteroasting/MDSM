@@ -27,10 +27,22 @@ internal sealed class SignEditor:IDisposable
         _world.EditSign(_cell, joined);
         _onEdit?.Invoke(_cell, joined);
     }
+    public void Paste(string text)
+    {
+        if (_world == null || string.IsNullOrEmpty(text)) return;
+        foreach (char c in text)
+        {
+            if (c == '\r') continue;
+            if (c == '\n') { if (_line < 3) _line++; else break; continue; }
+            if (c >= ' ' && c <= '~') TextInput(c);
+        }
+    }
     private static Rectangle Done(Viewport v)=>new(v.Width/2-Math.Min(120,v.Width/3),v.Height/2+54,Math.Min(240,v.Width*2/3),30);
     public bool Update(KeyboardState keys,KeyboardState previous,MouseState mouse,MouseState old,Viewport v)
     {
         bool Pressed(Keys k)=>keys.IsKeyDown(k)&&previous.IsKeyUp(k);
+        if ((keys.IsKeyDown(Keys.LeftControl) || keys.IsKeyDown(Keys.RightControl)) && Pressed(Keys.V))
+            Paste(MDSM.Input.ClipboardInput.ReadText());
         if(Pressed(Keys.Up))_line=(_line+3)%4;
         if(Pressed(Keys.Down)||Pressed(Keys.Enter))_line=(_line+1)%4;
         return Pressed(Keys.Escape)||mouse.LeftButton==ButtonState.Pressed && old.LeftButton==ButtonState.Released && Done(v).Contains(mouse.Position);

@@ -17,8 +17,8 @@ public sealed record NetworkOptions
     internal void Validate()
     {
         if(BindAddress==null||BindAddress.AddressFamily!=AddressFamily.InterNetwork||Port<0||Port>65535
-            ||MaximumClients<1||MaximumClients>64||MaximumQueuedEvents<8||MaximumQueuedEvents>4096
-            ||PacketsPerPump<1||PacketsPerPump>256||PacketsPerSecond<8||PacketsPerSecond>1024
+            ||MaximumClients<1||MaximumClients>64||MaximumQueuedEvents<8||MaximumQueuedEvents>8192
+            ||PacketsPerPump<1||PacketsPerPump>512||PacketsPerSecond<8||PacketsPerSecond>4096
             ||HandshakeTimeoutMilliseconds<100||HandshakeTimeoutMilliseconds>30000)
             throw new ArgumentException("Invalid network limits, IPv4 bind address or UDP port.");
     }

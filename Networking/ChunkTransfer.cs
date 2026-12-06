@@ -66,7 +66,7 @@ internal static class ChunkWireCodec
 
 internal sealed class ChunkReassembler
 {
-    public const int MaximumInFlight = 32;
+    public const int MaximumInFlight = 64;
 
     private sealed class Assembly
     {

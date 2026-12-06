@@ -229,6 +229,16 @@ internal sealed partial class MenuController : IDisposable
         _message = "";
     }
 
+    public void PasteText(string text)
+    {
+        if (!IsTextField || string.IsNullOrEmpty(text)) return;
+        foreach (char c in text)
+        {
+            if (c is '\r' or '\n') break;
+            if (c >= ' ' && c <= '~') TextInput(c);
+        }
+    }
+
     public MenuAction Update(KeyboardState keyboard, KeyboardState previousKeyboard,
         MouseState mouse, MouseState previousMouse, Viewport viewport)
     {
@@ -243,6 +253,9 @@ internal sealed partial class MenuController : IDisposable
         if (IsTextField && Pressed(Keys.A)
             && (keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl)))
             _selectAll = true;
+        if (IsTextField && Pressed(Keys.V)
+            && (keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl)))
+            PasteText(MDSM.Input.ClipboardInput.ReadText());
 
         if (MenuInformation.IsInformation(_screen))
         {

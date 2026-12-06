@@ -44,12 +44,23 @@ internal sealed class CommandLineInput
         if (_selectAll) { Text = ""; _caret = 0; _selectAll = false; }
         Text = Text.Insert(_caret++, character.ToString());
     }
+    public void Paste(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        _openingKey = false;
+        foreach (char c in text)
+        {
+            if (c is '\r' or '\n') break;
+            if (c >= ' ' && c <= '~') TextInput(c);
+        }
+    }
     public void Update(KeyboardState keyboard, KeyboardState previous)
     {
         if (keyboard.IsKeyUp(Keys.T)) _openingKey = false;
         bool Pressed(Keys key) => keyboard.IsKeyDown(key) && previous.IsKeyUp(key);
         if(Pressed(Keys.Tab)){Complete(keyboard.IsKeyDown(Keys.LeftShift)||keyboard.IsKeyDown(Keys.RightShift));return;}
         if ((keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl)) && Pressed(Keys.A)) { _selectAll = true; return; }
+        if ((keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl)) && Pressed(Keys.V)) { Paste(ClipboardInput.ReadText()); return; }
         if (Pressed(Keys.Home)) { _caret = 0; _selectAll = false; }
         if (Pressed(Keys.End)) { _caret = Text.Length; _selectAll = false; }
         if (Pressed(Keys.Left)) { _caret = _selectAll ? 0 : Math.Max(0, _caret - 1); _selectAll = false; }

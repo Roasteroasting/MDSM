@@ -132,6 +132,15 @@ internal sealed partial class InventoryScreen : IDisposable
     private int _filteredCount;
     public bool SearchFocused {get;private set;}
     public string SearchText {get;private set;}="";
+    public void PasteSearch(string text)
+    {
+        if (!SearchFocused || string.IsNullOrEmpty(text)) return;
+        foreach (char c in text)
+        {
+            if (c is '\r' or '\n') break;
+            if (c >= ' ' && c <= '~') TextInput(c);
+        }
+    }
     public void TextInput(char c)
     {
         if(!SearchFocused)return;

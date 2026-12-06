@@ -65,7 +65,7 @@ public readonly record struct TowerLightsPacket(Point3[] ActiveLamps);
 public readonly record struct FallingSpawnPacket(uint EntityId, string BlockKey, WorldPosition Position);
 
 public readonly record struct InventorySyncPacket(byte StartSlot, ItemStack[] Slots, bool HasExtras, byte SelectedSlot,
-    ItemStack Cursor, ItemStack[] Armor, byte CraftWidth, byte CraftStation, ItemStack[] CraftingSlots);
+    ItemStack Cursor, ItemStack[] Armor, byte CraftWidth, byte CraftStation, ItemStack[] CraftingSlots, bool ForceSelectedSlot = false);
 
 public readonly record struct ContainerSyncPacket(Point3 Cell, string BlockKey, byte TotalSlots, byte StartSlot,
     ItemStack[] Slots, bool OpenWindow, double Progress, double Burn, double BurnTotal, int SelectedRecipe, double EnergyWh);
@@ -293,7 +293,7 @@ public static partial class MultiplayerCodec
         return true;
     }
 
-    public static List<byte[]> EncodeInventorySyncBatches(Inventory inventory, InventoryInteraction interaction, CraftingGrid crafting)
+    public static List<byte[]> EncodeInventorySyncBatches(Inventory inventory, InventoryInteraction interaction, CraftingGrid crafting, bool forceSelectedSlot = false)
     {
         var packets = new List<byte[]>(2);
         // Send extras (selected slot, cursor, 4 armor slots, crafting grid) in its own bounded packet first if needed,
@@ -347,7 +347,7 @@ public static partial class MultiplayerCodec
                 {
                     sentExtras = true;
                     ms.Position = extrasFlagPos;
-                    w.Write((byte)1);
+                    w.Write((byte)(forceSelectedSlot ? 2 : 1));
                 }
                 else
                 {
@@ -370,7 +370,7 @@ public static partial class MultiplayerCodec
                 for (int c = 0; c < cCount; c++) WriteStack(w, crafting[c]);
                 sentExtras = true;
                 ms.Position = extrasFlagPos;
-                w.Write((byte)1);
+                w.Write((byte)(forceSelectedSlot ? 2 : 1));
             }
 
             ms.Position = countPos;
@@ -388,7 +388,7 @@ public static partial class MultiplayerCodec
         byte start = data[1];
         byte count = data[2];
         byte hasExtras = data[3];
-        if (start > Inventory.SlotCount || count > Inventory.SlotCount || start + count > Inventory.SlotCount || hasExtras > 1) return false;
+        if (start > Inventory.SlotCount || count > Inventory.SlotCount || start + count > Inventory.SlotCount || hasExtras > 2) return false;
         int o = 4;
         var slots = new ItemStack[count];
         for (int i = 0; i < count; i++)
@@ -399,7 +399,7 @@ public static partial class MultiplayerCodec
         ItemStack[] armor = null;
         byte cw = 2, cs = 0;
         ItemStack[] craftSlots = null;
-        if (hasExtras == 1)
+        if (hasExtras >= 1)
         {
             if (o >= data.Length) return false;
             selected = data[o++];
@@ -418,7 +418,7 @@ public static partial class MultiplayerCodec
                 if (!TryReadStack(data, ref o, out craftSlots[c])) return false;
         }
         if (o != data.Length) return false;
-        packet = new(start, slots, hasExtras == 1, selected, cursor, armor, cw, cs, craftSlots);
+        packet = new(start, slots, hasExtras >= 1, selected, cursor, armor, cw, cs, craftSlots, hasExtras == 2);
         return true;
     }
 
@@ -1095,7 +1095,7 @@ public static partial class MultiplayerCodec
 
     public static byte[] EncodeBoatStates(MDSM.Entities.RemoteBoatSnapshot[] boats)
     {
-        int count = Math.Min(boats?.Length ?? 0, 24);
+        int count = Math.Min(boats?.Length ?? 0, 22);
         var buf = new byte[3 + count * 44];
         buf[0] = (byte)WorldStateKind.BoatStates;
         BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(1), (ushort)count);
@@ -1120,7 +1120,7 @@ public static partial class MultiplayerCodec
         boats = Array.Empty<MDSM.Entities.RemoteBoatSnapshot>();
         if (data.Length < 3 || data[0] != (byte)WorldStateKind.BoatStates) return false;
         int count = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(1));
-        if (count > 24 || data.Length != 3 + count * 44) return false;
+        if (count > 22 || data.Length != 3 + count * 44) return false;
         boats = count == 0 ? Array.Empty<MDSM.Entities.RemoteBoatSnapshot>() : new MDSM.Entities.RemoteBoatSnapshot[count];
         int o = 3;
         for (int i = 0; i < count; i++)

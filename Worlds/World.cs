@@ -24,6 +24,7 @@ public sealed partial class World
     public int Revision { get; private set; }
     internal event Action<Point3> MeshGeometryChanged;
     internal event Action<Point3> BlockStateChanged;
+    internal void NotifyBlockStateChanged(Point3 cell) => BlockStateChanged?.Invoke(cell);
     internal SoundEvents Sounds { get; set; }
     public FluidSimulation Fluids { get; }
     public FluidSimulation LavaFlow { get; }

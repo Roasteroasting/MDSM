@@ -270,7 +270,7 @@ public sealed class TntCollection
         foreach (Point3 cell in destroyed)
         {
             BlockType block = _world.GetBlock(cell.X, cell.Y, cell.Z);
-            if (block == BlockType.Air || block == BlockType.Bedrock) continue;
+            if (block == BlockType.Air || block == BlockType.Bedrock || Water.IsWater(block) || Lava.IsLava(block)) continue;
             if (block == TntContent.Block)
             {
                 chainTnt.Add(cell);
@@ -445,9 +445,9 @@ public sealed class TntCollection
     {
         if (block == BlockType.Bedrock) return float.PositiveInfinity;
         if (block is BlockType.Air or BlockType.Fire) return 0f;
-        if (Water.IsWater(block) || Lava.IsLava(block)) return 1.0f;
+        if (Water.IsWater(block) || Lava.IsLava(block)) return 500f;
         if (Blocks.Get(block).MiningSeconds < 0) return float.PositiveInfinity;
-        if (block == BlockType.Obsidian) return 4.5f;
+        if (block == BlockType.Obsidian) return 1200f;
         var profile = MiningRules.Profile(block);
         return profile.Category switch
         {

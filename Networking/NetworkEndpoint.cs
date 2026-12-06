@@ -49,7 +49,7 @@ public abstract class NetworkEndpoint : IDisposable
         var listener=new EventBasedNetListener();
         _manager=new NetManager(listener){ChannelsCount=3,IPv6Enabled=false,AutoRecycle=true,
             MaxPacketPerManualReceive=options.PacketsPerPump,MaxFragmentsCount=1,MtuOverride=1200,
-            DisconnectTimeout=10000,ReconnectDelay=500,MaxConnectAttempts=10,
+            DisconnectTimeout=30000,ReconnectDelay=500,MaxConnectAttempts=10,
             UnconnectedMessagesEnabled=server,BroadcastReceiveEnabled=server};
         listener.ConnectionRequestEvent+=Request;
         listener.PeerConnectedEvent+=Connected;

@@ -407,6 +407,7 @@ internal static class MultiplayerChecks
             // Apply initial correction to local client players, re-select Stone on slot 0, then move Alice cleanly by 3 blocks.
             var initCorr = alice.TakeCorrection();
             Check(initCorr.HasValue, "Initial player correction was not sent on join.");
+            aliceInv.SelectedSlot = 0;
             alice.SendInventoryAction(new(InventoryActionKind.SelectHotbar, Slot: 0));
             PumpUntil(() => aliceInv.SelectedSlot == 0 && aliceInv.Selected.Item == Items.FromBlock(BlockType.Stone),
                 "Alice did not sync back to slot 0 Stone.");

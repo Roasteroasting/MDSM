@@ -127,10 +127,7 @@ public sealed partial class MultiplayerHost
         {
             case InventoryActionKind.SelectHotbar:
                 if (action.Slot >= 0 && action.Slot < Inventory.HotbarSlots)
-                {
                     inv.SelectedSlot = action.Slot;
-                    peer.InventoryDirty = true;
-                }
                 break;
 
             case InventoryActionKind.OpenCrafting:
@@ -671,7 +668,10 @@ public sealed partial class MultiplayerHost
     {
         if (peer.Player == null || !peer.Player.Creative || !WithinReach(session.World, peer, req.Cell)) return;
         if (ExplorationTools.Pick(session.World, peer.Inventory, true, new BlockHit(req.Cell, default, 1f)))
+        {
             peer.InventoryDirty = true;
+            peer.ForceHotbarSync = true;
+        }
     }
 
     private void UpdatePeerFall(World world, RemotePlayerSession peer, bool clientGrounded)
@@ -901,11 +901,11 @@ public sealed partial class MultiplayerHost
 
             if (peer.InventoryDirty)
             {
-                var batches = MultiplayerCodec.EncodeInventorySyncBatches(peer.Inventory, peer.InventoryInteraction, peer.Crafting);
+                var batches = MultiplayerCodec.EncodeInventorySyncBatches(peer.Inventory, peer.InventoryInteraction, peer.Crafting, peer.ForceHotbarSync);
                 bool allSent = true;
                 foreach (byte[] batch in batches)
                     if (!_server.Send(peer.ConnectionId, MessageType.WorldState, batch)) { allSent = false; break; }
-                if (allSent) peer.InventoryDirty = false;
+                if (allSent) { peer.InventoryDirty = false; peer.ForceHotbarSync = false; }
             }
 
             if (peer.VitalsDirty)
@@ -1248,6 +1248,7 @@ public sealed partial class MultiplayerHost
                 }
                 break;
             case BoatActionKind.Steer:
+                if (!peer.Player.InBoat) break;
                 peer.BoatMovement = new Vector3(Math.Clamp(req.X, -1f, 1f), 0, Math.Clamp(req.Z, -1f, 1f));
                 peer.BoatCrouch = req.Flag;
                 break;
@@ -1258,13 +1259,13 @@ public sealed partial class MultiplayerHost
     {
         if (_peers.Count == 0) return;
         var all = session.Boats.Entities;
-        var list = new List<RemoteBoatSnapshot>(Math.Min(all.Count, 24));
+        var list = new List<RemoteBoatSnapshot>(Math.Min(all.Count, 22));
         foreach (var peer in _peers.Values)
         {
             if (!peer.Joined || peer.Player == null) continue;
             list.Clear();
             WorldPosition center = peer.Player.AbsolutePosition;
-            for (int i = 0; i < all.Count && list.Count < 24; i++)
+            for (int i = 0; i < all.Count && list.Count < 22; i++)
             {
                 var b = all[i];
                 if (b.Broken) continue;

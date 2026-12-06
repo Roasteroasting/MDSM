@@ -33,7 +33,7 @@ public enum WorldStateKind : byte
 {
     Snapshot = 1, ClockAndWeather = 2, PlayerCorrection = 3, BlockDelta = 4,
     InventorySync = 5, ContainerSync = 6, ContainerClose = 7, PlayerVitals = 8,
-    SleepState = 9, SignSync = 10, ChatBroadcast = 11, MachineStats = 12, TowerLights = 13, BoatStates = 14, TntStates = 15
+    SleepState = 9, SignSync = 10, ChatBroadcast = 11, MachineStats = 12, TowerLights = 13, BoatStates = 14, TntStates = 15, BlockDeltaBatch = 16
 }
 public enum EntityLifecycleKind : byte
 {
@@ -531,6 +531,140 @@ public static partial class MultiplayerCodec
         if (o != data.Length) return false;
         try { packet = new(new Point3(x, y, z), new RegisteredBlockState(new ContentKey(blockKey), props)); return true; }
         catch (ArgumentException) { return false; }
+    }
+
+    public static List<byte[]> EncodeBlockDeltaBatches(ChunkAddress chunk, IReadOnlyList<(ushort LocalIndex, RegisteredBlockState State)> changes)
+    {
+        Coordinates.Validate(chunk);
+        var packets = new List<byte[]>();
+        if (changes == null || changes.Count == 0) return packets;
+
+        int i = 0;
+        while (i < changes.Count)
+        {
+            var palette = new List<RegisteredBlockState>(8);
+            var paletteBytes = new List<byte[]>(8);
+            var paletteMap = new Dictionary<RegisteredBlockState, byte>();
+            var entries = new List<(ushort LocalIndex, byte PaletteIndex)>(64);
+            // Header: 1 (kind) + 8 (cx) + 8 (cz) + 1 (paletteCount) + 2 (entryCount) = 20 bytes
+            int payloadBytes = 20;
+            const int maxBytes = NetworkProtocol.MaximumPayloadBytes - 16;
+
+            while (i < changes.Count && entries.Count < 300)
+            {
+                var (localIdx, state) = changes[i];
+                if (localIdx >= Chunk.BlockCount || state == null) { i++; continue; }
+                int addedBytes = 3; // ushort localIndex + byte paletteIndex
+                byte palIdx;
+                byte[] encodedState = null;
+                if (!paletteMap.TryGetValue(state, out palIdx))
+                {
+                    if (palette.Count >= 64) break;
+                    encodedState = EncodeRegisteredStateBody(state);
+                    addedBytes += encodedState.Length;
+                    palIdx = (byte)palette.Count;
+                }
+                if (payloadBytes + addedBytes > maxBytes && entries.Count > 0) break;
+                if (encodedState != null)
+                {
+                    paletteMap[state] = palIdx;
+                    palette.Add(state);
+                    paletteBytes.Add(encodedState);
+                }
+                entries.Add((localIdx, palIdx));
+                payloadBytes += addedBytes;
+                i++;
+            }
+
+            if (entries.Count == 0) break;
+            var buf = new byte[payloadBytes];
+            int o = 0;
+            buf[o++] = (byte)WorldStateKind.BlockDeltaBatch;
+            BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(o), chunk.X); o += 8;
+            BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(o), chunk.Z); o += 8;
+            buf[o++] = (byte)palette.Count;
+            for (int p = 0; p < paletteBytes.Count; p++)
+            {
+                paletteBytes[p].CopyTo(buf.AsSpan(o));
+                o += paletteBytes[p].Length;
+            }
+            BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(o), (ushort)entries.Count); o += 2;
+            for (int e = 0; e < entries.Count; e++)
+            {
+                BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(o), entries[e].LocalIndex); o += 2;
+                buf[o++] = entries[e].PaletteIndex;
+            }
+            packets.Add(buf);
+        }
+        return packets;
+    }
+
+    private static byte[] EncodeRegisteredStateBody(RegisteredBlockState state)
+    {
+        byte[] blockKey = Utf8Bytes(state.Block.Value, MaximumKeyBytes);
+        var props = new List<(byte[] K, byte[] V)>(state.Properties.Count);
+        int propBytes = 0;
+        foreach (var pair in state.Properties)
+        {
+            byte[] k = Utf8Bytes(pair.Key, 32), v = Utf8Bytes(pair.Value, 32);
+            props.Add((k, v));
+            propBytes += 2 + k.Length + v.Length;
+        }
+        if (props.Count > 16) throw new ArgumentException("Block state exceeds property budget.");
+        var buf = new byte[1 + blockKey.Length + 1 + propBytes];
+        int o = 0;
+        buf[o++] = (byte)blockKey.Length; blockKey.CopyTo(buf.AsSpan(o)); o += blockKey.Length;
+        buf[o++] = (byte)props.Count;
+        foreach (var (k, v) in props)
+        {
+            buf[o++] = (byte)k.Length; k.CopyTo(buf.AsSpan(o)); o += k.Length;
+            buf[o++] = (byte)v.Length; v.CopyTo(buf.AsSpan(o)); o += v.Length;
+        }
+        return buf;
+    }
+
+    public static bool TryDecodeBlockDeltaBatch(ReadOnlySpan<byte> data, out BlockDeltaPacket[] deltas)
+    {
+        deltas = Array.Empty<BlockDeltaPacket>();
+        if (data.Length < 20 || data[0] != (byte)WorldStateKind.BlockDeltaBatch) return false;
+        int o = 1;
+        long cx = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
+        long cz = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
+        var chunk = new ChunkAddress(cx, cz);
+        if (!Coordinates.Valid(chunk.BlockX, chunk.BlockZ) || !Coordinates.Valid(chunk.BlockX + 15, chunk.BlockZ + 15)) return false;
+        byte paletteCount = data[o++];
+        if (paletteCount == 0 || paletteCount > 64) return false;
+        var palette = new RegisteredBlockState[paletteCount];
+        for (int p = 0; p < paletteCount; p++)
+        {
+            if (!TryReadString(data, ref o, MaximumKeyBytes, out string blockKey) || string.IsNullOrEmpty(blockKey) || o >= data.Length) return false;
+            int propCount = data[o++];
+            if (propCount > 16) return false;
+            var props = new KeyValuePair<string, string>[propCount];
+            for (int k = 0; k < propCount; k++)
+            {
+                if (!TryReadString(data, ref o, 32, out string pk) || !TryReadString(data, ref o, 32, out string pv) || string.IsNullOrEmpty(pk))
+                    return false;
+                props[k] = new(pk, pv);
+            }
+            try { palette[p] = new RegisteredBlockState(new ContentKey(blockKey), props); }
+            catch (ArgumentException) { return false; }
+        }
+        if (o + 2 > data.Length) return false;
+        int entryCount = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(o)); o += 2;
+        if (entryCount == 0 || entryCount > 300 || o + entryCount * 3 != data.Length) return false;
+        deltas = new BlockDeltaPacket[entryCount];
+        for (int e = 0; e < entryCount; e++)
+        {
+            ushort localIdx = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(o)); o += 2;
+            byte palIdx = data[o++];
+            if (localIdx >= Chunk.BlockCount || palIdx >= paletteCount) return false;
+            int lx = localIdx % Chunk.Size;
+            int lz = (localIdx / Chunk.Size) % Chunk.Size;
+            int y = localIdx / (Chunk.Size * Chunk.Size);
+            deltas[e] = new BlockDeltaPacket(new Point3(chunk.BlockX + lx, y, chunk.BlockZ + lz), palette[palIdx]);
+        }
+        return true;
     }
 
     public static byte[] EncodeBlockBreak(BlockBreakRequestPacket packet)

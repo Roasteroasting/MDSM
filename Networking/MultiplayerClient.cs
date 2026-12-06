@@ -18,7 +18,8 @@ namespace MDSM.Networking;
 public sealed class MultiplayerClient : IDisposable
 {
     public const double InputSendInterval = 0.05; // 20 Hz
-    public const int MaximumSubscribeRequestsPerUpdate = 8;
+    public const int MaximumSubscribeRequestsPerUpdate = 12;
+    public const int MaximumUnsubscribeRequestsPerUpdate = 32;
 
     private readonly NetworkClient _client;
     private readonly Dictionary<uint, RemotePlayerVisual> _remoteByPeer = new();
@@ -85,8 +86,9 @@ public sealed class MultiplayerClient : IDisposable
         {
             BindAddress = IPAddress.Any,
             Port = 0,
-            PacketsPerSecond = 512,
-            MaximumQueuedEvents = 1024
+            PacketsPerSecond = 2048,
+            MaximumQueuedEvents = 4096,
+            PacketsPerPump = 256
         });
     }
 
@@ -268,7 +270,7 @@ public sealed class MultiplayerClient : IDisposable
     {
         if (_disposed || !IsRunning) return;
         _client.Pump();
-        for (int budget = 128; budget > 0 && _client.TryDequeue(out var e); budget--)
+        for (int budget = 512; budget > 0 && _client.TryDequeue(out var e); budget--)
             HandleEvent(localWorld, localInventory, session, e);
 
         foreach (var visual in _visuals) visual.Interpolate(elapsedSeconds);
@@ -304,19 +306,8 @@ public sealed class MultiplayerClient : IDisposable
     {
         var center = ChunkAddress.At((long)Math.Floor(position.X), (long)Math.Floor(position.Z));
         int keep = _chunkRadius + 1;
-        _unsubscribeScratch.Clear();
-        foreach (var addr in _subscribed)
-            if (Math.Abs(addr.X - center.X) > keep || Math.Abs(addr.Z - center.Z) > keep)
-                _unsubscribeScratch.Add(addr);
-        foreach (var addr in _unsubscribeScratch)
-        {
-            if (!_client.Send(LocalPeerId, MessageType.ChunkRequest, MultiplayerCodec.EncodeChunkRequest(new(ChunkRequestAction.Unsubscribe, addr))))
-                break;
-            _subscribed.Remove(addr);
-            _reassembler.Cancel(addr);
-            if (localWorld?.IsRemote == true) localWorld.UnloadRemoteChunk(addr);
-        }
-
+        // 1. Always subscribe to the nearest desired chunks FIRST (especially the 3x3 around a teleport target)
+        // so players never stall waiting for old out-of-range unsubscribes to drain.
         _desiredScratch.Clear();
         for (int dz = -_chunkRadius; dz <= _chunkRadius; dz++)
         for (int dx = -_chunkRadius; dx <= _chunkRadius; dx++)
@@ -325,21 +316,40 @@ public sealed class MultiplayerClient : IDisposable
             if (!_subscribed.Contains(addr) && Coordinates.Valid(addr.BlockX, addr.BlockZ) && Coordinates.Valid(addr.BlockX + 15, addr.BlockZ + 15))
                 _desiredScratch.Add(addr);
         }
-        if (_desiredScratch.Count == 0) return;
-        _desiredScratch.Sort((a, b) =>
+        if (_desiredScratch.Count > 0)
         {
-            long da = (a.X - center.X) * (a.X - center.X) + (a.Z - center.Z) * (a.Z - center.Z);
-            long db = (b.X - center.X) * (b.X - center.X) + (b.Z - center.Z) * (b.Z - center.Z);
-            return da.CompareTo(db);
-        });
-        int sent = 0;
-        foreach (var addr in _desiredScratch)
+            _desiredScratch.Sort((a, b) =>
+            {
+                long da = (a.X - center.X) * (a.X - center.X) + (a.Z - center.Z) * (a.Z - center.Z);
+                long db = (b.X - center.X) * (b.X - center.X) + (b.Z - center.Z) * (b.Z - center.Z);
+                return da.CompareTo(db);
+            });
+            int sent = 0;
+            foreach (var addr in _desiredScratch)
+            {
+                if (sent >= MaximumSubscribeRequestsPerUpdate) break;
+                if (!_client.Send(LocalPeerId, MessageType.ChunkRequest, MultiplayerCodec.EncodeChunkRequest(new(ChunkRequestAction.Subscribe, addr))))
+                    break;
+                _subscribed.Add(addr);
+                sent++;
+            }
+        }
+
+        // 2. Pace out-of-range Unsubscribes cleanly so teleports never burst 169 packets in a single frame.
+        _unsubscribeScratch.Clear();
+        foreach (var addr in _subscribed)
+            if (Math.Abs(addr.X - center.X) > keep || Math.Abs(addr.Z - center.Z) > keep)
+                _unsubscribeScratch.Add(addr);
+        int unsubSent = 0;
+        foreach (var addr in _unsubscribeScratch)
         {
-            if (sent >= MaximumSubscribeRequestsPerUpdate) break;
-            if (!_client.Send(LocalPeerId, MessageType.ChunkRequest, MultiplayerCodec.EncodeChunkRequest(new(ChunkRequestAction.Subscribe, addr))))
+            if (unsubSent >= MaximumUnsubscribeRequestsPerUpdate) break;
+            if (!_client.Send(LocalPeerId, MessageType.ChunkRequest, MultiplayerCodec.EncodeChunkRequest(new(ChunkRequestAction.Unsubscribe, addr))))
                 break;
-            _subscribed.Add(addr);
-            sent++;
+            _subscribed.Remove(addr);
+            _reassembler.Cancel(addr);
+            if (localWorld?.IsRemote == true) localWorld.UnloadRemoteChunk(addr);
+            unsubSent++;
         }
     }
 
@@ -401,24 +411,17 @@ public sealed class MultiplayerClient : IDisposable
                         if (MultiplayerCodec.TryDecodeBlockDelta(span, out var delta))
                         {
                             ReceivedBlockDeltas++;
-                            if (localWorld?.IsRemote == true)
+                            ApplyRemoteBlockDelta(localWorld, session, delta, playEffects: true);
+                        }
+                        break;
+                    case WorldStateKind.BlockDeltaBatch:
+                        if (MultiplayerCodec.TryDecodeBlockDeltaBatch(span, out var batchDeltas))
+                        {
+                            bool playEffects = batchDeltas.Length <= 8;
+                            for (int d = 0; d < batchDeltas.Length; d++)
                             {
-                                BlockType before = localWorld.IsLoaded(delta.Cell) ? localWorld.GetBlock(delta.Cell.X, delta.Cell.Y, delta.Cell.Z) : BlockType.Air;
-                                if (localWorld.ApplyRemoteBlockState(delta.Cell, delta.State) && session != null)
-                                {
-                                    BlockType after = localWorld.GetBlock(delta.Cell.X, delta.Cell.Y, delta.Cell.Z);
-                                    if (before != after)
-                                    {
-                                        Vector3 center = localWorld.Center(delta.Cell);
-                                        if (after == BlockType.Air && Blocks.IsRenderable(before))
-                                        {
-                                            localWorld.Sounds?.Block(SoundKind.Break, before, center);
-                                            localWorld.Particles.Burst(before, center);
-                                        }
-                                        else if (before == BlockType.Air && Blocks.IsRenderable(after))
-                                            localWorld.Sounds?.Block(SoundKind.Place, after, center);
-                                    }
-                                }
+                                ReceivedBlockDeltas++;
+                                ApplyRemoteBlockDelta(localWorld, session, batchDeltas[d], playEffects);
                             }
                         }
                         break;
@@ -647,6 +650,31 @@ public sealed class MultiplayerClient : IDisposable
         }
     }
 
+    private static void ApplyRemoteBlockDelta(World localWorld, GameSession session, BlockDeltaPacket delta, bool playEffects)
+    {
+        if (localWorld?.IsRemote != true) return;
+        BlockType before = localWorld.IsLoaded(delta.Cell) ? localWorld.GetBlock(delta.Cell.X, delta.Cell.Y, delta.Cell.Z) : BlockType.Air;
+        if (!localWorld.ApplyRemoteBlockState(delta.Cell, delta.State) || session == null || !playEffects) return;
+        BlockType after = localWorld.GetBlock(delta.Cell.X, delta.Cell.Y, delta.Cell.Z);
+        Vector3 center = localWorld.Center(delta.Cell);
+        if (before != after)
+        {
+            if (after == BlockType.Air && Blocks.IsRenderable(before))
+            {
+                localWorld.Sounds?.Block(SoundKind.Break, before, center);
+                localWorld.Particles.Burst(before, center);
+            }
+            else if (before == BlockType.Air && Blocks.IsRenderable(after))
+                localWorld.Sounds?.Block(SoundKind.Place, after, center);
+        }
+        else if (after is BlockType.Door or BlockType.FenceGate || WoodenTrapdoors.Is(after) || after == GlassConstruction.Door || after == GlassConstruction.Trapdoor)
+        {
+            bool open = localWorld.Structure(delta.Cell).Open;
+            SoundKind kind = after == BlockType.FenceGate ? (open ? SoundKind.GateOpen : SoundKind.GateClose) : (open ? SoundKind.DoorOpen : SoundKind.DoorClose);
+            localWorld.Sounds?.At(kind, center);
+        }
+    }
+
     private void FlushPendingSigns(World world, ChunkAddress chunk)
     {
         if (_pendingSigns.Count == 0) return;
@@ -669,7 +697,10 @@ public sealed class MultiplayerClient : IDisposable
         for (int i = 0; i < sync.Slots.Length; i++)
             inv.SetSlot(sync.StartSlot + i, sync.Slots[i]);
         if (!sync.HasExtras) return;
-        inv.SelectedSlot = sync.SelectedSlot;
+        // Apply host SelectedSlot only on explicit server-driven changes (initial join restore or Creative PickBlock);
+        // during normal gameplay the client owns SelectedSlot so scroll-wheel changes never rubberband.
+        if (sync.ForceSelectedSlot)
+            inv.SelectedSlot = sync.SelectedSlot;
         if (sync.Armor != null)
             for (int a = 0; a < Math.Min(4, sync.Armor.Length); a++)
                 inv.SetEquipment(a, sync.Armor[a]);

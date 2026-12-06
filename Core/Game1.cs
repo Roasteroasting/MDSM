@@ -226,8 +226,8 @@ public partial class Game1 : Game
         }
         else if(State==GameState.SignEditing)
         {
-            if(!UpdateInterfaceWorld(gameTime)||State!=GameState.SignEditing){RememberInput(keyboard,mouse);return;}
-            if(_signEditor.Update(keyboard,_previousKeyboard,mouse,_previousMouse,GraphicsDevice.Viewport))SetState(GameState.Playing);
+            if(UpdateInterfaceWorld(gameTime) && State==GameState.SignEditing)
+                if(_signEditor.Update(keyboard,_previousKeyboard,mouse,_previousMouse,GraphicsDevice.Viewport))SetState(GameState.Playing);
         }
         else if (State == GameState.Command)
         {
@@ -244,46 +244,48 @@ public partial class Game1 : Game
                 }
                 else if(!_session.PendingTeleport.HasValue)_commandBar.Show(new(false,_session.StreamingNotice));
             }
-            if(!UpdateInterfaceWorld(gameTime)||State!=GameState.Command){RememberInput(keyboard,mouse);return;}
-            _commandBar.Input.Update(keyboard, _previousKeyboard);
-            if (Pressed(keyboard, Keys.Escape)) SetState(GameState.Playing);
-            else if (Pressed(keyboard, Keys.Enter))
+            if(UpdateInterfaceWorld(gameTime) && State==GameState.Command)
             {
-                string submitted = _commandBar.Input.Submit();
-                if (IsMultiplayerClient)
+                _commandBar.Input.Update(keyboard, _previousKeyboard);
+                if (Pressed(keyboard, Keys.Escape)) SetState(GameState.Playing);
+                else if (Pressed(keyboard, Keys.Enter))
                 {
-                    if (!string.IsNullOrWhiteSpace(submitted)) _client.SendChatMessage(submitted);
-                    SetState(GameState.Playing);
-                }
-                else if (IsHosting)
-                {
-                    if (string.IsNullOrWhiteSpace(submitted))
+                    string submitted = _commandBar.Input.Submit();
+                    if (IsMultiplayerClient)
                     {
+                        if (!string.IsNullOrWhiteSpace(submitted)) _client.SendChatMessage(submitted);
                         SetState(GameState.Playing);
                     }
-                    else if (!submitted.TrimStart().StartsWith('/'))
+                    else if (IsHosting)
                     {
-                        _host.SendHostChat(_settings.PlayerName, submitted);
-                        SetState(GameState.Playing);
+                        if (string.IsNullOrWhiteSpace(submitted))
+                        {
+                            SetState(GameState.Playing);
+                        }
+                        else if (!submitted.TrimStart().StartsWith('/'))
+                        {
+                            _host.SendHostChat(_settings.PlayerName, submitted);
+                            SetState(GameState.Playing);
+                        }
+                        else
+                        {
+                            CommandResult result = _commands.Execute(submitted, _session, _settings, _host, _settings.PlayerName);
+                            _commandBar.Show(result);
+                            if (result.SettingsChanged) { _settingsDirty = true; _settingsSaveDelay = .5; }
+                            if (_session.Player.IsDead) EnterDeath();
+                        }
                     }
-                    else
+                    else if (_session.World.AllowCheats)
                     {
-                        CommandResult result = _commands.Execute(submitted, _session, _settings, _host, _settings.PlayerName);
+                        CommandResult result = _commands.Execute(submitted, _session, _settings);
                         _commandBar.Show(result);
                         if (result.SettingsChanged) { _settingsDirty = true; _settingsSaveDelay = .5; }
                         if (_session.Player.IsDead) EnterDeath();
                     }
-                }
-                else if (_session.World.AllowCheats)
-                {
-                    CommandResult result = _commands.Execute(submitted, _session, _settings);
-                    _commandBar.Show(result);
-                    if (result.SettingsChanged) { _settingsDirty = true; _settingsSaveDelay = .5; }
-                    if (_session.Player.IsDead) EnterDeath();
-                }
-                else
-                {
-                    _commandBar.Show(new(false, "COMMANDS ARE DISABLED FOR THIS WORLD."));
+                    else
+                    {
+                        _commandBar.Show(new(false, "COMMANDS ARE DISABLED FOR THIS WORLD."));
+                    }
                 }
             }
         }
@@ -306,25 +308,30 @@ public partial class Game1 : Game
         }
         else if (State == GameState.Inventory)
         {
-            if(!UpdateInterfaceWorld(gameTime)||State!=GameState.Inventory){RememberInput(keyboard,mouse);return;}
-            if (!_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.E) || Pressed(keyboard, Keys.Escape))
+            if(UpdateInterfaceWorld(gameTime) && State==GameState.Inventory)
             {
-                if (IsMultiplayerClient)
+                if (!_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.E) || Pressed(keyboard, Keys.Escape))
                 {
-                    _client.SendInventoryAction(new(InventoryActionKind.CloseInterface));
-                    _session.CloseInterface();
-                    SetState(GameState.Playing);
+                    if (IsMultiplayerClient)
+                    {
+                        _client.SendInventoryAction(new(InventoryActionKind.CloseInterface));
+                        _session.CloseInterface();
+                        SetState(GameState.Playing);
+                    }
+                    else if (_session.TryReturnInterfaceItems()) { _session.CloseInterface();SetState(GameState.Playing); }
+                    else _inventoryScreen.CannotClose();
                 }
-                else if (_session.TryReturnInterfaceItems()) { _session.CloseInterface();SetState(GameState.Playing); }
-                else _inventoryScreen.CannotClose();
-            }
-            else
-            {
-                bool invShift = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
-                _inventoryScreen.Update(_session, mouse, _previousMouse, GraphicsDevice.Viewport,
-                    invShift, !_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.Q),
-                    gameTime.ElapsedGameTime.TotalSeconds, IsMultiplayerClient ? _client : null,
-                    !_inventoryScreen.SearchFocused && invShift && Pressed(keyboard, Keys.X));
+                else
+                {
+                    if (_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.V)
+                        && (keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl)))
+                        _inventoryScreen.PasteSearch(ClipboardInput.ReadText());
+                    bool invShift = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
+                    _inventoryScreen.Update(_session, mouse, _previousMouse, GraphicsDevice.Viewport,
+                        invShift, !_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.Q),
+                        gameTime.ElapsedGameTime.TotalSeconds, IsMultiplayerClient ? _client : null,
+                        !_inventoryScreen.SearchFocused && invShift && Pressed(keyboard, Keys.X));
+                }
             }
         }
         else

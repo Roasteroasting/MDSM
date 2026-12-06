@@ -24,7 +24,7 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
     public StructureState this[Point3 cell]
     {
         get=>_cells.Contains(cell)?Read(cell):throw new KeyNotFoundException();
-        set{_world.SetStateHandle(cell,BlockStates.WithGeometry(_world.StateHandle(cell),value));_cells.Add(cell);}
+        set{_world.SetStateHandle(cell,BlockStates.WithGeometry(_world.StateHandle(cell),value));_cells.Add(cell);_world.NotifyBlockStateChanged(cell);}
     }
     public bool ContainsKey(Point3 cell)=>_cells.Contains(cell);
     public bool TryGetValue(Point3 cell,out StructureState value){if(_cells.Contains(cell)){value=Read(cell);return true;}value=default;return false;}

@@ -192,8 +192,13 @@ public sealed class BoatCollection
             current.RiderPeerId = 0;
             if (peerPlayer != null)
             {
+                using var originScope = _world.TemporaryOrigin(current.AbsolutePosition);
                 peerPlayer.InBoat = false;
-                peerPlayer.SetAbsolute(_world.AbsolutePosition(FindSafeDismount(_world, current)));
+                Vector3 safe = FindSafeDismount(_world, current);
+                WorldPosition abs = _world.AbsolutePosition(safe);
+                if (!abs.Valid || !double.IsFinite(abs.X) || !double.IsFinite(abs.Y) || !double.IsFinite(abs.Z))
+                    abs = new WorldPosition(current.AbsolutePosition.X, Math.Clamp(current.AbsolutePosition.Y + Boat.Height + 0.1, 0, World.Height + 14), current.AbsolutePosition.Z);
+                peerPlayer.SetAbsolute(abs);
             }
         }
         else if (peerPlayer != null)
@@ -234,6 +239,7 @@ public sealed class BoatCollection
                 continue;
             }
 
+            using var originScope = _world.TemporaryOrigin(boat.AbsolutePosition);
             Vector3 move = Vector3.Zero;
             bool hasRider = false;
             Player remotePlayer = null;
@@ -288,6 +294,13 @@ public sealed class BoatCollection
                 remotePlayer.SetBoatPose(_world, boat.SeatPosition);
             }
         }
+    }
+
+    internal void ClearRemoteRide(Player localPlayer)
+    {
+        if (RidingBoat != null) RidingBoat.HasLocalRider = false;
+        RidingBoat = null;
+        if (localPlayer != null) localPlayer.InBoat = false;
     }
 
     internal void SyncRemoteBoats(ReadOnlySpan<RemoteBoatSnapshot> snapshots, uint localPeerId, Player localPlayer)
@@ -392,7 +405,10 @@ public sealed class BoatCollection
             var box = new BoundingBox(c + new Vector3(-Player.HalfWidth, 0, -Player.HalfWidth), c + new Vector3(Player.HalfWidth, Player.BodyHeight, Player.HalfWidth));
             if (!world.IntersectsSolid(box)) return c;
         }
-        return basePos + new Vector3(0, Boat.Height + 0.1f, 0);
+        return new Vector3(
+            Math.Clamp(basePos.X, world.LocalMinX + Player.HalfWidth, world.LocalMaxX - Player.HalfWidth),
+            Math.Clamp(basePos.Y + Boat.Height + 0.1f, 0, World.Height + 14),
+            Math.Clamp(basePos.Z, world.LocalMinZ + Player.HalfWidth, world.LocalMaxZ - Player.HalfWidth));
     }
 }
 

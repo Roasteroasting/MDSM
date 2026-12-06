@@ -77,7 +77,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal int LoadedDistance {get;private set;}
     internal int RenderDistance {get;private set;}
     internal int SimulationDistance {get;}
-    internal const int MaximumWorkers=2;
+    internal const int MaximumWorkers=4;
     internal const int MaximumSaveWorkers=2;
     internal int LoadingCount=>_loading.Count;
     internal int SavingCount=>_saving.Count;
@@ -158,7 +158,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
                 return best;
             }).ToArray();
             _wanted=wanted;
-            _residentLimit=Math.Max((2*LoadedDistance+1)*(2*LoadedDistance+1),_desired.Length);
+            _residentLimit=Math.Max((2*LoadedDistance+1)*(2*LoadedDistance+1),_desired.Length+64);
             _failed.RemoveWhere(a=>!_wanted.Contains(a)&&!_loaded.ContainsKey(a));
             foreach(var job in _loading)if(!_wanted.Contains(job.Address))job.Cancellation.Cancel();
         }

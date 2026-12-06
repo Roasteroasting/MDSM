@@ -17,6 +17,7 @@ public sealed class Camera
     public float Pitch => _pitch;
 
     internal bool Underwater { get; set; }
+    internal bool InLava { get; set; }
     public Vector3 Position { get; set; }
     public Vector3 PresentationOffset { get; set; }
     public Matrix PresentationTransform { get; set; } = Matrix.Identity;

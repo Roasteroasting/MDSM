@@ -184,7 +184,7 @@ public sealed partial class WorldRenderer : IDisposable
     public WorldRenderer(GraphicsDevice device, TextureAtlas atlas, World world)
     {
         _device = device;
-        _underwater=new UnderwaterView(device,atlas.Water);
+        _underwater=new UnderwaterView(device,atlas.Water,atlas.Texture);
         _cracks=new MiningCracks(device,atlas);
         _world = world;
         _atlas=atlas;
@@ -208,15 +208,17 @@ public sealed partial class WorldRenderer : IDisposable
 
     public void Draw(Camera camera, BlockHit? selection, DroppedItems items = null, float miningProgress = 0, float fallingInterpolation = 1, Point3? miningTarget=null)
     {
-        camera.Underwater=UnderwaterView.Submerged(_world,camera);
-        if(camera.Underwater)_device.Clear(ClearOptions.Target|ClearOptions.DepthBuffer,UnderwaterView.FogColor,1,0);
+        camera.InLava=UnderwaterView.SubmergedInLava(_world,camera);
+        camera.Underwater=!camera.InLava && UnderwaterView.Submerged(_world,camera);
+        if(camera.InLava)_device.Clear(ClearOptions.Target|ClearOptions.DepthBuffer,UnderwaterView.LavaFogColor,1,0);
+        else if(camera.Underwater)_device.Clear(ClearOptions.Target|ClearOptions.DepthBuffer,UnderwaterView.FogColor,1,0);
         Matrix view = camera.View;
         Matrix projection = camera.Projection(_device.Viewport.AspectRatio);
         _frustum.Matrix = view * projection;
         VisibleChunks = 0;
         _world.Lighting.UpdateTowers();
         Prepare(camera);
-        if(!camera.Underwater)_sky.DrawSky(camera,_world.Time);
+        if(!camera.Underwater && !camera.InLava)_sky.DrawSky(camera,_world.Time);
         foreach (int index in _region.Indices)
         {
             ChunkMesh mesh = _meshes[index];
@@ -263,7 +265,7 @@ public sealed partial class WorldRenderer : IDisposable
             DrawSelection(hit, camera, miningProgress);
     }
 
-    public void DrawWater(Camera camera) { _burning.Draw(camera,_world);_water.Brightness=Brightness;_water.Draw(camera);if(!camera.Underwater)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics);_particles.Draw(camera,_world,Brightness);if(!camera.Underwater)_weather.Draw(camera,_world); }
+    public void DrawWater(Camera camera) { _burning.Draw(camera,_world);_water.Brightness=Brightness;_water.Draw(camera);if(!camera.Underwater && !camera.InLava)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics);_particles.Draw(camera,_world,Brightness);if(!camera.Underwater && !camera.InLava)_weather.Draw(camera,_world); }
     internal void DrawUnderwater(Camera camera)=>_underwater.Draw(camera);
 
     private void DrawSelection(BlockHit hit, Camera camera, float miningProgress)

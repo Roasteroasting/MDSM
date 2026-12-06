@@ -113,8 +113,10 @@ public sealed class RemotePlayerSession
     public RemotePlayerVisual Visual { get; internal set; }
     internal readonly HashSet<ChunkAddress> SubscribedChunks = new();
     internal readonly HashSet<ChunkAddress> SentChunks = new();
-    internal readonly Queue<byte[]> PendingSlices = new();
+    internal readonly Queue<(ChunkAddress Address, byte[] Data)> PendingSlices = new();
+    internal readonly Queue<(ChunkAddress? Chunk, byte[] Data)> PendingWorldState = new();
     internal bool InventoryDirty;
+    internal bool ForceHotbarSync;
     internal bool VitalsDirty;
     internal bool ClockDirty;
     internal bool ContainerDirty;
@@ -155,8 +157,9 @@ public sealed partial class MultiplayerHost : IDisposable
     public const double StateBroadcastInterval = 0.05; // 20 Hz
     public const double ClockBroadcastInterval = 1.0;  // 1 Hz
     public const double MaximumMoveDistancePerPacket = 24.0;
-    public const int MaximumSubscribedChunks = 289; // 17x17
-    public const int MaximumSlicesPerPeerPerUpdate = 16;
+    public const int MaximumSubscribedChunks = 512;
+    public const int MaximumSlicesPerPeerPerUpdate = 32;
+    public const int MaximumWorldStatePerPeerPerUpdate = 64;
     public const float MaximumInteractReach = 6.5f;
 
     private readonly ListenServer _server;
@@ -172,6 +175,8 @@ public sealed partial class MultiplayerHost : IDisposable
     private readonly Dictionary<uint, RemotePlayerSession> _peers = new();
     private readonly List<RemotePlayerVisual> _visuals = new();
     private readonly HashSet<Point3> _dirtyBlocks = new();
+    private readonly Dictionary<ChunkAddress, List<(ushort LocalIndex, RegisteredBlockState State)>> _dirtyByChunk = new();
+    private readonly List<ChunkAddress> _chunkOrderScratch = new();
     private readonly List<(uint PeerId, ChunkAddress Address, Task<List<byte[]>> Task)> _chunkJobs = new();
     private readonly Queue<string> _notices = new();
     private readonly Queue<(string Sender, string Text)> _chatInbox = new();
@@ -283,7 +288,7 @@ public sealed partial class MultiplayerHost : IDisposable
         AttachWorld(session.World);
         _server.Pump();
         _discoveryResponder?.Pump();
-        for (int budget = 64; budget > 0 && _server.TryDequeue(out var e); budget--)
+        for (int budget = 256; budget > 0 && _server.TryDequeue(out var e); budget--)
             HandleEvent(session, hostPlayerId, hostName, e);
 
         foreach (var visual in _visuals) visual.Interpolate(elapsedSeconds);
@@ -397,7 +402,7 @@ public sealed partial class MultiplayerHost : IDisposable
 
     private void OnWorldBlockChanged(Point3 cell)
     {
-        if (_visuals.Count > 0 && _dirtyBlocks.Count < 4096) _dirtyBlocks.Add(cell);
+        if (_visuals.Count > 0 && _dirtyBlocks.Count < 32768) _dirtyBlocks.Add(cell);
     }
 
     private void PumpChunkTransfers(World world)
@@ -410,21 +415,35 @@ public sealed partial class MultiplayerHost : IDisposable
             if (!job.Task.IsCompletedSuccessfully) continue;
             if (_peers.TryGetValue(job.PeerId, out var peer) && peer.Joined && peer.SubscribedChunks.Contains(job.Address))
             {
-                foreach (byte[] slice in job.Task.Result) peer.PendingSlices.Enqueue(slice);
+                foreach (byte[] slice in job.Task.Result) peer.PendingSlices.Enqueue((job.Address, slice));
                 peer.SentChunks.Add(job.Address);
                 SendChunkSigns(world, peer, job.Address);
             }
         }
 
-        if (_chunkJobs.Count < 2)
+        if (_chunkJobs.Count < 4)
         {
             foreach (var peer in _peers.Values)
             {
-                if (!peer.Joined || peer.PendingSlices.Count > 64) continue;
+                if (!peer.Joined || peer.PendingSlices.Count > 128) continue;
+                _chunkOrderScratch.Clear();
                 foreach (var address in peer.SubscribedChunks)
                 {
-                    if (_chunkJobs.Count >= 2) break;
                     if (peer.SentChunks.Contains(address) || IsCompressing(peer.ConnectionId, address)) continue;
+                    if (!world.TryGetChunkAt(address.BlockX, address.BlockZ, out _)) continue;
+                    _chunkOrderScratch.Add(address);
+                }
+                if (_chunkOrderScratch.Count == 0) continue;
+                var center = peer.ChunkCenter;
+                _chunkOrderScratch.Sort((a, b) =>
+                {
+                    long da = (a.X - center.X) * (a.X - center.X) + (a.Z - center.Z) * (a.Z - center.Z);
+                    long db = (b.X - center.X) * (b.X - center.X) + (b.Z - center.Z) * (b.Z - center.Z);
+                    return da.CompareTo(db);
+                });
+                foreach (var address in _chunkOrderScratch)
+                {
+                    if (_chunkJobs.Count >= 4) break;
                     if (!world.TryGetChunkAt(address.BlockX, address.BlockZ, out var chunk)) continue;
                     var cloned = chunk.Storage.Clone();
                     uint transferId = ++_nextTransferId;
@@ -436,7 +455,7 @@ public sealed partial class MultiplayerHost : IDisposable
                     });
                     _chunkJobs.Add((peer.ConnectionId, addr, task));
                 }
-                if (_chunkJobs.Count >= 2) break;
+                if (_chunkJobs.Count >= 4) break;
             }
         }
 
@@ -444,10 +463,16 @@ public sealed partial class MultiplayerHost : IDisposable
         {
             if (!peer.Joined) continue;
             int budget = MaximumSlicesPerPeerPerUpdate;
-            while (budget-- > 0 && peer.PendingSlices.TryPeek(out byte[] next))
+            while (budget > 0 && peer.PendingSlices.TryPeek(out var next))
             {
-                if (!_server.Send(peer.ConnectionId, MessageType.ChunkData, next)) break;
+                if (!peer.SubscribedChunks.Contains(next.Address))
+                {
+                    peer.PendingSlices.Dequeue();
+                    continue;
+                }
+                if (!_server.Send(peer.ConnectionId, MessageType.ChunkData, next.Data)) break;
                 peer.PendingSlices.Dequeue();
+                budget--;
             }
         }
     }
@@ -461,20 +486,70 @@ public sealed partial class MultiplayerHost : IDisposable
 
     private void FlushDirtyBlocks(World world)
     {
-        if (_dirtyBlocks.Count == 0 || _visuals.Count == 0) { _dirtyBlocks.Clear(); return; }
-        foreach (Point3 cell in _dirtyBlocks)
+        if (_dirtyBlocks.Count > 0 && _visuals.Count > 0)
         {
-            if (!world.IsLoaded(cell)) continue;
-            ChunkAddress chunk = ChunkAddress.At(cell.X, cell.Z);
-            byte[] encoded = null;
-            foreach (var peer in _peers.Values)
+            _dirtyByChunk.Clear();
+            foreach (Point3 cell in _dirtyBlocks)
             {
-                if (!peer.Joined || !peer.SentChunks.Contains(chunk)) continue;
-                encoded ??= MultiplayerCodec.EncodeBlockDelta(new BlockDeltaPacket(cell, world.BlockState(cell)));
-                _server.Send(peer.ConnectionId, MessageType.WorldState, encoded);
+                if (cell.Y < 0 || cell.Y >= World.Height || !world.IsLoaded(cell)) continue;
+                ChunkAddress chunk = ChunkAddress.At(cell.X, cell.Z);
+                if (!_dirtyByChunk.TryGetValue(chunk, out var list))
+                {
+                    list = new List<(ushort, RegisteredBlockState)>(8);
+                    _dirtyByChunk[chunk] = list;
+                }
+                int lx = Coordinates.Mod(cell.X, Chunk.Size);
+                int lz = Coordinates.Mod(cell.Z, Chunk.Size);
+                ushort localIdx = (ushort)((cell.Y * Chunk.Size + lz) * Chunk.Size + lx);
+                list.Add((localIdx, world.BlockState(cell)));
             }
+
+            foreach (var (chunk, changes) in _dirtyByChunk)
+            {
+                if (changes.Count == 0) continue;
+                List<byte[]> packets = null;
+                byte[] single = null;
+                foreach (var peer in _peers.Values)
+                {
+                    if (!peer.Joined || !peer.SentChunks.Contains(chunk)) continue;
+                    if (changes.Count == 1)
+                    {
+                        if (single == null)
+                        {
+                            ushort idx = changes[0].LocalIndex;
+                            int lx = idx % Chunk.Size, lz = (idx / Chunk.Size) % Chunk.Size, y = idx / (Chunk.Size * Chunk.Size);
+                            single = MultiplayerCodec.EncodeBlockDelta(new BlockDeltaPacket(new Point3(chunk.BlockX + lx, y, chunk.BlockZ + lz), changes[0].State));
+                        }
+                        peer.PendingWorldState.Enqueue((chunk, single));
+                    }
+                    else
+                    {
+                        packets ??= MultiplayerCodec.EncodeBlockDeltaBatches(chunk, changes);
+                        for (int p = 0; p < packets.Count; p++)
+                            peer.PendingWorldState.Enqueue((chunk, packets[p]));
+                    }
+                }
+            }
+            _dirtyByChunk.Clear();
         }
         _dirtyBlocks.Clear();
+
+        foreach (var peer in _peers.Values)
+        {
+            if (!peer.Joined) continue;
+            int budget = MaximumWorldStatePerPeerPerUpdate;
+            while (budget > 0 && peer.PendingWorldState.TryPeek(out var item))
+            {
+                if (item.Chunk is ChunkAddress ch && !peer.SentChunks.Contains(ch))
+                {
+                    peer.PendingWorldState.Dequeue();
+                    continue;
+                }
+                if (!_server.Send(peer.ConnectionId, MessageType.WorldState, item.Data)) break;
+                peer.PendingWorldState.Dequeue();
+                budget--;
+            }
+        }
     }
 
     private void HandleMessage(GameSession session, Guid hostPlayerId, string hostName, RemotePlayerSession peer, NetworkPacket packet)
@@ -564,8 +639,19 @@ public sealed partial class MultiplayerHost : IDisposable
             if (!peer.Joined || !MultiplayerCodec.TryDecodeChunkRequest(packet.Payload.Span, out var req)) return;
             if (req.Action == ChunkRequestAction.Subscribe)
             {
-                if (peer.SubscribedChunks.Count < MaximumSubscribedChunks)
-                    peer.SubscribedChunks.Add(req.Address);
+                if (peer.SubscribedChunks.Count >= MaximumSubscribedChunks)
+                {
+                    var center = peer.ChunkCenter;
+                    ChunkAddress farthest = default;
+                    long bestDist = -1;
+                    foreach (var existing in peer.SubscribedChunks)
+                    {
+                        long d = (existing.X - center.X) * (existing.X - center.X) + (existing.Z - center.Z) * (existing.Z - center.Z);
+                        if (d > bestDist) { bestDist = d; farthest = existing; }
+                    }
+                    if (bestDist >= 0) { peer.SubscribedChunks.Remove(farthest); peer.SentChunks.Remove(farthest); }
+                }
+                peer.SubscribedChunks.Add(req.Address);
             }
             else
             {
@@ -934,6 +1020,7 @@ public sealed partial class MultiplayerHost : IDisposable
         SendCorrection(peer);
         SendTowerLights(session.World, peer.ConnectionId);
         peer.InventoryDirty = true;
+        peer.ForceHotbarSync = true;
         peer.VitalsDirty = true;
 
         // Introduce host (PeerId = 0) and existing remote peers to the joining player.

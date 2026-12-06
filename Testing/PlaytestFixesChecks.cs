@@ -430,6 +430,75 @@ internal static class PlaytestFixesChecks
         Require(MultiplayerCodec.TryDecodeTntStates(encoded, out var decoded) && decoded.Length == 1
             && decoded[0].NetworkId == 7 && MathF.Abs(decoded[0].FuseSeconds - 2.75f) < 1e-4f,
             "TntStates multiplayer codec failed.");
+
+        // Obsidian must survive point-blank TNT; water & lava must absorb blasts and never be destroyed.
+        var fluidWorld = PigChecks.Flat();
+        var fluidTnt = new TntCollection(fluidWorld);
+        var fluidDrops = new DroppedItems(fluidWorld);
+        // 1. Obsidian directly next to TNT survives detonation.
+        fluidWorld.SetBlock(20, 2, 20, BlockType.Obsidian);
+        fluidWorld.SetBlock(21, 2, 20, TntContent.Block);
+        Require(fluidTnt.TryPrimeBlock(new Point3(21, 2, 20), 0.05f), "Could not prime obsidian-test TNT.");
+        for (int i = 0; i < 4; i++) fluidTnt.Update(0.05f, fluidDrops);
+        Require(fluidWorld.GetBlock(20, 2, 20) == BlockType.Obsidian, "TNT destroyed Obsidian!");
+
+        // 2. TNT detonated inside water destroys zero surrounding stone and preserves water & lava.
+        for (int x = 35; x <= 41; x++)
+        for (int y = 1; y <= 5; y++)
+        for (int z = 35; z <= 41; z++)
+            fluidWorld.SetBlock(x, y, z, BlockType.Stone);
+        for (int x = 37; x <= 39; x++)
+        for (int y = 2; y <= 4; y++)
+        for (int z = 37; z <= 39; z++)
+            fluidWorld.SetBlock(x, y, z, BlockType.WaterSource);
+        fluidWorld.SetBlock(38, 3, 38, TntContent.Block);
+        Require(fluidTnt.TryPrimeBlock(new Point3(38, 3, 38), 0.05f), "Could not prime underwater TNT.");
+        fluidWorld.SetBlock(38, 3, 38, BlockType.WaterSource); // Submerge primed TNT completely in water.
+        for (int i = 0; i < 4; i++) fluidTnt.Update(0.05f, fluidDrops);
+        Require(fluidWorld.GetBlock(37, 3, 38) == BlockType.WaterSource && fluidWorld.GetBlock(39, 3, 38) == BlockType.WaterSource,
+            "TNT destroyed Water blocks!");
+        Require(fluidWorld.GetBlock(36, 2, 38) == BlockType.Stone && fluidWorld.GetBlock(40, 3, 38) == BlockType.Stone,
+            "Underwater TNT destroyed blocks through water!");
+
+        // 2b. TNT next to Lava preserves Lava blocks and does not destroy through Lava.
+        fluidWorld.SetBlock(48, 2, 38, BlockType.LavaSource);
+        fluidWorld.SetBlock(49, 2, 38, BlockType.Stone);
+        fluidWorld.SetBlock(47, 2, 38, TntContent.Block);
+        Require(fluidTnt.TryPrimeBlock(new Point3(47, 2, 38), 0.05f), "Could not prime lava-test TNT.");
+        for (int i = 0; i < 4; i++) fluidTnt.Update(0.05f, fluidDrops);
+        Require(fluidWorld.GetBlock(48, 2, 38) == BlockType.LavaSource, "TNT destroyed Lava blocks!");
+
+        // 3. In-lava camera submersion detection.
+        var lavaCam = new Camera { Position = new Vector3(48.5f, 2.2f, 38.5f) };
+        Require(UnderwaterView.SubmergedInLava(fluidWorld, lavaCam), "SubmergedInLava missed camera inside lava.");
+        lavaCam.Position = new Vector3(48.5f, 3.5f, 38.5f);
+        Require(!UnderwaterView.SubmergedInLava(fluidWorld, lavaCam), "SubmergedInLava false-positive above lava.");
+
+        // 4. Clipboard Ctrl+V paste in CommandLineInput.
+        try
+        {
+            MDSM.Input.ClipboardInput.OverrideProvider = () => "192.168.1.42:26950\nignored";
+            var cmd = new MDSM.Input.CommandLineInput();
+            cmd.Open();
+            var prev = new Microsoft.Xna.Framework.Input.KeyboardState(Microsoft.Xna.Framework.Input.Keys.LeftControl);
+            var curr = new Microsoft.Xna.Framework.Input.KeyboardState(Microsoft.Xna.Framework.Input.Keys.LeftControl, Microsoft.Xna.Framework.Input.Keys.V);
+            cmd.Update(curr, prev);
+            Require(cmd.Text == "192.168.1.42:26950", $"CommandLineInput Ctrl+V paste failed: '{cmd.Text}'.");
+        }
+        finally { MDSM.Input.ClipboardInput.OverrideProvider = null; }
+
+        // 5. BlockDeltaBatch codec compresses 250 deltas into 1 packet and round-trips cleanly.
+        var batchChunk = new ChunkAddress(2, -3);
+        var airState = MDSM.ContentModel.BlockStates.Get(MDSM.ContentModel.BlockStates.Default(BlockType.Air)).State;
+        var batchList = new List<(ushort, MDSM.ContentModel.RegisteredBlockState)>(250);
+        for (int idx = 0; idx < 250; idx++) batchList.Add(((ushort)(idx * 7), airState));
+        var batchPackets = MultiplayerCodec.EncodeBlockDeltaBatches(batchChunk, batchList);
+        Require(batchPackets.Count == 1 && batchPackets[0].Length <= NetworkProtocol.MaximumPayloadBytes,
+            $"BlockDeltaBatch failed to pack 250 air deltas into 1 packet (count={batchPackets.Count}).");
+        Require(MultiplayerCodec.TryDecodeBlockDeltaBatch(batchPackets[0], out var decodedBatch) && decodedBatch.Length == 250,
+            "BlockDeltaBatch decode failed.");
+        Require(decodedBatch[10].Cell == new Point3(batchChunk.BlockX + (70 % 16), 70 / 256, batchChunk.BlockZ + ((70 / 16) % 16)),
+            "BlockDeltaBatch decoded wrong global cell.");
     }
 
     private static void CheckMultiplayerBoatsCombatAndDeadVisibility()
@@ -455,7 +524,7 @@ internal static class PlaytestFixesChecks
             Guid hostGuid = Guid.NewGuid();
 
             var store = new RemotePlayerStore(tempDir);
-            using var host = new MultiplayerHost(new NetworkOptions { BindAddress = IPAddress.Loopback, Port = 0, MaximumClients = 4 }, store);
+            using var host = new MultiplayerHost(new NetworkOptions { BindAddress = IPAddress.Loopback, Port = 0, MaximumClients = 4, PacketsPerSecond = 2048, MaximumQueuedEvents = 4096, PacketsPerPump = 256 }, store);
             host.Start();
 
             using var client1 = new MultiplayerClient { ChunkRadius = 1 };
@@ -538,10 +607,61 @@ internal static class PlaytestFixesChecks
             Require(peer2.Player.InBoat && c2Session.Boats.RidingBoat?.NetworkId == boat2.NetworkId,
                 $"Survival client #2 could not mount boat (hostInBoat={peer2.Player.InBoat}, clientBoat={c2Session.Boats.RidingBoat?.NetworkId}).");
 
-            // Dismount Bob before PvP test.
+            // Dismount Bob via ToggleMount, and dismount wd gaster via Shift (Steer Flag=true) to verify no crash/stuck state!
             client2.SendBoatAction(new(BoatActionKind.ToggleMount, boat2.NetworkId, 0, 0, 0, 0, 0));
+            client1.SendBoatAction(new(BoatActionKind.Steer, boat1.NetworkId, 0, 0, 0, 0, 0, Flag: true));
             Pump(10);
             Require(!peer2.Player.InBoat && c2Session.Boats.RidingBoat == null, "Client #2 failed to dismount boat.");
+            Require(!peer1.Player.InBoat && c1Session.Boats.RidingBoat == null && client1.IsConnected, "Client #1 Shift boat dismount failed or disconnected.");
+
+            // Wait for clients to receive chunk (0,0) so door & TNT delta sync tests run on loaded remote chunks.
+            for (int i = 0; i < 60 && (!c1Session.World.IsLoaded(new Point3(8, 1, 10)) || !c2Session.World.IsLoaded(new Point3(8, 1, 10))); i++) Pump(1);
+            Require(c1Session.World.IsLoaded(new Point3(8, 1, 10)) && c2Session.World.IsLoaded(new Point3(8, 1, 10)), "Clients did not load spawn chunk.");
+
+            // 3b. Multiplayer Doors: placing + toggling via upper & lower half replicates Open state to all clients!
+            var doorCell = new Point3(8, 1, 10);
+            var doorUpper = new Point3(8, 2, 10);
+            Require(hostWorld.PlaceStructure(doorCell, BlockType.Door, 0, new Point3(0, -1, 0), new BoundingBox()), "Host failed to place test door.");
+            Pump(6);
+            Require(c1Session.World.GetBlock(doorCell.X, doorCell.Y, doorCell.Z) == BlockType.Door && !c1Session.World.Structure(doorCell).Open, "Client #1 did not receive closed door.");
+            host.TeleportPeer(hostSession, peer1, new WorldPosition(8.5, 1.0, 12.0), true);
+            c1Session.Player.SetAbsolute(new WorldPosition(8.5, 1.0, 12.0));
+            Pump(4);
+            client1.SendBlockUse(doorUpper); // Toggle via upper half!
+            Pump(6);
+            Require(hostWorld.Structure(doorCell).Open && c1Session.World.Structure(doorCell).Open && c2Session.World.Structure(doorCell).Open,
+                "Multiplayer door toggle via upper half did not replicate Open=true.");
+            client1.SendBlockUse(doorCell); // Toggle closed via lower half!
+            Pump(6);
+            Require(!hostWorld.Structure(doorCell).Open && !c1Session.World.Structure(doorCell).Open && !c2Session.World.Structure(doorCell).Open,
+                "Multiplayer door toggle via lower half did not replicate Open=false.");
+
+            // 3c. Hotbar scroll wheel (client-owned SelectedSlot must NOT rubberband when host syncs inventory).
+            c1Session.Inventory.SelectedSlot = 4;
+            client1.SendInventoryAction(new(InventoryActionKind.SelectHotbar, Slot: 4));
+            peer1.Inventory.SetSlot(4, new ItemStack(Items.Stick, 5));
+            peer1.InventoryDirty = true;
+            Pump(6);
+            Require(peer1.Inventory.SelectedSlot == 4 && c1Session.Inventory.SelectedSlot == 4,
+                $"Multiplayer hotbar slot rubberbanded (host={peer1.Inventory.SelectedSlot}, client={c1Session.Inventory.SelectedSlot}).");
+
+            // 3d. 4 simultaneous TNT explosions must batch deltas cleanly without kicking or overflowing either client!
+            for (int x = 2; x <= 12; x++)
+            for (int y = 1; y <= 6; y++)
+            for (int z = 2; z <= 6; z++)
+                hostWorld.SetBlock(x, y, z, BlockType.Stone);
+            Pump(8);
+            foreach (var tc in new[] { new Point3(4, 3, 4), new Point3(6, 3, 4), new Point3(8, 3, 4), new Point3(10, 3, 4) })
+            {
+                hostWorld.SetBlock(tc.X, tc.Y, tc.Z, TntContent.Block);
+                hostSession.Tnt.TryPrimeBlock(tc, 0.05f);
+            }
+            for (int i = 0; i < 4; i++) hostSession.Tnt.Update(0.05f, hostSession.Items);
+            Pump(15);
+            Require(client1.IsConnected && client2.IsConnected,
+                $"Multi-TNT explosion disconnected client (c1={client1.DisconnectedReason}, c2={client2.DisconnectedReason}).");
+            Require(hostWorld.GetBlock(6, 3, 4) == BlockType.Air && c1Session.World.GetBlock(6, 3, 4) == BlockType.Air && c2Session.World.GetBlock(6, 3, 4) == BlockType.Air,
+                "Multi-TNT batched block deltas did not replicate crater to clients.");
 
             // 4. Projectiles (arrows & snowballs) hit other players, respect 0.5s I-frames, single clean hurt flash, and dead hiding!
             var bobPos = new WorldPosition(22.5, 1.0, 10.5);
@@ -596,6 +716,13 @@ internal static class PlaytestFixesChecks
             client1.SendInventoryAction(new(InventoryActionKind.QuickDelete, 0, 0));
             Pump(5);
             Require(peer1.Inventory[0].IsEmpty, "Multiplayer Creative QuickDelete failed.");
+
+            // Far Lands teleport: client stays connected and re-subscribes without timeout/rate-limit kick!
+            var farLandsPos = new WorldPosition(12550824.5, 100.0, 12550824.5);
+            Require(host.TeleportPeer(hostSession, peer1, farLandsPos, true), "Far Lands teleport failed on host.");
+            Pump(20);
+            Require(client1.IsConnected && c1Session.Player.AbsolutePosition.X > 12550000.0,
+                $"Far Lands teleport disconnected or failed (connected={client1.IsConnected}, reason={client1.DisconnectedReason}, x={c1Session.Player.AbsolutePosition.X}).");
         }
         finally
         {

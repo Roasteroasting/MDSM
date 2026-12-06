@@ -32,6 +32,8 @@ public partial class Game1
     private BlockType _remoteMiningBlock;
     private float _remoteBowDraw;
     private bool _remoteBowSoundPlayed;
+    private float _remoteBoatSteerElapsed;
+    private bool _remoteBoatLastCrouch;
     private bool _showPlayerList;
     private Point3? _pendingSignEditCell;
     private readonly List<string> _playerListScratch = new();
@@ -153,8 +155,9 @@ public partial class Game1
             BindAddress = bindAddress ?? IPAddress.Any,
             Port = port,
             MaximumClients = Math.Clamp(maxClients, 1, 16),
-            PacketsPerSecond = 512,
-            MaximumQueuedEvents = 1024
+            PacketsPerSecond = 2048,
+            MaximumQueuedEvents = 4096,
+            PacketsPerPump = 256
         }, store) { LanDiscoveryEnabled = lanDiscovery };
         _host.Start();
         _cachedHostLanIp = LanDiscovery.GetLocalLanIpv4();
@@ -334,6 +337,8 @@ public partial class Game1
         _remoteBreakCooldown = 0;
         _remoteAttackCooldown = 0;
         _remoteBowDraw = 0;
+        _remoteBoatSteerElapsed = 0;
+        _remoteBoatLastCrouch = false;
         SetState(GameState.Playing);
     }
 
@@ -360,6 +365,13 @@ public partial class Game1
 
         if (_client.TakeCorrection() is PlayerCorrectionPacket corr)
         {
+            if (_session.Boats.RidingBoat != null)
+            {
+                var boatPos = _session.Boats.RidingBoat.AbsolutePosition;
+                double bdx = corr.Position.X - boatPos.X, bdy = corr.Position.Y - boatPos.Y, bdz = corr.Position.Z - boatPos.Z;
+                if (_remoteBoatLastCrouch || bdx * bdx + bdy * bdy + bdz * bdz > 2.25)
+                    _session.Boats.ClearRemoteRide(_session.Player);
+            }
             _session.Player.SetAbsolute(corr.Position);
             _session.Player.RestoreFraction(corr.Health);
             _session.AdvanceStreaming(out _);
@@ -455,14 +467,26 @@ public partial class Game1
         PassiveMob aimMob = aimPeer.HasValue ? null : EntityRaycaster.Cast(world, _session.Mobs, camera.Position, camera.Forward, hostiles: _session.Hostiles);
         if (_session.Boats.RidingBoat != null)
         {
-            Vector3 move = Vector3.Zero;
-            if (keyboard.IsKeyDown(Keys.W)) move += camera.HorizontalForward;
-            if (keyboard.IsKeyDown(Keys.S)) move -= camera.HorizontalForward;
-            if (keyboard.IsKeyDown(Keys.D)) move += camera.Right;
-            if (keyboard.IsKeyDown(Keys.A)) move -= camera.Right;
-            if (move.LengthSquared() > 1f) move.Normalize();
-            _client.SendBoatAction(new(BoatActionKind.Steer, _session.Boats.RidingBoat.NetworkId, slot,
-                move.X, 0, move.Z, camera.Yaw, keyboard.IsKeyDown(Keys.LeftShift)));
+            bool dismountKey = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
+            _remoteBoatSteerElapsed += dt;
+            if (_remoteBoatSteerElapsed >= 0.05f || (dismountKey && !_remoteBoatLastCrouch))
+            {
+                _remoteBoatSteerElapsed = 0;
+                Vector3 move = Vector3.Zero;
+                if (keyboard.IsKeyDown(Keys.W)) move += camera.HorizontalForward;
+                if (keyboard.IsKeyDown(Keys.S)) move -= camera.HorizontalForward;
+                if (keyboard.IsKeyDown(Keys.D)) move += camera.Right;
+                if (keyboard.IsKeyDown(Keys.A)) move -= camera.Right;
+                if (move.LengthSquared() > 1f) move.Normalize();
+                _client.SendBoatAction(new(BoatActionKind.Steer, _session.Boats.RidingBoat.NetworkId, slot,
+                    move.X, 0, move.Z, camera.Yaw, dismountKey));
+            }
+            _remoteBoatLastCrouch = dismountKey;
+        }
+        else
+        {
+            _remoteBoatSteerElapsed = 0;
+            _remoteBoatLastCrouch = false;
         }
 
         Boat aimBoat = aimPeer.HasValue || aimMob != null ? null : _session.Boats.Raycast(camera.Position, camera.Forward, ignore: _session.Boats.RidingBoat);
@@ -677,19 +701,12 @@ public partial class Game1
             return;
         }
 
-        // 6. Food consumption.
-        if (!selected.IsEmpty && Items.Get(selected.Item).FoodHealing > 0 && !player.Creative && player.Health < Player.MaximumHealth)
-        {
-            _client.SendEatItem(slot);
-            return;
-        }
-
-        // 7. Interactive blocks (doors, trapdoors, gates, switches, glass, vases, fence leash posts).
+        // 6. Interactive blocks (doors including upper half, trapdoors, gates, switches, glass, vases, fence leash posts).
         if (!placeOnFunctional && _selection is BlockHit useHit)
         {
             BlockType useBlock = world.GetBlock(useHit.Cell.X, useHit.Cell.Y, useHit.Cell.Z);
             bool fenceLeash = useBlock == BlockType.Fence && (selected.IsEmpty || selected.Item == Items.Lead);
-            if (useBlock is BlockType.Door or BlockType.FenceGate || fenceLeash
+            if (useBlock is BlockType.Door or BlockType.DoorUpper or BlockType.FenceGate or BlockType.PowerSwitch || fenceLeash
                 || WoodenTrapdoors.Is(useBlock) || GlassConstruction.Shape(useBlock) || useBlock == HouseholdElectrical.LightSwitch
                 || GlassProcessing.IsVase(useBlock) || DesertFloraContent.IsFruiting(world, useHit.Cell))
             {
@@ -697,6 +714,15 @@ public partial class Game1
                 _session.Swing.Trigger();
                 return;
             }
+        }
+
+        // 7. Food consumption (skip if planting Carrot/Potato on tilled farmland, matching singleplayer).
+        bool plantingFoodOnSoil = _selection is BlockHit cropHit && (selected.Item == Items.Carrot || selected.Item == Items.Potato)
+            && Blocks.Soil(world.GetBlock(cropHit.Cell.X, cropHit.Cell.Y, cropHit.Cell.Z));
+        if (!plantingFoodOnSoil && !selected.IsEmpty && Items.Get(selected.Item).FoodHealing > 0 && !player.Creative && player.Health < Player.MaximumHealth)
+        {
+            _client.SendEatItem(slot);
+            return;
         }
 
         // 7b. Wearable armor right-click quick-equip.
