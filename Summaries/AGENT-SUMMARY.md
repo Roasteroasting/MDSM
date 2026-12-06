@@ -42,6 +42,8 @@ Detailed milestone/subsystem reports: [INFINITE-WORLD-IMPLEMENTATION.md](./INFIN
 
 ## Recent Updates
 
+- **2026-12-05 — Tall grass density tune:** Reduced Infinite temperate tall grass coverage from `36%` to `22%` (`h % 100 < 22`) in [InfiniteFeatures.cs](../Worlds/Streaming/InfiniteFeatures.cs) while keeping flowers and double-grass proportions intact. Verified with `dotnet build` and `--fast-test` (254/254).
+
 - **2026-12-05 — Clouds overhaul:** Replaced greedy-strip snow-textured clouds with Beta 1.7.3 two-pass translucent fancy clouds (`12×4×12` at `Y = 132`, `0.6` b/s westward, `1.0/0.9/0.8/0.7` face shading at `0.8` alpha, premultiplied `BlendState.AlphaBlend` fog `72–140`) in [SkyRenderer.cs](../Rendering/SkyRenderer.cs), [CloudPattern.cs](../Rendering/CloudPattern.cs), and [WorldRenderer.cs](../Rendering/WorldRenderer.cs). Verified with `dotnet build`, `--fast-test` (254/254), `--placement-drop-cloud-test`, and `--overnight-graphics-test`.
 - **2026-12-05 — `/weather [clear|rain]`:** Added weather control methods in [Climate.cs](../Worlds/Climate.cs), command/help/sync in [WorldCommands.cs](../Gameplay/WorldCommands.cs), Tab completion in [CommandCompletion.cs](../Input/CommandCompletion.cs), and tests in [CommandChecks.cs](../Testing/CommandChecks.cs) (13/13 PASS; `--fast-test` 254/254 PASS).
 - **2026-12-05 — Multiplayer menu disclaimers:** Added `"MULTIPLAYER IS IN EARLY DEVELOPMENT; EXPECT BUGS."` banner to host and join menus in [MultiplayerMenu.cs](../UI/MultiplayerMenu.cs) and fixed host title vertical alignment in [MenuController.cs](../UI/MenuController.cs); verified via `--menu-style-test`.

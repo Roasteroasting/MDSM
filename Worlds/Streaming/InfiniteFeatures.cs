@@ -380,7 +380,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             if(top!=BlockType.Grass)continue;
             if(season==Season.Spring && h%139==0)Write(wx,ground+1,wz,(h>>16&1)==0?BlockType.Peony:BlockType.Violet);
             else if(ForestFlower(wx,wz,h) is BlockType flower)Write(wx,ground+1,wz,flower);
-            else if(h%100<36)
+            else if(h%100<22)
             {
                 bool doublePlant=h%13==0&&ground+2<128&&At(wx,ground+2,wz)==BlockType.Air;
                 Write(wx,ground+1,wz,doublePlant?BlockType.DoubleTallGrassLower:BlockType.TallGrass);
