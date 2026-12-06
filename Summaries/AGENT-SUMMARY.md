@@ -5752,3 +5752,4 @@ and `--interface-graphics-test` all passed. Temporary preview PNGs removed and
   - `--advanced-processing-test`: PASS.
   - `--fast-test`: 253/253 PASS.
   - Headless WSL (`Tools/RunHeadlessGraphics.sh`): `--held-item-test` PASS; removed disposable `bin/headless-graphics-artifacts/`.
+- **Multiplayer early-development disclaimer ([UI/MultiplayerMenu.cs](../UI/MultiplayerMenu.cs), [UI/MenuController.cs](../UI/MenuController.cs)):** Added `"MULTIPLAYER IS IN EARLY DEVELOPMENT; EXPECT BUGS."` disclaimer banners below the action buttons on both the Multiplayer (join) and Open to Network (host) menus, scaled responsively across compact (`320×240`) and standard (`854×480`, `1280×720`) viewports, and aligned the `OPEN TO NETWORK` title `Y` with its status box at `1280×720`. Verified with `dotnet build MDSM.sln --no-restore -m:1` (0 warnings, 0 errors) and headless WSL `--menu-style-test` PASS.

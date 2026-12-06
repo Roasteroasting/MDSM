@@ -295,6 +295,24 @@ internal sealed partial class MenuController
         return new(last.X + index * (w + gap), top, w, h);
     }
 
+    private const string MultiplayerDisclaimer = "MULTIPLAYER IS IN EARLY DEVELOPMENT; EXPECT BUGS.";
+
+    private void DrawMultiplayerDisclaimer(Viewport viewport, int anchorBottom)
+    {
+        bool compact = viewport.Height < 400;
+        int scale = !compact && viewport.Width >= MultiplayerDisclaimer.Length * 6 * 2 + 32 ? 2 : 1;
+        string text = PixelFont.Fit(MultiplayerDisclaimer, Math.Max(8, (viewport.Width - 16) / (6 * scale)));
+        int textW = text.Length * 6 * scale;
+        int textH = 7 * scale;
+        int padY = compact ? 1 : 5;
+        int padX = compact ? 4 : 8;
+        int boxH = textH + padY * 2;
+        int y = Math.Min(anchorBottom + (compact ? 2 : 10), Math.Max(0, viewport.Height - boxH));
+        var panel = new Rectangle((viewport.Width - textW) / 2 - padX, y, textW + padX * 2, boxH);
+        Fill(panel, Color.Black * 0.65f);
+        Text(text, (viewport.Width - textW) / 2, y + padY, scale, new Color(220, 203, 151));
+    }
+
     private void DrawMultiplayerScreen(Viewport viewport, int scale)
     {
         bool compact = viewport.Height < 400;
@@ -327,9 +345,8 @@ internal sealed partial class MenuController
             string empty = "SCANNING LOCAL NETWORK...";
             int s = Math.Min(fieldScale, Math.Max(1, (list.Width - 16) / (empty.Length * 6)));
             Text(empty, list.Center.X - empty.Length * 3 * s, list.Center.Y - 3 * s, s, Color.LightGray);
-            return;
         }
-        for (int row = 0; row < rows && row + _lanScroll < _lanGames.Count; row++)
+        else for (int row = 0; row < rows && row + _lanScroll < _lanGames.Count; row++)
         {
             int idx = row + _lanScroll;
             var entry = _lanGames[idx];
@@ -341,6 +358,7 @@ internal sealed partial class MenuController
             Text(PixelFont.Fit(top, maxChars), bounds.X + 6, bounds.Y + (compact ? 3 : 6), 1, Color.White);
             Text(PixelFont.Fit(detail, maxChars), bounds.X + 6, bounds.Y + (compact ? 14 : 22), 1, Color.LightGoldenrodYellow);
         }
+        DrawMultiplayerDisclaimer(viewport, MultiplayerButtonBounds(viewport, 3).Bottom);
     }
 
     private void DrawHostScreen(Viewport viewport, int scale)
@@ -387,6 +405,7 @@ internal sealed partial class MenuController
         string lanLabel = $"LAN BROADCAST: {(HostLanBroadcast ? "ON" : "OFF")}";
         int lanScale = Math.Clamp((lanBounds.Width - 16) / Math.Max(1, lanLabel.Length * 6), 1, textScale);
         Text(lanLabel, lanBounds.Center.X - lanLabel.Length * 3 * lanScale, lanBounds.Center.Y - 3 * lanScale, lanScale, Color.White);
+        DrawMultiplayerDisclaimer(viewport, HostButtonBounds(viewport, 1).Bottom);
     }
 
     private void DrawCustomField(Rectangle bounds, int focusIndex, string label, string value, string placeholder, int scale, bool editable)

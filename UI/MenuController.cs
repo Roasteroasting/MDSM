@@ -529,7 +529,7 @@ internal sealed partial class MenuController : IDisposable
         int titleY = _screen==GameState.Settings?8:MenuInformation.IsInformation(_screen) ? 20
             : _screen == GameState.WorldSelection ? (viewport.Height < 400 ? 10 : 38)
             : _screen == GameState.Multiplayer ? (viewport.Height < 400 ? 8 : 20)
-            : _screen == GameState.HostMultiplayer ? (viewport.Height < 400 ? 10 : Math.Max(20, viewport.Height / 2 - 205))
+            : _screen == GameState.HostMultiplayer ? (viewport.Height < 400 ? 10 : Math.Max(20, viewport.Height / 2 - 225))
             : _screen == GameState.WorldCreation && viewport.Height < 400 ? 12 : Math.Max(20, viewport.Height / 2 - 210);
         if(_screen==GameState.MainMenu)MenuChrome.Logo(_sprites,_pixel,viewport,titleY);
         else { Center(title, viewport, titleY + 2, titleScale, MdsmUiStyle.Edge); Center(title, viewport, titleY, titleScale, MdsmUiStyle.Ink); }
