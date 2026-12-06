@@ -90,7 +90,7 @@ internal sealed class WaterRenderer : IDisposable
         Matrix projection = camera.Projection(_device.Viewport.AspectRatio), viewProjection = camera.View * projection;
         if (_ownsRegion)
         {
-            if (_region.Update(camera.Position, _device.Viewport.AspectRatio)) foreach (int index in _region.Removed) Evict(index);
+            if (_region.Update(camera.Position, _device.Viewport.AspectRatio, camera.ViewFarPlane, camera.FieldOfView)) foreach (int index in _region.Removed) Evict(index);
             // Standalone water checks use the same bounded region. Gameplay shares terrain's upload budget.
             foreach (int index in _region.Indices) PrepareChunk(index);
         }

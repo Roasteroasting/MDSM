@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -106,13 +106,13 @@ internal static class SmoothLightingCpuChecks
         finally{if(File.Exists(path))File.Delete(path);}
         foreach(Point size in new[]{new Point(320,240),new(640,480),new(1280,720),new(3440,1440)})
         {
-            var v=new Viewport(0,0,size.X,size.Y);var toggle=SettingsLayout.SmoothLighting(v);Check(v.Bounds.Contains(toggle)&&!toggle.Intersects(SettingsLayout.Brightness(v))&&!toggle.Intersects(SettingsLayout.Volume(v,0)),"Smooth Lighting overlaps Settings or leaves the viewport.");
+            var v=new Viewport(0,0,size.X,size.Y);var toggle=SettingsLayout.SmoothLighting(v);Check(v.Bounds.Contains(toggle)&&!toggle.Intersects(SettingsLayout.Brightness(v))&&!toggle.Intersects(SettingsLayout.GraphicsQuality(v)),"Smooth Lighting overlaps Video Settings or leaves the viewport.");
         }
     }
     internal static void Menu(GraphicsDevice device,TextureAtlas atlas)
     {
         var settings=new GameSettings();using var menu=new MenuController(device,atlas,settings);var v=device.Viewport;
-        menu.Open(GameState.Settings);var p=SettingsLayout.SmoothLighting(v).Center;
+        menu.Open(GameState.VideoSettings);var p=SettingsLayout.SmoothLighting(v).Center;
         KeyboardState previousKeys=default;MouseState previousMouse=default;
         MenuAction Input(bool click,params Keys[] keys)
         {

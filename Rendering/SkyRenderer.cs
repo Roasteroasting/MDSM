@@ -13,8 +13,7 @@ namespace MDSM.Rendering;
 // premultiplied fog output so distant clouds dissolve completely into sky fog before the far plane).
 internal sealed class SkyRenderer : IDisposable
 {
-    private const int CloudRadius = 16;
-    private const int CloudWidth = CloudRadius * 2 + 1;
+    private const int MaxCloudRadius = 24;
     private const float CloudAlpha = 0.8f;
 
     private static readonly BlendState DepthOnlyBlend = new()
@@ -32,12 +31,14 @@ internal sealed class SkyRenderer : IDisposable
     private readonly GraphicsDevice _device;
     private readonly BasicEffect _effect;
     private readonly VertexPositionColor[] _skyVertices = new VertexPositionColor[12];
-    private readonly bool[] _cloudMask = new bool[CloudWidth * CloudWidth];
+    private bool[] _cloudMask = new bool[(MaxCloudRadius * 2 + 1) * (MaxCloudRadius * 2 + 1)];
     private VertexPositionColor[] _cloudVertices = new VertexPositionColor[8192];
     private DynamicVertexBuffer _cloudBuffer;
     private int _cloudVertexCount;
     private long _cloudX = long.MinValue, _cloudZ = long.MinValue;
     private int _cloudSeed;
+    private int _cloudRadius;
+    private bool _cloudFancy = true;
 
     internal int CloudVertexCount => _cloudVertexCount;
 
@@ -48,10 +49,10 @@ internal sealed class SkyRenderer : IDisposable
     }
 
     // Convenience path for standalone tests that draw both sky and clouds together.
-    public void Draw(Camera camera, WorldTime time, int seed = 0, double cloudTime = -1, long originX = 0, long originZ = 0)
+    public void Draw(Camera camera, WorldTime time, int seed = 0, double cloudTime = -1, long originX = 0, long originZ = 0, bool fancy = true)
     {
         DrawSky(camera, time);
-        DrawClouds(camera, time, seed, cloudTime < 0 ? time.Seconds : cloudTime, originX, originZ);
+        DrawClouds(camera, time, seed, cloudTime < 0 ? time.Seconds : cloudTime, originX, originZ, fancy);
     }
 
     public void DrawSky(Camera camera, WorldTime time)
@@ -69,8 +70,10 @@ internal sealed class SkyRenderer : IDisposable
 
         float cloudCover = time.RainCover;
         Color sky = time.Sky;
-        Square(0, time.SunDirection, 7, Color.Lerp(new Color(255, 238, 158), sky, cloudCover));
-        Square(6, time.MoonDirection, 5, Color.Lerp(new Color(203, 217, 235), sky, cloudCover));
+        float skyDistance = MathF.Min(120f, camera.ViewFarPlane * 0.75f);
+        float skyScale = skyDistance / 120f;
+        Square(0, time.SunDirection, 7 * skyScale, Color.Lerp(new Color(255, 238, 158), sky, cloudCover));
+        Square(6, time.MoonDirection, 5 * skyScale, Color.Lerp(new Color(203, 217, 235), sky, cloudCover));
         foreach (var pass in _effect.CurrentTechnique.Passes)
         {
             pass.Apply();
@@ -80,7 +83,7 @@ internal sealed class SkyRenderer : IDisposable
         void Square(int offset, Vector3 direction, float radius, Color color)
         {
             direction.Normalize();
-            Vector3 center = camera.Position + direction * 120;
+            Vector3 center = camera.Position + direction * skyDistance;
             Vector3 right = Vector3.Cross(direction, Vector3.Forward);
             if (right.LengthSquared() < .001f) right = Vector3.Right;
             right.Normalize();
@@ -92,19 +95,22 @@ internal sealed class SkyRenderer : IDisposable
         }
     }
 
-    public void DrawClouds(Camera camera, WorldTime time, int seed = 0, double seconds = 0, long originX = 0, long originZ = 0)
+    public void DrawClouds(Camera camera, WorldTime time, int seed = 0, double seconds = 0, long originX = 0, long originZ = 0, bool fancy = true)
     {
         // Beta 1.7.3 clouds drift westward (-X) at 0.03 blocks/tick = 0.6 blocks/sec.
         double drift = -seconds * CloudPattern.DriftBlocksPerSecond;
         long cx = (long)Math.Floor((originX + (double)camera.Position.X - drift) / CloudPattern.CellSize);
         long cz = (long)Math.Floor((originZ + (double)camera.Position.Z) / CloudPattern.CellSize);
+        int radius = Math.Clamp((int)MathF.Ceiling(camera.ViewFarPlane / CloudPattern.CellSize) + 2, 6, MaxCloudRadius);
 
-        if (cx != _cloudX || cz != _cloudZ || seed != _cloudSeed)
+        if (cx != _cloudX || cz != _cloudZ || seed != _cloudSeed || radius != _cloudRadius || fancy != _cloudFancy)
         {
             _cloudX = cx;
             _cloudZ = cz;
             _cloudSeed = seed;
-            RebuildCloudMesh(cx, cz, seed);
+            _cloudRadius = radius;
+            _cloudFancy = fancy;
+            RebuildCloudMesh(cx, cz, seed, radius, fancy);
         }
 
         if (_cloudVertexCount == 0 || _cloudBuffer == null) return;
@@ -124,6 +130,9 @@ internal sealed class SkyRenderer : IDisposable
             b += (gray - b) * rain;
         }
 
+        float fogEnd = MathF.Max(40f, camera.FogEnd - 4f);
+        float fogStart = MathF.Max(20f, fogEnd * (72f / 140f));
+
         BlendState prevBlend = _device.BlendState;
         DepthStencilState prevDepth = _device.DepthStencilState;
         RasterizerState prevRaster = _device.RasterizerState;
@@ -132,15 +141,15 @@ internal sealed class SkyRenderer : IDisposable
             _effect.View = camera.View;
             _effect.Projection = camera.Projection(_device.Viewport.AspectRatio);
             _effect.World = Matrix.CreateTranslation(
-                (float)((cx - CloudRadius) * CloudPattern.CellSize - originX + drift),
+                (float)((cx - radius) * CloudPattern.CellSize - originX + drift),
                 0f,
-                (float)((cz - CloudRadius) * CloudPattern.CellSize - originZ));
+                (float)((cz - radius) * CloudPattern.CellSize - originZ));
             _effect.DiffuseColor = new Vector3(r, g, b);
             _effect.Alpha = CloudAlpha;
             _effect.TextureEnabled = false;
             _effect.FogEnabled = true;
-            _effect.FogStart = 72f;
-            _effect.FogEnd = 140f;
+            _effect.FogStart = fogStart;
+            _effect.FogEnd = fogEnd;
             _effect.FogColor = time.Sky.ToVector3();
 
             _device.RasterizerState = RasterizerState.CullNone;
@@ -148,25 +157,39 @@ internal sealed class SkyRenderer : IDisposable
 
             int primitiveCount = _cloudVertexCount / 3;
 
-            // Beta 1.7.3 renderCloudsFancy() two-pass translucent rendering:
-            // Pass 0: depth-only prepass (glColorMask(false)) establishes the nearest cloud surface.
-            _device.BlendState = DepthOnlyBlend;
-            _device.DepthStencilState = DepthStencilState.Default;
-            foreach (var pass in _effect.CurrentTechnique.Passes)
+            if (fancy)
             {
-                pass.Apply();
-                _device.DrawPrimitives(PrimitiveType.TriangleList, 0, primitiveCount);
-            }
+                // Beta 1.7.3 renderCloudsFancy() two-pass translucent rendering:
+                // Pass 0: depth-only prepass (glColorMask(false)) establishes the nearest cloud surface.
+                _device.BlendState = DepthOnlyBlend;
+                _device.DepthStencilState = DepthStencilState.Default;
+                foreach (var pass in _effect.CurrentTechnique.Passes)
+                {
+                    pass.Apply();
+                    _device.DrawPrimitives(PrimitiveType.TriangleList, 0, primitiveCount);
+                }
 
-            // Pass 1: color pass at 0.8 alpha against LessEqual depth. MonoGame BasicEffect outputs
-            // premultiplied RGB (including FogColor * Alpha), so BlendState.AlphaBlend blends
-            // 100%-fogged clouds to exact 1.0 * Sky with zero hard cutoff at the far plane.
-            _device.BlendState = BlendState.AlphaBlend;
-            _device.DepthStencilState = CloudColorDepth;
-            foreach (var pass in _effect.CurrentTechnique.Passes)
+                // Pass 1: color pass at 0.8 alpha against LessEqual depth. MonoGame BasicEffect outputs
+                // premultiplied RGB (including FogColor * Alpha), so BlendState.AlphaBlend blends
+                // 100%-fogged clouds to exact 1.0 * Sky with zero hard cutoff at the far plane.
+                _device.BlendState = BlendState.AlphaBlend;
+                _device.DepthStencilState = CloudColorDepth;
+                foreach (var pass in _effect.CurrentTechnique.Passes)
+                {
+                    pass.Apply();
+                    _device.DrawPrimitives(PrimitiveType.TriangleList, 0, primitiveCount);
+                }
+            }
+            else
             {
-                pass.Apply();
-                _device.DrawPrimitives(PrimitiveType.TriangleList, 0, primitiveCount);
+                // Beta 1.7.3 Fast flat 2D clouds: single pass, no side walls, no depth prepass.
+                _device.BlendState = BlendState.AlphaBlend;
+                _device.DepthStencilState = DepthStencilState.DepthRead;
+                foreach (var pass in _effect.CurrentTechnique.Passes)
+                {
+                    pass.Apply();
+                    _device.DrawPrimitives(PrimitiveType.TriangleList, 0, primitiveCount);
+                }
             }
 
             _device.SetVertexBuffer(null);
@@ -183,11 +206,13 @@ internal sealed class SkyRenderer : IDisposable
         }
     }
 
-    private void RebuildCloudMesh(long cx, long cz, int seed)
+    private void RebuildCloudMesh(long cx, long cz, int seed, int radius, bool fancy)
     {
-        for (int z = 0; z < CloudWidth; z++)
-        for (int x = 0; x < CloudWidth; x++)
-            _cloudMask[z * CloudWidth + x] = CloudPattern.Occupied(cx - CloudRadius + x, cz - CloudRadius + z, seed);
+        int width = radius * 2 + 1;
+        if (_cloudMask.Length < width * width) _cloudMask = new bool[width * width];
+        for (int z = 0; z < width; z++)
+        for (int x = 0; x < width; x++)
+            _cloudMask[z * width + x] = CloudPattern.Occupied(cx - radius + x, cz - radius + z, seed);
 
         _cloudVertexCount = 0;
         const float s = CloudPattern.CellSize;
@@ -202,26 +227,33 @@ internal sealed class SkyRenderer : IDisposable
 
         // Uniform 12x12 horizontal quads prevent per-vertex fog striping across long merged strips,
         // and culling internal side faces removes seams inside connected cloud bodies.
-        for (int z = 0; z < CloudWidth; z++)
-        for (int x = 0; x < CloudWidth; x++)
+        for (int z = 0; z < width; z++)
+        for (int x = 0; x < width; x++)
         {
-            if (!_cloudMask[z * CloudWidth + x]) continue;
+            if (!_cloudMask[z * width + x]) continue;
 
             float x0 = x * s, x1 = x0 + s;
             float z0 = z * s, z1 = z0 + s;
+
+            if (!fancy)
+            {
+                // Flat single-plane Beta 1.7.3 Fast cloud quad.
+                AddQuad(new(x0, y0, z0), new(x1, y0, z0), new(x1, y0, z1), new(x0, y0, z1), topColor);
+                continue;
+            }
 
             // Top (+Y) and Bottom (-Y)
             AddQuad(new(x0, y1, z0), new(x1, y1, z0), new(x1, y1, z1), new(x0, y1, z1), topColor);
             AddQuad(new(x0, y0, z1), new(x1, y0, z1), new(x1, y0, z0), new(x0, y0, z0), bottomColor);
 
             // Exposed vertical sides only (neighbor-culled)
-            if (x == 0 || !_cloudMask[z * CloudWidth + (x - 1)])
+            if (x == 0 || !_cloudMask[z * width + (x - 1)])
                 AddQuad(new(x0, y0, z0), new(x0, y1, z0), new(x0, y1, z1), new(x0, y0, z1), sideXColor);
-            if (x == CloudWidth - 1 || !_cloudMask[z * CloudWidth + (x + 1)])
+            if (x == width - 1 || !_cloudMask[z * width + (x + 1)])
                 AddQuad(new(x1, y0, z1), new(x1, y1, z1), new(x1, y1, z0), new(x1, y0, z0), sideXColor);
-            if (z == 0 || !_cloudMask[(z - 1) * CloudWidth + x])
+            if (z == 0 || !_cloudMask[(z - 1) * width + x])
                 AddQuad(new(x1, y0, z0), new(x1, y1, z0), new(x0, y1, z0), new(x0, y0, z0), sideZColor);
-            if (z == CloudWidth - 1 || !_cloudMask[(z + 1) * CloudWidth + x])
+            if (z == width - 1 || !_cloudMask[(z + 1) * width + x])
                 AddQuad(new(x0, y0, z1), new(x0, y1, z1), new(x1, y1, z1), new(x1, y0, z1), sideZColor);
         }
 

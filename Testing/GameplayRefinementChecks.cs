@@ -78,7 +78,8 @@ internal static class GameplayRefinementChecks
         foreach(var dimensions in new[]{new Point(320,240),new Point(640,360),new Point(800,600),new Point(1920,1080)})
         {
             var viewport=new Viewport(0,0,dimensions.X,dimensions.Y);
-            Check(SettingsLayout.Back(viewport).Bottom<=dimensions.Y && SettingsLayout.Choice(viewport,0).Bottom<SettingsLayout.Information(viewport,0).Top,"Settings options overlap or leave viewport.");
+            Check(SettingsLayout.GameplayBack(viewport).Bottom<=dimensions.Y && SettingsLayout.Sensitivity(viewport).Bottom<SettingsLayout.Choice(viewport,0).Top
+                && SettingsLayout.Choice(viewport,0).Bottom<SettingsLayout.GameplayBack(viewport).Top,"Settings options overlap or leave viewport.");
         }
     }
     public static void Breathing()

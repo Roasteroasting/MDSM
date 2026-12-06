@@ -69,6 +69,10 @@ public sealed partial class GameSession
         World.SuppressSupportDrops=Player.Creative;
         if (modeChanged) { Player.StopMovement(); Player.Breath.Reset();if(Player.Creative)Player.Burning.Reset(); Mining.Reset(); Bow.Cancel(); Bobbing.Reset(); Hand.Reset(); }
         _appliedMode = settings.GameMode;
+        Camera.FieldOfView = settings.FieldOfView;
+        Camera.Sensitivity = settings.MouseSensitivity;
+        Camera.ViewFarPlane = Camera.FarPlaneForRenderDistance(settings.RenderDistance);
+        World.SetRenderDistance(settings.RenderDistance);
         Hostiles.ApplySettings(settings);
         if(World.IsInfinite&&settings.Difficulty==Difficulty.Peaceful)World.ClearDormantHostiles();
     }

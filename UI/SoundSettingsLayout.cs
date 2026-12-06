@@ -12,7 +12,7 @@ internal static class SoundSettingsLayout
         return SettingsLayout.Volume(viewport,index);
     }
     public static Rectangle Back(Viewport viewport)
-    =>SettingsLayout.Back(viewport);
+    =>SettingsLayout.SoundBack(viewport);
     public static float ValueAt(Rectangle slider,int x)=>Math.Clamp((float)Math.Round((x-slider.Left-8)*100d/Math.Max(1,slider.Width-17))/100,0,1);
     public static float Get(GameSettings settings,int index)=>index switch{0=>settings.MasterVolume,1=>settings.EffectsVolume,2=>settings.MobVolume,3=>settings.InterfaceVolume,_=>settings.MusicVolume};
     public static void Set(GameSettings settings,int index,float value)

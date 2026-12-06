@@ -46,16 +46,18 @@ internal static class LightingGraphicsChecks
                 Call("ProcessInput",default(KeyboardState),new MouseState(bounds.Center.X,bounds.Center.Y,0,ButtonState.Pressed,ButtonState.Released,ButtonState.Released,ButtonState.Released,ButtonState.Released),false,new GameTime(),Point.Zero);
             }
             Call("HandleMenuAction",MenuAction.OpenSettings);
+            Call("HandleMenuAction",MenuAction.OpenVideoSettings);
             Rectangle brightness=SettingsLayout.Brightness(device.Viewport);Click(new(brightness.Right-9,brightness.Y,1,brightness.Height));
-            Check(settings.Brightness>.98,"Brightness slider did not apply immediately.");
+            Check(settings.Brightness>.98 && State==GameState.VideoSettings,"Brightness slider did not apply immediately.");
+            Call("HandleMenuAction",MenuAction.Back);Call("HandleMenuAction",MenuAction.OpenSoundSettings);
             Rectangle volume=SettingsLayout.Volume(device.Viewport,0);Click(new(volume.Left+8,volume.Y,1,volume.Height));
-            Check(settings.MasterVolume<.02 && State==GameState.Settings,"Integrated sound slider failed.");
+            Check(settings.MasterVolume<.02 && State==GameState.SoundSettings,"Sound sub-menu slider failed.");
             foreach(Point size in new[]{new Point(320,240),new(1280,720)})
             {
                 using var screen=new RenderTarget2D(device,size.X,size.Y,false,SurfaceFormat.Color,DepthFormat.Depth24);
                 device.SetRenderTarget(screen);menu.Draw(device.Viewport);Save(screen,$"lighting-settings-{size.X}.png");
             }
-            Call("HandleMenuAction",MenuAction.Back);Check(State==GameState.MainMenu,"Settings main-menu origin changed.");
+            Call("HandleMenuAction",MenuAction.Back);Call("HandleMenuAction",MenuAction.Back);Check(State==GameState.MainMenu,"Settings main-menu origin changed.");
             var room=PigChecks.Flat();
             for(int y=1;y<=5;y++)for(int z=58;z<=69;z++)for(int x=60;x<=69;x++)
                 if(y==5||x==60||x==69||z==58||z==69)room.SetBlock(x,y,z,BlockType.WoodenPlanks);

@@ -41,7 +41,7 @@ internal sealed class BoatRenderer : IDisposable
         _count = 0;
         if (world != null) UnderwaterView.Fog(_effect, camera, world.Time.Sky);
 
-        float maxDistSq = WorldRenderer.FogEnd * WorldRenderer.FogEnd;
+        float maxDistSq = camera.FogEnd * camera.FogEnd;
         for (int i = 0; i < boats.Entities.Count; i++)
         {
             Boat boat = boats.Entities[i];

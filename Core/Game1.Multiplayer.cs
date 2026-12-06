@@ -256,7 +256,7 @@ public partial class Game1
             {
                 IPEndPoint endpoint = task.GetAwaiter().GetResult();
                 _client?.Dispose();
-                _client = new MultiplayerClient();
+                _client = new MultiplayerClient { ChunkRadius = Math.Clamp(_settings.RenderDistance, 4, 8) };
                 _client.Connect(endpoint, _settings.PlayerId, _settings.PlayerName, _settings.PlayerColor);
                 _connectingClient = true;
                 _menu.Message($"CONNECTING TO {endpoint}...");
@@ -315,7 +315,7 @@ public partial class Game1
         var session = new GameSession("remote", save);
         session.ApplySettings(_settings);
 
-        var renderer = new WorldRenderer(GraphicsDevice, _atlas, world) { SmoothLighting = _settings.SmoothLighting };
+        var renderer = new WorldRenderer(GraphicsDevice, _atlas, world) { SmoothLighting = _settings.SmoothLighting, FancyGraphics = _settings.FancyGraphics };
         _renderer?.Dispose();
         _renderer = renderer;
         _session = session;

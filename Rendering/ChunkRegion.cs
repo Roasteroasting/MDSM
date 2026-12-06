@@ -26,14 +26,14 @@ internal sealed class ChunkRegion
         Array.Resize(ref _present, capacity);
         Array.Resize(ref _known, capacity);
     }
-    public bool Update(Vector3 position, float aspect)
+    public bool Update(Vector3 position, float aspect, float farPlane = Camera.FarPlane, float fieldOfView = 75f)
     {
         if(_world.IsInfinite)return UpdateStreamed(position);
         int x = Math.Clamp((int)MathF.Floor(position.X / Chunk.Size), 0, _world.ChunksX - 1);
         int z = Math.Clamp((int)MathF.Floor(position.Z / Chunk.Size), 0, _world.ChunksZ - 1);
         // A sphere enclosing the far frustum corners also covers all camera elevations/directions.
-        float tangent = MathF.Tan(MathHelper.ToRadians(75) / 2);
-        int radius = (int)MathF.Ceiling(Camera.FarPlane * MathF.Sqrt(1 + tangent * tangent * (1 + aspect * aspect)) / Chunk.Size) + 2;
+        float tangent = MathF.Tan(MathHelper.ToRadians(Math.Clamp(fieldOfView, 50f, 110f)) / 2);
+        int radius = (int)MathF.Ceiling(farPlane * MathF.Sqrt(1 + tangent * tangent * (1 + aspect * aspect)) / Chunk.Size) + 2;
         if (x == _x && z == _z && radius == _radius) return false;
         _x = x; _z = z; _radius = radius; Removed.Clear();
         int keep = radius + 2;

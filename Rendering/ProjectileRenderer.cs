@@ -30,7 +30,7 @@ internal sealed class ProjectileRenderer:IDisposable
         for(int i=0;i<projectiles.Arrows.Count;i++)
         {
             var arrow=projectiles.Arrows[i];
-            if(Vector3.DistanceSquared(camera.Position,arrow.Position)>WorldRenderer.FogEnd*WorldRenderer.FogEnd)continue;
+            if(Vector3.DistanceSquared(camera.Position,arrow.Position)>camera.FogEnd*camera.FogEnd)continue;
             light=world==null?1:BlockLighting.Visibility(world.Lighting.ForRendering(arrow.Position),brightness);
             if(arrow.Kind==ProjectileKind.Snowball)
             {

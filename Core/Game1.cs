@@ -330,7 +330,7 @@ public partial class Game1 : Game
         else
         {
             if ((IsHosting || IsMultiplayerClient) && _session != null
-                && State is GameState.Paused or GameState.Death or GameState.HostMultiplayer or GameState.Settings or GameState.Controls or GameState.About)
+                && (State is GameState.Paused or GameState.Death or GameState.HostMultiplayer || SettingsLayout.IsSettingsScreen(State)))
                 UpdateInterfaceWorld(gameTime);
             HandleMenuAction(_menu.Update(keyboard, _previousKeyboard, mouse, _previousMouse, GraphicsDevice.Viewport));
         }
@@ -730,9 +730,19 @@ public partial class Game1 : Game
                     _settingsReturnState = State;
                     SetState(GameState.Settings);
                     break;
+                case MenuAction.OpenVideoSettings when State == GameState.Settings:
+                    SetState(GameState.VideoSettings);
+                    break;
+                case MenuAction.OpenSoundSettings when State == GameState.Settings:
+                    SetState(GameState.SoundSettings);
+                    break;
+                case MenuAction.OpenGameplaySettings when State == GameState.Settings:
+                    SetState(GameState.GameplaySettings);
+                    break;
                 case MenuAction.SettingsChanged:
                     ApplyPresentationSettings();
                     _session?.ApplySettings(_settings);
+                    if (_client != null) _client.ChunkRadius = Math.Clamp(_settings.RenderDistance, 4, 8);
                     _settingsDirty = true;
                     _settingsSaveDelay = 0.5;
                     break;
@@ -743,7 +753,12 @@ public partial class Game1 : Game
                     SetState(GameState.About);
                     break;
                 case MenuAction.Back:
-                    if (State is GameState.Controls or GameState.About) SetState(GameState.Settings);
+                    if (State is GameState.VideoSettings or GameState.SoundSettings or GameState.GameplaySettings or GameState.Controls or GameState.About)
+                    {
+                        bool savedSub = SaveSettings();
+                        SetState(GameState.Settings);
+                        if (!savedSub) _menu.Message("SETTINGS NOT SAVED. CHANGES STILL APPLY THIS SESSION.", true);
+                    }
                     else if (State == GameState.Settings)
                     {
                         bool savedSettings = SaveSettings();
@@ -815,6 +830,7 @@ public partial class Game1 : Game
         session.ApplySettings(_settings);
         var renderer = _preparingRenderer ?? new WorldRenderer(GraphicsDevice, _atlas, session.World);
         renderer.SmoothLighting=_settings.SmoothLighting;
+        renderer.FancyGraphics=_settings.FancyGraphics;
         _preparingRenderer = null;
         _renderer?.Dispose();
         _renderer = renderer;
@@ -840,7 +856,9 @@ public partial class Game1 : Game
                 if (!_creation.IsCompleted) return;
                 var task = _creation; _creation = null;
                 _created = task.GetAwaiter().GetResult();
-                _preparingRenderer = new WorldRenderer(GraphicsDevice, _atlas, _created.Value.Save.World){SmoothLighting=_settings.SmoothLighting};
+                if (_created.Value.Save.World.IsInfinite) _created.Value.Save.World.ChunkLifecycle.AdoptOwner();
+                _created.Value.Save.World.SetRenderDistance(_settings.RenderDistance);
+                _preparingRenderer = new WorldRenderer(GraphicsDevice, _atlas, _created.Value.Save.World){SmoothLighting=_settings.SmoothLighting,FancyGraphics=_settings.FancyGraphics};
             }
             WorldSave preparing = _created.Value.Save;
             if(preparing.World.IsInfinite)
@@ -852,7 +870,7 @@ public partial class Game1 : Game
                 if(!chunksReady){_menu.Message("LOADING NEARBY INFINITE TERRAIN - PLEASE WAIT");return;}
             }
             var preparingCamera = new Camera { Position = (preparing.Health == 0 ? preparing.World.Spawn : preparing.PlayerPosition)
-                + Vector3.Up * Player.StandingEyeHeight };
+                + Vector3.Up * Player.StandingEyeHeight, FieldOfView = _settings.FieldOfView, ViewFarPlane = Camera.FarPlaneForRenderDistance(_settings.RenderDistance) };
             preparingCamera.RestoreOrientation(preparing.Yaw, preparing.Pitch);
             if (!_preparingRenderer.PrepareInitialMeshes(preparingCamera))
             {
@@ -1097,6 +1115,7 @@ public partial class Game1 : Game
             GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, _session.World.Time.Sky, 1f, 0);
             _renderer.Brightness=_settings.Brightness;
             _renderer.SmoothLighting=_settings.SmoothLighting;
+            _renderer.FancyGraphics=_settings.FancyGraphics;
             float progress = State == GameState.Playing ? (IsMultiplayerClient ? RemoteMiningProgress : _session.Mining.Progress) : 0;
             Point3? miningCell = State == GameState.Playing
                 ? (IsMultiplayerClient ? (_remoteMiningTarget == _selection?.Cell ? _remoteMiningTarget : null) : (_session.Mining.Target == _selection?.Cell ? _session.Mining.Target : null))
@@ -1137,7 +1156,7 @@ public partial class Game1 : Game
             if (State == GameState.Inventory)
                 _inventoryScreen.Draw(_session, Mouse.GetState(), GraphicsDevice.Viewport,
                     IsMultiplayerClient && _session.ActiveContainer != null ? _client.GetMachineStats(_session.ActiveContainer.Cell) : null);
-            if (State is GameState.Paused or GameState.HostMultiplayer or GameState.Death or GameState.Settings or GameState.Controls or GameState.About)
+            if (State is GameState.Paused or GameState.HostMultiplayer or GameState.Death || SettingsLayout.IsSettingsScreen(State))
                 _menu.Draw(GraphicsDevice.Viewport, _session.Name);
             if(State==GameState.Sleeping)_menu.Draw(GraphicsDevice.Viewport,_session.Name,_session.Sleep.Fade);
             if(State==GameState.Command)_commandBar.Draw(GraphicsDevice.Viewport);

@@ -70,6 +70,14 @@ public sealed partial class World
     public bool IsRemote {get;private set;}
     private int _remoteRenderDistance=10;
     internal int StreamedRenderDistance=>ChunkLifecycle?.RenderDistance??_remoteRenderDistance;
+    internal void SetRenderDistance(int render)
+    {
+        int clamped = Math.Clamp(render, 4, 16);
+        if (ChunkLifecycle != null) ChunkLifecycle.SetRenderDistance(clamped);
+        else if (IsRemote) _remoteRenderDistance = clamped;
+        if (IsInfinite && _slots != null && _slots.Length < ChunkSlotCapacity)
+            Array.Resize(ref _slots, ChunkSlotCapacity);
+    }
     internal int ChunkSlotCapacity=>IsInfinite?Math.Max(_slots?.Length??0,ChunkLifecycle?.MaximumResident??9):ChunkCount;
     private Chunk[] _slots;
     internal Chunk ChunkAtSlot(int index)=>IsInfinite?(_slots!=null&&index>=0&&index<_slots.Length?_slots[index]:null):_chunks[index];

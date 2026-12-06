@@ -19,6 +19,45 @@ internal static class PresentationChecks
     {
         var settings = new GameSettings();
         Require(settings.FpsCap == 60 && settings.EffectiveFps == 60 && !settings.UncappedFps && !settings.VSync, "Default timing changed.");
+        Require(settings.RenderDistance == 10 && settings.FieldOfView == 75 && settings.MouseSensitivity == 1f && settings.FancyGraphics, "New display/input defaults changed.");
+        settings.RenderDistance = 1; Require(settings.RenderDistance == GameSettings.MinimumRenderDistance, "Render distance minimum not clamped.");
+        settings.RenderDistance = 99; Require(settings.RenderDistance == GameSettings.MaximumRenderDistance, "Render distance maximum not clamped.");
+        settings.FieldOfView = 10; Require(settings.FieldOfView == GameSettings.MinimumFov, "FOV minimum not clamped.");
+        settings.FieldOfView = 200; Require(settings.FieldOfView == GameSettings.MaximumFov, "FOV maximum not clamped.");
+        settings.MouseSensitivity = 0.01f; Require(settings.MouseSensitivity == GameSettings.MinimumSensitivity, "Sensitivity minimum not clamped.");
+        settings.MouseSensitivity = 10f; Require(settings.MouseSensitivity == GameSettings.MaximumSensitivity, "Sensitivity maximum not clamped.");
+        settings.MouseSensitivity = float.NaN; Require(settings.MouseSensitivity == GameSettings.DefaultSensitivity, "NaN sensitivity not rejected.");
+        // Verify camera sensitivity, FOV, dynamic far plane / fog, and Fast vs Fancy leaves meshing.
+        var camA = new Camera { Sensitivity = 1f, FieldOfView = 75, ViewFarPlane = Camera.FarPlaneForRenderDistance(10) };
+        var camB = new Camera { Sensitivity = 2f, FieldOfView = 95, ViewFarPlane = Camera.FarPlaneForRenderDistance(16) };
+        Require(camA.ViewFarPlane == 160f && camA.FogStart == 80f && camA.FogEnd == 144f, "Default 10-chunk fog/far plane diverged.");
+        Require(camB.ViewFarPlane == 256f && camB.FogEnd == 240f && camB.FogStart == 128f, "16-chunk fog/far plane did not scale.");
+        camA.Look(100, -40); camB.Look(100, -40);
+        Require(MathF.Abs(camB.Yaw - camA.Yaw * 2f) < 1e-4f, "Mouse sensitivity did not scale yaw.");
+        Require(camA.Projection(16f / 9f) != camB.Projection(16f / 9f), "FOV/far-plane did not affect projection.");
+        var leafWorld = new World(7, WorldSize.Small, false);
+        for (int lx = 10; lx <= 12; lx++) for (int ly = 4; ly <= 6; ly++) for (int lz = 10; lz <= 12; lz++) leafWorld.SetBlock(lx, ly, lz, BlockType.Leaves);
+        var fancyBuilder = new ChunkMeshBuilder { FancyGraphics = true }; fancyBuilder.Build(leafWorld, leafWorld.GetChunk(0, 0));
+        var fastBuilder = new ChunkMeshBuilder { FancyGraphics = false }; fastBuilder.Build(leafWorld, leafWorld.GetChunk(0, 0));
+        Require(fastBuilder.VertexCount > 0 && fastBuilder.VertexCount < fancyBuilder.VertexCount, "Fast graphics did not cull internal leaf faces.");
+        // Verify live Infinite render distance expansion/shrinking updates lifecycle distances and slot capacity safely.
+        string streamDir = Path.Combine(Path.GetFullPath(AppContext.BaseDirectory), ".mdsm-rd-check-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var infinite = World.OpenStreamed(173, streamDir, loaded: 6, render: 4, simulation: 4);
+            try
+            {
+                int smallCap = infinite.ChunkSlotCapacity;
+                infinite.SetRenderDistance(12);
+                Require(infinite.StreamedRenderDistance == 12 && infinite.ChunkLifecycle.LoadedDistance == 14 && infinite.ChunkSlotCapacity > smallCap,
+                    "Expanding Infinite render distance did not grow streaming capacity.");
+                infinite.SetRenderDistance(6);
+                Require(infinite.StreamedRenderDistance == 6 && infinite.ChunkLifecycle.LoadedDistance == 8,
+                    "Shrinking Infinite render distance did not update lifecycle bounds.");
+            }
+            finally { infinite.ChunkLifecycle.CloseAsync(true).AsTask().GetAwaiter().GetResult(); }
+        }
+        finally { if (Directory.Exists(streamDir)) Directory.Delete(streamDir, true); }
         // Verify menu/unfocused/VSync frame pacing rules.
         Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: true, isActive: true) == 60, "Capped gameplay target mismatch.");
         Require(FrameLimiter.ResolveTargetFps(settings, inGameplay: false, isActive: true) == 60, "Capped menu target mismatch.");
@@ -51,15 +90,24 @@ internal static class PresentationChecks
         foreach (Point size in new[] { new Point(320, 240), new Point(640, 480), new Point(1280, 720), new Point(2560, 1080) })
         {
             var viewport = new Viewport(0, 0, size.X, size.Y);
-            Rectangle a = SettingsLayout.Slider(viewport), b = SettingsLayout.Toggle(viewport), c = SettingsLayout.Back(viewport);
-            Rectangle smooth = SettingsLayout.SmoothLighting(viewport), bobbing = SettingsLayout.Bobbing(viewport), vsync = SettingsLayout.VSync(viewport);
-            Rectangle music = SettingsLayout.Volume(viewport,4), brightness = SettingsLayout.Brightness(viewport);
-            Require(a.Top == smooth.Top && a.Right < smooth.Left && smooth.Left == bobbing.Left && smooth.Bottom < bobbing.Top
-                && music.Top == brightness.Top && brightness.Right < music.Left && music.Left == smooth.Left,
-                "Settings controls are in the wrong rows or columns.");
-            Require(a.Left >= 0 && a.Right <= size.X && a.Top >= 22 && a.Bottom < b.Top && b.Bottom < vsync.Top && vsync.Bottom < c.Top && c.Bottom <= size.Y,
-                "Settings controls overlap or leave the viewport.");
+            Rectangle[] hub = { SettingsLayout.HubButton(viewport, 0), SettingsLayout.HubButton(viewport, 1), SettingsLayout.HubButton(viewport, 2), SettingsLayout.HubButton(viewport, 3), SettingsLayout.HubButton(viewport, 4), SettingsLayout.HubButton(viewport, 5) };
+            Rectangle[] video = { SettingsLayout.RenderDistance(viewport), SettingsLayout.FieldOfView(viewport), SettingsLayout.Brightness(viewport), SettingsLayout.Slider(viewport), SettingsLayout.GraphicsQuality(viewport), SettingsLayout.SmoothLighting(viewport), SettingsLayout.Toggle(viewport), SettingsLayout.VSync(viewport), SettingsLayout.Bobbing(viewport), SettingsLayout.VideoBack(viewport) };
+            Rectangle[] sound = { SettingsLayout.Volume(viewport, 0), SettingsLayout.Volume(viewport, 4), SettingsLayout.Volume(viewport, 1), SettingsLayout.Volume(viewport, 2), SettingsLayout.Volume(viewport, 3), SettingsLayout.SoundBack(viewport) };
+            Rectangle[] gameplay = { SettingsLayout.Sensitivity(viewport), SettingsLayout.Choice(viewport, 0), SettingsLayout.Choice(viewport, 1), SettingsLayout.GameplayBack(viewport) };
+            foreach (Rectangle[] screen in new[] { hub, video, sound, gameplay })
+                for (int i = 0; i < screen.Length; i++)
+                {
+                    Require(screen[i].Left >= 0 && screen[i].Right <= size.X && screen[i].Top >= 22 && screen[i].Bottom <= size.Y, "Settings sub-menu control leaves viewport.");
+                    for (int j = 0; j < i; j++) Require(!screen[i].Intersects(screen[j]), "Settings sub-menu controls overlap.");
+                }
+            Rectangle a = SettingsLayout.Slider(viewport);
             Require(SettingsLayout.ValueAt(a, a.Left - 100) == 5 && SettingsLayout.ValueAt(a, a.Right + 100) == 360, "Slider dragging escaped bounds.");
+            Rectangle rd = SettingsLayout.RenderDistance(viewport);
+            Require(SettingsLayout.IntValueAt(rd, rd.Left - 100, GameSettings.MinimumRenderDistance, GameSettings.MaximumRenderDistance) == GameSettings.MinimumRenderDistance
+                && SettingsLayout.IntValueAt(rd, rd.Right + 100, GameSettings.MinimumRenderDistance, GameSettings.MaximumRenderDistance) == GameSettings.MaximumRenderDistance, "Render distance slider escaped bounds.");
+            Rectangle sens = SettingsLayout.Sensitivity(viewport);
+            Require(SettingsLayout.SensitivityAt(sens, sens.Left - 100) == GameSettings.MinimumSensitivity
+                && SettingsLayout.SensitivityAt(sens, sens.Right + 100) == GameSettings.MaximumSensitivity, "Sensitivity slider escaped bounds.");
         }
     }
 
@@ -72,10 +120,11 @@ internal static class PresentationChecks
         {
             var store = new SettingsStore(path);
             Require(store.Load().EffectiveFps == 60 && store.LoadError == null, "Missing settings failed defaults.");
-            var settings = new GameSettings { FpsCap = 144, UncappedFps = true, VSync = true };
+            var settings = new GameSettings { FpsCap = 144, UncappedFps = true, VSync = true, RenderDistance = 14, FieldOfView = 92, MouseSensitivity = 1.75f, FancyGraphics = false };
             store.Save(settings);
             var restarted = new SettingsStore(path).Load();
-            Require(restarted.FpsCap == 144 && restarted.UncappedFps && restarted.VSync, "Application restart lost settings.");
+            Require(restarted.FpsCap == 144 && restarted.UncappedFps && restarted.VSync && restarted.RenderDistance == 14 && restarted.FieldOfView == 92
+                && MathF.Abs(restarted.MouseSensitivity - 1.75f) < 1e-4f && !restarted.FancyGraphics, "Application restart lost settings.");
             settings.FpsCap = 240; store.Save(settings); restarted = store.Load();
             Require(restarted.FpsCap == 240 && restarted.EffectiveFps == null, "Uncapped slider value did not persist.");
             foreach (string malformed in new[] { "{", "[]", "null", "{\"FpsCap\":\"bad\"}", new string('x', 4097) })

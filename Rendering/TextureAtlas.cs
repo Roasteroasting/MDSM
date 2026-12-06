@@ -17,7 +17,7 @@ public sealed class TextureAtlas : IDisposable
 
     internal static int TerrainWidth=256,TerrainHeight=256,ItemsWidth=256,ItemsHeight=256;
     private Texture2D[] _terrainPages,_itemPages;
-    internal Texture2D TerrainPage(int page,Season season=Season.Summer)=>page==0?Terrain(season):_terrainPages[page];
+    internal Texture2D TerrainPage(int page,Season season=Season.Summer,bool fancy=true)=>page==0?Terrain(season,fancy):_terrainPages[page];
     internal Texture2D ItemPage(int page)=>_itemPages[page];
     // Owned by the ContentManager supplied to the constructor, not by this wrapper.
     public Texture2D Texture { get; }
@@ -31,8 +31,10 @@ public sealed class TextureAtlas : IDisposable
     internal InventoryIconAtlas Icons {get;}
     private bool _disposed;
     private readonly Texture2D[] _seasonalTerrain=new Texture2D[4];
-    internal Texture2D Terrain(Season season)=>season==Season.Summer?Texture:
-        _seasonalTerrain[(int)season]??=SeasonalArtwork.Variant(Texture,season);
+    private readonly Texture2D[] _fastTerrain=new Texture2D[4];
+    internal Texture2D Terrain(Season season,bool fancy=true)=>fancy
+        ?(season==Season.Summer?Texture:_seasonalTerrain[(int)season]??=SeasonalArtwork.Variant(Texture,season))
+        :_fastTerrain[(int)season]??=SeasonalArtwork.Variant(Texture,season,opaqueLeaves:true);
 
     public Texture2D ItemTexture(ItemId item) => Items.IsSprite(item)?ItemPage(TextureRegistries.Items.Region(Items.Get(item).Sprite).Page):Items.TryGetBlock(item,out var block)?TerrainPage(TextureRegistries.Terrain.Region(Blocks.Get(block).FrontTile>=0?Blocks.Get(block).FrontTile:Blocks.Tile(block,Vector3.Up)).Page):Texture;
     public Rectangle ItemSource(ItemId item) => Items.IsSprite(item)?TextureRegistries.Items.Region(Items.Get(item).Sprite).Pixels
@@ -63,7 +65,7 @@ public sealed class TextureAtlas : IDisposable
         Texture.Disposing+=DisposeIcons;
     }
     private void DisposeIcons(object sender,EventArgs args)=>Dispose();
-    public void Dispose(){if(_disposed)return;_disposed=true;Texture.Disposing-=DisposeIcons;Icons?.Dispose();foreach(var atlas in _seasonalTerrain)atlas?.Dispose();}
+    public void Dispose(){if(_disposed)return;_disposed=true;Texture.Disposing-=DisposeIcons;Icons?.Dispose();foreach(var atlas in _seasonalTerrain)atlas?.Dispose();foreach(var atlas in _fastTerrain)atlas?.Dispose();}
 
     public static Rectangle Source(int tile)
     {

@@ -8,7 +8,9 @@ namespace MDSM.Rendering;
 // Seasonal color variants of authored atlas pixels. Base artwork lives in terrain.png.
 internal static class SeasonalArtwork
 {
-    internal static Texture2D Variant(Texture2D source,Season season)
+    private static readonly Color FastLeafBacking = new(14, 34, 4, 255);
+
+    internal static Texture2D Variant(Texture2D source,Season season,bool opaqueLeaves=false)
     {
         var pixels=new Color[source.Width*source.Height];
         source.GetData(pixels);
@@ -18,7 +20,9 @@ internal static class SeasonalArtwork
             for(int y=region.Top;y<region.Bottom;y++)for(int x=region.Left;x<region.Right;x++)
             {
                 int index=y*source.Width+x;
-                pixels[index]=Tint(pixels[index],season,tile==6);
+                Color pixel=pixels[index];
+                if(opaqueLeaves && tile==6 && pixel.A<128)pixel=FastLeafBacking;
+                pixels[index]=Tint(pixel,season,tile==6);
             }
         }
         var texture=new Texture2D(source.GraphicsDevice,source.Width,source.Height);

@@ -15,7 +15,7 @@ internal static class FlatLighting
         effect.Parameters["Brightness"].SetValue(brightness);
         effect.Parameters["FogColor"].SetValue((camera.Underwater?UnderwaterView.FogColor:world.Time.Sky).ToVector3());
         effect.Parameters["WaterFog"].SetValue(camera.Underwater?1f:0f);
-        effect.Parameters["FogStart"].SetValue(WorldRenderer.FogStart);effect.Parameters["FogEnd"].SetValue(WorldRenderer.FogEnd);
+        effect.Parameters["FogStart"].SetValue(camera.FogStart);effect.Parameters["FogEnd"].SetValue(camera.FogEnd);
         effect.Parameters["AlphaCutoff"].SetValue(alphaCutoff);
         // Readbacks can disturb DesktopGL's native binding behind its cached state.
         device.Textures[0]=null;device.Textures[0]=texture;

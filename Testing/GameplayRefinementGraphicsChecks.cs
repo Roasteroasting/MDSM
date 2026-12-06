@@ -89,7 +89,7 @@ internal static class GameplayRefinementGraphicsChecks
         }
         // Exercise live Settings navigation from a paused session, then restore defaults for the rest of the suite.
         world.SavedGameMode=GameMode.Survival; // This fixture intentionally starts Survival before testing a live mode switch.
-        var store=Field<WorldSaveManager>("_saves");var save=new WorldSave(world,"Mode settings",new(40,1,40),0,0);string id=store.Create(save);Call("BeginWorld",id,save);Call("SetState",GameState.Paused);Call("HandleMenuAction",MenuAction.OpenSettings);
+        var store=Field<WorldSaveManager>("_saves");var save=new WorldSave(world,"Mode settings",new(40,1,40),0,0);string id=store.Create(save);Call("BeginWorld",id,save);Call("SetState",GameState.Paused);Call("HandleMenuAction",MenuAction.OpenSettings);Call("HandleMenuAction",MenuAction.OpenGameplaySettings);
         var live=Field<GameSession>("_session");var options=Field<GameSettings>("_settings");
         var menu=Field<MenuController>("_menu");var viewportNow=device.Viewport;
         void Option(int index)
@@ -98,7 +98,7 @@ internal static class GameplayRefinementGraphicsChecks
             MenuAction action=menu.Update(default,default,new MouseState(button.Center.X,button.Center.Y,0,ButtonState.Pressed,ButtonState.Released,ButtonState.Released,ButtonState.Released,ButtonState.Released),default,viewportNow);
             Check(action==MenuAction.SettingsChanged,"New Settings control did not report a change.");Call("HandleMenuAction",action);
         }
-        Option(1);Check(options.GameMode==GameMode.Creative && live.Player.Creative && game.State==GameState.Settings,"Mode change resumed play or failed.");
+        Option(1);Check(options.GameMode==GameMode.Creative && live.Player.Creative && game.State==GameState.GameplaySettings,"Mode change resumed play or failed.");
         Call("SetState",GameState.Playing);
         foreach(var input in new[]
         {
@@ -117,9 +117,9 @@ internal static class GameplayRefinementGraphicsChecks
             Check(Math.Abs(live.Player.Position.Y-before-Player.MoveSpeed*input.Multiplier*.5f)<.002f,
                 $"Ctrl input [{string.Join(',',input.Keys)}]: moved {live.Player.Position.Y-before}, expected {Player.MoveSpeed*input.Multiplier*.5f}, state {game.State}.");
         }
-        Call("SetState",GameState.Settings);
+        Call("SetState",GameState.GameplaySettings);
         Option(0);Check(options.Difficulty==Difficulty.Hard,"Difficulty control did not cycle.");Option(0);Check(options.Difficulty==Difficulty.Peaceful,"Difficulty did not reach Peaceful.");
-        options.GameMode=GameMode.Survival;options.Difficulty=Difficulty.Normal;Call("HandleMenuAction",MenuAction.SettingsChanged);Call("HandleMenuAction",MenuAction.Back);
+        options.GameMode=GameMode.Survival;options.Difficulty=Difficulty.Normal;Call("HandleMenuAction",MenuAction.SettingsChanged);Call("HandleMenuAction",MenuAction.Back);Call("HandleMenuAction",MenuAction.Back);
         Check(game.State==GameState.Paused && !live.Player.Creative,"Settings Back lost pause origin.");Call("HandleMenuAction",MenuAction.SaveAndReturn);
         Console.WriteLine("PASS: # crops, grass atlas cutouts, breath/Creative HUD, responsive Creative browser grants/scrolling and paused Settings navigation.");
     }

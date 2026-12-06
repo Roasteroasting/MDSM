@@ -78,32 +78,33 @@ internal static class WorldRuleGraphicsChecks
                         && Session.Player.Creative && Session.Player.Settings.Difficulty==Difficulty.Hard && Session.Inventory.Selected.IsEmpty
                         && Session.World.Seasons.Mode==SeasonsMode.NuclearWinter,"Actual new-world task lost selected rules or gave starter items.");
                     var store=Field<WorldSaveManager>("_saves");string lockedId=Session.Id;
-                    Call("SetState",GameState.Paused);Call("HandleMenuAction",MenuAction.OpenSettings);
+                    Call("SetState",GameState.Paused);Call("HandleMenuAction",MenuAction.OpenSettings);Call("HandleMenuAction",MenuAction.OpenGameplaySettings);
                     Check(!Menu.WorldOptionsEnabled,"Locked world's options enabled.");
                     foreach(int option in new[]{0,1})
                     {
                         Click(SettingsLayout.Choice(GraphicsDevice.Viewport,option));Press(Keys.Left);Press(Keys.Right);Press(Keys.Space);Press(Keys.Enter);
-                        Check(State==GameState.Settings && Settings.Difficulty==Difficulty.Hard && Settings.GameMode==GameMode.Creative,"Disabled setting changed or keyboard activation escaped Settings.");
+                        Check(State==GameState.GameplaySettings && Settings.Difficulty==Difficulty.Hard && Settings.GameMode==GameMode.Creative,"Disabled setting changed or keyboard activation escaped Gameplay Settings.");
                     }
                     foreach(Point size in new[]{new Point(320,240),new(1280,720)})Snapshot(size,"world-rules-locked",true);
+                    Call("HandleMenuAction",MenuAction.Back);Call("HandleMenuAction",MenuAction.OpenVideoSettings);
                     Click(SettingsLayout.Toggle(GraphicsDevice.Viewport));Check(Settings.UncappedFps && Settings.GameMode==GameMode.Creative,"World lock disabled unrelated graphics controls.");
-                    Call("HandleMenuAction",MenuAction.Back);Call("HandleMenuAction",MenuAction.Resume);Press(Keys.T);
+                    Call("HandleMenuAction",MenuAction.Back);Call("HandleMenuAction",MenuAction.Back);Call("HandleMenuAction",MenuAction.Resume);Press(Keys.T);
                     Check(State==GameState.Playing && Field<string>("_notice").Contains("DISABLED"),"T opened commands in a locked world.");
                     store.Save(lockedId,Session.Capture());var locked=store.Load(lockedId);Check(!locked.World.AllowCheats && locked.World.SavedDifficulty==Difficulty.Hard && locked.World.SavedGameMode==GameMode.Creative
                         && locked.World.Seasons.Mode==SeasonsMode.NuclearWinter,"Locked settings failed save/load.");
                     var allowed=CommandChecks.Session().Capture();allowed.World.AllowCheats=true;allowed.World.SavedDifficulty=Difficulty.Peaceful;allowed.World.SavedGameMode=GameMode.Survival;
                     string allowedId=store.Create(allowed);Call("BeginWorld",allowedId,allowed);Check(Settings.Difficulty==Difficulty.Peaceful && !Session.Player.Creative,"World switch inherited previous rules.");
-                    Call("SetState",GameState.Paused);Call("HandleMenuAction",MenuAction.OpenSettings);Check(Menu.WorldOptionsEnabled,"Allowed world's options remained disabled.");
+                    Call("SetState",GameState.Paused);Call("HandleMenuAction",MenuAction.OpenSettings);Call("HandleMenuAction",MenuAction.OpenGameplaySettings);Check(Menu.WorldOptionsEnabled,"Allowed world's options remained disabled.");
                     Click(SettingsLayout.Choice(GraphicsDevice.Viewport,0));Click(SettingsLayout.Choice(GraphicsDevice.Viewport,1));
                     Check(Session.World.SavedDifficulty==Difficulty.Easy && Session.Player.Creative && Session.World.SavedGameMode==GameMode.Creative,"Enabled choices failed to apply immediately.");
                     Call("SaveCurrentWorld");var changed=store.Load(allowedId);Check(changed.World.SavedDifficulty==Difficulty.Easy && changed.World.SavedGameMode==GameMode.Creative,"Enabled world rule changes failed to persist.");
                     Call("BeginWorld",lockedId,locked);Check(Settings.Difficulty==Difficulty.Hard && Settings.GameMode==GameMode.Creative && !Session.World.AllowCheats,"Returning to locked world lost its own rules.");
                     Call("HandleMenuAction",MenuAction.SaveAndReturn);
                     Field<System.Threading.Tasks.Task>("_infiniteSave")?.GetAwaiter().GetResult();
-                    Call("CompleteInfiniteSave");Call("HandleMenuAction",MenuAction.OpenSettings);
+                    Call("CompleteInfiniteSave");Call("HandleMenuAction",MenuAction.OpenSettings);Call("HandleMenuAction",MenuAction.OpenGameplaySettings);
                     Check(!Menu.WorldOptionsEnabled && Settings.GameMode==GameMode.Survival && Settings.Difficulty==Difficulty.Normal,"Main-menu settings expose/change world rules.");
                     string json=File.ReadAllText(Path.Combine(_root,"settings.json"));Check(!json.Contains("GameMode") && !json.Contains("Difficulty"),"World rules leaked into global JSON.");
-                    Call("HandleMenuAction",MenuAction.Back);Verified=true;Exit();
+                    Call("HandleMenuAction",MenuAction.Back);Call("HandleMenuAction",MenuAction.Back);Verified=true;Exit();
                     Console.WriteLine("PASS: Actual new-world generation with selected locked Creative/Hard rules, responsive creation/greyed-setting renders, keyboard/mouse locks, unrelated FPS controls, T denial, enabled rule changes, per-world switching, persistence and main-menu isolation (synthetic input).");return;
                 }
             }

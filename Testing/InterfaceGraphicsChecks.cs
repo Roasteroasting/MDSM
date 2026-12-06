@@ -286,28 +286,47 @@ internal static class InterfaceGraphicsChecks
                     VerifyCrafting();
                     VerifyCreationSizes();
                     Click(2); Require(State == GameState.Settings, "Main menu Settings entry failed.");
-                    Press(Keys.End); Require(Settings.FpsCap == 360, "Slider no longer reaches 360.");
-                    Press(Keys.Down); Press(Keys.Space); Require(Settings.UncappedFps, "Uncapped toggle failed.");
-                    Click(0); Require(State == GameState.Controls, "Controls entry failed.");
+                    // Video settings sub-menu (focus: 0=RD, 1=FOV, 2=Bright, 3=FPS, 4=Graphics, 5=Smooth, 6=Uncapped, 7=VSync, 8=Bobbing, 9=Back)
+                    Click(0); Require(State == GameState.VideoSettings, "Video Settings sub-menu entry failed.");
+                    Press(Keys.End); Require(Settings.RenderDistance == GameSettings.MaximumRenderDistance, "Render distance slider did not reach max.");
+                    Press(Keys.Tab); Press(Keys.End); Require(Settings.FieldOfView == GameSettings.MaximumFov, "FOV slider did not reach max.");
+                    Press(Keys.Tab); Press(Keys.Tab); Press(Keys.End); Require(Settings.FpsCap == 360, "FPS slider no longer reaches 360.");
+                    Press(Keys.Tab); Press(Keys.Space); Require(!Settings.FancyGraphics, "Graphics quality toggle did not switch to Fast.");
+                    Press(Keys.Tab); Press(Keys.Space); Require(Settings.SmoothLighting, "Keyboard Smooth Lighting entry failed.");
+                    Press(Keys.Tab); Press(Keys.Space); Require(Settings.UncappedFps, "Uncapped toggle failed.");
+                    Press(Keys.Tab); Press(Keys.Space); Require(Settings.VSync && Field<GraphicsDeviceManager>("_graphics").SynchronizeWithVerticalRetrace, "Keyboard VSync toggle failed.");
+                    Press(Keys.Escape); Require(State == GameState.Settings, "Video Settings Escape skipped Settings hub.");
+                    // Sound settings sub-menu (focus: 0=Master, 1=Music, 2=Effects, 3=Mobs, 4=Interface, 5=Back)
+                    Click(1); Require(State == GameState.SoundSettings, "Sound Settings sub-menu entry failed.");
+                    Press(Keys.Tab); Press(Keys.Home); Require(Settings.MusicVolume == 0, "Keyboard Music slider did not reach zero.");
+                    Click(0); Require(State == GameState.Settings, "Sound Settings Back skipped Settings hub.");
+                    // Gameplay & Input sub-menu (focus: 0=Sensitivity, 1=Difficulty, 2=Mode, 3=Back)
+                    Click(2); Require(State == GameState.GameplaySettings, "Gameplay Settings sub-menu entry failed.");
+                    Press(Keys.End); Require(MathF.Abs(Settings.MouseSensitivity - GameSettings.MaximumSensitivity) < 1e-4f, "Mouse sensitivity slider did not reach max.");
+                    Press(Keys.Escape); Require(State == GameState.Settings, "Gameplay Settings Escape skipped Settings hub.");
+                    // Controls & About
+                    Click(3); Require(State == GameState.Controls, "Controls entry failed.");
                     Press(Keys.End); Require(FieldScroll() > 0, "Controls cannot scroll to last binding.");
                     Click(0); Require(State == GameState.Settings, "Controls Back skipped Settings.");
-                    for(int navigation=0;navigation<10;navigation++)Press(Keys.Tab);
-                    Press(Keys.Space);Require(Settings.SmoothLighting,"Keyboard Smooth Lighting entry failed.");
-                    Press(Keys.Tab);Press(Keys.Home);Require(Settings.MusicVolume==0,"Keyboard Music slider did not reach zero.");
-                    Press(Keys.Tab);Press(Keys.Space);Require(Settings.VSync && Field<GraphicsDeviceManager>("_graphics").SynchronizeWithVerticalRetrace,"Keyboard VSync toggle failed.");
-                    Press(Keys.Tab);Press(Keys.Tab);Press(Keys.Enter);
+                    for (int navigation = 0; navigation < 4; navigation++) Press(Keys.Tab);
+                    Press(Keys.Enter);
                     Require(State == GameState.About, "Keyboard About entry failed.");
                     Capture(); break;
                 case 2:
                     Input(Keys.F2); break; // Holding must not request a second PNG.
                 case 3:
                     Press(Keys.Escape); Require(State == GameState.Settings, "About Escape skipped Settings.");
-                    Click(2); Require(State == GameState.MainMenu, "Settings Back lost main-menu origin.");
+                    Click(5); Require(State == GameState.MainMenu, "Settings Back lost main-menu origin.");
                     Require(Settings.FpsCap == 360 && Settings.UncappedFps, "Information navigation changed FPS preferences.");
                     GameSettings persisted = new SettingsStore(Path.Combine(_root, "settings.json")).Load();
-                    Require(persisted.FpsCap == 360 && persisted.UncappedFps && persisted.VSync && persisted.SmoothLighting && persisted.MusicVolume==0, "Settings navigation did not preserve persisted preferences.");
+                    Require(persisted.FpsCap == 360 && persisted.UncappedFps && persisted.VSync && persisted.SmoothLighting && persisted.MusicVolume == 0
+                        && persisted.RenderDistance == GameSettings.MaximumRenderDistance && persisted.FieldOfView == GameSettings.MaximumFov
+                        && !persisted.FancyGraphics && MathF.Abs(persisted.MouseSensitivity - GameSettings.MaximumSensitivity) < 1e-4f,
+                        "Settings navigation did not preserve persisted preferences.");
                     Settings.VSync = false; Call("ApplyPresentationSettings");
                     Settings.UncappedFps = false; Settings.FpsCap = 60;
+                    Settings.RenderDistance = GameSettings.DefaultRenderDistance; Settings.FieldOfView = GameSettings.DefaultFov;
+                    Settings.MouseSensitivity = GameSettings.DefaultSensitivity; Settings.FancyGraphics = true;
                     Require(Field<GlFramePacer>("_framePacer").Available, "OpenGL frame pacer did not initialize.");
                     Fixture(); Capture(); break;
                 case 4:
@@ -329,14 +348,14 @@ internal static class InterfaceGraphicsChecks
                 case 9:
                     Resize(801, 603); Press(Keys.F3); Capture(); break;
                 case 10:
-                    Resize(320, 240); Press(Keys.Escape); Click(3); Click(0);
+                    Resize(320, 240); Press(Keys.Escape); Click(3); Click(3);
                     Require(State == GameState.Controls && IsMouseVisible, "Pause Settings Controls resumed or captured gameplay.");
                     Press(Keys.End); Require(FieldScroll() > 0, "Small Controls cannot scroll."); Capture(); break;
                 case 11:
-                    Click(0); Click(1); Press(Keys.End);
+                    Click(0); Click(4); Press(Keys.End);
                     Require(State == GameState.About && IsMouseVisible, "Pause About entry/cursor failed."); Capture(); break;
                 case 12:
-                    Click(0); Click(2); Require(State == GameState.Paused, "Settings Back lost pause origin.");
+                    Click(0); Click(5); Require(State == GameState.Paused, "Settings Back lost pause origin.");
                     Require(Settings.FpsCap == 360 && Settings.UncappedFps && Session.Player.Position == new Vector3(64.5f, 1, 64.5f),
                         "Menus changed FPS preferences or simulated gameplay.");
                     Click(0); Require(State == GameState.Playing && !IsMouseVisible, "Resume failed to capture mouse.");

@@ -13,9 +13,9 @@ internal sealed class UnderwaterView:IDisposable
     internal UnderwaterView(GraphicsDevice device,Texture2D water)
     {_device=device;_effect=new BasicEffect(device){TextureEnabled=true,Texture=water,VertexColorEnabled=true,World=Matrix.Identity,View=Matrix.Identity,Projection=Matrix.Identity};}
     internal static void Fog(BasicEffect effect,Camera camera,Color normal)
-    {effect.FogEnabled=true;effect.FogColor=(camera.Underwater?FogColor:normal).ToVector3();effect.FogStart=camera.Underwater?0:WorldRenderer.FogStart;effect.FogEnd=camera.Underwater?24:WorldRenderer.FogEnd;}
+    {effect.FogEnabled=true;effect.FogColor=(camera.Underwater?FogColor:normal).ToVector3();effect.FogStart=camera.Underwater?0:camera.FogStart;effect.FogEnd=camera.Underwater?24:camera.FogEnd;}
     internal static void Fog(AlphaTestEffect effect,Camera camera,Color normal)
-    {effect.FogEnabled=true;effect.FogColor=(camera.Underwater?FogColor:normal).ToVector3();effect.FogStart=camera.Underwater?0:WorldRenderer.FogStart;effect.FogEnd=camera.Underwater?24:WorldRenderer.FogEnd;}
+    {effect.FogEnabled=true;effect.FogColor=(camera.Underwater?FogColor:normal).ToVector3();effect.FogStart=camera.Underwater?0:camera.FogStart;effect.FogEnd=camera.Underwater?24:camera.FogEnd;}
     internal void Draw(Camera camera)
     {
         if(!camera.Underwater)return;

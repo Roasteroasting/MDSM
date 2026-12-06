@@ -152,9 +152,13 @@ internal static class PlacementDropCloudChecks
             GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(ClearOptions.Target|ClearOptions.DepthBuffer,world.Time.Sky,1f,0);sky.Draw(camera,world.Time,173,0);GraphicsDevice.SetRenderTarget(null);Save("clouds-connected.png");
             camera.Position=new(4,192,74);camera.RestoreOrientation(0,-.7f);
             GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(ClearOptions.Target|ClearOptions.DepthBuffer,world.Time.Sky,1f,0);sky.Draw(camera,world.Time,173,0);GraphicsDevice.SetRenderTarget(null);Save("clouds-overhead.png");
-            Check(sky.CloudVertexCount>0&&sky.CloudVertexCount<20000,"Cloud mesh exceeded its local complexity budget.");
+            int fancyCloudVerts=sky.CloudVertexCount;
+            Check(fancyCloudVerts>0&&fancyCloudVerts<20000,"Fancy cloud mesh exceeded its local complexity budget.");
+            GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(ClearOptions.Target|ClearOptions.DepthBuffer,world.Time.Sky,1f,0);sky.Draw(camera,world.Time,173,0,fancy:false);GraphicsDevice.SetRenderTarget(null);Save("clouds-fast.png");
+            int fastCloudVerts=sky.CloudVertexCount;
+            Check(fastCloudVerts>0&&fastCloudVerts<fancyCloudVerts,"Fast 2D clouds did not reduce cloud geometry.");
             GraphicsDevice.Textures[0]=null;GraphicsDevice.Textures[0]=atlas.Texture;
-            Console.WriteLine($"PASS: GPU rotating block/sprite drops, ground shadows, graphics state, and {sky.CloudVertexCount} cached Beta 1.7.3 cloud vertices. Previews saved.");Exit();
+            Console.WriteLine($"PASS: GPU rotating block/sprite drops, ground shadows, graphics state, and {fancyCloudVerts} fancy / {fastCloudVerts} fast cloud vertices. Previews saved.");Exit();
         }
     }
 }

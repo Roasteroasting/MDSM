@@ -52,7 +52,7 @@ internal static class MenuStyleChecks
                 }
             }
             foreach(var size in new[]{new Point(320,240),new(854,480),new(1280,720)})
-            foreach(var state in new[]{GameState.MainMenu,GameState.Multiplayer,GameState.HostMultiplayer,GameState.Settings,GameState.Controls,GameState.About,GameState.WorldCreation,GameState.WorldSelection,GameState.Paused})
+            foreach(var state in new[]{GameState.MainMenu,GameState.Multiplayer,GameState.HostMultiplayer,GameState.Settings,GameState.VideoSettings,GameState.SoundSettings,GameState.GameplaySettings,GameState.Controls,GameState.About,GameState.WorldCreation,GameState.WorldSelection,GameState.Paused})
             {
                 using var target=new RenderTarget2D(GraphicsDevice,size.X,size.Y,false,SurfaceFormat.Color,DepthFormat.Depth24);
                 GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(Color.CornflowerBlue);menu.Open(state);menu.Draw(GraphicsDevice.Viewport,state is GameState.Paused or GameState.HostMultiplayer?"Landscape preview":null);

@@ -39,6 +39,17 @@ public sealed partial class WorldRenderer : IDisposable
             foreach(int index in _region.Indices)_meshes[index]?.Invalidate();
         }
     }
+    private bool _fancyGraphics=true;
+    public bool FancyGraphics
+    {
+        get=>_fancyGraphics;
+        set
+        {
+            if(_fancyGraphics==value)return;
+            _fancyGraphics=value;_builder.FancyGraphics=value;_building=-1;
+            foreach(int index in _region.Indices)_meshes[index]?.Invalidate();
+        }
+    }
     private void InvalidateCorner(Point3 cell)
     {
         int x=MDSM.Worlds.Streaming.Coordinates.Mod(cell.X,16),z=MDSM.Worlds.Streaming.Coordinates.Mod(cell.Z,16);
@@ -106,7 +117,7 @@ public sealed partial class WorldRenderer : IDisposable
         if(_world.IsInfinite){PrepareStreamed(camera,initial?budget:Math.Min(budget,1));return;}
         long start = Stopwatch.GetTimestamp();
         _frustum.Matrix = camera.View * camera.Projection(_device.Viewport.AspectRatio);
-        if (_region.Update(camera.Position, _device.Viewport.AspectRatio))
+        if (_region.Update(camera.Position, _device.Viewport.AspectRatio, camera.ViewFarPlane, camera.FieldOfView))
             foreach (int index in _region.Removed)
             {if(_meshes[index] is ChunkMesh old){_retiring.Enqueue(old);_retiringBytes+=old.BufferBytes;}_meshes[index] = null; _water.Evict(index);}
         for(int i=0;i<MaximumBuildsPerFrame && _retiring.TryDequeue(out var old);i++){_retiringBytes-=old.BufferBytes;old.Dispose();}
@@ -218,12 +229,12 @@ public sealed partial class WorldRenderer : IDisposable
         _device.DepthStencilState = DepthStencilState.Default;
         _device.RasterizerState = RasterizerState.CullCounterClockwise;
         _device.SamplerStates[0] = SamplerState.PointClamp;
-        Texture2D terrainTexture=_atlas.Terrain(_world.Seasons.Current);
+        Texture2D terrainTexture=_atlas.Terrain(_world.Seasons.Current,_fancyGraphics);
         FlatLighting.Apply(_terrainEffect,_device,terrainTexture,_world,camera,Brightness,.5f);
         foreach (EffectPass pass in _terrainEffect.CurrentTechnique.Passes)
         {
             pass.Apply();int boundPage=0;
-            Action<int> bindPage=page=>{if(page==boundPage)return;_terrainEffect.Parameters["Texture"].SetValue(_atlas.TerrainPage(page,_world.Seasons.Current));pass.Apply();boundPage=page;};
+            Action<int> bindPage=page=>{if(page==boundPage)return;_terrainEffect.Parameters["Texture"].SetValue(_atlas.TerrainPage(page,_world.Seasons.Current,_fancyGraphics));pass.Apply();boundPage=page;};
             for (int i = 0; i < VisibleChunks; i++)
             {
                 if(_world.IsInfinite)ApplyChunkTransform(_visible[i],camera,pass);else pass.Apply();
@@ -252,7 +263,7 @@ public sealed partial class WorldRenderer : IDisposable
             DrawSelection(hit, camera, miningProgress);
     }
 
-    public void DrawWater(Camera camera) { _burning.Draw(camera,_world);_water.Brightness=Brightness;_water.Draw(camera);if(!camera.Underwater)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ);_particles.Draw(camera,_world,Brightness);if(!camera.Underwater)_weather.Draw(camera,_world); }
+    public void DrawWater(Camera camera) { _burning.Draw(camera,_world);_water.Brightness=Brightness;_water.Draw(camera);if(!camera.Underwater)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics);_particles.Draw(camera,_world,Brightness);if(!camera.Underwater)_weather.Draw(camera,_world); }
     internal void DrawUnderwater(Camera camera)=>_underwater.Draw(camera);
 
     private void DrawSelection(BlockHit hit, Camera camera, float miningProgress)

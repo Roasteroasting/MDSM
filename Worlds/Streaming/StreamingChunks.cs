@@ -74,8 +74,8 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private int _residentLimit;
     private bool _disposed;
     private bool _checkpointBusy;
-    internal int LoadedDistance {get;}
-    internal int RenderDistance {get;}
+    internal int LoadedDistance {get;private set;}
+    internal int RenderDistance {get;private set;}
     internal int SimulationDistance {get;}
     internal const int MaximumWorkers=2;
     internal const int MaximumSaveWorkers=2;
@@ -120,6 +120,18 @@ internal sealed class StreamingChunks : IAsyncDisposable
         chunk.Storage[index]=MDSM.ContentModel.BlockStates.Default(block);chunk.Revision++;return true;
     }
     internal void RetryFailures(){Owner();_failed.Clear();Error=null;}
+    internal bool SetRenderDistance(int render)
+    {
+        Owner();
+        int clamped = Math.Clamp(render, 2, 16);
+        int loaded = Math.Clamp(clamped + 2, 4, 32);
+        if (RenderDistance == clamped && LoadedDistance == loaded) return false;
+        RenderDistance = clamped;
+        LoadedDistance = loaded;
+        _residentLimit = Math.Max(_residentLimit, (2 * LoadedDistance + 1) * (2 * LoadedDistance + 1));
+        _centers = Array.Empty<ChunkAddress>();
+        return true;
+    }
     internal void Update(ChunkAddress center) => UpdateCenters(System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref center, 1));
     internal void UpdateCenters(ReadOnlySpan<ChunkAddress> centers)
     {

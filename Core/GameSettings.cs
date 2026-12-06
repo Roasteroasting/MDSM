@@ -31,8 +31,18 @@ public enum GameMode { Survival, Creative }
 public sealed class GameSettings
 {
     public const int MinimumFps = 5, MaximumFps = 360, DefaultFps = 60;
+    public const int MinimumRenderDistance = 4, MaximumRenderDistance = 16, DefaultRenderDistance = 10;
+    public const int MinimumFov = 50, MaximumFov = 110, DefaultFov = 75;
+    public const float MinimumSensitivity = 0.2f, MaximumSensitivity = 3.0f, DefaultSensitivity = 1.0f;
     private int _fpsCap = DefaultFps;
+    private int _renderDistance = DefaultRenderDistance;
+    private int _fieldOfView = DefaultFov;
+    private float _mouseSensitivity = DefaultSensitivity;
     public int FpsCap { get => _fpsCap; set => _fpsCap = Math.Clamp(value, MinimumFps, MaximumFps); }
+    public int RenderDistance { get => _renderDistance; set => _renderDistance = Math.Clamp(value, MinimumRenderDistance, MaximumRenderDistance); }
+    public int FieldOfView { get => _fieldOfView; set => _fieldOfView = Math.Clamp(value, MinimumFov, MaximumFov); }
+    public float MouseSensitivity { get => _mouseSensitivity; set => _mouseSensitivity = float.IsFinite(value) ? Math.Clamp(value, MinimumSensitivity, MaximumSensitivity) : DefaultSensitivity; }
+    public bool FancyGraphics { get; set; } = true;
     public bool UncappedFps { get; set; }
     public bool VSync { get; set; }
     public bool ViewBobbing { get; set; } = true;
@@ -94,6 +104,10 @@ public sealed class SettingsStore
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) throw new JsonException("Expected settings object.");
             if (root.TryGetProperty("FpsCap", out var cap) && cap.TryGetInt32(out int value)) settings.FpsCap = value;
+            if (root.TryGetProperty("RenderDistance", out var renderDist) && renderDist.TryGetInt32(out int rd)) settings.RenderDistance = rd;
+            if (root.TryGetProperty("FieldOfView", out var fov) && fov.TryGetInt32(out int parsedFov)) settings.FieldOfView = parsedFov;
+            if (root.TryGetProperty("FancyGraphics", out var fancy) && fancy.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                settings.FancyGraphics = fancy.GetBoolean();
             if (root.TryGetProperty("UncappedFps", out var uncapped) && uncapped.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 settings.UncappedFps = uncapped.GetBoolean();
             if (root.TryGetProperty("VSync", out var vsync) && vsync.ValueKind is JsonValueKind.True or JsonValueKind.False)
@@ -110,6 +124,7 @@ public sealed class SettingsStore
             ReadVolume("MobVolume",v=>settings.MobVolume=v);ReadVolume("InterfaceVolume",v=>settings.InterfaceVolume=v);
             ReadVolume("MusicVolume",v=>settings.MusicVolume=v);
             ReadVolume("Brightness",v=>settings.Brightness=v);
+            ReadVolume("MouseSensitivity",v=>settings.MouseSensitivity=v);
             if (root.TryGetProperty("PlayerId", out var pid) && pid.ValueKind == JsonValueKind.String && Guid.TryParse(pid.GetString(), out Guid parsedId) && parsedId != Guid.Empty)
                 settings.PlayerId = parsedId;
             if (root.TryGetProperty("PlayerName", out var pname) && pname.ValueKind == JsonValueKind.String)
@@ -135,7 +150,8 @@ public sealed class SettingsStore
         {
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(file, new { settings.FpsCap, settings.UncappedFps, settings.VSync, settings.ViewBobbing, settings.SmoothLighting, settings.LegacyVisualPrecision, settings.Brightness,
+                JsonSerializer.Serialize(file, new { settings.FpsCap, settings.RenderDistance, settings.FieldOfView, settings.MouseSensitivity, settings.FancyGraphics,
+                    settings.UncappedFps, settings.VSync, settings.ViewBobbing, settings.SmoothLighting, settings.LegacyVisualPrecision, settings.Brightness,
                     settings.MasterVolume,settings.EffectsVolume,settings.MobVolume,settings.InterfaceVolume,settings.MusicVolume, settings.PlayerId, settings.PlayerName, settings.PlayerColor }, new JsonSerializerOptions { WriteIndented = true });
                 file.Flush(true);
             }

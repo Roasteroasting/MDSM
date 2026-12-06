@@ -60,14 +60,16 @@ internal static class RefinementGraphicsChecks
         menu.Message("WORLD SAVED.",seconds:3);Input(2.999);Require(menu.CurrentMessage!="","Save notice expired early.");Input(.001);Require(menu.CurrentMessage=="","Save notice did not expire at three seconds.");
         menu.Message("ERROR",true);Input(100);Require(menu.CurrentMessage=="ERROR","Error messages were given an unsolicited expiration.");
         Call("HandleMenuAction",MenuAction.OpenSettings);Require(game.State==GameState.Settings,"Settings could not open.");
+        Call("HandleMenuAction",MenuAction.OpenVideoSettings);Require(game.State==GameState.VideoSettings,"Video settings sub-menu could not open.");
         var viewport=device.Viewport;Rectangle bob=SettingsLayout.Bobbing(viewport);
         Input();Input(mouse:new MouseState(bob.Center.X,bob.Center.Y,0,ButtonState.Pressed,ButtonState.Released,ButtonState.Released,ButtonState.Released,ButtonState.Released));
         Require(!settings.ViewBobbing,"View bobbing toggle did not change shared settings.");
         foreach(var size in new[]{new Point(320,240),new Point(640,480),new Point(1280,720)})
         {
-            viewport=new Viewport(0,0,size.X,size.Y);Rectangle a=SettingsLayout.Toggle(viewport),b=SettingsLayout.Bobbing(viewport),c=SettingsLayout.Information(viewport,0),d=SettingsLayout.Back(viewport);
-            Require(a.Right<b.Left && a.Y==b.Y && b.Bottom<c.Top && c.Bottom<d.Top && d.Bottom<=size.Y,"New setting overlaps another control.");
+            viewport=new Viewport(0,0,size.X,size.Y);Rectangle a=SettingsLayout.Toggle(viewport),b=SettingsLayout.VSync(viewport),c=SettingsLayout.Bobbing(viewport),d=SettingsLayout.VideoBack(viewport);
+            Require(a.Right<b.Left && a.Y==b.Y && b.Bottom<c.Top && c.Bottom<d.Top && d.Bottom<=size.Y,"Video setting overlaps another control.");
         }
+        Call("HandleMenuAction",MenuAction.Back);Require(game.State==GameState.Settings,"Video settings Back skipped Settings.");
         Call("HandleMenuAction",MenuAction.Back);Input(1);Require(game.State==GameState.MainMenu,"Settings Back failed.");
         var store=Field<SettingsStore>("_settingsStore");Require(!store.Load().ViewBobbing,"View bobbing did not persist through real menu action.");settings.ViewBobbing=true;
         // Exercise the actual right-click priority and paused gameplay clocks.

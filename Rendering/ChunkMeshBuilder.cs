@@ -20,6 +20,7 @@ internal sealed partial class ChunkMeshBuilder
     private VertexPositionColorTexture[] _textVertices=new VertexPositionColorTexture[256];
     public VertexPositionColorTexture[] TextVertices=>_textVertices;
     public int TextVertexCount {get;private set;}
+    internal bool FancyGraphics { get; set; } = true;
     private World _world;
     private BlockLighting.Page _lightPage;
     private Chunk _buildingChunk;
@@ -319,7 +320,8 @@ internal sealed partial class ChunkMeshBuilder
                 BlockType neighbor=world.GetBlock(worldX+(int)normal.X,y+(int)normal.Y,worldZ+(int)normal.Z);
                 // A thin, non-opaque snow layer must never remove the terrain's
                 // supporting top face (including during asynchronous snow edits).
-                if (Blocks.IsOpaque(neighbor)&&!world.Industry.HiddenRim(new(worldX+face.Offset.X,y+face.Offset.Y,worldZ+face.Offset.Z)) || Blocks.GlassCube(block) && Blocks.GlassCube(neighbor))
+                bool opaqueNeighbor = Blocks.IsOpaque(neighbor) || (!FancyGraphics && neighbor == BlockType.Leaves);
+                if (opaqueNeighbor&&!world.Industry.HiddenRim(new(worldX+face.Offset.X,y+face.Offset.Y,worldZ+face.Offset.Z)) || Blocks.GlassCube(block) && Blocks.GlassCube(neighbor))
                     continue;
 
                 int tile = block==BlockType.Grass && face.Normal.Y==0 &&

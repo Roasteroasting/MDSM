@@ -87,9 +87,9 @@ internal static class InterfaceChecks
         foreach (Point size in new[] { new Point(320, 240), new Point(640, 480), new Point(801, 603), new Point(1280, 720), new Point(2560, 1080) })
         {
             var viewport = new Viewport(0, 0, size.X, size.Y);
-            Rectangle left = SettingsLayout.Information(viewport, 0), right = SettingsLayout.Information(viewport, 1);
-            Require(left.Bottom < SettingsLayout.Back(viewport).Top && left.Left >= 0 && right.Right <= size.X
-                && left.Right < right.Left && left.Top > SettingsLayout.Toggle(viewport).Bottom, "Settings information buttons overlap.");
+            Rectangle controlsBtn = SettingsLayout.Information(viewport, 0), aboutBtn = SettingsLayout.Information(viewport, 1);
+            Require(controlsBtn.Bottom < aboutBtn.Top && aboutBtn.Bottom < SettingsLayout.Back(viewport).Top
+                && controlsBtn.Left >= 0 && aboutBtn.Right <= size.X && !controlsBtn.Intersects(aboutBtn), "Settings information buttons overlap.");
             foreach (GameState state in new[] { GameState.Controls, GameState.About })
             {
                 Rectangle area = MenuInformation.Content(viewport), back = MenuInformation.Back(viewport);
