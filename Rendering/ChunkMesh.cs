@@ -20,6 +20,7 @@ internal sealed class ChunkMesh : IDisposable
     internal Chunk Chunk => _chunk;
     internal bool NeedsBuild => _revision != _chunk.Revision;
     internal bool SmoothLighting {get;private set;}
+    internal bool FancyGraphics {get;private set;} = true;
     internal void Invalidate()=>_revision=-1;
     internal int VertexCount => _vertexCount+_textCount;
     internal long BufferBytes => ((long)(_vertices?.VertexCount ?? 0)+(_text?.VertexCount??0)) * VertexPositionColorTexture.VertexDeclaration.VertexStride;
@@ -34,7 +35,7 @@ internal sealed class ChunkMesh : IDisposable
 
     public bool Update(World world, ChunkMeshBuilder builder)
     {
-        if (_revision == _chunk.Revision && SmoothLighting==builder.SmoothLighting)
+        if (_revision == _chunk.Revision && SmoothLighting==builder.SmoothLighting && FancyGraphics==builder.FancyGraphics)
             return false;
 
         builder.Build(world, _chunk);
@@ -43,6 +44,7 @@ internal sealed class ChunkMesh : IDisposable
     internal void UploadPrepared(ChunkMeshBuilder builder,int revision)
     {
         SmoothLighting=builder.SmoothLighting;
+        FancyGraphics=builder.FancyGraphics;
         _vertexCount = builder.VertexCount;
         _textCount=builder.TextVertexCount;
         var prepared=TextureBatches.Prepare(builder.Vertices,_vertexCount,builder.TexturePages);_batches=prepared.Batches;

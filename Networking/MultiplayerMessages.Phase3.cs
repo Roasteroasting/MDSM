@@ -125,7 +125,7 @@ public static partial class MultiplayerCodec
             id = new Guid(data.Slice(o, 16));
             o += 16;
         }
-        if (!RuntimeContent.TryItem(new ContentKey(key), out ItemId item)) return true; // Unknown key becomes empty safely.
+        if (!ContentKey.TryCreate(key, out ContentKey contentKey) || !RuntimeContent.TryItem(contentKey, out ItemId item)) return true; // Unknown/invalid key becomes empty safely.
         int maxDur = Items.Get(item).Durability;
         if (maxDur > 0)
         {
@@ -1021,10 +1021,12 @@ public static partial class MultiplayerCodec
         return true;
     }
 
+    public const int MaximumTowerLamps = (NetworkProtocol.MaximumPayloadBytes - 3) / 20; // 50 lamps = 1003 bytes <= 1014
+
     public static byte[] EncodeTowerLights(TowerLightsPacket packet)
     {
         var lamps = packet.ActiveLamps ?? Array.Empty<Point3>();
-        int count = Math.Min(lamps.Length, 64);
+        int count = Math.Min(lamps.Length, MaximumTowerLamps);
         var buf = new byte[3 + count * 20];
         buf[0] = (byte)WorldStateKind.TowerLights;
         BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(1), (ushort)count);
@@ -1043,7 +1045,7 @@ public static partial class MultiplayerCodec
         packet = default;
         if (data.Length < 3 || data[0] != (byte)WorldStateKind.TowerLights) return false;
         int count = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(1));
-        if (count > 64 || data.Length != 3 + count * 20) return false;
+        if (count > MaximumTowerLamps || data.Length != 3 + count * 20) return false;
         var lamps = count == 0 ? Array.Empty<Point3>() : new Point3[count];
         int o = 3;
         for (int i = 0; i < count; i++)

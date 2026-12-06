@@ -51,7 +51,7 @@ public readonly record struct ChunkSlicePacket(uint TransferId, ChunkAddress Add
 public readonly record struct BlockDeltaPacket(Point3 Cell, RegisteredBlockState State);
 
 public readonly record struct BlockBreakRequestPacket(Point3 Cell);
-public readonly record struct BlockPlaceRequestPacket(Point3 Cell, Point3 Normal, float Yaw, byte HotbarSlot, string ItemKey);
+public readonly record struct BlockPlaceRequestPacket(Point3 Cell, Point3 Normal, float Yaw, byte HotbarSlot, string ItemKey, bool UpperHalf = false);
 public readonly record struct BlockUseRequestPacket(Point3 Cell);
 
 public readonly record struct PlayerJoinPacket(Guid PlayerId, string Name, byte ColorIndex = 0);
@@ -83,7 +83,7 @@ public static partial class MultiplayerCodec
 
     private static bool Finite(double v) => double.IsFinite(v);
     private static bool Finite(float v) => float.IsFinite(v);
-    private static bool ValidPosition(WorldPosition p) => p.Valid && Math.Abs(p.X) <= Coordinates.MaximumBlock + 16 && Math.Abs(p.Z) <= Coordinates.MaximumBlock + 16 && p.Y is >= -64 and <= 1_000_000;
+    internal static bool ValidPosition(WorldPosition p) => p.Valid && Math.Abs(p.X) <= Coordinates.MaximumBlock + 16 && Math.Abs(p.Z) <= Coordinates.MaximumBlock + 16 && p.Y is >= -64 and <= 1_000_000;
 
     private static byte[] Utf8Bytes(string text, int maxBytes)
     {
@@ -419,14 +419,26 @@ public static partial class MultiplayerCodec
         return buf;
     }
 
+    private const long MaximumChunkCoordinate = Coordinates.MaximumBlock / ChunkAddress.Side;
+
+    private static bool ValidChunkAddress(long cx, long cz, out ChunkAddress address)
+    {
+        address = default;
+        if (cx < -MaximumChunkCoordinate || cx > MaximumChunkCoordinate || cz < -MaximumChunkCoordinate || cz > MaximumChunkCoordinate)
+            return false;
+        address = new ChunkAddress(cx, cz);
+        return Coordinates.Valid(address.BlockX, address.BlockZ) && Coordinates.Valid(address.BlockX + 15, address.BlockZ + 15);
+    }
+
     public static bool TryDecodeChunkRequest(ReadOnlySpan<byte> data, out ChunkRequestPacket packet)
     {
         packet = default;
         if (data.Length != 17) return false;
         var action = (ChunkRequestAction)data[0];
         if (!Enum.IsDefined(action)) return false;
-        var addr = new ChunkAddress(BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1)), BinaryPrimitives.ReadInt64LittleEndian(data.Slice(9)));
-        if (!Coordinates.Valid(addr.BlockX, addr.BlockZ) || !Coordinates.Valid(addr.BlockX + 15, addr.BlockZ + 15)) return false;
+        long cx = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
+        long cz = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(9));
+        if (!ValidChunkAddress(cx, cz, out var addr)) return false;
         packet = new(action, addr);
         return true;
     }
@@ -462,12 +474,13 @@ public static partial class MultiplayerCodec
         packet = default;
         if (data.Length <= ChunkSliceHeaderBytes || data.Length > NetworkProtocol.MaximumPayloadBytes) return false;
         uint transferId = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(0));
-        var addr = new ChunkAddress(BinaryPrimitives.ReadInt64LittleEndian(data.Slice(4)), BinaryPrimitives.ReadInt64LittleEndian(data.Slice(12)));
+        long cx = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(4));
+        long cz = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(12));
         int compLen = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(20));
         int rawLen = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(24));
         ushort index = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(28));
         ushort count = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(30));
-        if (!Coordinates.Valid(addr.BlockX, addr.BlockZ) || !Coordinates.Valid(addr.BlockX + 15, addr.BlockZ + 15)
+        if (!ValidChunkAddress(cx, cz, out var addr)
             || compLen <= 0 || compLen > MaximumCompressedChunkBytes
             || rawLen <= 0 || rawLen > MaximumUncompressedChunkBytes
             || count == 0 || count > MaximumChunkSlices || index >= count)
@@ -630,8 +643,7 @@ public static partial class MultiplayerCodec
         int o = 1;
         long cx = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
         long cz = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
-        var chunk = new ChunkAddress(cx, cz);
-        if (!Coordinates.Valid(chunk.BlockX, chunk.BlockZ) || !Coordinates.Valid(chunk.BlockX + 15, chunk.BlockZ + 15)) return false;
+        if (!ValidChunkAddress(cx, cz, out var chunk)) return false;
         byte paletteCount = data[o++];
         if (paletteCount == 0 || paletteCount > 64) return false;
         var palette = new RegisteredBlockState[paletteCount];
@@ -707,7 +719,7 @@ public static partial class MultiplayerCodec
         buf[22] = unchecked((byte)(sbyte)packet.Normal.Y);
         buf[23] = unchecked((byte)(sbyte)packet.Normal.Z);
         BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(24), packet.Yaw);
-        buf[28] = packet.HotbarSlot;
+        buf[28] = (byte)(packet.HotbarSlot | (packet.UpperHalf ? 0x80 : 0));
         buf[29] = (byte)key.Length;
         key.CopyTo(buf.AsSpan(30));
         return buf;
@@ -722,13 +734,15 @@ public static partial class MultiplayerCodec
         long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
         int nx = (sbyte)data[21], ny = (sbyte)data[22], nz = (sbyte)data[23];
         float yaw = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(24));
-        byte slot = data[28];
+        byte rawSlot = data[28];
+        bool upperHalf = (rawSlot & 0x80) != 0;
+        byte slot = (byte)(rawSlot & 0x7F);
         if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z) || Math.Abs(nx) + Math.Abs(ny) + Math.Abs(nz) != 1
             || !Finite(yaw) || slot >= 9)
             return false;
         int o = 29;
         if (!TryReadString(data, ref o, MaximumKeyBytes, out string key) || o != data.Length) return false;
-        packet = new(new Point3(x, y, z), new Point3(nx, ny, nz), yaw, slot, key);
+        packet = new(new Point3(x, y, z), new Point3(nx, ny, nz), yaw, slot, key, upperHalf);
         return true;
     }
 

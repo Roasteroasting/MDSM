@@ -78,6 +78,34 @@ public sealed partial class FarmingSimulation(World world)
         if(!world.SetBlock(soil.X,soil.Y+1,soil.Z,crop))return false;
         world.Sounds?.At(SoundKind.Plant,world.Center(soil));if(!creative)inventory.ConsumeSelected();return true;
     }
+    private bool NeighborhoodLoaded(Point3 p,int radius)
+    {
+        if(!world.IsInfinite)return true;
+        return world.IsLoaded(new(p.X-radius,p.Y,p.Z-radius))
+            && world.IsLoaded(new(p.X+radius,p.Y,p.Z-radius))
+            && world.IsLoaded(new(p.X-radius,p.Y,p.Z+radius))
+            && world.IsLoaded(new(p.X+radius,p.Y,p.Z+radius));
+    }
+    internal void InitializeChunk(Chunk chunk)
+    {
+        if(chunk==null)return;
+        for(int y=0;y<World.Height;y++)
+        for(int lz=0;lz<Chunk.Size;lz++)
+        for(int lx=0;lx<Chunk.Size;lx++)
+        {
+            if(lx>=HydrationRadius && lx<Chunk.Size-HydrationRadius && lz>=HydrationRadius && lz<Chunk.Size-HydrationRadius)continue;
+            BlockType b=chunk.GetBlock(lx,y,lz);
+            long wx=chunk.OriginX+lx,wz=chunk.OriginZ+lz;
+            if(Blocks.Soil(b))Queue(new(wx,y,wz));
+            else if(Water.IsWater(b))
+            {
+                for(int sy=Math.Max(0,y-1);sy<=Math.Min(World.Height-1,y+1);sy++)
+                for(long sz=wz-HydrationRadius;sz<=wz+HydrationRadius;sz++)
+                for(long sx=wx-HydrationRadius;sx<=wx+HydrationRadius;sx++)
+                    if(Blocks.Soil(world.GetBlock(sx,sy,sz)))Queue(new(sx,sy,sz));
+            }
+        }
+    }
     public void Update(double elapsed)
     {
         LastProcessed=0;if(!double.IsFinite(elapsed)||elapsed<=0)return;_time+=elapsed;_tick+=elapsed;if(_tick<1)return;_tick%=1;
@@ -85,7 +113,11 @@ public sealed partial class FarmingSimulation(World world)
         for(int i=0;i<hydration;i++)
         {
             Point3 p=_hydration.Dequeue();_queued.Remove(p);LastProcessed++;
-            BlockType block=world.GetBlock(p.X,p.Y,p.Z);if(Blocks.Soil(block))world.SetBlock(p.X,p.Y,p.Z,Hydrated(p)?BlockType.FarmlandWet:BlockType.FarmlandDry);
+            if(!world.IsLoaded(p))continue;
+            BlockType block=world.GetBlock(p.X,p.Y,p.Z);
+            if(!Blocks.Soil(block))continue;
+            if(!world.IsSimulated(p) || !NeighborhoodLoaded(p,HydrationRadius)){Queue(p);continue;}
+            world.SetBlock(p.X,p.Y,p.Z,Hydrated(p)?BlockType.FarmlandWet:BlockType.FarmlandDry);
         }
         while(LastProcessed<Budget*2 && _growth.TryPeek(out var entry,out double due) && due<=_time)
         {

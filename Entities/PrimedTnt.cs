@@ -51,7 +51,7 @@ public sealed class PrimedTnt
         if (Detonated || !float.IsFinite(dt) || dt <= 0) return;
         FuseSeconds = MathF.Max(0f, FuseSeconds - dt);
 
-        Velocity = new Vector3(Velocity.X, Velocity.Y - Gravity * dt, Velocity.Z);
+        Velocity = new Vector3(Velocity.X, MathF.Max(-40f, Velocity.Y - Gravity * dt), Velocity.Z);
         Vector3 disp = Velocity * dt;
         int steps = Math.Max(1, (int)MathF.Ceiling(disp.Length() / 0.2f));
         Vector3 step = disp / steps;
@@ -78,7 +78,7 @@ public sealed class PrimedTnt
         if (amount == 0) return false;
         Vector3 next = Position;
         if (axis == 0) next.X = Math.Clamp(next.X + amount, world.LocalMinX + HalfSize, world.LocalMaxX - HalfSize);
-        else if (axis == 1) next.Y += amount;
+        else if (axis == 1) next.Y = MathF.Max(-64f, next.Y + amount);
         else next.Z = Math.Clamp(next.Z + amount, world.LocalMinZ + HalfSize, world.LocalMaxZ - HalfSize);
 
         if (world.IntersectsSolid(BoundsAt(next)))
@@ -167,6 +167,23 @@ public sealed class TntCollection
         return null;
     }
 
+    public int RemoveAll()
+    {
+        int count = _active.Count;
+        _active.Clear();
+        return count;
+    }
+
+    internal void DetachChunk(ChunkAddress address)
+    {
+        for (int i = _active.Count - 1; i >= 0; i--)
+        {
+            var abs = _active[i].AbsolutePosition;
+            if (ChunkAddress.At((long)Math.Floor(abs.X), (long)Math.Floor(abs.Z)) == address)
+                _active.RemoveAt(i);
+        }
+    }
+
     public void Update(float dt, DroppedItems drops, Player localPlayer = null, IReadOnlyList<Player> extraPlayers = null,
         PassiveMobPopulation mobs = null, HostilePopulation hostiles = null, BoatCollection boats = null,
         Action<Player> onPlayerBlastHit = null)
@@ -181,6 +198,12 @@ public sealed class TntCollection
 
             using var originScope = _world.TemporaryOrigin(abs);
             tnt.UpdatePhysics(_world, dt);
+            if (tnt.Position.Y < -16f)
+            {
+                tnt.Detonated = true;
+                _active.RemoveAt(i);
+                continue;
+            }
             if (tnt.FuseSeconds <= 0f)
             {
                 tnt.Detonated = true;
@@ -246,7 +269,21 @@ public sealed class TntCollection
             while (intensity > 0f)
             {
                 Point3 cell = _world.GlobalCell((int)MathF.Floor(pos.X), (int)MathF.Floor(pos.Y), (int)MathF.Floor(pos.Z));
-                if (cell.Y < 0 || cell.Y >= World.Height || !_world.IsLoaded(cell)) break;
+                if (cell.Y < 0)
+                {
+                    if (dir.Y <= 0f) break;
+                    pos += dir * stepSize;
+                    intensity -= airDecay;
+                    continue;
+                }
+                if (cell.Y >= World.Height)
+                {
+                    if (dir.Y >= 0f) break;
+                    pos += dir * stepSize;
+                    intensity -= airDecay;
+                    continue;
+                }
+                if (!_world.IsLoaded(cell)) break;
                 BlockType block = _world.GetBlock(cell.X, cell.Y, cell.Z);
                 if (block != BlockType.Air)
                 {
@@ -267,7 +304,18 @@ public sealed class TntCollection
         ItemStack blastHarvester = new(Items.Tool(ToolTier.Diamond, ToolKind.Pickaxe), 1);
         Span<ItemId> loot = stackalloc ItemId[8];
 
-        foreach (Point3 cell in destroyed)
+        // Process non-solid/dependent blocks before solid supports so dependents inside the blast
+        // radius are harvested cleanly before their supporting block disappears.
+        var orderedDestroyed = new List<Point3>(destroyed);
+        orderedDestroyed.Sort((a, b) =>
+        {
+            bool solidA = Blocks.IsSolid(_world.GetBlock(a.X, a.Y, a.Z));
+            bool solidB = Blocks.IsSolid(_world.GetBlock(b.X, b.Y, b.Z));
+            int cmp = solidA.CompareTo(solidB);
+            return cmp != 0 ? cmp : b.Y.CompareTo(a.Y);
+        });
+
+        foreach (Point3 cell in orderedDestroyed)
         {
             BlockType block = _world.GetBlock(cell.X, cell.Y, cell.Z);
             if (block == BlockType.Air || block == BlockType.Bedrock || Water.IsWater(block) || Lava.IsLava(block)) continue;
@@ -340,7 +388,7 @@ public sealed class TntCollection
                 }
             }
 
-            _world.RemoveHarvestedBlock(cell, drops, 0, creative: true);
+            _world.RemoveHarvestedBlock(cell, drops, 0, creative: false);
         }
 
         // Chain-ignite any TNT blocks caught in the blast.
@@ -427,7 +475,7 @@ public sealed class TntCollection
                 var boat = boats.Entities[i];
                 if (boat.Broken) continue;
                 if (Vector3.Distance(boat.Position, center) < damageRadius * 0.75f)
-                    boats.TryHit(boat, drops, default, false, localPlayer);
+                    boats.BlastDestroy(boat, drops, localPlayer);
             }
         }
 

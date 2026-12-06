@@ -76,6 +76,7 @@ internal sealed class WaterRenderer : IDisposable
     }
     internal void UploadPrepared(int slot,List<WaterFace> faces,int revision)
     {
+        EnsureSlotCapacity(Math.Max(_world.ChunkSlotCapacity, slot + 1));
         Evict(slot);
         _revisions[slot]=revision;
         if (faces.Count==0) return;
@@ -87,6 +88,7 @@ internal sealed class WaterRenderer : IDisposable
     private long _originX=long.MinValue,_originZ;
     public void Draw(Camera camera)
     {
+        EnsureSlotCapacity(_world.ChunkSlotCapacity);
         Matrix projection = camera.Projection(_device.Viewport.AspectRatio), viewProjection = camera.View * projection;
         if (_ownsRegion)
         {

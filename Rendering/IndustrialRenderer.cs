@@ -8,7 +8,7 @@ public sealed partial class WorldRenderer
 {
     private void DrawIndustrial(Camera camera)
     {
-        FlatLighting.Apply(_terrainEffect,_device,_atlas.Terrain(_world.Seasons.Current),_world,camera,Brightness,.5f);
+        bool applied = false;
         foreach(var s in _world.Industry.Entries){
             var center=_world.Center(s.Cell);
             if(s.Block==IndustrialContent.Axle&&s.Complete&&_frustum.Intersects(new BoundingSphere(center,2))){
@@ -25,9 +25,14 @@ public sealed partial class WorldRenderer
             }
         }
         void DrawModel(Vector3 at,byte packed){
+            if (!applied)
+            {
+                FlatLighting.Apply(_terrainEffect,_device,_atlas.Terrain(_world.Seasons.Current,_fancyGraphics),_world,camera,Brightness,.5f);
+                applied = true;
+            }
             for(int i=0;i<_industrialBuilder.VertexCount;i++){ref var v=ref _industrialBuilder.Vertices[i];v.Position+=at;v.Color=FlatLighting.Encode(v.Color,packed);}
             foreach(var pass in _terrainEffect.CurrentTechnique.Passes)TextureBatches.Draw(_industrialBuilder.Vertices,_industrialBuilder.TexturePages,_industrialBuilder.VertexCount,(page,start,count)=>{
-                _terrainEffect.Parameters["Texture"].SetValue(_atlas.TerrainPage(page,_world.Seasons.Current));pass.Apply();_device.DrawUserPrimitives(PrimitiveType.TriangleList,_industrialBuilder.Vertices,start,count/3);
+                _terrainEffect.Parameters["Texture"].SetValue(_atlas.TerrainPage(page,_world.Seasons.Current,_fancyGraphics));pass.Apply();_device.DrawUserPrimitives(PrimitiveType.TriangleList,_industrialBuilder.Vertices,start,count/3);
             });
         }
     }

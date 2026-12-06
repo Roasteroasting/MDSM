@@ -206,6 +206,7 @@ internal sealed class WorldCommands
         if (!TryResolveTargets(selector, session, settings, host, hostName, senderPeer, out var targets, out bool isGlobal, out string err))
             return Error(err);
 
+        var previousWorldMode = session.World.SavedGameMode;
         bool hostChanged = false;
         foreach (var target in targets)
         {
@@ -225,6 +226,7 @@ internal sealed class WorldCommands
             }
         }
         if (isGlobal || host == null) session.World.SavedGameMode = mode;
+        else session.World.SavedGameMode = previousWorldMode;
         if (isGlobal)
             return new(true, $"Game mode set to {mode} for all players ({targets.Count}).", hostChanged);
         var single = targets[0];
@@ -322,7 +324,7 @@ internal sealed class WorldCommands
         if (target.Peer == null)
         {
             if (session.World.IsInfinite) return session.RequestTeleport(dest, allowFluid);
-            return ExplorationTools.Teleport(session, new((float)dest.X, (float)dest.Y, (float)dest.Z));
+            return ExplorationTools.Teleport(session, new((float)dest.X, (float)dest.Y, (float)dest.Z), allowFluid);
         }
         if (host == null) return false;
         return host.TeleportPeer(session, target.Peer, dest, allowFluid);
@@ -463,7 +465,7 @@ internal sealed class WorldCommands
             if (!args[2].StartsWith("type=", StringComparison.OrdinalIgnoreCase)) return Error(usage);
             type = args[2][5..].ToLowerInvariant();
             if (TryMob(type, out MobSpecies selected)) species = selected;
-            else if (type is not ("mob" or "passive" or "hostile" or "player" or "item" or "arrow" or "snowball" or "falling_block")) return Error("Unknown entity type. Use /help kill.");
+            else if (type is not ("mob" or "passive" or "hostile" or "player" or "item" or "arrow" or "snowball" or "falling_block" or "tnt" or "boat")) return Error("Unknown entity type. Use /help kill.");
         }
         bool all = type == "all";
         int count = 0, failed = 0;
@@ -473,19 +475,23 @@ internal sealed class WorldCommands
         if (all)count+=session.Projectiles.RemoveAll();
         else if(type is "arrow" or "snowball")count+=session.Projectiles.RemoveAll(type=="arrow"?ProjectileKind.Arrow:ProjectileKind.Snowball);
         if (all || type == "falling_block") count += session.World.Gravity.RemoveActive();
+        if (all || type == "tnt") count += session.Tnt.RemoveAll();
+        if (all || type == "boat") count += session.Boats.RemoveAll(session.Player);
         if (all || type is "mob" or "passive" || species < MobSpecies.Zombie)
             for (int i = session.Mobs.Entities.Count - 1; i >= 0; i--)
             {
                 PassiveMob mob = session.Mobs.Entities[i];
                 if (species.HasValue && mob.Species != species.Value) continue;
-                if (session.Mobs.Hit(mob, mob.Health, session.Player.Position, session.Items)) count++; else failed++;
+                using (session.World.TemporaryOrigin(mob.AbsolutePosition))
+                    if (session.Mobs.Hit(mob, mob.Health, mob.Position, session.Items)) count++; else failed++;
             }
         if (all || type is "mob" or "hostile" || species >= MobSpecies.Zombie)
             for (int i = session.Hostiles.Entities.Count - 1; i >= 0; i--)
             {
                 PassiveMob mob = session.Hostiles.Entities[i];
                 if (species.HasValue && mob.Species != species.Value) continue;
-                if (session.Hostiles.Hit(mob, mob.Health, session.Player.Position, session.Items)) count++; else failed++;
+                using (session.World.TemporaryOrigin(mob.AbsolutePosition))
+                    if (session.Hostiles.Hit(mob, mob.Health, mob.Position, session.Items)) count++; else failed++;
             }
         if (all || type == "player")
         {
@@ -503,7 +509,14 @@ internal sealed class WorldCommands
     internal static string Key(string name) => name.Replace(" ", "_").ToLowerInvariant();
     internal static bool TryItem(string token, out ItemId item)
     {
-        if (ushort.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out ushort id)) { item = new(id); return Items.IsDefined(item); }
+        if (ushort.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out ushort id))
+        {
+            item = new(id);
+            foreach (ItemId candidate in Items.Obtainable)
+                if (candidate == item) return true;
+            item = default;
+            return false;
+        }
         foreach (ItemId candidate in Items.Obtainable)
             if (Key(Items.Name(candidate)).Equals(token, StringComparison.OrdinalIgnoreCase)
                 || Items.TryGetBlock(candidate, out BlockType block) && block.ToString().Equals(token, StringComparison.OrdinalIgnoreCase)) { item = candidate; return true; }

@@ -323,7 +323,7 @@ public partial class Game1 : Game
                 }
                 else
                 {
-                    if (_inventoryScreen.SearchFocused && Pressed(keyboard, Keys.V)
+                    if (_session.Player.Creative && _inventoryScreen.SearchFocused && Pressed(keyboard, Keys.V)
                         && (keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl)))
                         _inventoryScreen.PasteSearch(ClipboardInput.ReadText());
                     bool invShift = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
@@ -561,7 +561,6 @@ public partial class Game1 : Game
             else if (IsMultiplayerClient && _session.Boats.RidingBoat != null)
             {
                 _session.Boats.TickRemoteInterpolation(dt, player);
-                player.Breath.Update(player, world, dt);
                 player.TickInvulnerability(dt);
             }
             else
@@ -604,7 +603,7 @@ public partial class Game1 : Game
                 _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
                     camera.Position, camera.Forward, _selection, held, dt, _session.Inventory, _session.Hostiles, player.Creative, _session.Boats, player);
                 _session.Hostiles.Update(dt, player, _session.Projectiles, _session.Mobs, _hostRemotePlayers);
-                _session.Projectiles.Update(dt, _session.Mobs, _session.Items, _session.ProjectileWear, _session.Hostiles, player, _hostRemotePlayers,
+                _session.Projectiles.Update(dt, _session.Mobs, _session.Items, id => { _session.ProjectileWear(id); _host.WearRemoteEquipment(id); }, _session.Hostiles, player, _hostRemotePlayers,
                     pvpEnabled: _host.PvpEnabled, onPlayerHit: (victim, kind) => _host.NotifyProjectileHitPlayer(_session, victim, kind));
                 _session.Tnt.Update(dt, _session.Items, player, _hostRemotePlayers, _session.Mobs, _session.Hostiles, _session.Boats,
                     victim => _host.NotifyProjectileHitPlayer(_session, victim, ProjectileKind.Arrow));
@@ -980,7 +979,7 @@ public partial class Game1 : Game
     private void EnterDeath()
     {
         _session.Sleep.Cancel(_session.Camera);
-        bool first = _session.HandleDeath();
+        bool first = !IsMultiplayerClient && _session.HandleDeath();
         bool entering = State != GameState.Death;
         if (State != GameState.Death) SetState(GameState.Death);
         _selection = null;
@@ -995,6 +994,9 @@ public partial class Game1 : Game
         bool leavingCommand=State==GameState.Command && state!=GameState.Command;
         bool leavingSign=State==GameState.SignEditing && state!=GameState.SignEditing;
         if(leavingSign)_signEditor?.Close();
+        if(IsMultiplayerClient && leavingBed)_client?.SendBedSleep(false, default);
+        if(IsMultiplayerClient && state!=GameState.Playing && _session?.Boats.RidingBoat!=null)
+            _client?.SendBoatAction(new(BoatActionKind.Steer, _session.Boats.RidingBoat.NetworkId, (byte)_session.Inventory.SelectedSlot, 0, 0, 0, _session.Camera.Yaw, false));
         if(state!=GameState.Sleeping && _session!=null)_session.Sleep.Cancel(_session.Camera);
         _playerAudio.Reset();
         if(_session!=null && state!=State)
@@ -1003,6 +1005,9 @@ public partial class Game1 : Game
             else if(State==GameState.Inventory)_session.Sounds.Local(SoundKind.InventoryClose);
         }
         _session?.Mining.Reset();
+        _remoteMiningTarget = null;
+        _remoteMiningElapsed = 0;
+        _remoteMiningDuration = 0;
         _session?.Bow.Cancel();
         _session?.Bobbing.Reset();
         _session?.Swing.Reset();

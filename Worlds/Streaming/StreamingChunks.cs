@@ -74,9 +74,11 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private int _residentLimit;
     private bool _disposed;
     private bool _checkpointBusy;
+    private bool _desiredDirty;
+    private readonly int _configuredSimulationDistance;
     internal int LoadedDistance {get;private set;}
     internal int RenderDistance {get;private set;}
-    internal int SimulationDistance {get;}
+    internal int SimulationDistance {get;private set;}
     internal const int MaximumWorkers=4;
     internal const int MaximumSaveWorkers=2;
     internal int LoadingCount=>_loading.Count;
@@ -99,7 +101,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal StreamingChunks(int seed,string directory,int loaded=12,int render=10,int simulation=6,int generatorVersion=BetaDensityGenerator.Version,MDSM.ContentModel.ContentKey? generatorKey=null)
     {
         if(loaded is <2 or >32 || render<0 || simulation<0 || render>loaded-2 || simulation>loaded-2)throw new ArgumentOutOfRangeException(nameof(loaded));
-        LoadedDistance=loaded;RenderDistance=render;SimulationDistance=simulation;
+        LoadedDistance=loaded;RenderDistance=render;_configuredSimulationDistance=simulation;SimulationDistance=simulation;
         _residentLimit=(2*LoadedDistance+1)*(2*LoadedDistance+1);
         _store=new(directory);_generator=WorldGeneratorRegistry.Create(generatorKey??WorldGeneratorRegistry.Beta,seed,generatorVersion);
     }
@@ -128,8 +130,10 @@ internal sealed class StreamingChunks : IAsyncDisposable
         if (RenderDistance == clamped && LoadedDistance == loaded) return false;
         RenderDistance = clamped;
         LoadedDistance = loaded;
+        SimulationDistance = Math.Min(_configuredSimulationDistance, Math.Max(0, LoadedDistance - 2));
         _residentLimit = Math.Max(_residentLimit, (2 * LoadedDistance + 1) * (2 * LoadedDistance + 1));
-        _centers = Array.Empty<ChunkAddress>();
+        _desiredDirty = true;
+        _centersRevision++;
         return true;
     }
     internal void Update(ChunkAddress center) => UpdateCenters(System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref center, 1));
@@ -139,8 +143,9 @@ internal sealed class StreamingChunks : IAsyncDisposable
         if(centers.IsEmpty)throw new ArgumentException("At least one chunk center is required.",nameof(centers));
         for(int i=0;i<centers.Length;i++)Coordinates.Validate(centers[i]);
         if(_checkpointBusy)return;
-        if(!centers.SequenceEqual(_centers))
+        if(_desiredDirty || !centers.SequenceEqual(_centers))
         {
+            _desiredDirty=false;
             _centers=centers.ToArray();_center=centers[0];_centersRevision++;
             var wanted=new HashSet<ChunkAddress>();
             int remoteRadius=Math.Min(LoadedDistance,8);
@@ -153,8 +158,8 @@ internal sealed class StreamingChunks : IAsyncDisposable
             }
             var centerSnapshot=_centers;
             _desired=wanted.OrderBy(a=>{
-                long best=long.MaxValue;
-                foreach(var o in centerSnapshot){long dx=a.X-o.X,dz=a.Z-o.Z,d=dx*dx+dz*dz;if(d<best)best=d;}
+                double best=double.PositiveInfinity;
+                foreach(var o in centerSnapshot){double dx=(double)a.X-o.X,dz=(double)a.Z-o.Z,d=dx*dx+dz*dz;if(d<best)best=d;}
                 return best;
             }).ToArray();
             _wanted=wanted;
@@ -162,14 +167,16 @@ internal sealed class StreamingChunks : IAsyncDisposable
             _failed.RemoveWhere(a=>!_wanted.Contains(a)&&!_loaded.ContainsKey(a));
             foreach(var job in _loading)if(!_wanted.Contains(job.Address))job.Cancellation.Cancel();
         }
+        int wantedLoaded=0;
+        foreach(var key in _loaded.Keys)if(_wanted.Contains(key))wantedLoaded++;
         for(int i=_loading.Count-1;i>=0;i--)
         {
             var job=_loading[i];if(!job.Task.IsCompleted)continue;
             try
             {
                 var snapshot=job.Task.GetAwaiter().GetResult();
-                if(_wanted.Contains(job.Address)&&!_loaded.ContainsKey(job.Address)&&_loaded.Count<MaximumResident)
-                {var resident=new Resident(snapshot);Published?.Invoke(resident);_loaded.Add(job.Address,resident);}
+                if(_wanted.Contains(job.Address)&&!_loaded.ContainsKey(job.Address)&&wantedLoaded<MaximumResident)
+                {var resident=new Resident(snapshot);Published?.Invoke(resident);_loaded.Add(job.Address,resident);wantedLoaded++;}
             }
             catch(OperationCanceledException){}
             catch(Exception e){Error=e;_failed.Add(job.Address);}
@@ -184,6 +191,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         }
         _evictions.Clear();
         int captures=0;
+        int captureLimit=_loaded.Count>MaximumResident?8:2;
         foreach(var pair in _loaded)
         {
             if(_wanted.Contains(pair.Key))
@@ -192,7 +200,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
                 continue;
             }
             if((PreparingRetirement!=null || Capturing!=null) && pair.Value.FrozenMetadata==null)
-            {if(captures>=2)continue;pair.Value.FrozenMetadata=PreparingRetirement?.Invoke(pair.Value)??Capturing(pair.Value);pair.Value.Revision++;captures++;}
+            {if(captures>=captureLimit)continue;pair.Value.FrozenMetadata=PreparingRetirement?.Invoke(pair.Value)??Capturing(pair.Value);pair.Value.Revision++;captures++;}
             if(pair.Value.Dirty)
             {
                 // Writes must not monopolize the generation/read workers. Flight
@@ -205,7 +213,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         foreach(var address in _evictions){Retiring?.Invoke(_loaded[address]);_loaded.Remove(address);}
         foreach(var address in _desired)
         {
-            if(_loading.Count>=MaximumWorkers || _loaded.Count+_loading.Count>=MaximumResident)break;
+            if(_loading.Count>=MaximumWorkers || wantedLoaded+_loading.Count>=MaximumResident)break;
             if(_loaded.ContainsKey(address)||IsLoading(address)||_failed.Contains(address))continue;
             var cancellation=new CancellationTokenSource();var token=cancellation.Token;
             Season? season=Seasons!=null && Seasons.Mode!=SeasonsMode.Off?Seasons.Current:null;

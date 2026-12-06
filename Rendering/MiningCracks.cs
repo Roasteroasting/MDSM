@@ -24,6 +24,7 @@ internal sealed class MiningCracks:IDisposable
     internal void Draw(World world,Camera camera,Point3 cell,float progress)
     {
         int stage=Stage(progress);if(stage<0||!world.Contains(cell.X,cell.Y,cell.Z)||!world.TryGetChunkAt(cell.X,cell.Z,out var chunk))return;
+        if(camera.InLava && Vector3.DistanceSquared(world.Center(cell),camera.Position)>2.8f*2.8f)return;
         if(_cell!=cell||_revision!=chunk.Revision||_originX!=world.OriginX||_originZ!=world.OriginZ)
         {
         _shape.BuildBlock(world,cell);_cell=cell;_revision=chunk.Revision;_originX=world.OriginX;_originZ=world.OriginZ;

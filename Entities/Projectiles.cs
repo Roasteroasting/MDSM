@@ -75,7 +75,8 @@ public sealed partial class Projectiles
     }
     public bool ThrowSnowball(Inventory inventory,Vector3 origin,Vector3 direction,bool creative=false,Player owner=null)
     {
-        if(inventory.Selected.Item!=Items.Snowball || _arrows.Count>=Maximum || !float.IsFinite(origin.LengthSquared()) || !float.IsFinite(direction.LengthSquared()) || direction.LengthSquared()<.001f)return false;
+        if(inventory.Selected.Item!=Items.Snowball || _arrows.Count>=Maximum || !float.IsFinite(origin.LengthSquared()) || !float.IsFinite(direction.LengthSquared()) || direction.LengthSquared()<.001f
+            || origin.X<_world.LocalMinX || origin.X>=_world.LocalMaxX || origin.Z<_world.LocalMinZ || origin.Z>=_world.LocalMaxZ || origin.Y<0 || origin.Y>MaximumAltitude)return false;
         var ball=new ArrowState(origin,Vector3.Normalize(direction)*18,0,0,Guid.NewGuid(),Kind:ProjectileKind.Snowball){Global=_world.IsInfinite?_world.AbsolutePosition(origin):null,Owner=owner};
         Validate(ball,_world);_arrows.Add(ball);if(!creative)inventory.ConsumeSelected();return true;
     }

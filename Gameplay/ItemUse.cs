@@ -8,7 +8,7 @@ public static class ItemUse
 {
     public static bool TryConsume(Player player, Inventory inventory, bool rightDown, bool previousRightDown)
     {
-        if (!rightDown || previousRightDown || player.IsDead
+        if (!rightDown || previousRightDown || player.IsDead || player.Creative
             || inventory.Selected.IsEmpty) return false;
         if(inventory.Selected.Item==Items.RottenFlesh){player.TakeDamage(1,false,true);inventory.ConsumeSelected();player.Sounds?.Local(SoundKind.Eat);return true;}
         if(player.HealthValue>=Player.MaximumHealth)return false;

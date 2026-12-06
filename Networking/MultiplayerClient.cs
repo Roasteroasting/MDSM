@@ -38,6 +38,7 @@ public sealed class MultiplayerClient : IDisposable
     private readonly Queue<(string Sender, string Text)> _chatInbox = new();
     private readonly Dictionary<Point3, MachineStatsPacket> _machineStats = new();
     private readonly Dictionary<Point3, string> _pendingSigns = new();
+    private readonly Dictionary<ChunkAddress, List<BlockDeltaPacket>> _pendingDeltas = new();
     private Point3[] _remoteTowerLamps = Array.Empty<Point3>();
     private bool _remoteTowerLampsDirty;
     private SleepStatePacket? _pendingSleep;
@@ -131,6 +132,7 @@ public sealed class MultiplayerClient : IDisposable
         _chatInbox.Clear();
         _machineStats.Clear();
         _pendingSigns.Clear();
+        _pendingDeltas.Clear();
         _remoteTowerLamps = Array.Empty<Point3>();
         _remoteTowerLampsDirty = false;
         _pendingSleep = null;
@@ -144,12 +146,12 @@ public sealed class MultiplayerClient : IDisposable
         return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeBlockBreak(new BlockBreakRequestPacket(cell)));
     }
 
-    public bool SendBlockPlace(Point3 cell, Point3 normal, float yaw, byte hotbarSlot, ItemId item)
+    public bool SendBlockPlace(Point3 cell, Point3 normal, float yaw, byte hotbarSlot, ItemId item, bool upperHalf = false)
     {
         if (!IsConnected || !WorldSnapshot.HasValue) return false;
         string key = item != default && Items.IsDefined(item) ? RuntimeContent.Key(item).Value : "";
         return _client.Send(LocalPeerId, MessageType.InteractionRequest,
-            MultiplayerCodec.EncodeBlockPlace(new BlockPlaceRequestPacket(cell, normal, yaw, hotbarSlot, key)));
+            MultiplayerCodec.EncodeBlockPlace(new BlockPlaceRequestPacket(cell, normal, yaw, hotbarSlot, key, upperHalf)));
     }
 
     public bool SendBlockUse(Point3 cell)
@@ -271,7 +273,11 @@ public sealed class MultiplayerClient : IDisposable
         if (_disposed || !IsRunning) return;
         _client.Pump();
         for (int budget = 512; budget > 0 && _client.TryDequeue(out var e); budget--)
+        {
+            bool hadSnapshot = WorldSnapshot.HasValue;
             HandleEvent(localWorld, localInventory, session, e);
+            if (!hadSnapshot && WorldSnapshot.HasValue && session == null) break;
+        }
 
         foreach (var visual in _visuals) visual.Interpolate(elapsedSeconds);
 
@@ -320,9 +326,9 @@ public sealed class MultiplayerClient : IDisposable
         {
             _desiredScratch.Sort((a, b) =>
             {
-                long da = (a.X - center.X) * (a.X - center.X) + (a.Z - center.Z) * (a.Z - center.Z);
-                long db = (b.X - center.X) * (b.X - center.X) + (b.Z - center.Z) * (b.Z - center.Z);
-                return da.CompareTo(db);
+                double adx = (double)a.X - center.X, adz = (double)a.Z - center.Z;
+                double bdx = (double)b.X - center.X, bdz = (double)b.Z - center.Z;
+                return (adx * adx + adz * adz).CompareTo(bdx * bdx + bdz * bdz);
             });
             int sent = 0;
             foreach (var addr in _desiredScratch)
@@ -348,6 +354,8 @@ public sealed class MultiplayerClient : IDisposable
                 break;
             _subscribed.Remove(addr);
             _reassembler.Cancel(addr);
+            _pendingDeltas.Remove(addr);
+            PruneChunkMetadata(addr);
             if (localWorld?.IsRemote == true) localWorld.UnloadRemoteChunk(addr);
             unsubSent++;
         }
@@ -498,12 +506,14 @@ public sealed class MultiplayerClient : IDisposable
 
             case MessageType.ChunkData:
                 if (!MultiplayerCodec.TryDecodeChunkSlice(span, out var slice)) return;
+                if (!_subscribed.Contains(slice.Address)) return;
                 if (_reassembler.Accept(slice, out var completedAddr, out var storage))
                 {
                     ReceivedChunks++;
                     if (localWorld?.IsRemote == true)
                     {
                         localWorld.ApplyRemoteChunk(completedAddr, storage);
+                        FlushPendingDeltas(localWorld, session, completedAddr);
                         FlushPendingSigns(localWorld, completedAddr);
                     }
                 }
@@ -580,7 +590,8 @@ public sealed class MultiplayerClient : IDisposable
                         break;
                     case EntityLifecycleKind.FallingSpawned:
                         if (MultiplayerCodec.TryDecodeFallingSpawn(span, out var fallSpawn)
-                            && RuntimeContent.TryBlock(new ContentKey(fallSpawn.BlockKey), out BlockType fbType))
+                            && ContentKey.TryCreate(fallSpawn.BlockKey, out ContentKey fbKey)
+                            && RuntimeContent.TryBlock(fbKey, out BlockType fbType))
                         {
                             _worldEntityKinds[fallSpawn.EntityId] = 5;
                             _fallingBlocks[fallSpawn.EntityId] = fbType;
@@ -644,16 +655,31 @@ public sealed class MultiplayerClient : IDisposable
                 if (!_remoteByPeer.TryGetValue(state.PeerId, out var target)) return;
                 if (state.Tick <= target.LastTick && target.LastTick != 0) return;
                 target.LastTick = state.Tick;
-                ItemId held = !string.IsNullOrEmpty(state.HeldItemKey) && RuntimeContent.TryItem(new ContentKey(state.HeldItemKey), out var item) ? item : default;
+                ItemId held = !string.IsNullOrEmpty(state.HeldItemKey) && ContentKey.TryCreate(state.HeldItemKey, out ContentKey heldKey) && RuntimeContent.TryItem(heldKey, out var item) ? item : default;
                 target.ApplyState(state.Position, state.Yaw, state.Pitch, state.WalkPhase, state.Flags, held);
                 break;
         }
     }
 
-    private static void ApplyRemoteBlockDelta(World localWorld, GameSession session, BlockDeltaPacket delta, bool playEffects)
+    private void ApplyRemoteBlockDelta(World localWorld, GameSession session, BlockDeltaPacket delta, bool playEffects)
     {
         if (localWorld?.IsRemote != true) return;
-        BlockType before = localWorld.IsLoaded(delta.Cell) ? localWorld.GetBlock(delta.Cell.X, delta.Cell.Y, delta.Cell.Z) : BlockType.Air;
+        if (!localWorld.IsLoaded(delta.Cell))
+        {
+            ChunkAddress chunk = ChunkAddress.At(delta.Cell.X, delta.Cell.Z);
+            if (_subscribed.Contains(chunk))
+            {
+                if (!_pendingDeltas.TryGetValue(chunk, out var list))
+                {
+                    if (_pendingDeltas.Count >= 128) return;
+                    list = new List<BlockDeltaPacket>(8);
+                    _pendingDeltas[chunk] = list;
+                }
+                if (list.Count < 1024) list.Add(delta);
+            }
+            return;
+        }
+        BlockType before = localWorld.GetBlock(delta.Cell.X, delta.Cell.Y, delta.Cell.Z);
         if (!localWorld.ApplyRemoteBlockState(delta.Cell, delta.State) || session == null || !playEffects) return;
         BlockType after = localWorld.GetBlock(delta.Cell.X, delta.Cell.Y, delta.Cell.Z);
         Vector3 center = localWorld.Center(delta.Cell);
@@ -672,6 +698,31 @@ public sealed class MultiplayerClient : IDisposable
             bool open = localWorld.Structure(delta.Cell).Open;
             SoundKind kind = after == BlockType.FenceGate ? (open ? SoundKind.GateOpen : SoundKind.GateClose) : (open ? SoundKind.DoorOpen : SoundKind.DoorClose);
             localWorld.Sounds?.At(kind, center);
+        }
+    }
+
+    private void FlushPendingDeltas(World world, GameSession session, ChunkAddress chunk)
+    {
+        if (!_pendingDeltas.Remove(chunk, out var list)) return;
+        for (int i = 0; i < list.Count; i++)
+            ApplyRemoteBlockDelta(world, session, list[i], playEffects: false);
+    }
+
+    private void PruneChunkMetadata(ChunkAddress chunk)
+    {
+        if (_pendingSigns.Count > 0)
+        {
+            List<Point3> remove = null;
+            foreach (var key in _pendingSigns.Keys)
+                if (ChunkAddress.At(key.X, key.Z) == chunk) (remove ??= new()).Add(key);
+            if (remove != null) foreach (var cell in remove) _pendingSigns.Remove(cell);
+        }
+        if (_machineStats.Count > 0)
+        {
+            List<Point3> remove = null;
+            foreach (var key in _machineStats.Keys)
+                if (ChunkAddress.At(key.X, key.Z) == chunk) (remove ??= new()).Add(key);
+            if (remove != null) foreach (var cell in remove) _machineStats.Remove(cell);
         }
     }
 
@@ -722,8 +773,8 @@ public sealed class MultiplayerClient : IDisposable
     private void ApplyContainerSync(World world, GameSession session, ContainerSyncPacket sync)
     {
         if (world == null) return;
-        if (RuntimeContent.TryBlock(new ContentKey(sync.BlockKey), out BlockType block) && world.IsLoaded(sync.Cell) && world.GetBlock(sync.Cell.X, sync.Cell.Y, sync.Cell.Z) != block)
-            world.ApplyRemoteBlockState(sync.Cell, new RegisteredBlockState(new ContentKey(sync.BlockKey)));
+        if (ContentKey.TryCreate(sync.BlockKey, out ContentKey blockKey) && RuntimeContent.TryBlock(blockKey, out BlockType block) && world.IsLoaded(sync.Cell) && world.GetBlock(sync.Cell.X, sync.Cell.Y, sync.Cell.Z) != block)
+            world.ApplyRemoteBlockState(sync.Cell, new RegisteredBlockState(blockKey));
         BlockContainer container = world.Containers.View(sync.Cell) ?? world.Containers.Get(sync.Cell);
         if (container == null) return;
         for (int i = 0; i < sync.Slots.Length && sync.StartSlot + i < container.SlotCount; i++)

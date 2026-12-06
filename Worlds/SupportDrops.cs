@@ -69,7 +69,7 @@ public sealed partial class World
         bool cactus=above==BlockType.Cactus;for(int i=0;i<4 && !cactus;i++){Point3 d=FacingDirection(i);cactus=GetBlock(cell.X+d.X,cell.Y,cell.Z+d.Z)==BlockType.Cactus;}
         // Most fluid-level/terrain changes cannot remove dependents. No allocation
         // or world scan is needed in that common path.
-        if(!(Water.IsWater(previous)&&!Water.IsWater(next)) && !cactus && !cropRemoved && previous is not (BlockType.Door or BlockType.DoorUpper) && !Blocks.DoubleGrass(previous) && !Blocks.Bed(previous)
+        if(!(Water.IsWater(previous)&&!Water.IsWater(next)) && !cactus && !cropRemoved && previous is not (BlockType.Door or BlockType.DoorUpper) && previous!=GlassConstruction.Door && !Blocks.DoubleGrass(previous) && !Blocks.Bed(previous)
             && !(Blocks.IsSolid(previous) && !Blocks.IsSolid(next))
             && !(Blocks.Get(above).NeedsGrass && !Blocks.SupportsPlant(next,above)))return null;
         var changes=new List<SupportChange>{new(cell,previous,next,cropRemoved && !rootHarvested)};
@@ -85,6 +85,7 @@ public sealed partial class World
                 int count=MiningRules.Drops(change.Previous,default,_supportLootRandom,loot,Blocks.Crop(change.Previous) && WinterCrop(p));
                 if(change.Previous==StoneMaterials.Concrete&&count>0)loot[0]=StoneMaterials.Drop(this,p);
                 if(WoolMaterials.Block(change.Previous)){loot[0]=WoolMaterials.Drop(this,p);count=1;}
+                if(GlassConstruction.Shape(change.Previous)){loot[0]=GlassConstruction.Item(change.Previous,GlassConstruction.Color(this,p));count=1;}
                 if(DesertFloraContent.IsFruiting(this,p)&&count<loot.Length)loot[count++]=DesertFloraContent.Tuna;
                 for(int i=0;i<count;i++)(drops??=new()).Add(new(p,change.Previous,loot[i]));
             }
@@ -93,6 +94,11 @@ public sealed partial class World
             {
                 Point3 other=p+new Point3(0,change.Previous==BlockType.Door?1:-1,0);
                 if(GetBlock(other.X,other.Y,other.Z) is BlockType.Door or BlockType.DoorUpper)Remove(other,false);
+            }
+            if(change.Previous==GlassConstruction.Door)
+            {
+                Point3 other=GlassConstruction.Partner(this,p);
+                if(GetBlock(other.X,other.Y,other.Z)==GlassConstruction.Door)Remove(other,false);
             }
             if(Blocks.Bed(change.Previous))
             {
@@ -109,7 +115,7 @@ public sealed partial class World
             {
                 Point3 neighbor=p+direction;BlockType block=GetBlock(neighbor.X,neighbor.Y,neighbor.Z);
                 if(block is BlockType.Torch or BlockType.Sign && neighbor+Structure(neighbor).Support==p
-                    || direction.Y==1 && block==BlockType.Door || direction.Y==1 && Blocks.Bed(block)
+                    || direction.Y==1 && (block==BlockType.Door || block==GlassConstruction.Door && (!BlockState(neighbor).Properties.TryGetValue("half",out var half)||half!="top")) || direction.Y==1 && Blocks.Bed(block)
                     || HouseholdElectrical.IsBlock(block)&&neighbor+HouseholdElectrical.Mount(this,neighbor)==p&&!HouseholdElectrical.Supports(change.Next))
                 {
                     bool partnerPlanned=Blocks.Bed(block) && seen.Contains(BedPartner(neighbor,block));

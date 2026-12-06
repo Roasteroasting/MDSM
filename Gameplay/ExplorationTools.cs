@@ -73,16 +73,17 @@ internal static class ExplorationTools
     }
     private static bool Masonry(BlockType block)=>block is BlockType.Cobblestone or BlockType.MossyCobblestone;
 
-    internal static bool Teleport(GameSession session,Vector3 destination)
+    internal static bool Teleport(GameSession session,Vector3 destination,bool allowFluid=false)
     {
         var world=session.World;var player=session.Player;
         if(!float.IsFinite(destination.X)||!float.IsFinite(destination.Y)||!float.IsFinite(destination.Z)
             ||destination.X<world.LocalMinX+Player.HalfWidth||destination.Z<world.LocalMinZ+Player.HalfWidth||destination.X>world.LocalMaxX-Player.HalfWidth||destination.Z>world.LocalMaxZ-Player.HalfWidth
             ||destination.Y<0||(!player.Creative && destination.Y+Player.BodyHeight>World.Height)||destination.Y>1_000_000)return false;
         var bounds=new BoundingBox(destination+new Vector3(-Player.HalfWidth,0,-Player.HalfWidth),destination+new Vector3(Player.HalfWidth,Player.BodyHeight,Player.HalfWidth));
-        if(world.IntersectsSolid(bounds)||Water.Intersects(world,bounds)||Lava.Intersects(world,bounds)||world.Fire.Contact(bounds))return false;
+        if(world.IntersectsSolid(bounds)||(!allowFluid && Water.Intersects(world,bounds))||Lava.Intersects(world,bounds)||world.Fire.Contact(bounds))return false;
         foreach(var mob in session.Mobs.Entities)if(World.Overlaps(bounds,mob.Bounds))return false;
         foreach(var mob in session.Hostiles.Entities)if(World.Overlaps(bounds,mob.Bounds))return false;
+        session.Boats.DismountLocal(player);
         player.Teleport(destination);session.Camera.Position=player.EyePosition;
         session.Mining.Reset();session.Bow.Cancel();session.Bobbing.Reset();session.Swing.Reset();session.Hand.Reset();
         return true;

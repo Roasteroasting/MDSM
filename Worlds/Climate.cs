@@ -120,7 +120,7 @@ public sealed class Weather
     {
         _remaining=240;
         _next=180+Next()*300;
-        _radius=_world.IsInfinite?256f:Math.Max(128f,_world.Width);
+        _radius=_world.IsInfinite?256f:_world.Width;
         if(_world.IsInfinite)
         {
             _absoluteX=center.X;_absoluteZ=center.Z;

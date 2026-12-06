@@ -218,7 +218,7 @@ internal sealed partial class MenuController : IDisposable
         else
         {
             if (char.IsControl(character)) return;
-            if (_focus == 1 && !(character >= '0' && character <= '9') && character != '-') return;
+            if (_focus == 1 && !(character >= '0' && character <= '9') && !(character == '-' && (_selectAll || current.Length == 0))) return;
             if (_selectAll) current = "";
             if (current.Length >= (_focus == 0 ? WorldSerializer.MaxNameLength : 11)) return;
             current += character;
@@ -229,12 +229,22 @@ internal sealed partial class MenuController : IDisposable
         _message = "";
     }
 
+    private bool IsActiveFieldFull()
+    {
+        if (_selectAll) return false;
+        if (_screen == GameState.Multiplayer)
+            return _focus == 0 ? PlayerNameText.Length >= 24 : _focus == 2 ? ServerAddressText.Length >= 64 : true;
+        if (_screen == GameState.HostMultiplayer)
+            return _isHosting || _focus != 0 || HostPortText.Length >= 5;
+        return _focus == 0 ? NameText.Length >= WorldSerializer.MaxNameLength : SeedText.Length >= 11;
+    }
+
     public void PasteText(string text)
     {
         if (!IsTextField || string.IsNullOrEmpty(text)) return;
         foreach (char c in text)
         {
-            if (c is '\r' or '\n') break;
+            if (c is '\r' or '\n' || IsActiveFieldFull()) break;
             if (c >= ' ' && c <= '~') TextInput(c);
         }
     }

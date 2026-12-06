@@ -113,12 +113,14 @@ public sealed class Player
     internal void ApplyProjectileKnockback(World world, Vector3 direction, float horizontalDistance = 0.4f, float liftSpeed = 2.8f)
     {
         if (Creative || IsDead || InBoat || world == null) return;
-        Vector3 push = new(direction.X, 0, direction.Z);
-        if (push.LengthSquared() <= 0.0001f) return;
-        push.Normalize();
         Bind(world);
-        MoveAxis(world, push.X * horizontalDistance, 0);
-        MoveAxis(world, push.Z * horizontalDistance, 2);
+        Vector3 push = new(direction.X, 0, direction.Z);
+        if (push.LengthSquared() > 0.0001f)
+        {
+            push.Normalize();
+            MoveAxis(world, push.X * horizontalDistance, 0);
+            MoveAxis(world, push.Z * horizontalDistance, 2);
+        }
         _verticalSpeed = MathF.Max(_verticalSpeed, liftSpeed);
     }
     internal void RestoreFraction(double health)
@@ -184,10 +186,13 @@ public sealed class Player
         }
         _invulnerable=Math.Max(0,_invulnerable-elapsedSeconds);
         HurtSeconds=Math.Max(0,HurtSeconds-elapsedSeconds);
-        Breath.Update(this, world, elapsedSeconds);
-        if(Lava.Intersects(world,Bounds))
-        { _lavaSeconds+=elapsedSeconds;if(_lavaSeconds>=1){_lavaSeconds%=1;TakeDamage(2);} }
-        else _lavaSeconds=0;
+        if (!world.IsRemote)
+        {
+            Breath.Update(this, world, elapsedSeconds);
+            if(Lava.Intersects(world,Bounds))
+            { _lavaSeconds+=elapsedSeconds;if(_lavaSeconds>=1){_lavaSeconds%=1;TakeDamage(2);} }
+            else _lavaSeconds=0;
+        }
         movement.Y = 0;
         if (movement.LengthSquared() > 1)
             movement.Normalize();
@@ -204,7 +209,7 @@ public sealed class Player
             jumpEdge = false;
         }
 
-        if (!IsDead && Position.Y < -16)
+        if (!world.IsRemote && !IsDead && Position.Y < -16)
             MoveToSpawn(world); // Existing void recovery grants no healing or new damage type.
     }
 
@@ -326,7 +331,11 @@ public sealed class Player
 
         bool wetAfter = inWater || Water.Intersects(world, Bounds);
         if (wetAfter) _fall.Reset(Position.Y);
-        else if (Grounded) TakeDamage(_fall.Land(Position.Y));
+        else if (Grounded)
+        {
+            int fallDamage = _fall.Land(Position.Y);
+            if (!world.IsRemote) TakeDamage(fallDamage);
+        }
     }
 
     private static bool HasSupport(World world, Vector3 feet) => world.IntersectsSolid(new BoundingBox(
@@ -355,7 +364,7 @@ public sealed class Player
 
         Vector3 next = Position;
         if (axis == 0) next.X = Math.Clamp(next.X + amount, world.LocalMinX + HalfWidth, world.LocalMaxX - HalfWidth);
-        else if (axis == 1) next.Y = Flying ? MathF.Max(0, next.Y + amount) : next.Y + amount;
+        else if (axis == 1) next.Y = Flying ? Math.Clamp(next.Y + amount, 0f, 1_000_000f) : MathF.Min(1_000_000f, next.Y + amount);
         else next.Z = Math.Clamp(next.Z + amount, world.LocalMinZ + HalfWidth, world.LocalMaxZ - HalfWidth);
 
         BoundingBox bounds = BoundsAt(next);

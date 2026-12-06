@@ -30,11 +30,26 @@ internal sealed class SignEditor:IDisposable
     public void Paste(string text)
     {
         if (_world == null || string.IsNullOrEmpty(text)) return;
+        bool changed = false;
         foreach (char c in text)
         {
             if (c == '\r') continue;
             if (c == '\n') { if (_line < 3) _line++; else break; continue; }
-            if (c >= ' ' && c <= '~') TextInput(c);
+            if (c >= ' ' && c <= '~')
+            {
+                if (_lines[_line].Length < 24)
+                {
+                    _lines[_line] += c;
+                    changed = true;
+                }
+                if (_line == 3 && _lines[3].Length >= 24) break;
+            }
+        }
+        if (changed)
+        {
+            string joined = string.Join('\n', _lines);
+            _world.EditSign(_cell, joined);
+            _onEdit?.Invoke(_cell, joined);
         }
     }
     private static Rectangle Done(Viewport v)=>new(v.Width/2-Math.Min(120,v.Width/3),v.Height/2+54,Math.Min(240,v.Width*2/3),30);

@@ -55,11 +55,12 @@ public sealed partial class MultiplayerHost
     private void NotifyContainerViewers(World world, Point3 cell)
     {
         BlockContainer target = world.Containers.View(cell);
+        Point3 targetCell = target?.Cell ?? cell;
         foreach (var peer in _peers.Values)
         {
             if (!peer.Joined || !peer.ContainerCell.HasValue) continue;
             BlockContainer peerView = world.Containers.View(peer.ContainerCell.Value);
-            if (ReferenceEquals(peerView, target) || peer.ContainerCell.Value == cell)
+            if (peer.ContainerCell.Value == targetCell || peer.ContainerCell.Value == cell || (peerView != null && peerView.Cell == targetCell))
                 peer.ContainerDirty = true;
         }
     }
@@ -100,8 +101,8 @@ public sealed partial class MultiplayerHost
         }
         if (!BlockEntities.HasState(block) || GlassProcessing.IsVase(block)) return;
         ReturnPeerInterfaceItems(session, peer);
-        session.World.Containers.Get(req.Cell);
-        peer.ContainerCell = req.Cell;
+        BlockContainer opened = session.World.Containers.View(req.Cell) ?? session.World.Containers.Get(req.Cell);
+        peer.ContainerCell = opened?.Cell ?? req.Cell;
         peer.PendingContainerOpen = true;
         peer.ContainerDirty = true;
         peer.InventoryDirty = true;
@@ -131,12 +132,16 @@ public sealed partial class MultiplayerHost
                 break;
 
             case InventoryActionKind.OpenCrafting:
-                byte width = action.Region is 2 or 3 ? action.Region : (byte)2;
-                var station = Enum.IsDefined((CraftingStation)action.Flags) ? (CraftingStation)action.Flags : CraftingStation.Standard;
+            {
+                var requestedStation = Enum.IsDefined((CraftingStation)action.Flags) ? (CraftingStation)action.Flags : CraftingStation.Standard;
+                CraftingStation station = requestedStation == CraftingStation.Mortar && inv.Selected.Item == Items.MortarAndPestle
+                    ? CraftingStation.Mortar
+                    : CraftingStation.Standard;
                 ReturnPeerInterfaceItems(session, peer);
-                peer.Crafting = new CraftingGrid(width, station);
+                peer.Crafting = new CraftingGrid(2, station);
                 peer.InventoryDirty = true;
                 break;
+            }
 
             case InventoryActionKind.CloseInterface:
                 ReturnPeerInterfaceItems(session, peer);
@@ -258,7 +263,7 @@ public sealed partial class MultiplayerHost
             }
 
             case InventoryActionKind.CreativeGrant:
-                if (creative && !string.IsNullOrEmpty(action.ItemKey) && RuntimeContent.TryItem(new ContentKey(action.ItemKey), out ItemId grantItem))
+                if (creative && !string.IsNullOrEmpty(action.ItemKey) && ContentKey.TryCreate(action.ItemKey, out ContentKey grantKey) && RuntimeContent.TryItem(grantKey, out ItemId grantItem))
                 {
                     CreativeCatalog.Grant(inv, grantItem, (action.Flags & 1) != 0);
                     peer.InventoryDirty = true;
@@ -552,6 +557,18 @@ public sealed partial class MultiplayerHost
     private void UpdateMultiplayerSleep(GameSession session, double elapsedSeconds)
     {
         if (!double.IsFinite(elapsedSeconds) || elapsedSeconds <= 0) return;
+        foreach (var peer in _peers.Values)
+        {
+            if (!peer.Joined || !peer.Sleeping) continue;
+            string reason = null;
+            if (peer.Player == null || peer.Player.IsDead
+                || !BedSleepController.CanSleepAt(session, peer.BedCell, out _, out _, out _, out reason))
+            {
+                peer.Sleeping = false;
+                _sleepElapsed = 0;
+                SendSleepState(peer, false, default, reason ?? "");
+            }
+        }
         int sleeping = CountSleeping(session, out int total);
         if (sleeping == 0) { _sleepElapsed = 0; return; }
         if (!session.World.Time.CanSleep)
@@ -577,7 +594,7 @@ public sealed partial class MultiplayerHost
     }
 
     private void SendSleepState(RemotePlayerSession peer, bool sleeping, Point3 bedCell, string notice)
-        => _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeSleepState(new SleepStatePacket(sleeping, bedCell, notice ?? "")));
+        => EnqueueControl(peer, MessageType.WorldState, MultiplayerCodec.EncodeSleepState(new SleepStatePacket(sleeping, bedCell, notice ?? "")));
 
     private void HandleSignEdit(GameSession session, RemotePlayerSession peer, SignEditRequestPacket req)
     {
@@ -593,7 +610,7 @@ public sealed partial class MultiplayerHost
         {
             if (string.IsNullOrEmpty(pair.Value)) continue;
             if (ChunkAddress.At(pair.Key.X, pair.Key.Z) == chunk)
-                _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeSignSync(new SignSyncPacket(pair.Key, pair.Value)));
+                EnqueueControl(peer, MessageType.WorldState, MultiplayerCodec.EncodeSignSync(new SignSyncPacket(pair.Key, pair.Value)));
         }
     }
 
@@ -623,6 +640,19 @@ public sealed partial class MultiplayerHost
             if (session.World.IntersectsSolid(bounds)
                 || (!allowFluid && (Water.Intersects(session.World, bounds) || Lava.Intersects(session.World, bounds) || session.World.Fire.Contact(bounds))))
                 return false;
+        }
+        if (peer.Player.InBoat || session.Boats.FindByRiderPeer(peer.ConnectionId) != null)
+        {
+            session.Boats.DismountRemote(peer.ConnectionId, peer.Player);
+            peer.WasInBoat = false;
+            peer.BoatMovement = Vector3.Zero;
+            peer.BoatCrouch = false;
+            BroadcastBoats(session);
+        }
+        if (peer.Sleeping)
+        {
+            peer.Sleeping = false;
+            SendSleepState(peer, false, default, "");
         }
         peer.Player.SetAbsolute(dest);
         peer.Fall.Reset((float)dest.Y);
@@ -666,7 +696,7 @@ public sealed partial class MultiplayerHost
 
     private void HandlePickBlock(GameSession session, RemotePlayerSession peer, PickBlockRequestPacket req)
     {
-        if (peer.Player == null || !peer.Player.Creative || !WithinReach(session.World, peer, req.Cell)) return;
+        if (peer.Player == null || peer.Player.IsDead || !peer.Player.Creative || !WithinReach(session.World, peer, req.Cell)) return;
         if (ExplorationTools.Pick(session.World, peer.Inventory, true, new BlockHit(req.Cell, default, 1f)))
         {
             peer.InventoryDirty = true;
@@ -680,7 +710,7 @@ public sealed partial class MultiplayerHost
         using var _ = world.TemporaryOrigin(peer.Player.AbsolutePosition);
         float feetY = peer.Player.Position.Y;
         bool inFluid = Water.Intersects(world, peer.Player.Bounds) || Lava.Intersects(world, peer.Player.Bounds);
-        if (peer.Player.Creative || (peer.Flags & PlayerPoseFlags.Flying) != 0 || inFluid)
+        if (peer.Player.Creative || peer.Player.Flying || inFluid)
         {
             peer.Fall.Reset(feetY);
             peer.WasGrounded = true;
@@ -746,6 +776,8 @@ public sealed partial class MultiplayerHost
         peer.LastKnownHealth = peer.Player.HealthValue;
         peer.LastSyncedBreath = peer.Player.Breath.Remaining;
         peer.LastSyncedBurning = 0;
+        peer.TeleportGraceSeconds = 0.35;
+        peer.TeleportTarget = spawn;
         peer.Visual?.ApplyState(spawn, peer.Yaw, peer.Pitch, 0, PlayerPoseFlags.None, default, snap: true);
         SendVitals(peer, respawned: true, position: spawn);
         peer.InventoryDirty = true;
@@ -765,6 +797,13 @@ public sealed partial class MultiplayerHost
             if (peer.TeleportGraceSeconds > 0) peer.TeleportGraceSeconds = Math.Max(0, peer.TeleportGraceSeconds - dt);
             if (peer.KnockbackHoldSeconds > 0) peer.KnockbackHoldSeconds = Math.Max(0, peer.KnockbackHoldSeconds - dt);
             if (peer.AttackCooldown > 0) peer.AttackCooldown = Math.Max(0, peer.AttackCooldown - dt);
+            if (peer.Player.InBoat)
+            {
+                peer.LastBoatSteerAge += dt;
+                if (peer.LastBoatSteerAge > 0.25) peer.BoatMovement = Vector3.Zero;
+                if (session.Boats.FindByRiderPeer(peer.ConnectionId) == null)
+                    peer.Player.InBoat = false;
+            }
             if (peer.WasInBoat && !peer.Player.InBoat)
             {
                 peer.WasInBoat = false;
@@ -899,6 +938,14 @@ public sealed partial class MultiplayerHost
             if (!peer.Joined || peer.Player == null) continue;
             using var originScope = session.World.TemporaryOrigin(peer.Player.AbsolutePosition);
 
+            int ctrlBudget = 32;
+            while (ctrlBudget > 0 && peer.PendingControl.TryPeek(out var ctrl))
+            {
+                if (!_server.Send(peer.ConnectionId, ctrl.Type, ctrl.Data)) break;
+                peer.PendingControl.Dequeue();
+                ctrlBudget--;
+            }
+
             if (peer.InventoryDirty)
             {
                 var batches = MultiplayerCodec.EncodeInventorySyncBatches(peer.Inventory, peer.InventoryInteraction, peer.Crafting, peer.ForceHotbarSync);
@@ -919,6 +966,8 @@ public sealed partial class MultiplayerHost
                 BlockContainer container = session.World.Containers.View(cell);
                 if (container == null || !WithinReach(session.World, peer, cell))
                 {
+                    ReturnPeerInterfaceItems(session, peer);
+                    peer.InventoryDirty = true;
                     SendContainerClose(peer, cell);
                     peer.ContainerCell = null;
                     peer.ContainerDirty = false;
@@ -990,7 +1039,8 @@ public sealed partial class MultiplayerHost
     {
         world.Lighting.CopyTowerSources(_towerLampsScratch);
         byte[] bytes = MultiplayerCodec.EncodeTowerLights(new TowerLightsPacket(_towerLampsScratch.ToArray()));
-        _server.Send(peerId, MessageType.WorldState, bytes);
+        if (_peers.TryGetValue(peerId, out var peer)) EnqueueControl(peer, MessageType.WorldState, bytes);
+        else _server.Send(peerId, MessageType.WorldState, bytes);
     }
 
     private void BroadcastTowerLights(World world)
@@ -999,11 +1049,11 @@ public sealed partial class MultiplayerHost
         world.Lighting.CopyTowerSources(_towerLampsScratch);
         byte[] bytes = MultiplayerCodec.EncodeTowerLights(new TowerLightsPacket(_towerLampsScratch.ToArray()));
         foreach (var peer in _peers.Values)
-            if (peer.Joined) _server.Send(peer.ConnectionId, MessageType.WorldState, bytes);
+            if (peer.Joined) EnqueueControl(peer, MessageType.WorldState, bytes);
     }
 
     private void SendContainerClose(RemotePlayerSession peer, Point3 cell)
-        => _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeContainerClose(new ContainerClosePacket(cell)));
+        => EnqueueControl(peer, MessageType.WorldState, MultiplayerCodec.EncodeContainerClose(new ContainerClosePacket(cell)));
 
     private void ReplicateWorldEntities(GameSession session)
     {
@@ -1250,7 +1300,8 @@ public sealed partial class MultiplayerHost
             case BoatActionKind.Steer:
                 if (!peer.Player.InBoat) break;
                 peer.BoatMovement = new Vector3(Math.Clamp(req.X, -1f, 1f), 0, Math.Clamp(req.Z, -1f, 1f));
-                peer.BoatCrouch = req.Flag;
+                peer.BoatCrouch |= req.Flag;
+                peer.LastBoatSteerAge = 0;
                 break;
         }
     }
@@ -1268,14 +1319,14 @@ public sealed partial class MultiplayerHost
             for (int i = 0; i < all.Count && list.Count < 22; i++)
             {
                 var b = all[i];
-                if (b.Broken) continue;
+                if (b.Broken || !MultiplayerCodec.ValidPosition(b.AbsolutePosition)) continue;
                 if (HorizontalDistanceSq(center, b.AbsolutePosition) > 128.0 * 128.0 && b.RiderPeerId != peer.ConnectionId) continue;
                 uint rider = b.HasLocalRider ? uint.MaxValue : b.RiderPeerId;
                 list.Add(new(b.NetworkId, b.AbsolutePosition, b.Yaw, b.DamageTaken, b.HurtTime, rider));
             }
             if (list.Count == 0 && !peer.HadBoats) continue;
-            peer.HadBoats = list.Count > 0;
-            _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeBoatStates(list.ToArray()));
+            if (_server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeBoatStates(list.ToArray())))
+                peer.HadBoats = list.Count > 0;
         }
     }
 
@@ -1292,13 +1343,13 @@ public sealed partial class MultiplayerHost
             for (int i = 0; i < all.Count && list.Count < 24; i++)
             {
                 var t = all[i];
-                if (t.Detonated) continue;
+                if (t.Detonated || !MultiplayerCodec.ValidPosition(t.AbsolutePosition)) continue;
                 if (HorizontalDistanceSq(center, t.AbsolutePosition) > 128.0 * 128.0) continue;
                 list.Add(new(t.NetworkId, t.AbsolutePosition, t.FuseSeconds));
             }
             if (list.Count == 0 && !peer.HadTnt) continue;
-            peer.HadTnt = list.Count > 0;
-            _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeTntStates(list.ToArray()));
+            if (_server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodeTntStates(list.ToArray())))
+                peer.HadTnt = list.Count > 0;
         }
     }
 }

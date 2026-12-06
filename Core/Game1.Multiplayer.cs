@@ -30,6 +30,8 @@ public partial class Game1
     private float _remoteMiningHitSound;
     private Point3? _remoteMiningTarget;
     private BlockType _remoteMiningBlock;
+    private int _remoteMiningSlot = -1;
+    private ItemId _remoteMiningTool;
     private float _remoteBowDraw;
     private bool _remoteBowSoundPlayed;
     private float _remoteBoatSteerElapsed;
@@ -550,10 +552,13 @@ public partial class Game1
                 float seconds = block == BlockType.Fire ? 0f : MiningRules.Seconds(block, selected);
                 if ((Blocks.IsRenderable(block) || block == BlockType.Fire) && seconds >= 0)
                 {
-                    if (_remoteMiningTarget != mineHit.Cell || _remoteMiningBlock != block)
+                    if (_remoteMiningTarget != mineHit.Cell || _remoteMiningBlock != block
+                        || _remoteMiningSlot != slot || _remoteMiningTool != selected.Item)
                     {
                         _remoteMiningTarget = mineHit.Cell;
                         _remoteMiningBlock = block;
+                        _remoteMiningSlot = slot;
+                        _remoteMiningTool = selected.Item;
                         _remoteMiningElapsed = 0;
                         _remoteMiningDuration = seconds;
                         _remoteMiningHitSound = 0;
@@ -659,7 +664,7 @@ public partial class Game1
                 || (selected.Item == Items.Bucket && interactMob.Species == MobSpecies.Cow)
                 || (PassiveMobPopulation.IsBreedingFood(selected.Item) && PassiveMobPopulation.BreedingFood(interactMob.Species, selected.Item))
                 || selected.Item == Items.Lead
-                || (selected.IsEmpty && interactMob.Leash.OwnsLead);
+                || selected.IsEmpty;
             if (canInteract)
             {
                 _client.SendInteractEntity(interactMob.NetworkId, slot);
@@ -707,7 +712,7 @@ public partial class Game1
             BlockType useBlock = world.GetBlock(useHit.Cell.X, useHit.Cell.Y, useHit.Cell.Z);
             bool fenceLeash = useBlock == BlockType.Fence && (selected.IsEmpty || selected.Item == Items.Lead);
             if (useBlock is BlockType.Door or BlockType.DoorUpper or BlockType.FenceGate or BlockType.PowerSwitch || fenceLeash
-                || WoodenTrapdoors.Is(useBlock) || GlassConstruction.Shape(useBlock) || useBlock == HouseholdElectrical.LightSwitch
+                || WoodenTrapdoors.Is(useBlock) || useBlock == GlassConstruction.Door || useBlock == GlassConstruction.Trapdoor || useBlock == HouseholdElectrical.LightSwitch
                 || GlassProcessing.IsVase(useBlock) || DesertFloraContent.IsFruiting(world, useHit.Cell))
             {
                 _client.SendBlockUse(useHit.Cell);
@@ -719,7 +724,8 @@ public partial class Game1
         // 7. Food consumption (skip if planting Carrot/Potato on tilled farmland, matching singleplayer).
         bool plantingFoodOnSoil = _selection is BlockHit cropHit && (selected.Item == Items.Carrot || selected.Item == Items.Potato)
             && Blocks.Soil(world.GetBlock(cropHit.Cell.X, cropHit.Cell.Y, cropHit.Cell.Z));
-        if (!plantingFoodOnSoil && !selected.IsEmpty && Items.Get(selected.Item).FoodHealing > 0 && !player.Creative && player.Health < Player.MaximumHealth)
+        if (!plantingFoodOnSoil && !selected.IsEmpty && !player.Creative
+            && (selected.Item == Items.RottenFlesh || (Items.Get(selected.Item).FoodHealing > 0 && player.HealthValue < Player.MaximumHealth)))
         {
             _client.SendEatItem(slot);
             return;
@@ -751,7 +757,8 @@ public partial class Game1
         {
             if (selected.Item == Items.FromBlock(BlockType.Sign))
                 _pendingSignEditCell = BlockPlacement.PlacementCell(world, placeHit);
-            _client.SendBlockPlace(placeHit.Cell, placeHit.Normal, camera.Yaw, slot, selected.Item);
+            bool upperHalf = placeHit.Position is Vector3 hp && hp.Y - MathF.Floor(hp.Y) > 0.5f;
+            _client.SendBlockPlace(placeHit.Cell, placeHit.Normal, camera.Yaw, slot, selected.Item, upperHalf);
             _session.Swing.Trigger();
         }
     }

@@ -11,6 +11,7 @@ public sealed class Camera
     private float _yaw;
     private float _pitch = -0.3f;
     private float _farPlane = FarPlane;
+    private float _fieldOfView = 75f;
     private float _sensitivity = 1f;
     public const float PitchLimit = MathHelper.PiOver2 - 0.01f;
     public float Yaw => _yaw;
@@ -31,7 +32,7 @@ public sealed class Camera
     internal static Vector3 PrecisionOffset(Worlds.Streaming.WorldPosition eye,bool legacy)
         =>legacy?new((float)((double)(float)eye.X-eye.X),(float)((double)(float)eye.Y-eye.Y),(float)((double)(float)eye.Z-eye.Z)):Vector3.Zero;
 
-    public float FieldOfView { get; set; } = 75;
+    public float FieldOfView { get => _fieldOfView; set => _fieldOfView = float.IsFinite(value) ? Math.Clamp(value, 50f, 110f) : 75f; }
     public float ViewFarPlane { get => _farPlane; set => _farPlane = float.IsFinite(value) ? Math.Clamp(value, 64f, 320f) : FarPlane; }
     public float FogStart => MathF.Max(24f, _farPlane * 0.5f);
     public float FogEnd => MathF.Max(40f, _farPlane - 16f);

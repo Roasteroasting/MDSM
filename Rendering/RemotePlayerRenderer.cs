@@ -144,7 +144,8 @@ internal sealed class RemotePlayerRenderer : IDisposable
             RemotePlayerVisual remote = players[i];
             if ((remote.Flags & PlayerPoseFlags.Dead) != 0 || string.IsNullOrEmpty(remote.Name)) continue;
             Vector3 local = world.LocalPosition(remote.Position);
-            if (Vector3.DistanceSquared(local, camera.Position) > 64f * 64f) continue;
+            float maxDistance = MathF.Min(64f, camera.InLava ? 2.5f : camera.Underwater ? 24f : camera.FogEnd);
+            if (Vector3.DistanceSquared(local, camera.Position) > maxDistance * maxDistance) continue;
             Vector3 anchor = local + Vector3.Up * (((remote.Flags & PlayerPoseFlags.Crouching) != 0 ? 2.08f : 2.26f));
             Vector3 projected = viewport.Project(anchor, projection, view, Matrix.Identity);
             if (projected.Z <= 0f || projected.Z >= 1f) continue;

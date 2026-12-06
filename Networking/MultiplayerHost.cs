@@ -115,6 +115,7 @@ public sealed class RemotePlayerSession
     internal readonly HashSet<ChunkAddress> SentChunks = new();
     internal readonly Queue<(ChunkAddress Address, byte[] Data)> PendingSlices = new();
     internal readonly Queue<(ChunkAddress? Chunk, byte[] Data)> PendingWorldState = new();
+    internal readonly Queue<(MessageType Type, byte[] Data)> PendingControl = new();
     internal bool InventoryDirty;
     internal bool ForceHotbarSync;
     internal bool VitalsDirty;
@@ -134,6 +135,7 @@ public sealed class RemotePlayerSession
     internal Point3 BedCell;
     internal Vector3 BoatMovement;
     internal bool BoatCrouch;
+    internal double LastBoatSteerAge;
     internal bool WasInBoat;
     internal bool HadBoats;
     internal bool HadTnt;
@@ -178,6 +180,7 @@ public sealed partial class MultiplayerHost : IDisposable
     private readonly Dictionary<ChunkAddress, List<(ushort LocalIndex, RegisteredBlockState State)>> _dirtyByChunk = new();
     private readonly List<ChunkAddress> _chunkOrderScratch = new();
     private readonly List<(uint PeerId, ChunkAddress Address, Task<List<byte[]>> Task)> _chunkJobs = new();
+    private GameSession _attachedSession;
     private readonly Queue<string> _notices = new();
     private readonly Queue<(string Sender, string Text)> _chatInbox = new();
     private readonly WorldCommands _remoteCommands = new();
@@ -286,6 +289,7 @@ public sealed partial class MultiplayerHost : IDisposable
         _discoveryHostName = hostName ?? "HOST";
         _discoveryGameMode = session.Player.Settings.GameMode;
         AttachWorld(session.World);
+        AttachSession(session);
         _server.Pump();
         _discoveryResponder?.Pump();
         for (int budget = 256; budget > 0 && _server.TryDequeue(out var e); budget--)
@@ -294,9 +298,9 @@ public sealed partial class MultiplayerHost : IDisposable
         foreach (var visual in _visuals) visual.Interpolate(elapsedSeconds);
         UpdateRemoteSurvival(session, elapsedSeconds);
         UpdateMultiplayerSleep(session, elapsedSeconds);
-        PumpChunkTransfers(session.World);
-        FlushDirtyBlocks(session.World);
         FlushPeerSyncs(session, elapsedSeconds);
+        FlushDirtyBlocks(session.World);
+        PumpChunkTransfers(session.World);
 
         if (double.IsFinite(elapsedSeconds) && elapsedSeconds > 0)
         {
@@ -367,11 +371,71 @@ public sealed partial class MultiplayerHost : IDisposable
                     HandleMessage(session, hostPlayerId, hostName, peer, e.Packet);
                 break;
             case NetworkEventKind.Overflow:
+                CleanupAllPeers(session);
                 SaveAll();
                 _peers.Clear();
                 _visuals.Clear();
                 break;
         }
+    }
+
+    private void AttachSession(GameSession session)
+    {
+        if (ReferenceEquals(_attachedSession, session)) return;
+        if (_attachedSession != null) _attachedSession.Boats.OnRemoteBoatBroken = null;
+        _attachedSession = session;
+        if (_attachedSession != null) _attachedSession.Boats.OnRemoteBoatBroken = OnRemoteBoatBroken;
+    }
+
+    private void OnRemoteBoatBroken(uint peerId)
+    {
+        if (!_peers.TryGetValue(peerId, out var peer) || !peer.Joined || peer.Player == null) return;
+        peer.Player.InBoat = false;
+        peer.WasInBoat = false;
+        peer.BoatMovement = Vector3.Zero;
+        peer.BoatCrouch = false;
+        if (!peer.Player.IsDead) SendCorrection(peer);
+    }
+
+    private void CleanupAllPeers(GameSession session)
+    {
+        if (session == null) return;
+        foreach (var peer in _peers.Values)
+        {
+            if (!peer.Joined || peer.Player == null) continue;
+            session.Boats.DismountRemote(peer.ConnectionId, peer.Player);
+            ReturnPeerInterfaceItems(session, peer);
+        }
+    }
+
+    internal bool WearRemoteEquipment(Guid id)
+    {
+        if (id == Guid.Empty) return false;
+        foreach (var peer in _peers.Values)
+        {
+            if (!peer.Joined || peer.Player == null) continue;
+            if (peer.Inventory.Wear(id) || peer.InventoryInteraction.Wear(id))
+            {
+                peer.InventoryDirty = true;
+                return true;
+            }
+            for (int i = 0; i < peer.Crafting.SlotCount; i++)
+                if (peer.Crafting[i].InstanceId == id)
+                {
+                    peer.Crafting.SetSlot(i, peer.Crafting[i].Wear());
+                    peer.InventoryDirty = true;
+                    return true;
+                }
+        }
+        return false;
+    }
+
+    private void EnqueueControl(RemotePlayerSession peer, MessageType type, byte[] data)
+    {
+        if (peer.PendingControl.Count == 0 && _server.Send(peer.ConnectionId, type, data))
+            return;
+        if (peer.PendingControl.Count < 512)
+            peer.PendingControl.Enqueue((type, data));
     }
 
     private void AttachWorld(World world)
@@ -397,7 +461,7 @@ public sealed partial class MultiplayerHost : IDisposable
         byte[] encoded = MultiplayerCodec.EncodeSignSync(new SignSyncPacket(cell, text ?? ""));
         foreach (var peer in _peers.Values)
             if (peer.Joined && peer.SentChunks.Contains(chunk))
-                _server.Send(peer.ConnectionId, MessageType.WorldState, encoded);
+                EnqueueControl(peer, MessageType.WorldState, encoded);
     }
 
     private void OnWorldBlockChanged(Point3 cell)
@@ -437,9 +501,9 @@ public sealed partial class MultiplayerHost : IDisposable
                 var center = peer.ChunkCenter;
                 _chunkOrderScratch.Sort((a, b) =>
                 {
-                    long da = (a.X - center.X) * (a.X - center.X) + (a.Z - center.Z) * (a.Z - center.Z);
-                    long db = (b.X - center.X) * (b.X - center.X) + (b.Z - center.Z) * (b.Z - center.Z);
-                    return da.CompareTo(db);
+                    double adx = (double)a.X - center.X, adz = (double)a.Z - center.Z;
+                    double bdx = (double)b.X - center.X, bdz = (double)b.Z - center.Z;
+                    return (adx * adx + adz * adz).CompareTo(bdx * bdx + bdz * bdz);
                 });
                 foreach (var address in _chunkOrderScratch)
                 {
@@ -511,7 +575,12 @@ public sealed partial class MultiplayerHost : IDisposable
                 byte[] single = null;
                 foreach (var peer in _peers.Values)
                 {
-                    if (!peer.Joined || !peer.SentChunks.Contains(chunk)) continue;
+                    if (!peer.Joined || (!peer.SentChunks.Contains(chunk) && !IsCompressing(peer.ConnectionId, chunk))) continue;
+                    if (peer.PendingWorldState.Count >= 2048)
+                    {
+                        peer.SentChunks.Remove(chunk);
+                        continue;
+                    }
                     if (changes.Count == 1)
                     {
                         if (single == null)
@@ -540,7 +609,7 @@ public sealed partial class MultiplayerHost : IDisposable
             int budget = MaximumWorldStatePerPeerPerUpdate;
             while (budget > 0 && peer.PendingWorldState.TryPeek(out var item))
             {
-                if (item.Chunk is ChunkAddress ch && !peer.SentChunks.Contains(ch))
+                if (item.Chunk is ChunkAddress ch && !peer.SubscribedChunks.Contains(ch))
                 {
                     peer.PendingWorldState.Dequeue();
                     continue;
@@ -639,14 +708,15 @@ public sealed partial class MultiplayerHost : IDisposable
             if (!peer.Joined || !MultiplayerCodec.TryDecodeChunkRequest(packet.Payload.Span, out var req)) return;
             if (req.Action == ChunkRequestAction.Subscribe)
             {
-                if (peer.SubscribedChunks.Count >= MaximumSubscribedChunks)
+                if (!peer.SubscribedChunks.Contains(req.Address) && peer.SubscribedChunks.Count >= MaximumSubscribedChunks)
                 {
                     var center = peer.ChunkCenter;
                     ChunkAddress farthest = default;
-                    long bestDist = -1;
+                    double bestDist = -1;
                     foreach (var existing in peer.SubscribedChunks)
                     {
-                        long d = (existing.X - center.X) * (existing.X - center.X) + (existing.Z - center.Z) * (existing.Z - center.Z);
+                        double edx = (double)existing.X - center.X, edz = (double)existing.Z - center.Z;
+                        double d = edx * edx + edz * edz;
                         if (d > bestDist) { bestDist = d; farthest = existing; }
                     }
                     if (bestDist >= 0) { peer.SubscribedChunks.Remove(farthest); peer.SentChunks.Remove(farthest); }
@@ -666,6 +736,7 @@ public sealed partial class MultiplayerHost : IDisposable
             if (!peer.Joined || !MultiplayerCodec.TryDecodePlayerInput(packet.Payload.Span, out var input)) return;
             if (input.Sequence <= peer.LastInputSequence && peer.LastInputSequence != 0) return;
             peer.LastInputSequence = input.Sequence;
+            if (peer.Player == null || peer.Player.IsDead) return;
 
             if (peer.TeleportGraceSeconds > 0)
             {
@@ -687,6 +758,7 @@ public sealed partial class MultiplayerHost : IDisposable
                 peer.KnockbackHoldSeconds = 0;
             }
             PlayerPoseFlags clientFlags = input.Flags & ~(PlayerPoseFlags.Hurt | PlayerPoseFlags.Dead);
+            if (!peer.Player.Creative) clientFlags &= ~PlayerPoseFlags.Flying;
             peer.Player.SetFlightEnabled((clientFlags & PlayerPoseFlags.Flying) != 0);
             peer.Yaw = input.Yaw;
             peer.Pitch = input.Pitch;
@@ -705,7 +777,7 @@ public sealed partial class MultiplayerHost : IDisposable
                 peer.Player.SetRemotePose(input.Position, (clientFlags & PlayerPoseFlags.Crouching) != 0);
                 UpdatePeerFall(session.World, peer, (clientFlags & PlayerPoseFlags.Grounded) != 0);
             }
-            ItemId held = !string.IsNullOrEmpty(input.HeldItemKey) && RuntimeContent.TryItem(new ContentKey(input.HeldItemKey), out var item) ? item : default;
+            ItemId held = !string.IsNullOrEmpty(input.HeldItemKey) && ContentKey.TryCreate(input.HeldItemKey, out ContentKey heldKey) && RuntimeContent.TryItem(heldKey, out var item) ? item : default;
             PlayerPoseFlags authoritativeFlags = clientFlags
                 | (peer.Player.HurtSeconds > 0.01f ? PlayerPoseFlags.Hurt : PlayerPoseFlags.None)
                 | (peer.Player.IsDead ? PlayerPoseFlags.Dead : PlayerPoseFlags.None);
@@ -724,12 +796,28 @@ public sealed partial class MultiplayerHost : IDisposable
 
     private void HandleBlockBreak(GameSession session, RemotePlayerSession peer, BlockBreakRequestPacket req)
     {
+        if (peer.Player == null || peer.Player.IsDead) return;
         World world = session.World;
         if (!WithinReach(world, peer, req.Cell)) return;
         using var _ = world.TemporaryOrigin(peer.Player.AbsolutePosition);
         BlockType block = world.GetBlock(req.Cell.X, req.Cell.Y, req.Cell.Z);
         if (!Blocks.IsRenderable(block) && block != BlockType.Fire) return;
         bool creative = peer.Player.Settings.GameMode == GameMode.Creative;
+        bool prevSuppress = world.SuppressSupportDrops;
+        world.SuppressSupportDrops = creative;
+        try
+        {
+            HandleBlockBreakCore(session, peer, req, block, creative);
+        }
+        finally
+        {
+            world.SuppressSupportDrops = prevSuppress;
+        }
+    }
+
+    private void HandleBlockBreakCore(GameSession session, RemotePlayerSession peer, BlockBreakRequestPacket req, BlockType block, bool creative)
+    {
+        World world = session.World;
         ItemStack held = peer.Inventory.Selected;
         if (block == BlockType.Fire)
         {
@@ -790,26 +878,31 @@ public sealed partial class MultiplayerHost : IDisposable
     private bool AnyPlayerOverlaps(GameSession session, Point3 cell, BoundingBox box)
     {
         var center = new WorldPosition(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5);
-        if (HorizontalDistanceSq(session.Player.AbsolutePosition, center) < 16.0 && session.Player.Bounds.Intersects(box)) return true;
+        if (HorizontalDistanceSq(session.Player.AbsolutePosition, center) < 16.0 && World.Overlaps(session.Player.Bounds, box)) return true;
         foreach (var other in _peers.Values)
-            if (other.Joined && other.Player != null && HorizontalDistanceSq(other.Player.AbsolutePosition, center) < 16.0 && other.Player.Bounds.Intersects(box)) return true;
+            if (other.Joined && other.Player != null && HorizontalDistanceSq(other.Player.AbsolutePosition, center) < 16.0 && World.Overlaps(other.Player.Bounds, box)) return true;
         return false;
     }
 
     private void HandleBlockPlace(GameSession session, RemotePlayerSession peer, BlockPlaceRequestPacket req)
     {
+        if (peer.Player == null || peer.Player.IsDead) return;
         World world = session.World;
         if (!WithinReach(world, peer, req.Cell)) return;
         using var _ = world.TemporaryOrigin(peer.Player.AbsolutePosition);
         peer.Inventory.SelectedSlot = req.HotbarSlot;
         bool creative = peer.Player.Settings.GameMode == GameMode.Creative;
         if (creative && peer.Inventory.Selected.IsEmpty && !string.IsNullOrEmpty(req.ItemKey)
-            && RuntimeContent.TryItem(new ContentKey(req.ItemKey), out var creativeItem))
+            && ContentKey.TryCreate(req.ItemKey, out ContentKey creativeKey)
+            && RuntimeContent.TryItem(creativeKey, out var creativeItem))
             peer.Inventory.SetSlot(req.HotbarSlot, new ItemStack(creativeItem, 1));
         ItemStack held = peer.Inventory.Selected;
         if (held.IsEmpty) return;
 
-        var hit = new BlockHit(req.Cell, req.Normal, 1f);
+        Vector3? hitPos = req.Normal.Y == 0
+            ? world.LocalPosition(req.Cell) + new Vector3(0.5f, req.UpperHalf ? 0.75f : 0.25f, 0.5f)
+            : null;
+        var hit = new BlockHit(req.Cell, req.Normal, 1f, hitPos);
         Point3 dest = BlockPlacement.PlacementCell(world, hit);
         byte facing = (byte)(((int)MathF.Round(req.Yaw / MathHelper.PiOver2) + 4) % 4);
         Point3 support = new(-req.Normal.X, -req.Normal.Y, -req.Normal.Z);
@@ -861,7 +954,11 @@ public sealed partial class MultiplayerHost : IDisposable
         {
             if (special == BlockType.Bed)
             {
-                if (world.IsLoaded(hit.PlacementCell) && world.PlaceBed(hit.PlacementCell, facing, peer.Player.Bounds))
+                Point3 headCell = hit.PlacementCell + World.BedDirection(facing);
+                if (world.IsLoaded(hit.PlacementCell)
+                    && !AnyPlayerOverlaps(session, hit.PlacementCell, world.LocalBounds(hit.PlacementCell))
+                    && !AnyPlayerOverlaps(session, headCell, world.LocalBounds(headCell))
+                    && world.PlaceBed(hit.PlacementCell, facing, peer.Player.Bounds))
                 {
                     if (!creative) peer.Inventory.ConsumeSelected();
                     peer.InventoryDirty = true;
@@ -870,8 +967,11 @@ public sealed partial class MultiplayerHost : IDisposable
             }
             if (special is BlockType.Door or BlockType.FenceGate or BlockType.Torch)
             {
+                Point3 upperDoor = hit.PlacementCell + new Point3(0, 1, 0);
                 if (world.IsLoaded(hit.PlacementCell)
-                    && (special == BlockType.Torch || !AnyPlayerOverlaps(session, hit.PlacementCell, world.LocalBounds(hit.PlacementCell)))
+                    && (special == BlockType.Torch
+                        || (!AnyPlayerOverlaps(session, hit.PlacementCell, world.LocalBounds(hit.PlacementCell))
+                            && (special != BlockType.Door || !AnyPlayerOverlaps(session, upperDoor, world.LocalBounds(upperDoor)))))
                     && world.PlaceStructure(hit.PlacementCell, special, facing, support, peer.Player.Bounds))
                 {
                     if (!creative) peer.Inventory.ConsumeSelected();
@@ -884,8 +984,12 @@ public sealed partial class MultiplayerHost : IDisposable
         // 6. Standard block placement (full blocks, slabs, stairs, glass, trapdoors, chests, machines, etc.)
         if (!world.IsLoaded(dest)) return;
         var destBounds = world.LocalBounds(dest);
-        if (Items.TryGetBlock(held.Item, out BlockType placeType) && Blocks.IsSolid(placeType) && AnyPlayerOverlaps(session, dest, destBounds))
-            return;
+        if (Items.TryGetBlock(held.Item, out BlockType placeType) && Blocks.IsSolid(placeType))
+        {
+            if (AnyPlayerOverlaps(session, dest, destBounds)) return;
+            if (placeType == GlassConstruction.Door && AnyPlayerOverlaps(session, dest + new Point3(0, 1, 0), world.LocalBounds(dest + new Point3(0, 1, 0))))
+                return;
+        }
 
         if (BlockPlacement.TryPlace(world, peer.Inventory, hit, peer.Player.Bounds, creative, req.Yaw))
             peer.InventoryDirty = true;
@@ -926,6 +1030,7 @@ public sealed partial class MultiplayerHost : IDisposable
 
     private void HandleBlockUse(GameSession session, RemotePlayerSession peer, BlockUseRequestPacket req)
     {
+        if (peer.Player == null || peer.Player.IsDead) return;
         World world = session.World;
         if (!WithinReach(world, peer, req.Cell)) return;
         using var _ = world.TemporaryOrigin(peer.Player.AbsolutePosition);
@@ -1043,7 +1148,7 @@ public sealed partial class MultiplayerHost : IDisposable
     private void SendCorrection(RemotePlayerSession peer)
     {
         var correction = new PlayerCorrectionPacket(peer.LastInputSequence, peer.Player.AbsolutePosition, peer.Player.HealthValue, peer.Player.IsDead);
-        _server.Send(peer.ConnectionId, MessageType.WorldState, MultiplayerCodec.EncodePlayerCorrection(correction));
+        EnqueueControl(peer, MessageType.WorldState, MultiplayerCodec.EncodePlayerCorrection(correction));
     }
 
     private void BroadcastStates(GameSession session, bool hostWalking, float hostWalkPhase, bool hostSwinging)
@@ -1109,7 +1214,7 @@ public sealed partial class MultiplayerHost : IDisposable
         byte[] bytes = MultiplayerCodec.EncodeEntityLifecycle(packet);
         foreach (var peer in _peers.Values)
             if (peer.Joined && peer.ConnectionId != exceptPeer)
-                _server.Send(peer.ConnectionId, MessageType.EntityLifecycle, bytes);
+                EnqueueControl(peer, MessageType.EntityLifecycle, bytes);
     }
 
     private void RemoveVisual(uint connectionId)
@@ -1135,6 +1240,8 @@ public sealed partial class MultiplayerHost : IDisposable
     public void Stop()
     {
         if (_disposed) return;
+        CleanupAllPeers(_attachedSession);
+        AttachSession(null);
         AttachWorld(null);
         SaveAll();
         _discoveryResponder?.Dispose();

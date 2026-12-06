@@ -78,9 +78,11 @@ internal sealed class ChunkReassembler
         public byte[][] Slices;
         public int ReceivedCount;
         public int ReceivedBytes;
+        public ulong LastTouched;
     }
 
     private readonly Dictionary<ChunkAddress, Assembly> _inFlight = new();
+    private ulong _touchCounter;
 
     public int InFlightCount => _inFlight.Count;
 
@@ -95,7 +97,14 @@ internal sealed class ChunkReassembler
         if (!_inFlight.TryGetValue(slice.Address, out var entry) || entry.TransferId != slice.TransferId)
         {
             if (entry != null && slice.TransferId < entry.TransferId) return false;
-            if (entry == null && _inFlight.Count >= MaximumInFlight) return false;
+            if (entry == null && _inFlight.Count >= MaximumInFlight)
+            {
+                ChunkAddress oldest = default;
+                ulong oldestTouch = ulong.MaxValue;
+                foreach (var pair in _inFlight)
+                    if (pair.Value.LastTouched < oldestTouch) { oldestTouch = pair.Value.LastTouched; oldest = pair.Key; }
+                if (oldestTouch < ulong.MaxValue) _inFlight.Remove(oldest);
+            }
             entry = new Assembly
             {
                 TransferId = slice.TransferId,
@@ -103,9 +112,14 @@ internal sealed class ChunkReassembler
                 CompressedBytes = slice.CompressedBytes,
                 UncompressedBytes = slice.UncompressedBytes,
                 SliceCount = slice.SliceCount,
-                Slices = new byte[slice.SliceCount][]
+                Slices = new byte[slice.SliceCount][],
+                LastTouched = ++_touchCounter
             };
             _inFlight[slice.Address] = entry;
+        }
+        else
+        {
+            entry.LastTouched = ++_touchCounter;
         }
 
         if (entry.CompressedBytes != slice.CompressedBytes || entry.UncompressedBytes != slice.UncompressedBytes || entry.SliceCount != slice.SliceCount)

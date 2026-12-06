@@ -48,11 +48,23 @@ internal sealed class CommandLineInput
     {
         if (string.IsNullOrEmpty(text)) return;
         _openingKey = false;
+        int limit = MaximumLength - (_selectAll ? 0 : Text.Length);
+        if (limit <= 0) return;
+        Span<char> buffer = stackalloc char[Math.Min(limit, MaximumLength)];
+        int count = 0;
         foreach (char c in text)
         {
             if (c is '\r' or '\n') break;
-            if (c >= ' ' && c <= '~') TextInput(c);
+            if (c >= ' ' && c <= '~')
+            {
+                buffer[count++] = c;
+                if (count >= buffer.Length) break;
+            }
         }
+        if (count == 0) return;
+        if (_selectAll) { Text = ""; _caret = 0; _selectAll = false; }
+        Text = Text.Insert(_caret, new string(buffer[..count]));
+        _caret += count;
     }
     public void Update(KeyboardState keyboard, KeyboardState previous)
     {

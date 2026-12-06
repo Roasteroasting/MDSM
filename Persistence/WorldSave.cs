@@ -71,8 +71,9 @@ public sealed partial class GameSession
         _appliedMode = settings.GameMode;
         Camera.FieldOfView = settings.FieldOfView;
         Camera.Sensitivity = settings.MouseSensitivity;
-        Camera.ViewFarPlane = Camera.FarPlaneForRenderDistance(settings.RenderDistance);
-        World.SetRenderDistance(settings.RenderDistance);
+        int effectiveRender = World.IsRemote ? Math.Min(settings.RenderDistance, 8) : settings.RenderDistance;
+        Camera.ViewFarPlane = Camera.FarPlaneForRenderDistance(effectiveRender);
+        World.SetRenderDistance(effectiveRender);
         Hostiles.ApplySettings(settings);
         if(World.IsInfinite&&settings.Difficulty==Difficulty.Peaceful)World.ClearDormantHostiles();
     }
@@ -96,7 +97,7 @@ public sealed partial class GameSession
         Mobs = new PassiveMobPopulation(World, save.Pigs, save.Mobs, save.Population);
         Hostiles=new HostilePopulation(World,save.Hostiles);
         World.LiveMobs=Mobs;
-        World.LiveHostiles=Hostiles;World.LiveProjectiles=Projectiles;World.LiveBoats=Boats;
+        World.LiveHostiles=Hostiles;World.LiveProjectiles=Projectiles;World.LiveBoats=Boats;World.LiveTnt=Tnt;
         World.RefreshSimulationWindow();
         Player = new Player(save.PlayerPosition, save.Health,Inventory);
         Player.Bind(World);

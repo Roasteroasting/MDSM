@@ -73,7 +73,7 @@ public sealed partial class World
     internal void SetRenderDistance(int render)
     {
         int clamped = Math.Clamp(render, 4, 16);
-        if (ChunkLifecycle != null) ChunkLifecycle.SetRenderDistance(clamped);
+        if (ChunkLifecycle != null) { ChunkLifecycle.SetRenderDistance(clamped); RefreshSimulationWindow(); }
         else if (IsRemote) _remoteRenderDistance = clamped;
         if (IsInfinite && _slots != null && _slots.Length < ChunkSlotCapacity)
             Array.Resize(ref _slots, ChunkSlotCapacity);
@@ -112,10 +112,12 @@ public sealed partial class World
         if(state!=null)ChunkGameplay.Validate(resident.Address,state);
         var chunk=new Chunk(resident.Address.X,resident.Address.Z);
         if(_slots.Length<ChunkSlotCapacity)Array.Resize(ref _slots,ChunkSlotCapacity);
-        chunk.Slot=Array.FindIndex(_slots,c=>c==null);if(chunk.Slot<0)throw new InvalidOperationException("Chunk residency exceeded its bound.");_slots[chunk.Slot]=chunk;
+        chunk.Slot=Array.FindIndex(_slots,c=>c==null);
+        if(chunk.Slot<0){chunk.Slot=_slots.Length;Array.Resize(ref _slots,Math.Max(_slots.Length*2,chunk.Slot+1));}
+        _slots[chunk.Slot]=chunk;
         chunk.ShareStorage(resident.Storage);chunk.RebuildCaches();_resident.Add(resident.Address,chunk);RefreshResidents();
         Shelters.Invalidate(resident.Address);
-        try{if(state!=null)RestoreGameplay(resident.Address,state,true);Structures.IndexChunk(chunk);Fluids.InitializeChunk(chunk);LavaFlow.InitializeChunk(chunk);}
+        try{if(state!=null)RestoreGameplay(resident.Address,state,true);Structures.IndexChunk(chunk);Fluids.InitializeChunk(chunk);LavaFlow.InitializeChunk(chunk);Farming.InitializeChunk(chunk);}
         catch{DetachGameplay(resident.Address,true);_resident.Remove(resident.Address);_slots[chunk.Slot]=null;RefreshResidents();throw;}
         Electricity.Publish(chunk);
         Revision++;
@@ -141,6 +143,7 @@ public sealed partial class World
         if(!IsRemote)throw new InvalidOperationException("Remote chunks can only be applied to a remote world.");
         if(_resident.TryGetValue(address,out var existing))
         {
+            DetachRemoteChunkMetadata(address);
             existing.ShareStorage(storage);existing.RebuildCaches();existing.MarkDirty();existing.MarkWaterDirty();
             Structures.IndexChunk(existing);
         }
@@ -163,11 +166,24 @@ public sealed partial class World
     internal bool UnloadRemoteChunk(ChunkAddress address)
     {
         if(!IsRemote||!_resident.Remove(address,out var chunk))return false;
+        DetachRemoteChunkMetadata(address);
         _slots[chunk.Slot]=null;RefreshResidents();
         Shelters.Invalidate(address);Revision++;
         Lighting.Invalidate(new(address.BlockX,64,address.BlockZ));
         Lighting.TowerTerrainChanged();
         return true;
+    }
+    private void DetachRemoteChunkMetadata(ChunkAddress address)
+    {
+        var removeStructures = new List<Point3>();
+        foreach (var p in Structures.Keys) if (ChunkGameplay.Owns(address, p)) removeStructures.Add(p);
+        foreach (var p in removeStructures) { Torches.Remove(p); Structures.Detach(p); }
+        var removeSigns = new List<Point3>();
+        foreach (var p in Signs.Keys) if (ChunkGameplay.Owns(address, p)) removeSigns.Add(p);
+        foreach (var p in removeSigns) Signs.Remove(p);
+        var removeContainers = new List<Point3>();
+        foreach (var p in Containers.Entries.Keys) if (ChunkGameplay.Owns(address, p)) removeContainers.Add(p);
+        foreach (var p in removeContainers) Containers.Detach(p);
     }
     internal bool ApplyRemoteBlockState(Point3 cell,MDSM.ContentModel.RegisteredBlockState state)
     {
@@ -192,8 +208,6 @@ public sealed partial class World
             if(TryGetChunkAt(cx*16,cz*16,out var neighbor))neighbor.MarkWaterDirty();
         Shelters.Invalidate(new(chunkX,chunkZ));
         Revision++;
-        if(entry.Type==BlockType.Air&&Blocks.IsRenderable(previous))Sounds?.Block(MDSM.Audio.SoundKind.Break,previous,Center(cell));
-        else if(entry.Type!=BlockType.Air&&previous!=entry.Type)Sounds?.Block(MDSM.Audio.SoundKind.Place,entry.Type,Center(cell));
         return true;
     }
     internal void UpdateStreaming(ChunkAddress center){if(ChunkLifecycle==null)return;ChunkLifecycle.Update(center);RefreshSimulationWindow();}

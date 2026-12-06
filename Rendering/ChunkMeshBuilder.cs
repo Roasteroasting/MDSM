@@ -194,7 +194,7 @@ internal sealed partial class ChunkMeshBuilder
                 {
                     BlockType adjacent=world.GetBlock((int)at.X+face.Offset.X,y+face.Offset.Y,(int)at.Z+face.Offset.Z);
                     if(Lava.IsLava(adjacent)||Blocks.IsOpaque(adjacent))continue;
-                    AddQuad(LavaVertex(world,at,face.A),LavaVertex(world,at,face.B),LavaVertex(world,at,face.C),LavaVertex(world,at,face.D),50,Color.White,false);
+                    AddQuad(LavaVertex(world,at,face.A),LavaVertex(world,at,face.B),LavaVertex(world,at,face.C),LavaVertex(world,at,face.D),50,Color.White,face.Normal.Y>0);
                 }
                 continue;
             }

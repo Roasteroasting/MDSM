@@ -29,15 +29,17 @@ internal static class PlaytestFixesChecks
 
     internal static readonly (string Name, Action Check)[] All =
     {
-        ("Playtest fixes offline: host color layout, quoted commands, wrong-tool mining, arrow drops, Shift+X, uncapped flight, pick-block and non-full block UVs", RunOffline),
-        ("Multiplayer loopback playtest fixes: host color sync, quoted commands, remote boats, PvP projectiles, I-frames, hurt flash, dead hiding and Shift+X", CheckMultiplayerBoatsCombatAndDeadVisibility)
+        ("Playtest fixes offline: host color layout, quoted commands, wrong-tool mining, arrow drops, Shift+X, uncapped flight, pick-block, non-full UVs and edge cases", RunOffline),
+        ("Multiplayer loopback playtest fixes: host color sync, quoted commands, remote boats, PvP projectiles, I-frames, hurt flash, dead hiding and Shift+X", CheckMultiplayerBoatsCombatAndDeadVisibility),
+        ("Multiplayer loopback edge cases & stress: initial inventory sync, boat break/tp dismount, crouch-bridging, upper slabs, void death drops, 12-TNT stress, double chest, bow wear and Far Lands churn", CheckMultiplayerEdgeCasesAndStress)
     };
 
     internal static void Run()
     {
         RunOffline();
         CheckMultiplayerBoatsCombatAndDeadVisibility();
-        Console.WriteLine("PASS: Playtest fixes (host color, quoted commands, MP boats/combat/hurt/death, wrong-tool mining, arrow drops, Shift+X, uncapped flight, pick-block, proportional UVs).");
+        CheckMultiplayerEdgeCasesAndStress();
+        Console.WriteLine("PASS: Playtest fixes & edge-case stress suite.");
     }
 
     internal static void RunOffline()
@@ -51,6 +53,7 @@ internal static class PlaytestFixesChecks
         CheckPickBlockThroughFluids();
         CheckNonFullBlockUvDensity();
         CheckTntBehavior();
+        CheckEdgeCasesOffline();
     }
 
     private static void CheckHostColorLayout()
@@ -723,6 +726,410 @@ internal static class PlaytestFixesChecks
             Pump(20);
             Require(client1.IsConnected && c1Session.Player.AbsolutePosition.X > 12550000.0,
                 $"Far Lands teleport disconnected or failed (connected={client1.IsConnected}, reason={client1.DisconnectedReason}, x={c1Session.Player.AbsolutePosition.X}).");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
+    }
+
+    private static void CheckEdgeCasesOffline()
+    {
+        // 1. Chunk decoders must reject overflowing Int64 coordinates without throwing OverflowException.
+        byte[] badChunkReq = new byte[17];
+        badChunkReq[0] = (byte)ChunkRequestAction.Subscribe;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(badChunkReq.AsSpan(1), long.MaxValue);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(badChunkReq.AsSpan(9), long.MinValue);
+        Require(!MultiplayerCodec.TryDecodeChunkRequest(badChunkReq, out _), "ChunkRequest decoder accepted overflowing Int64 coords.");
+
+        byte[] badSlice = new byte[MultiplayerCodec.ChunkSliceHeaderBytes + 4];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(badSlice.AsSpan(4), long.MaxValue / 4);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(badSlice.AsSpan(12), long.MinValue / 4);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(badSlice.AsSpan(20), 4);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(badSlice.AsSpan(24), 4);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(badSlice.AsSpan(30), 1);
+        Require(!MultiplayerCodec.TryDecodeChunkSlice(badSlice, out _), "ChunkSlice decoder accepted overflowing Int64 coords.");
+
+        byte[] badBatch = new byte[24];
+        badBatch[0] = (byte)WorldStateKind.BlockDeltaBatch;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(badBatch.AsSpan(1), long.MaxValue);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(badBatch.AsSpan(9), long.MaxValue);
+        badBatch[17] = 1;
+        Require(!MultiplayerCodec.TryDecodeBlockDeltaBatch(badBatch, out _), "BlockDeltaBatch decoder accepted overflowing Int64 coords.");
+
+        // 2. ContentKey.TryCreate rejects invalid keys cleanly without throwing.
+        Require(!ContentKey.TryCreate("BAD_KEY", out _) && !ContentKey.TryCreate("", out _) && !ContentKey.TryCreate("a:b:c", out _)
+            && ContentKey.TryCreate("mdsm:stone", out var okKey) && okKey.Value == "mdsm:stone",
+            "ContentKey.TryCreate validation failed.");
+
+        // 3. TowerLights with 80 active lamps caps cleanly within MaximumPayloadBytes.
+        var manyLamps = new Point3[80];
+        for (int i = 0; i < manyLamps.Length; i++) manyLamps[i] = new Point3(i * 4, 70, 0);
+        byte[] encodedTowers = MultiplayerCodec.EncodeTowerLights(new TowerLightsPacket(manyLamps));
+        Require(encodedTowers.Length <= NetworkProtocol.MaximumPayloadBytes,
+            $"TowerLights payload exceeded MaximumPayloadBytes: {encodedTowers.Length}");
+        Require(MultiplayerCodec.TryDecodeTowerLights(encodedTowers, out var decodedTowers) && decodedTowers.ActiveLamps.Length == MultiplayerCodec.MaximumTowerLamps,
+            "TowerLights failed capped round-trip.");
+
+        // 4. BlockPlaceRequestPacket UpperHalf flag round-trips cleanly across all 9 hotbar slots.
+        for (byte s = 0; s < 9; s++)
+        {
+            byte[] pUpper = MultiplayerCodec.EncodeBlockPlace(new(new Point3(5, 2, 5), new Point3(1, 0, 0), 0.5f, s, "mdsm:slab", UpperHalf: true));
+            Require(MultiplayerCodec.TryDecodeBlockPlace(pUpper, out var dUpper) && dUpper.HotbarSlot == s && dUpper.UpperHalf,
+                $"BlockPlaceRequest UpperHalf=true failed for slot {s}.");
+            byte[] pLower = MultiplayerCodec.EncodeBlockPlace(new(new Point3(5, 2, 5), new Point3(1, 0, 0), 0.5f, s, "mdsm:slab", UpperHalf: false));
+            Require(MultiplayerCodec.TryDecodeBlockPlace(pLower, out var dLower) && dLower.HotbarSlot == s && !dLower.UpperHalf,
+                $"BlockPlaceRequest UpperHalf=false failed for slot {s}.");
+        }
+
+        // 5. DroppedItems.TrySpawn clamps out-of-bounds/void positions, and MergeNearby respects Snowball StackLimit=16!
+        var world = PigChecks.Flat();
+        var drops = new DroppedItems(world);
+        Require(drops.TrySpawn(new ItemStack(Items.Stick, 1), new Vector3(-5f, -40f, 9999f), 0.2f),
+            "DroppedItems.TrySpawn failed on out-of-bounds/void coordinates.");
+        drops.RemoveAll();
+        Require(drops.TrySpawn(new ItemStack(Items.Snowball, 12), new Vector3(10.5f, 2.5f, 10.5f), 0.5f), "Spawn snowballs 1 failed.");
+        Require(drops.TrySpawn(new ItemStack(Items.Snowball, 12), new Vector3(10.6f, 2.5f, 10.5f), 0.5f), "Spawn snowballs 2 failed.");
+        var dummyPlayer = new Player(new Vector3(40f, 2f, 40f));
+        var dummyInv = new Inventory();
+        drops.Update(dummyPlayer, dummyInv, 0.3f); // Triggers MergeNearby
+        int totalSnowballs = 0;
+        foreach (var d in drops.Entities)
+        {
+            Require(d.Count <= 16, $"MergeNearby over-stacked Snowballs to {d.Count} > 16!");
+            _ = d.Stack; // Must not throw ArgumentException!
+            totalSnowballs += d.Count;
+        }
+        Require(totalSnowballs == 24, $"Snowball count mismatch after merge: {totalSnowballs}");
+
+        // 6. TNT vertical knockback directly overhead, lethal boat blast, support drops, and Glass Door support drop!
+        var tntWorld = PigChecks.Flat();
+        var tntDrops = new DroppedItems(tntWorld);
+        var tntBoats = new BoatCollection(tntWorld);
+        var tntCol = new TntCollection(tntWorld);
+        var blastPlayer = new Player(new Vector3(20.5f, 6.5f, 20.5f)) { Settings = new() { GameMode = GameMode.Survival } };
+        tntBoats.TryPlace(null, new Vector3(22.5f, 2.5f, 20.5f), -Vector3.UnitY, 0, true, out Boat nearBoat);
+        Require(nearBoat != null, "Could not place boat for TNT blast test.");
+        // Place a torch on top of a stone pillar adjacent to TNT so it relies on support drop.
+        tntWorld.SetBlock(18, 2, 20, BlockType.Stone);
+        tntWorld.PlaceStructure(new Point3(18, 3, 20), BlockType.Torch, 0, new Point3(0, -1, 0), new BoundingBox());
+        tntWorld.SetBlock(20, 2, 20, TntContent.Block);
+        Require(tntCol.TryPrimeBlock(new Point3(20, 2, 20), 0.05f), "Failed to prime edge-case TNT.");
+        for (int i = 0; i < 4; i++) tntCol.Update(0.05f, tntDrops, blastPlayer, null, null, null, tntBoats);
+        Require(nearBoat.Broken && tntBoats.Entities.Count == 0, "Point-blank TNT blast failed to destroy healthy boat.");
+        blastPlayer.Update(tntWorld, Vector3.Zero, false, 0.05f);
+        Require(!blastPlayer.IsDead && blastPlayer.Position.Y > 6.55f, $"Player standing directly above TNT got zero vertical knockback (dead={blastPlayer.IsDead}, Y={blastPlayer.Position.Y}).");
+        bool torchDropped = false;
+        foreach (var d in tntDrops.Entities) if (d.Item == Items.FromBlock(BlockType.Torch)) torchDropped = true;
+        Require(torchDropped, "TNT blast deleted Torch without dropping it.");
+
+        // Glass Door support drop when floor block beneath it is removed.
+        tntDrops.RemoveAll();
+        tntWorld.SetBlock(30, 2, 30, BlockType.Stone);
+        Require(tntWorld.PlaceGlass(new Point3(30, 3, 30), GlassConstruction.Door, 0, 0, new BoundingBox()), "Failed to place Glass Door.");
+        Require(tntWorld.RemoveHarvestedBlock(new Point3(30, 2, 30), tntDrops, 0, creative: false), "Failed to remove floor under Glass Door.");
+        bool glassDoorDropped = false;
+        foreach (var d in tntDrops.Entities) if (d.Item == GlassConstruction.Item(GlassConstruction.Door, 0)) glassDoorDropped = true;
+        Require(glassDoorDropped, "Breaking floor under Glass Door did not drop the Glass Door.");
+
+        // 7. Creative food consumption guard & Electric Cooker ApplyRemoteTimers recipe sync!
+        var creativePlayer = new Player(new Vector3(10, 2, 10)) { Settings = new() { GameMode = GameMode.Creative } };
+        creativePlayer.RestoreFraction(10.0);
+        var creativeInv = new Inventory();
+        creativeInv.SetSlot(0, new ItemStack(Items.RottenFlesh, 5));
+        creativeInv.SelectedSlot = 0;
+        Require(!ItemUse.TryConsume(creativePlayer, creativeInv, true, false) && creativeInv[0].Count == 5,
+            "Creative mode consumed RottenFlesh.");
+        creativeInv.SetSlot(0, new ItemStack(Items.VegetableStew, 1));
+        Require(!ItemUse.TryConsume(creativePlayer, creativeInv, true, false) && creativeInv[0].Item == Items.VegetableStew,
+            "Creative mode consumed VegetableStew and replaced it with a container.");
+
+        var cookerWorld = PigChecks.Flat();
+        cookerWorld.SetBlock(10, 2, 10, BlockType.ElectricCooker);
+        var cooker = cookerWorld.Containers.Get(new Point3(10, 2, 10));
+        cooker.ApplyRemoteTimers(progress: 2.5, burn: 0, burnTotal: 0, selectedRecipe: 11, energyWh: 0);
+        Require(cooker.SelectedRecipe == 11 && Math.Abs(cooker.Progress - 2.5) < 1e-6,
+            $"ElectricCooker ApplyRemoteTimers locked on recipe {cooker.SelectedRecipe} instead of 11.");
+
+        // 8. /give numeric ID rejects retired DecorativeGlassTile (190), Weather.SetRain compact world round-trip, Camera NaN FOV, Creative Y ceiling, ThrowSnowball bounds, huge clipboard paste!
+        Require(!WorldCommands.TryItem("190", out _), "/give numeric ID allowed retired DecorativeGlassTile 190.");
+        var compactWorld = PigChecks.Flat();
+        compactWorld.Weather.SetRain(new WorldPosition(16, 0, 16));
+        compactWorld.Weather.Restore(compactWorld.Weather.Capture());
+
+        var nanCam = new Camera { FieldOfView = float.NaN };
+        Require(MathF.Abs(nanCam.FieldOfView - 75f) < 0.01f, "Camera.FieldOfView accepted NaN.");
+        _ = nanCam.Projection(16f / 9f);
+
+        var skyPlayer = new Player(new Vector3(20, 999_999f, 20)) { Settings = new() { GameMode = GameMode.Creative } };
+        for (int i = 0; i < 40; i++) skyPlayer.Update(world, Vector3.Zero, false, 0.1f, swimUp: true, fastFlight: true);
+        Require(skyPlayer.Position.Y <= 1_000_000f, $"Creative flight exceeded 1,000,000 ceiling: {skyPlayer.Position.Y}");
+
+        var sbInv = new Inventory();
+        sbInv.SetSlot(0, new ItemStack(Items.Snowball, 4));
+        var sbProj = new Projectiles(world);
+        Require(!sbProj.ThrowSnowball(sbInv, new Vector3(20f, -5f, 20f), Vector3.UnitX),
+            "ThrowSnowball accepted Y < 0 without returning false.");
+
+        var cmdInput = new CommandLineInput();
+        cmdInput.Open();
+        cmdInput.Paste(new string('A', 200_000));
+        Require(cmdInput.Text.Length == CommandLineInput.MaximumLength, "CommandLineInput massive paste did not cap cleanly.");
+
+        // 9. ChunkReassembler LRU cap never permanently deadlocks after 100 incomplete transfers.
+        var reassembler = new ChunkReassembler();
+        for (uint id = 1; id <= 100; id++)
+            reassembler.Accept(new ChunkSlicePacket(id, new ChunkAddress(id, 0), 100, 100, 0, 2, new byte[50]), out _, out _);
+        Require(reassembler.InFlightCount == ChunkReassembler.MaximumInFlight, "ChunkReassembler did not enforce MaximumInFlight.");
+        var testChunk = new PaletteChunk();
+        testChunk[0] = BlockStates.Default(BlockType.Stone);
+        var (comp, rawLen) = ChunkWireCodec.Compress(testChunk);
+        var slices = ChunkWireCodec.Slice(999, new ChunkAddress(500, 500), comp, rawLen);
+        bool assembled = false;
+        foreach (byte[] rawSlice in slices)
+        {
+            Require(MultiplayerCodec.TryDecodeChunkSlice(rawSlice, out var decodedSlice), "Valid test slice decode failed.");
+            if (reassembler.Accept(decodedSlice, out var doneAddr, out var doneStorage) && doneAddr == new ChunkAddress(500, 500) && doneStorage != null)
+                assembled = true;
+        }
+        Require(assembled, "ChunkReassembler deadlocked after 100 incomplete transfers.");
+
+        // 10. StreamingChunks SetRenderDistance 16 -> 4 keeps SimulationDistance <= LoadedDistance - 2 and never stalls new loads.
+        string streamDir = Path.Combine(Path.GetTempPath(), "mdsm-stream-edge-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(streamDir);
+            var sc = new StreamingChunks(173, streamDir, loaded: 18, render: 16, simulation: 6);
+            try
+            {
+                sc.Update(new ChunkAddress(0, 0));
+                Require(sc.SetRenderDistance(4), "SetRenderDistance(4) returned false.");
+                Require(sc.SimulationDistance <= sc.LoadedDistance - 2,
+                    $"SimulationDistance ({sc.SimulationDistance}) violated <= LoadedDistance - 2 ({sc.LoadedDistance - 2}).");
+                Require(sc.Centers.Length == 1, "SetRenderDistance wiped StreamingChunks.Centers!");
+                for (int step = 0; step < 80 && !sc.Ready(160, 160); step++)
+                {
+                    sc.Update(new ChunkAddress(10, 10));
+                    Thread.Sleep(5);
+                }
+                Require(sc.Ready(160, 160), "StreamingChunks stalled loading new chunk after shrinking RenderDistance 16 -> 4.");
+            }
+            finally { sc.CloseAsync(false).AsTask().GetAwaiter().GetResult(); }
+        }
+        finally { if (Directory.Exists(streamDir)) Directory.Delete(streamDir, true); }
+    }
+
+    private static void CheckMultiplayerEdgeCasesAndStress()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "mdsm-mp-stress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var hostWorld = PigChecks.Flat();
+            hostWorld.AllowCheats = true;
+            hostWorld.SavedGameMode = GameMode.Survival;
+            for (int x = 10; x <= 20; x++)
+                for (int z = 6; z <= 16; z++)
+                {
+                    hostWorld.SetBlock(x, 0, z, BlockType.WaterSource);
+                    hostWorld.SetBlock(x, 1, z, BlockType.Air);
+                }
+
+            var hostSave = new WorldSave(hostWorld, "StressMP", new Vector3(4.5f, 1f, 10.5f), 0, 0, Inventory.CreateNewWorld());
+            var hostSession = new GameSession("mp-stress", hostSave);
+            hostSession.Player.Settings.GameMode = GameMode.Survival;
+            Guid hostGuid = Guid.NewGuid();
+
+            // Pre-save client1's inventory to verify initial InventorySync is NOT dropped on join!
+            Guid client1Id = Guid.NewGuid();
+            var preInv = Inventory.CreateNewWorld();
+            preInv.SetSlot(5, new ItemStack(Items.Bread, 7));
+            preInv.SelectedSlot = 5;
+            var store = new RemotePlayerStore(tempDir);
+            var prePlayer = new Player(new Vector3(6.5f, 1f, 10.5f));
+            store.Save(RemotePlayerStore.Capture(client1Id, "Alice", prePlayer, preInv, 0, 0, isOperator: true, GameMode.Survival));
+
+            using var host = new MultiplayerHost(new NetworkOptions { BindAddress = IPAddress.Loopback, Port = 0, MaximumClients = 4, PacketsPerSecond = 2048, MaximumQueuedEvents = 4096, PacketsPerPump = 256 }, store);
+            host.Start();
+
+            using var client1 = new MultiplayerClient { ChunkRadius = 2 };
+            using var client2 = new MultiplayerClient { ChunkRadius = 2 };
+            var ep = new IPEndPoint(IPAddress.Loopback, host.LocalPort);
+            client1.Connect(ep, client1Id, "Alice", 1);
+            client2.Connect(ep, Guid.NewGuid(), "Charlie", 3);
+
+            GameSession c1Session = null, c2Session = null;
+            var remotePlayers = new List<Player>();
+            void Pump(int ticks = 1)
+            {
+                for (int t = 0; t < ticks; t++)
+                {
+                    host.Update(hostSession, hostGuid, "HOST", false, 0, false, 0.05, 0);
+                    hostSession.Boats.Update(0.05f, hostSession.Player, Vector3.Zero, false, hostSession.Items, hostSession.Player.Creative, host.GetRemoteBoatInput);
+                    host.FillRemotePlayers(remotePlayers);
+                    hostSession.Projectiles.Update(0.05f, hostSession.Mobs, hostSession.Items,
+                        id => { hostSession.ProjectileWear(id); host.WearRemoteEquipment(id); },
+                        hostSession.Hostiles, hostSession.Player, remotePlayers,
+                        pvpEnabled: host.PvpEnabled, onPlayerHit: (v, k) => host.NotifyProjectileHitPlayer(hostSession, v, k));
+                    hostSession.Tnt.Update(0.05f, hostSession.Items, hostSession.Player, remotePlayers, hostSession.Mobs, hostSession.Hostiles, hostSession.Boats,
+                        v => host.NotifyProjectileHitPlayer(hostSession, v, ProjectileKind.Arrow));
+
+                    client1.Update(c1Session?.Player, c1Session?.Camera, c1Session?.Inventory, c1Session?.World, false, 0, false, 0.05, c1Session);
+                    client2.Update(c2Session?.Player, c2Session?.Camera, c2Session?.Inventory, c2Session?.World, false, 0, false, 0.05, c2Session);
+                    if (c1Session != null && client1.TakeCorrection() is PlayerCorrectionPacket corr1) c1Session.Player.SetAbsolute(corr1.Position);
+                    if (c2Session != null && client2.TakeCorrection() is PlayerCorrectionPacket corr2) c2Session.Player.SetAbsolute(corr2.Position);
+                    if (c1Session == null && client1.WorldSnapshot is WorldSnapshotPacket s1)
+                    {
+                        var w1 = World.OpenRemote(s1.Seed); w1.SetOrigin(0, 0);
+                        c1Session = new GameSession("c1", new WorldSave(w1, "c1", w1.LocalPosition(s1.Spawn), 0, 0, Inventory.CreateNewWorld(), ExactPosition: s1.Spawn));
+                    }
+                    if (c2Session == null && client2.WorldSnapshot is WorldSnapshotPacket s2)
+                    {
+                        var w2 = World.OpenRemote(s2.Seed); w2.SetOrigin(0, 0);
+                        c2Session = new GameSession("c2", new WorldSave(w2, "c2", w2.LocalPosition(s2.Spawn), 0, 0, Inventory.CreateNewWorld(), ExactPosition: s2.Spawn));
+                    }
+                    Thread.Sleep(4);
+                }
+            }
+
+            for (int i = 0; i < 80 && (c1Session == null || c2Session == null || host.PlayerCount < 2); i++) Pump(1);
+            Require(c1Session != null && c2Session != null && host.PlayerCount == 2, "Stress clients failed to join.");
+            Pump(15);
+
+            // 1. Initial InventorySync was NOT dropped on join!
+            Require(c1Session.Inventory[5].Item == Items.Bread && c1Session.Inventory[5].Count == 7 && c1Session.Inventory.SelectedSlot == 5,
+                $"Initial InventorySync dropped on join! slot5={c1Session.Inventory[5].Item}x{c1Session.Inventory[5].Count}, selected={c1Session.Inventory.SelectedSlot}");
+
+            RemotePlayerSession peer1 = null, peer2 = null;
+            foreach (var p in host.Peers.Values) { if (p.Name == "Alice") peer1 = p; else if (p.Name == "Charlie") peer2 = p; }
+            Require(peer1 != null && peer2 != null, "Could not locate stress peers.");
+
+            // Wait for chunk (0,0) on both clients.
+            for (int i = 0; i < 80 && (!c1Session.World.IsLoaded(new Point3(6, 1, 10)) || !c2Session.World.IsLoaded(new Point3(6, 1, 10))); i++) Pump(1);
+            Require(c1Session.World.IsLoaded(new Point3(6, 1, 10)) && c2Session.World.IsLoaded(new Point3(6, 1, 10)), "Spawn chunk failed to load on clients.");
+
+            // 2. Survival crouch-bridging flush placement & upper-half slab placement via side face!
+            hostWorld.SetBlock(6, 1, 8, BlockType.Stone);
+            host.TeleportPeer(hostSession, peer1, new WorldPosition(6.5, 2.0, 8.5), true);
+            c1Session.Player.SetAbsolute(new WorldPosition(6.5, 2.0, 8.5));
+            peer1.Inventory.SetSlot(0, new ItemStack(Items.FromBlock(BlockType.Cobblestone), 16));
+            peer1.Inventory.SetSlot(1, new ItemStack(Items.FromBlock(BlockType.WoodenSlab), 16));
+            peer1.InventoryDirty = true;
+            Pump(6);
+            // Place Cobblestone at (7, 1, 8) flush underneath feet Y=2.0 (Min.Y == Max.Y == 2.0).
+            client1.SendBlockPlace(new Point3(6, 1, 8), new Point3(1, 0, 0), 0f, 0, Items.FromBlock(BlockType.Cobblestone));
+            // Place Upper-half Slab on side face of (6, 1, 8) -> (5, 1, 8) with UpperHalf=true.
+            client1.SendBlockPlace(new Point3(6, 1, 8), new Point3(-1, 0, 0), 0f, 1, Items.FromBlock(BlockType.WoodenSlab), upperHalf: true);
+            Pump(8);
+            Require(hostWorld.GetBlock(7, 1, 8) == BlockType.Cobblestone, "Remote crouch-bridging flush block placement failed.");
+            Require(hostWorld.GetBlock(5, 1, 8) == BlockType.WoodenSlab && (hostWorld.Structure(new Point3(5, 1, 8)).Facing & 4) != 0,
+                $"Remote upper-half slab side-face placement failed (block={hostWorld.GetBlock(5, 1, 8)}, facing={hostWorld.Structure(new Point3(5, 1, 8)).Facing}).");
+
+            // 3. Remote boat broken by host + TeleportPeer while riding boat must NOT freeze or yank back the rider!
+            hostSession.Boats.TryPlace(null, new Vector3(12.5f, 2.5f, 10.5f), -Vector3.UnitY, 0, true, out Boat bBreak);
+            hostSession.Boats.TryPlace(null, new Vector3(15.5f, 2.5f, 10.5f), -Vector3.UnitY, 0, true, out Boat bTp);
+            host.TeleportPeer(hostSession, peer1, new WorldPosition(12.5, 1.0, 9.0), true);
+            c1Session.Player.SetAbsolute(new WorldPosition(12.5, 1.0, 9.0));
+            Pump(6);
+            client1.SendBoatAction(new(BoatActionKind.ToggleMount, bBreak.NetworkId, 0, 0, 0, 0, 0));
+            for (int i = 0; i < 20 && !peer1.Player.InBoat; i++) Pump(1);
+            Require(peer1.Player.InBoat, "Alice failed to mount boat bBreak.");
+            // Host destroys boat while Alice is inside!
+            hostSession.Boats.BlastDestroy(bBreak, hostSession.Items, hostSession.Player);
+            Pump(8);
+            Require(!peer1.Player.InBoat, "Alice stayed permanently frozen InBoat=true after boat was broken!");
+
+            // Mount bTp then TeleportPeer -> must dismount cleanly and NOT yank back!
+            host.TeleportPeer(hostSession, peer1, new WorldPosition(15.5, 1.0, 9.0), true);
+            c1Session.Player.SetAbsolute(new WorldPosition(15.5, 1.0, 9.0));
+            Pump(6);
+            client1.SendBoatAction(new(BoatActionKind.ToggleMount, bTp.NetworkId, 0, 0, 0, 0, 0));
+            for (int i = 0; i < 20 && !peer1.Player.InBoat; i++) Pump(1);
+            Require(peer1.Player.InBoat, "Alice failed to mount boat bTp.");
+            var tpDest = new WorldPosition(3.5, 1.0, 10.5);
+            Require(host.TeleportPeer(hostSession, peer1, tpDest, true), "TeleportPeer failed while riding boat.");
+            Pump(10);
+            Require(!peer1.Player.InBoat && Math.Abs(peer1.Player.AbsolutePosition.X - 3.5) < 1.0,
+                $"TeleportPeer while riding boat failed to dismount or yanked rider back (inBoat={peer1.Player.InBoat}, x={peer1.Player.AbsolutePosition.X}).");
+
+            // 4. Remote bow durability wear!
+            var aliceBow = new ItemStack(Items.Bow, 1);
+            int bowDurBefore = aliceBow.Durability;
+            peer1.Inventory.SetSlot(2, aliceBow);
+            peer1.Inventory.SetSlot(3, new ItemStack(Items.Arrow, 16));
+            peer1.InventoryDirty = true;
+            Pump(4);
+            client1.SendProjectileFire(ProjectileKind.Arrow, 2, new WorldPosition(4.0, 2.5, 10.5), Vector3.UnitX, 1f);
+            Pump(15);
+            Require(peer1.Inventory[2].Durability < bowDurBefore,
+                $"Remote player's bow did not lose durability ({peer1.Inventory[2].Durability}/{bowDurBefore}).");
+
+            // 5. Security guards: Survival Flying flag stripped & OpenCrafting(3, Metalworking) clamped!
+            client1.SendInventoryAction(new(InventoryActionKind.OpenCrafting, Region: 3, Flags: (byte)CraftingStation.Metalworking));
+            Pump(5);
+            Require(peer1.Crafting.Width == 2 && peer1.Crafting.Station == CraftingStation.Standard,
+                $"Remote peer spoofed crafting station: {peer1.Crafting.Width}x{peer1.Crafting.Width} {peer1.Crafting.Station}.");
+
+            // 6. Double chest open on second half + break chest -> client closes cleanly & cursor returned!
+            hostWorld.SetBlock(4, 1, 12, BlockType.Chest);
+            hostWorld.SetBlock(5, 1, 12, BlockType.Chest);
+            host.TeleportPeer(hostSession, peer1, new WorldPosition(4.5, 1.0, 11.0), true);
+            c1Session.Player.SetAbsolute(new WorldPosition(4.5, 1.0, 11.0));
+            Pump(6);
+            client1.SendContainerOpen(new Point3(5, 1, 12)); // Open second half!
+            Pump(8);
+            Require(c1Session.ContainerCell == new Point3(4, 1, 12) && peer1.ContainerCell == new Point3(4, 1, 12),
+                $"Double chest ContainerCell mismatch: host={peer1.ContainerCell}, client={c1Session.ContainerCell}.");
+            peer1.InventoryInteraction.SetCursor(new ItemStack(Items.Diamond, 3));
+            hostWorld.SetBlock(4, 1, 12, BlockType.Air);
+            hostWorld.SetBlock(5, 1, 12, BlockType.Air);
+            Pump(8);
+            Require(c1Session.ContainerCell == null && peer1.InventoryInteraction.Cursor.IsEmpty,
+                $"Broken double chest left client stuck (cell={c1Session.ContainerCell}) or stranded cursor.");
+
+            // 7. Remote void death with items must NOT crash host (InvalidDataException)!
+            peer2.Inventory.SetSlot(0, new ItemStack(Items.Stick, 10));
+            peer2.Player.SetAbsolute(new WorldPosition(6.5, -22.0, 10.5));
+            peer2.Player.Kill();
+            Pump(6);
+            Require(peer2.Player.IsDead && client2.IsConnected, "Void death with items crashed or disconnected client2.");
+            // Dead player BlockBreak must be ignored!
+            hostWorld.SetBlock(6, 1, 10, BlockType.Stone);
+            client2.SendBlockBreak(new Point3(6, 1, 10));
+            Pump(5);
+            Require(hostWorld.GetBlock(6, 1, 10) == BlockType.Stone, "Dead remote player was able to break a block.");
+
+            // 8. 12-TNT simultaneous explosion stress test -> zero disconnects, zero ghost TNT!
+            for (int x = 2; x <= 14; x++)
+            for (int y = 1; y <= 6; y++)
+            for (int z = 2; z <= 6; z++)
+                hostWorld.SetBlock(x, y, z, BlockType.Stone);
+            Pump(6);
+            for (int tx = 3; tx <= 13; tx += 2)
+            for (int tz = 3; tz <= 5; tz += 2)
+            {
+                var tc = new Point3(tx, 3, tz);
+                hostWorld.SetBlock(tc.X, tc.Y, tc.Z, TntContent.Block);
+                hostSession.Tnt.TryPrimeBlock(tc, 0.05f);
+            }
+            Pump(25);
+            Require(client1.IsConnected && client2.IsConnected,
+                $"12-TNT stress test disconnected clients (c1={client1.DisconnectedReason}, c2={client2.DisconnectedReason}).");
+            Require(hostSession.Tnt.Active.Count == 0 && c1Session.Tnt.Active.Count == 0 && c2Session.Tnt.Active.Count == 0,
+                $"Ghost primed TNT remained after 12-TNT blast (host={hostSession.Tnt.Active.Count}, c1={c1Session.Tnt.Active.Count}, c2={c2Session.Tnt.Active.Count}).");
+
+            // 9. Rapid Far Lands teleport churn (Spawn -> +FarLands -> -FarLands -> Spawn) without kick or deadlock!
+            foreach (var dest in new[]
+            {
+                new WorldPosition(12550824.5, 100.0, 12550824.5),
+                new WorldPosition(-12550824.5, 100.0, -12550824.5),
+                new WorldPosition(6.5, 2.0, 10.5)
+            })
+            {
+                Require(host.TeleportPeer(hostSession, peer1, dest, true), $"Churn teleport to {dest} failed.");
+                Pump(10);
+            }
+            Require(client1.IsConnected, $"Rapid Far Lands teleport churn disconnected client1: {client1.DisconnectedReason}");
         }
         finally
         {

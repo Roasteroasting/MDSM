@@ -14,6 +14,7 @@ public sealed partial class World
     private int _simulationCentersRevision=-1;
     internal Projectiles LiveProjectiles {get;set;}
     internal BoatCollection LiveBoats {get;set;}
+    internal TntCollection LiveTnt {get;set;}
     internal bool IsSimulated(Point3 p)
     {
         if(!IsInfinite)return true;
@@ -84,7 +85,7 @@ public sealed partial class World
     private void DetachGameplay(ChunkAddress a,bool statics)
     {
         Vegetation.DetachChunk(a);Farming.DetachChunk(a);Fire.DetachChunk(a);Fluids.DetachChunk(a);LavaFlow.DetachChunk(a);Gravity.DetachChunk(a);
-        LiveMobs?.DetachChunk(a);LiveHostiles?.DetachChunk(a);LiveDrops?.DetachChunk(a);LiveProjectiles?.DetachChunk(a);LiveBoats?.DetachChunk(a);
+        LiveMobs?.DetachChunk(a);LiveHostiles?.DetachChunk(a);LiveDrops?.DetachChunk(a);LiveProjectiles?.DetachChunk(a);LiveBoats?.DetachChunk(a);LiveTnt?.DetachChunk(a);
         if(statics)
         {
             Electricity.Detach(a);

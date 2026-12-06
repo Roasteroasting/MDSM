@@ -162,10 +162,14 @@ public sealed partial class DroppedItems
 
     public bool TrySpawn(ItemStack stack, Vector3 position, float pickupDelay,Vector3 velocity=default)
     {
-        if (stack.IsEmpty || !CanSpawn() || !float.IsFinite(velocity.LengthSquared()) || velocity.LengthSquared()>1600) return false;
-        var state=new DroppedItemState(stack.Item,stack.Count,position,0,pickupDelay,stack.Durability,stack.InstanceId);
+        if (stack.IsEmpty || !CanSpawn() || !float.IsFinite(position.LengthSquared()) || !float.IsFinite(velocity.LengthSquared()) || velocity.LengthSquared()>1600) return false;
+        Vector3 clamped = new(
+            Math.Clamp(position.X, _world.LocalMinX + DroppedItem.Radius, _world.LocalMaxX - DroppedItem.Radius),
+            Math.Clamp(position.Y, -16f + DroppedItem.Radius, World.Height + 16f),
+            Math.Clamp(position.Z, _world.LocalMinZ + DroppedItem.Radius, _world.LocalMaxZ - DroppedItem.Radius));
+        var state=new DroppedItemState(stack.Item,stack.Count,clamped,0,pickupDelay,stack.Durability,stack.InstanceId);
         Validate(state,_world.Size);
-        if(!Items.LavaResistant(stack.Item) && Lava.Intersects(_world,new BoundingBox(position-new Vector3(DroppedItem.Radius),position+new Vector3(DroppedItem.Radius))))return true;
+        if(!Items.LavaResistant(stack.Item) && Lava.Intersects(_world,new BoundingBox(clamped-new Vector3(DroppedItem.Radius),clamped+new Vector3(DroppedItem.Radius))))return true;
         var entity=Make(state);entity.Throw(velocity);_items.Add(entity);
         return true;
     }
@@ -292,7 +296,8 @@ public sealed partial class DroppedItems
         for (int i = 0; i < _items.Count; i++)
         {
             DroppedItem item = _items[i];
-            if(Items.StackLimit(item.Item)==1)continue;
+            int limit = Items.StackLimit(item.Item);
+            if(limit==1)continue;
             var abs = item.AbsolutePosition;
             var cell = World.GlobalCell(abs);
             for (int dz = -1; dz <= 1 && item.Count > 0; dz++)
@@ -310,11 +315,11 @@ public sealed partial class DroppedItems
                     double ox = abs.X - otherAbs.X, oy = abs.Y - otherAbs.Y, oz = abs.Z - otherAbs.Z;
                     if (ox * ox + oy * oy + oz * oz <= MergeRadius * MergeRadius)
                     {
-                        int moved = Math.Min(ItemStack.Maximum - other.Count, item.Count);
+                        int moved = Math.Min(limit - other.Count, item.Count);
                         other.Count += moved; item.Count -= moved;
                         other.PickupDelay = item.PickupDelay = Math.Max(item.PickupDelay, other.PickupDelay);
                     }
-                    if (other.Count == ItemStack.Maximum)
+                    if (other.Count == limit)
                     {
                         if (previous < 0) _mergeHeads[key] = next;
                         else _mergeNext[previous] = next;
@@ -324,7 +329,7 @@ public sealed partial class DroppedItems
                 }
             }
             // Full stacks cannot receive more items, so omit them from the spatial index.
-            if (item.Count > 0 && item.Count < ItemStack.Maximum)
+            if (item.Count > 0 && item.Count < limit)
             {
                 var key = (cell, item.Item);
                 _mergeNext[i] = _mergeHeads.TryGetValue(key, out int head) ? head : -1;

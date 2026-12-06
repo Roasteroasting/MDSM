@@ -89,7 +89,7 @@ internal static class MobGraphicsChecks
                 case 5: Press(Keys.F1); break;
                 case 6: Press(Keys.D2); break;
                 case 7: Press(Keys.D3); break;
-                case 8: Press(Keys.D1); break;
+                case 8: Press(Keys.D1); Field<Hud>("_hud").ResetSelectionLabel(); break;
                 case 9:
                     foreach (var shot in _shots)
                     {

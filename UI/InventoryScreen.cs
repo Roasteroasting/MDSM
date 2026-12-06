@@ -134,11 +134,21 @@ internal sealed partial class InventoryScreen : IDisposable
     public string SearchText {get;private set;}="";
     public void PasteSearch(string text)
     {
-        if (!SearchFocused || string.IsNullOrEmpty(text)) return;
+        if (!SearchFocused || string.IsNullOrEmpty(text) || SearchText.Length >= 32) return;
+        string updated = SearchText;
         foreach (char c in text)
         {
             if (c is '\r' or '\n') break;
-            if (c >= ' ' && c <= '~') TextInput(c);
+            if (c >= ' ' && c <= '~')
+            {
+                updated += c;
+                if (updated.Length >= 32) break;
+            }
+        }
+        if (updated != SearchText)
+        {
+            SearchText = updated;
+            Filter();
         }
     }
     public void TextInput(char c)
@@ -223,6 +233,7 @@ internal sealed partial class InventoryScreen : IDisposable
         if (!rightHeld || left || interaction.Cursor.IsEmpty) EndRightDrag();
         if (right) ClearDoubleClick();
         bool creative = session.Player.Creative && session.ActiveContainer==null && session.Crafting.Width==2 && session.Crafting.Station==CraftingStation.Standard;
+        if (!creative) SearchFocused = false;
         if (!creative || !_creativeItems || mouse.LeftButton==ButtonState.Released) _scrollGrabOffset=null;
         if (creative && _creativeItems)
         {

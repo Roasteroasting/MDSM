@@ -222,6 +222,37 @@ public sealed class BoatCollection
         return true;
     }
 
+    public bool BlastDestroy(Boat target, DroppedItems drops, Player localPlayer = null)
+    {
+        if (target == null || target.Broken) return false;
+        target.Hit(Boat.BreakDamageThreshold + 1f, false);
+        if (target.Broken)
+        {
+            RemoveBroken(target, drops, false, localPlayer);
+            return true;
+        }
+        return false;
+    }
+
+    internal Action<uint> OnRemoteBoatBroken;
+
+    public int RemoveAll(Player localPlayer = null)
+    {
+        int count = _boats.Count;
+        if (count == 0) return 0;
+        if (RidingBoat != null && localPlayer != null) DismountLocal(localPlayer);
+        for (int i = 0; i < _boats.Count; i++)
+        {
+            uint rider = _boats[i].RiderPeerId;
+            _boats[i].RiderPeerId = 0;
+            _boats[i].HasLocalRider = false;
+            if (rider != 0) OnRemoteBoatBroken?.Invoke(rider);
+        }
+        RidingBoat = null;
+        _boats.Clear();
+        return count;
+    }
+
     public void Update(float dt, Player localPlayer, Vector3 localMovement, bool localCrouch, DroppedItems drops, bool creative,
         Func<uint, (Player Player, Vector3 Movement, bool Crouch)> remoteRiders = null)
     {
@@ -359,7 +390,9 @@ public sealed class BoatCollection
             DismountLocal(localPlayer);
         else
             boat.HasLocalRider = false;
+        uint brokenRider = boat.RiderPeerId;
         boat.RiderPeerId = 0;
+        if (brokenRider != 0) OnRemoteBoatBroken?.Invoke(brokenRider);
 
         Vector3 center = boat.Position + new Vector3(0, 0.3f, 0);
         _world.Sounds?.Block(SoundKind.Break, BlockType.WoodenPlanks, center);

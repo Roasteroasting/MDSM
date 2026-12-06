@@ -132,11 +132,14 @@ public sealed partial class BlockContainer
     public BlockEntityState Capture(){var stacks=new ItemStack[SlotCount];for(int i=0;i<stacks.Length;i++)stacks[i]=this[i];return new(Cell,Block,stacks,Progress,Burn,BurnTotal,SelectedRecipe,_workItem,EnergyWh){Extensions=_extensions};}
     internal void ApplyRemoteTimers(double progress, double burn, double burnTotal, int selectedRecipe, double energyWh)
     {
+        if (AdvancedProcessing.Machine(Block) && selectedRecipe >= 0 && selectedRecipe < AdvancedProcessing.Choices(Block))
+        {
+            Progress = 0;
+            SelectRecipe(selectedRecipe);
+        }
         Progress = Math.Max(0, double.IsFinite(progress) ? progress : 0);
         Burn = Math.Max(0, double.IsFinite(burn) ? burn : 0);
         BurnTotal = Math.Max(Burn, double.IsFinite(burnTotal) ? burnTotal : 0);
-        if (AdvancedProcessing.Machine(Block) && selectedRecipe >= 0 && selectedRecipe < AdvancedProcessing.Choices(Block))
-            SelectRecipe(selectedRecipe);
         EnergyWh = Block == IndustrialContent.Battery && double.IsFinite(energyWh) ? Math.Clamp(energyWh, 0, IndustrialBalance.Capacity) : 0;
     }
     internal void Restore(BlockEntityState state)
