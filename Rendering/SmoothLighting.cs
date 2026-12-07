@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Xna.Framework;
 using MDSM.Worlds;
 
@@ -24,7 +24,7 @@ internal sealed partial class ChunkMeshBuilder
     {
         byte light=SampleLight(face);
         var p=face+u;var q=face+v;var r=p+v;
-        bool knownP=_world.TryMeshBlock(p,out var bp),knownQ=_world.TryMeshBlock(q,out var bq),knownR=_world.TryMeshBlock(r,out var br);
+        bool knownP=TrySampleHaloBlock(p.X,p.Y,p.Z,out var bp),knownQ=TrySampleHaloBlock(q.X,q.Y,q.Z,out var bq),knownR=TrySampleHaloBlock(r.X,r.Y,r.Z,out var br);
         float a=knownP?CornerLight.Occlusion(bp):0;
         float b=knownQ?CornerLight.Occlusion(bq):0;
         float c=knownR?CornerLight.Occlusion(br):0;
@@ -45,7 +45,8 @@ internal sealed partial class ChunkMeshBuilder
         int axis=Math.Abs(normal.X)>.9999f?0:Math.Abs(normal.Y)>.9999f?1:Math.Abs(normal.Z)>.9999f?2:-1;
         if(axis<0)return false;
         var owner=center-normal*.02f;var cell=new Point3((long)MathF.Floor(owner.X),(int)MathF.Floor(owner.Y),(long)MathF.Floor(owner.Z));
-        if(_world.Lighting.Emission(cell,_world.GetBlock(cell.X,cell.Y,cell.Z))>0)return false;
+        BlockType ownerBlock=SampleHaloBlock(cell.X,cell.Y,cell.Z);
+        if((ownerBlock is BlockType.Torch or BlockType.Fire or BlockType.CoalGenerator || Lava.IsLava(ownerBlock) || Smelting.Machine(ownerBlock) || HouseholdElectrical.IsFixture(ownerBlock) || ownerBlock==IndustrialContent.ArcLamp) && _world.Lighting.Emission(cell,ownerBlock)>0)return false;
         var at=center+normal*.02f;var face=new Point3((long)MathF.Floor(at.X),(int)MathF.Floor(at.Y),(long)MathF.Floor(at.Z));
         int ux=axis==0?2:0,vx=axis==1?2:1;
         Point3 Offset(int dimension,int sign)=>dimension==0?new(sign,0,0):dimension==1?new(0,sign,0):new(0,0,sign);

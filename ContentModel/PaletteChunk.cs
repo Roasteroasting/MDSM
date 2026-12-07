@@ -53,13 +53,24 @@ public sealed class PaletteChunk
     }
     public void Compact(){foreach(var section in _sections)section.Compact();}
     internal PaletteSection Section(int index)=>_sections[index];
+    private PaletteChunk(bool empty) { }
+    internal static PaletteChunk Uniform(int state)
+    {
+        var result=new PaletteChunk(true);
+        for(int i=0;i<result._sections.Length;i++)result._sections[i]=new PaletteSection(state);
+        return result;
+    }
     internal static PaletteChunk FromSections(PaletteSection[] sections)
     {
         if(sections.Length!=Height/16)throw new ArgumentException("Incorrect section count.");
-        var result=new PaletteChunk();Array.Copy(sections,result._sections,sections.Length);return result;
+        var result=new PaletteChunk(true);Array.Copy(sections,result._sections,sections.Length);return result;
     }
     public PaletteChunk Clone()
     {
-        var result=new PaletteChunk();for(int i=0;i<_sections.Length;i++)result._sections[i]=_sections[i].Clone();return result;
+        var result=new PaletteChunk(true);for(int i=0;i<_sections.Length;i++)result._sections[i]=_sections[i].Clone();return result;
+    }
+    internal PaletteChunk CloneReadOnly()
+    {
+        var result=new PaletteChunk(true);for(int i=0;i<_sections.Length;i++)result._sections[i]=_sections[i].CloneReadOnly();return result;
     }
 }

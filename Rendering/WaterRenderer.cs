@@ -119,11 +119,14 @@ internal sealed class WaterRenderer : IDisposable
                 if (faceSetChanged)
                 {
                     _count = 0;
-                    foreach (int index in _nextVisible) foreach (WaterFace face in _chunks[index])
+                    foreach (int index in _nextVisible)
                     {
-                        if (_count == _faces.Length) Array.Resize(ref _faces, _faces.Length * 2);
-                        Vector3 offset=_world.IsInfinite?new Vector3(_world.ChunkAtSlot(index).OriginX-_world.OriginX,0,_world.ChunkAtSlot(index).OriginZ-_world.OriginZ):Vector3.Zero;
-                        _faces[_count++] = face with{A=face.A+offset,B=face.B+offset,C=face.C+offset,D=face.D+offset};
+                        Vector3 offset = _world.IsInfinite ? new Vector3(_world.ChunkAtSlot(index).OriginX - _world.OriginX, 0, _world.ChunkAtSlot(index).OriginZ - _world.OriginZ) : Vector3.Zero;
+                        foreach (WaterFace face in _chunks[index])
+                        {
+                            if (_count == _faces.Length) Array.Resize(ref _faces, _faces.Length * 2);
+                            _faces[_count++] = face with { A = face.A + offset, B = face.B + offset, C = face.C + offset, D = face.D + offset };
+                        }
                     }
                 }
                 // Sort compact keys, computing each distance once rather than comparing and

@@ -47,8 +47,20 @@ internal sealed class ChunkMesh : IDisposable
         FancyGraphics=builder.FancyGraphics;
         _vertexCount = builder.VertexCount;
         _textCount=builder.TextVertexCount;
-        var prepared=TextureBatches.Prepare(builder.Vertices,_vertexCount,builder.TexturePages);_batches=prepared.Batches;
-        Upload(ref _vertices,prepared.Vertices,_vertexCount,1024);
+        VertexPositionColorTexture[] uploadVertices;
+        if(!builder.HasMultiPageTextures)
+        {
+            if(_batches.Length!=1)_batches=new TextureBatch[1];
+            _batches[0]=new TextureBatch(0,0,_vertexCount);
+            uploadVertices=builder.Vertices;
+        }
+        else
+        {
+            var prepared=TextureBatches.Prepare(builder.Vertices,_vertexCount,builder.TexturePages);
+            _batches=prepared.Batches;
+            uploadVertices=prepared.Vertices;
+        }
+        Upload(ref _vertices,uploadVertices,_vertexCount,1024);
         Upload(ref _text,builder.TextVertices,_textCount,96);
         _revision = revision;
     }
@@ -71,6 +83,13 @@ internal sealed class ChunkMesh : IDisposable
         else ReleaseBuffer(ref buffer);
     }
 
+    internal bool SinglePageZero => _batches.Length == 1 && _batches[0].Page == 0;
+    internal void DrawSinglePage0()
+    {
+        if(_vertexCount==0)return;
+        _device.SetVertexBuffer(_vertices);
+        _device.DrawPrimitives(PrimitiveType.TriangleList,0,_vertexCount/3);
+    }
     public void Draw(Action<int> bindPage=null)
     {
         if(_vertexCount==0)return;

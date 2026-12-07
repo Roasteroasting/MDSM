@@ -16,6 +16,8 @@ public sealed partial class WorldRenderer : IDisposable
     public const float FogStart = 80, FogEnd = 144;
     private readonly GraphicsDevice _device;
     private readonly Effect _terrainEffect;
+    private readonly EffectParameter _viewProjectionParam;
+    private readonly EffectParameter _textureParam;
     private readonly TextureAtlas _atlas;
     private readonly Texture2D _textTexture;
     private readonly SkyRenderer _sky;
@@ -199,6 +201,8 @@ public sealed partial class WorldRenderer : IDisposable
         _meshes = new ChunkMesh[world.ChunkSlotCapacity];
         _visible = new ChunkMesh[world.ChunkSlotCapacity];
         _terrainEffect = atlas.LightingEffect.Clone();
+        _viewProjectionParam = _terrainEffect.Parameters["ViewProjection"];
+        _textureParam = _terrainEffect.Parameters["Texture"];
         _selectionEffect = new BasicEffect(device)
         {
             World = Matrix.Identity,
@@ -214,7 +218,8 @@ public sealed partial class WorldRenderer : IDisposable
         else if(camera.Underwater)_device.Clear(ClearOptions.Target|ClearOptions.DepthBuffer,UnderwaterView.FogColor,1,0);
         Matrix view = camera.View;
         Matrix projection = camera.Projection(_device.Viewport.AspectRatio);
-        _frustum.Matrix = view * projection;
+        Matrix viewProjection = view * projection;
+        _frustum.Matrix = viewProjection;
         VisibleChunks = 0;
         _world.Lighting.UpdateTowers();
         Prepare(camera);
@@ -231,18 +236,30 @@ public sealed partial class WorldRenderer : IDisposable
         _device.DepthStencilState = DepthStencilState.Default;
         _device.RasterizerState = RasterizerState.CullCounterClockwise;
         _device.SamplerStates[0] = SamplerState.PointClamp;
-        Texture2D terrainTexture=_atlas.Terrain(_world.Seasons.Current,_fancyGraphics);
+        var season = _world.Seasons.Current;
+        Texture2D terrainTexture=_atlas.Terrain(season,_fancyGraphics);
         FlatLighting.Apply(_terrainEffect,_device,terrainTexture,_world,camera,Brightness,.5f);
         foreach (EffectPass pass in _terrainEffect.CurrentTechnique.Passes)
         {
             pass.Apply();int boundPage=0;
-            Action<int> bindPage=page=>{if(page==boundPage)return;_terrainEffect.Parameters["Texture"].SetValue(_atlas.TerrainPage(page,_world.Seasons.Current,_fancyGraphics));pass.Apply();boundPage=page;};
+            Action<int> bindPage=null;
             for (int i = 0; i < VisibleChunks; i++)
             {
-                if(_world.IsInfinite)ApplyChunkTransform(_visible[i],camera,pass);else pass.Apply();
-                _visible[i].Draw(bindPage);
+                ChunkMesh mesh = _visible[i];
+                if (mesh.SinglePageZero)
+                {
+                    if (boundPage != 0) { _textureParam.SetValue(terrainTexture); boundPage = 0; if (!_world.IsInfinite) pass.Apply(); }
+                    if (_world.IsInfinite) ApplyChunkTransform(mesh, in viewProjection, pass);
+                    mesh.DrawSinglePage0();
+                }
+                else
+                {
+                    bindPage ??= page => { if (page == boundPage) return; _textureParam.SetValue(_atlas.TerrainPage(page, season, _fancyGraphics)); pass.Apply(); boundPage = page; };
+                    if (_world.IsInfinite) ApplyChunkTransform(mesh, in viewProjection, pass);
+                    mesh.Draw(bindPage);
+                }
             }
-            if(boundPage!=0){_terrainEffect.Parameters["Texture"].SetValue(terrainTexture);pass.Apply();}
+            if(boundPage!=0){_textureParam.SetValue(terrainTexture);pass.Apply();}
         }
 
         DrawIndustrial(camera);
@@ -251,7 +268,7 @@ public sealed partial class WorldRenderer : IDisposable
         {
             FlatLighting.Apply(_terrainEffect,_device,_textTexture,_world,camera,Brightness,.5f);
             foreach(var pass in _terrainEffect.CurrentTechnique.Passes)
-            {pass.Apply();for(int i=0;i<VisibleChunks;i++){if(_world.IsInfinite)ApplyChunkTransform(_visible[i],camera,pass);_visible[i].DrawText();}}
+            {pass.Apply();for(int i=0;i<VisibleChunks;i++){if(!_visible[i].HasText)continue;if(_world.IsInfinite)ApplyChunkTransform(_visible[i],in viewProjection,pass);_visible[i].DrawText();}}
             // Keep the established terrain binding contract for later entity,
             // water and screenshot passes, including HUD-hidden frames.
             _device.Textures[0]=null;_device.Textures[0]=terrainTexture;

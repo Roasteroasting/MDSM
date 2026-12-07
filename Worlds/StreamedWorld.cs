@@ -66,6 +66,16 @@ public sealed partial class World
     internal bool TryGetLocalChunk(int x,int z,out Chunk chunk)=>TryGetChunkAt(OriginX+(long)x*16,OriginZ+(long)z*16,out chunk);
     private readonly Dictionary<ChunkAddress,Chunk> _resident=new();
     private Chunk[] _residentChunks=Array.Empty<Chunk>();
+    private bool _residentsDirty;
+    internal int ResidentVersion {get;private set;}
+    private Chunk[] EnsureResidentArray()
+    {
+        if(!_residentsDirty)return _residentChunks;
+        _residentChunks=_resident.Count==0?Array.Empty<Chunk>():new Chunk[_resident.Count];
+        if(_resident.Count>0)_resident.Values.CopyTo(_residentChunks,0);
+        _residentsDirty=false;
+        return _residentChunks;
+    }
     internal StreamingChunks ChunkLifecycle {get;private set;}
     public bool IsRemote {get;private set;}
     private int _remoteRenderDistance=10;
@@ -94,9 +104,9 @@ public sealed partial class World
         world._slots=new Chunk[world.ChunkSlotCapacity];
         world.ChunkLifecycle.Published=world.Publish;
         world.ChunkLifecycle.Retiring=world.Retire;
-        world.ChunkLifecycle.Capturing=r=>MDSM.Persistence.StreamingJson.Encode(world.CaptureGameplay(r.Address));
+        world.ChunkLifecycle.Capturing=r=>ChunkGameplay.Encode(world.CaptureGameplay(r.Address));
         world.ChunkLifecycle.PreparingRetirement=world.PrepareRetirement;
-        world.ChunkLifecycle.Resuming=r=>{world.RestoreGameplay(r.Address,MDSM.Persistence.StreamingJson.Decode<ChunkGameplay>(r.FrozenMetadata),true);world.Structures.IndexChunk(world._resident[r.Address]);world.Electricity.Publish(world._resident[r.Address]);};
+        world.ChunkLifecycle.Resuming=r=>{world.RestoreGameplay(r.Address,ChunkGameplay.Decode(r.FrozenMetadata),true);world.Structures.IndexChunk(world._resident[r.Address]);world.Electricity.Publish(world._resident[r.Address]);};
         return world;
     }
     public bool IsLoaded(Point3 cell)=>!IsInfinite?Contains(cell.X,cell.Y,cell.Z):TryGetChunkAt(cell.X,cell.Z,out _);
@@ -108,14 +118,15 @@ public sealed partial class World
     }
     private void Publish(StreamingChunks.Resident resident)
     {
-        ChunkGameplay state=resident.Metadata==null?null:MDSM.Persistence.StreamingJson.Decode<ChunkGameplay>(resident.Metadata);
+        ChunkGameplay state=resident.Metadata==null?null:ChunkGameplay.Decode(resident.Metadata);
         if(state!=null)ChunkGameplay.Validate(resident.Address,state);
-        var chunk=new Chunk(resident.Address.X,resident.Address.Z);
+        var chunk=new Chunk(resident.Address.X,resident.Address.Z,resident.Storage);
         if(_slots.Length<ChunkSlotCapacity)Array.Resize(ref _slots,ChunkSlotCapacity);
         chunk.Slot=Array.FindIndex(_slots,c=>c==null);
         if(chunk.Slot<0){chunk.Slot=_slots.Length;Array.Resize(ref _slots,Math.Max(_slots.Length*2,chunk.Slot+1));}
         _slots[chunk.Slot]=chunk;
-        chunk.ShareStorage(resident.Storage);chunk.RebuildCaches();_resident.Add(resident.Address,chunk);RefreshResidents();
+        if(resident.Caches is Chunk.CacheSummary caches)chunk.ApplyCaches(in caches);else chunk.RebuildCaches();
+        _resident.Add(resident.Address,chunk);RefreshResidents();
         Shelters.Invalidate(resident.Address);
         try{if(state!=null)RestoreGameplay(resident.Address,state,true);Structures.IndexChunk(chunk);Fluids.InitializeChunk(chunk);LavaFlow.InitializeChunk(chunk);Farming.InitializeChunk(chunk);}
         catch{DetachGameplay(resident.Address,true);_resident.Remove(resident.Address);_slots[chunk.Slot]=null;RefreshResidents();throw;}
@@ -126,7 +137,7 @@ public sealed partial class World
     private void Retire(StreamingChunks.Resident resident)
     {if(_resident.Remove(resident.Address,out var chunk))_slots[chunk.Slot]=null;RefreshResidents();Shelters.Invalidate(resident.Address);Revision++;Lighting.Invalidate(new(resident.Address.BlockX,64,resident.Address.BlockZ));}
     private void RefreshResidents()
-    {_residentChunks=new Chunk[_resident.Count];_resident.Values.CopyTo(_residentChunks,0);}
+    {_residentsDirty=true;ResidentVersion++;}
     internal static World OpenRemote(int seed,int render=10,SeasonsMode seasons=SeasonsMode.Off)
     {
         var world=new World(seed,WorldSize.Infinite,false,seasons);

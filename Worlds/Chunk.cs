@@ -40,6 +40,24 @@ public sealed partial class Chunk
         Bounds = new BoundingBox(new Vector3(OriginX, 0, OriginZ),
             new Vector3(OriginX + Size, World.Height, OriginZ + Size));
     }
+    internal Chunk(long x, long z, MDSM.ContentModel.PaletteChunk storage)
+    {
+        X = x;
+        Z = z;
+        Storage = storage ?? new();
+        Bounds = new BoundingBox(new Vector3(OriginX, 0, OriginZ),
+            new Vector3(OriginX + Size, World.Height, OriginZ + Size));
+    }
+    internal void CopyCachesFrom(Chunk source)
+    {
+        WaterCount = source.WaterCount;
+        LavaCount = source.LavaCount;
+        FireCount = source.FireCount;
+        StructureCount = source.StructureCount;
+        CropCount = source.CropCount;
+        DoubleGrassCount = source.DoubleGrassCount;
+        Buffer.BlockCopy(source._solidTops, 0, _solidTops, 0, _solidTops.Length);
+    }
 
     // Callers validate coordinates. X is contiguous, then Z, then Y.
     internal BlockType GetBlock(int x, int y, int z) => GetLinear((y * Size + z) * Size + x);
@@ -82,25 +100,87 @@ public sealed partial class Chunk
         Storage=MDSM.ContentModel.PaletteChunk.FromLegacy(blocks);
         RebuildCaches();
     }
+    internal readonly record struct CacheSummary(int WaterCount, int LavaCount, int FireCount, int StructureCount, int CropCount, int DoubleGrassCount, byte[] SolidTops);
+    internal static CacheSummary ComputeCaches(MDSM.ContentModel.PaletteChunk storage)
+    {
+        int water = 0, lava = 0, fire = 0, structure = 0, crop = 0, doubleGrass = 0;
+        var solidTops = new byte[Size * Size];
+        Span<byte> stackFlags = stackalloc byte[256];
+        for (int sectionIndex = 0; sectionIndex < 8; sectionIndex++)
+        {
+            var section = storage.Section(sectionIndex);
+            int pCount = section.PaletteCount;
+            Span<byte> flags = pCount <= 256 ? stackFlags[..pCount] : new byte[pCount];
+            for (int n = 0; n < pCount; n++)
+            {
+                var block = MDSM.ContentModel.BlockStates.Get(section.StatePalette[n]).Type;
+                flags[n] = (byte)((Water.IsWater(block) ? 1 : 0) | (Lava.IsLava(block) ? 2 : 0) | (block == BlockType.Fire ? 4 : 0) | (Special(block) ? 8 : 0) | (MDSM.Worlds.Blocks.Crop(block) ? 16 : 0) | (MDSM.Worlds.Blocks.DoubleGrass(block) ? 32 : 0) | (MDSM.Worlds.Blocks.IsSolid(block) ? 64 : 0));
+            }
+            if (section.BitsPerCell == 0)
+            {
+                byte f = flags[0];
+                if (f != 0)
+                {
+                    if ((f & 1) != 0) water += 4096;
+                    if ((f & 2) != 0) lava += 4096;
+                    if ((f & 4) != 0) fire += 4096;
+                    if ((f & 8) != 0) structure += 4096;
+                    if ((f & 16) != 0) crop += 4096;
+                    if ((f & 32) != 0) doubleGrass += 4096;
+                    if ((f & 64) != 0) Array.Fill(solidTops, (byte)((sectionIndex + 1) * 16));
+                }
+                continue;
+            }
+            for (int i = 0; i < 4096; i++)
+            {
+                byte f = flags[section.LocalIndex(i)];
+                if (f == 0) continue;
+                if ((f & 1) != 0) water++;
+                if ((f & 2) != 0) lava++;
+                if ((f & 4) != 0) fire++;
+                if ((f & 8) != 0) structure++;
+                if ((f & 16) != 0) crop++;
+                if ((f & 32) != 0) doubleGrass++;
+                if ((f & 64) != 0) solidTops[i & 255] = (byte)(sectionIndex * 16 + (i >> 8) + 1);
+            }
+        }
+        return new(water, lava, fire, structure, crop, doubleGrass, solidTops);
+    }
+    internal void ApplyCaches(in CacheSummary summary)
+    {
+        BlockRevision++;
+        WaterCount = summary.WaterCount;
+        LavaCount = summary.LavaCount;
+        FireCount = summary.FireCount;
+        StructureCount = summary.StructureCount;
+        CropCount = summary.CropCount;
+        DoubleGrassCount = summary.DoubleGrassCount;
+        Buffer.BlockCopy(summary.SolidTops, 0, _solidTops, 0, _solidTops.Length);
+        MarkWaterDirty();
+        MarkDirty();
+    }
     internal void RebuildCaches()
     {
         BlockRevision++;WaterCount=0;LavaCount=0;FireCount=0;StructureCount=0;CropCount=0;DoubleGrassCount=0;
         Array.Clear(_solidTops);
+        Span<byte> stackFlags = stackalloc byte[256];
         for(int sectionIndex=0;sectionIndex<8;sectionIndex++)
         {
-            var section=Storage.Section(sectionIndex);var flags=new byte[section.PaletteCount];
-            for(int n=0;n<flags.Length;n++)
+            var section=Storage.Section(sectionIndex);
+            int pCount=section.PaletteCount;
+            Span<byte> flags=pCount<=256?stackFlags[..pCount]:new byte[pCount];
+            for(int n=0;n<pCount;n++)
             {
                 var block=MDSM.ContentModel.BlockStates.Get(section.StatePalette[n]).Type;
                 flags[n]=(byte)((Water.IsWater(block)?1:0)|(Lava.IsLava(block)?2:0)|(block==BlockType.Fire?4:0)|(Special(block)?8:0)|(MDSM.Worlds.Blocks.Crop(block)?16:0)|(MDSM.Worlds.Blocks.DoubleGrass(block)?32:0)|(MDSM.Worlds.Blocks.IsSolid(block)?64:0));
             }
             if(section.BitsPerCell==0)
             {
-                byte f=flags[0];Count(f,4096);if((f&64)!=0)Array.Fill(_solidTops,(byte)((sectionIndex+1)*16));continue;
+                byte f=flags[0];if(f!=0){Count(f,4096);if((f&64)!=0)Array.Fill(_solidTops,(byte)((sectionIndex+1)*16));}continue;
             }
             for(int i=0;i<4096;i++)
             {
-                byte f=flags[section.LocalIndex(i)];Count(f,1);if((f&64)!=0)_solidTops[i%256]=(byte)(sectionIndex*16+i/256+1);
+                byte f=flags[section.LocalIndex(i)];if(f==0)continue;Count(f,1);if((f&64)!=0)_solidTops[i&255]=(byte)(sectionIndex*16+(i>>8)+1);
             }
         }
         void Count(byte flags,int amount)

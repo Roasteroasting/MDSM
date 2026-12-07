@@ -12,6 +12,8 @@ internal sealed class ChunkRegion
     private readonly World _world;
     private bool[] _present;
     private int _x = int.MinValue, _z, _radius;
+    private long _streamX = long.MinValue, _streamZ;
+    private int _streamRadius = -1, _streamResidentVersion = -1;
     public List<int> Indices { get; } = new();
     public List<int> Removed { get; } = new();
     public int Version { get; private set; }
@@ -55,10 +57,19 @@ internal sealed class ChunkRegion
     }
     private bool UpdateStreamed(Vector3 position)
     {
-        Removed.Clear();bool changed=false;var center=_world.AbsolutePosition(position);
+        var center=_world.AbsolutePosition(position);
         long x=MDSM.Worlds.Streaming.Coordinates.FloorDiv((long)Math.Floor(center.X),16),z=MDSM.Worlds.Streaming.Coordinates.FloorDiv((long)Math.Floor(center.Z),16);
+        int radius=_world.StreamedRenderDistance;
+        int residentVersion=_world.ResidentVersion;
+        if(x==_streamX && z==_streamZ && radius==_streamRadius && residentVersion==_streamResidentVersion)
+        {
+            Removed.Clear();
+            return false;
+        }
+        _streamX=x;_streamZ=z;_streamRadius=radius;_streamResidentVersion=residentVersion;
+        Removed.Clear();bool changed=false;
         EnsureCapacity(_world.ChunkSlotCapacity);
-        _radius=_world.StreamedRenderDistance;
+        _radius=radius;
         for(int i=Indices.Count-1;i>=0;i--)
         {
             int slot=Indices[i];var c=_world.ChunkAtSlot(slot);

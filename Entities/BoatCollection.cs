@@ -36,8 +36,17 @@ public sealed class BoatCollection
     public BoatState[] Capture() => _boats.Select(b => b.CaptureState()).ToArray();
 
     internal LocatedBoat[] CaptureChunk(ChunkAddress a)
-        => _boats.Where(b => !b.Broken && ChunkGameplay.Owns(a, b.AbsolutePosition))
-            .Select(b => new LocatedBoat(b.CaptureState() with { Position = Vector3.Zero }, b.AbsolutePosition)).ToArray();
+    {
+        if (_boats.Count == 0) return Array.Empty<LocatedBoat>();
+        List<LocatedBoat> list = null;
+        for (int i = 0; i < _boats.Count; i++)
+        {
+            var b = _boats[i];
+            if (b.Broken || !ChunkGameplay.Owns(a, b.AbsolutePosition)) continue;
+            (list ??= new()).Add(new LocatedBoat(b.CaptureState() with { Position = Vector3.Zero }, b.AbsolutePosition));
+        }
+        return list == null ? Array.Empty<LocatedBoat>() : list.ToArray();
+    }
 
     internal void AttachChunk(LocatedBoat[] states)
     {

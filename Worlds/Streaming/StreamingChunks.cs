@@ -8,12 +8,20 @@ using MDSM.Persistence;
 
 namespace MDSM.Worlds.Streaming;
 
-internal sealed record ChunkSnapshot(ChunkAddress Address,int GeneratorVersion,byte[] Blocks,bool FromDisk=false,byte[] Metadata=null,MDSM.ContentModel.PaletteChunk StateData=null)
+internal sealed record ChunkSnapshot(ChunkAddress Address,int GeneratorVersion,byte[] Blocks,bool FromDisk=false,byte[] Metadata=null,MDSM.ContentModel.PaletteChunk StateData=null,Chunk.CacheSummary? Caches=null)
 {
+    private byte[] _blocks = Blocks;
+    public byte[] Blocks { get => _blocks ??= StateData == null ? null : MaterializeLegacy(StateData); init => _blocks = value; }
+    private static byte[] MaterializeLegacy(MDSM.ContentModel.PaletteChunk states)
+    {
+        var legacy = new byte[32768];
+        for (int i = 0; i < 32768; i++) legacy[i] = checked((byte)MDSM.ContentModel.BlockStates.Get(states[i]).Type);
+        return legacy;
+    }
     internal byte[] Encode()
     {
-        var states=StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(Blocks);
-        using var data=new MemoryStream();using var writer=new BinaryWriter(data);
+        var states=StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(_blocks);
+        using var data=new MemoryStream(8192);using var writer=new BinaryWriter(data);
         writer.Write(3);writer.Write(GeneratorVersion);writer.Write(Address.X);writer.Write(Address.Z);writer.Write(32768);
         for(int i=0;i<8;i++)MDSM.ContentModel.RegisteredPaletteCodec.Write(data,states.Section(i),id=>MDSM.ContentModel.BlockStates.Get(id).State);
         writer.Write(Metadata?.Length??0);if(Metadata!=null)writer.Write(Metadata);return data.ToArray();
@@ -31,9 +39,6 @@ internal sealed record ChunkSnapshot(ChunkAddress Address,int GeneratorVersion,b
             var sections=new MDSM.ContentModel.PaletteSection[8];
             for(int i=0;i<8;i++)sections[i]=MDSM.ContentModel.RegisteredPaletteCodec.Read(reader.BaseStream,MDSM.ContentModel.BlockStates.Intern);
             states=MDSM.ContentModel.PaletteChunk.FromSections(sections);
-            var legacy=new byte[32768];bool narrow=true;
-            for(int i=0;i<legacy.Length;i++){var type=MDSM.ContentModel.BlockStates.Get(states[i]).Type;if((uint)type>255){narrow=false;break;}legacy[i]=(byte)type;}
-            if(narrow)blocks=legacy;
         }
         byte[] metadata=null;if(schema>=2){int count=reader.ReadInt32();if(count<0 || count>ChunkRegionStore.MaximumPayload || reader.BaseStream.Length-reader.BaseStream.Position!=count)throw new InvalidDataException("Invalid chunk metadata length.");if(count>0)metadata=reader.ReadBytes(count);}
         if(reader.BaseStream.Position!=reader.BaseStream.Length)throw new InvalidDataException("Unexpected chunk snapshot tail.");
@@ -49,6 +54,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     {
         internal readonly ChunkAddress Address=snapshot.Address;
         internal readonly MDSM.ContentModel.PaletteChunk Storage=snapshot.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(snapshot.Blocks);
+        internal readonly Chunk.CacheSummary? Caches=snapshot.Caches;
         internal byte[] Blocks {get{var bytes=new byte[32768];for(int i=0;i<bytes.Length;i++)bytes[i]=checked((byte)MDSM.ContentModel.BlockStates.Get(Storage[i]).Type);return bytes;}}
         internal readonly byte[] Metadata=snapshot.Metadata;
         internal byte[] FrozenMetadata;
@@ -75,6 +81,8 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private bool _disposed;
     private bool _checkpointBusy;
     private bool _desiredDirty;
+    private bool _shrinking;
+    private readonly List<ChunkAddress> _desiredScratch=new();
     private readonly int _configuredSimulationDistance;
     internal int LoadedDistance {get;private set;}
     internal int RenderDistance {get;private set;}
@@ -108,6 +116,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private void Owner(){if(Environment.CurrentManagedThreadId!=_owner)throw new InvalidOperationException("Chunk lifecycle must run on its owner thread.");ObjectDisposedException.ThrowIf(_disposed,this);}
     internal bool TryGet(ChunkAddress address,out Resident resident){Owner();return _loaded.TryGetValue(address,out resident);}
     internal bool Ready(long x,long z){Owner();return _loaded.ContainsKey(ChunkAddress.At(x,z));}
+    internal bool IsWanted(ChunkAddress address)=>_wanted.Contains(address) && !_failed.Contains(address);
     // Missing chunks are explicitly solid to collision, never silently ordinary Air.
     internal bool Solid(long x,int y,long z)
     {
@@ -131,7 +140,9 @@ internal sealed class StreamingChunks : IAsyncDisposable
         RenderDistance = clamped;
         LoadedDistance = loaded;
         SimulationDistance = Math.Min(_configuredSimulationDistance, Math.Max(0, LoadedDistance - 2));
-        _residentLimit = Math.Max(_residentLimit, (2 * LoadedDistance + 1) * (2 * LoadedDistance + 1));
+        int nextLimit = (2 * LoadedDistance + 1) * (2 * LoadedDistance + 1);
+        if (_loaded.Count > nextLimit) _shrinking = true;
+        _residentLimit = Math.Max(_residentLimit, nextLimit);
         _desiredDirty = true;
         _centersRevision++;
         return true;
@@ -147,36 +158,45 @@ internal sealed class StreamingChunks : IAsyncDisposable
         {
             _desiredDirty=false;
             _centers=centers.ToArray();_center=centers[0];_centersRevision++;
-            var wanted=new HashSet<ChunkAddress>();
+            _wanted.Clear();
             int remoteRadius=Math.Min(LoadedDistance,8);
             for(int c=0;c<centers.Length;c++)
             {
                 ChunkAddress origin=centers[c];
                 int radius=c==0?LoadedDistance:remoteRadius;
                 for(int z=-radius;z<=radius;z++)for(int x=-radius;x<=radius;x++)
-                {var at=new ChunkAddress(origin.X+x,origin.Z+z);if(Coordinates.Valid(at.BlockX,at.BlockZ)&&Coordinates.Valid(at.BlockX+15,at.BlockZ+15))wanted.Add(at);}
+                {var at=new ChunkAddress(origin.X+x,origin.Z+z);if(Coordinates.Valid(at.BlockX,at.BlockZ)&&Coordinates.Valid(at.BlockX+15,at.BlockZ+15))_wanted.Add(at);}
             }
+            _desiredScratch.Clear();
+            foreach(var a in _wanted)_desiredScratch.Add(a);
             var centerSnapshot=_centers;
-            _desired=wanted.OrderBy(a=>{
-                double best=double.PositiveInfinity;
-                foreach(var o in centerSnapshot){double dx=(double)a.X-o.X,dz=(double)a.Z-o.Z,d=dx*dx+dz*dz;if(d<best)best=d;}
-                return best;
-            }).ToArray();
-            _wanted=wanted;
-            _residentLimit=Math.Max((2*LoadedDistance+1)*(2*LoadedDistance+1),_desired.Length+64);
+            _desiredScratch.Sort((a,b)=>{
+                double bestA=double.PositiveInfinity,bestB=double.PositiveInfinity;
+                for(int c=0;c<centerSnapshot.Length;c++)
+                {
+                    var o=centerSnapshot[c];
+                    double dax=(double)a.X-o.X,daz=(double)a.Z-o.Z,da=dax*dax+daz*daz;if(da<bestA)bestA=da;
+                    double dbx=(double)b.X-o.X,dbz=(double)b.Z-o.Z,db=dbx*dbx+dbz*dbz;if(db<bestB)bestB=db;
+                }
+                return bestA.CompareTo(bestB);
+            });
+            _desired=_desiredScratch.ToArray();
+            _residentLimit=centers.Length==1?(2*LoadedDistance+1)*(2*LoadedDistance+1):Math.Max((2*LoadedDistance+1)*(2*LoadedDistance+1),_desired.Length+64);
             _failed.RemoveWhere(a=>!_wanted.Contains(a)&&!_loaded.ContainsKey(a));
             foreach(var job in _loading)if(!_wanted.Contains(job.Address))job.Cancellation.Cancel();
         }
+        if(_shrinking && _loaded.Count<=MaximumResident)_shrinking=false;
         int wantedLoaded=0;
-        foreach(var key in _loaded.Keys)if(_wanted.Contains(key))wantedLoaded++;
+        if(_shrinking)foreach(var key in _loaded.Keys)if(_wanted.Contains(key))wantedLoaded++;
         for(int i=_loading.Count-1;i>=0;i--)
         {
             var job=_loading[i];if(!job.Task.IsCompleted)continue;
             try
             {
                 var snapshot=job.Task.GetAwaiter().GetResult();
-                if(_wanted.Contains(job.Address)&&!_loaded.ContainsKey(job.Address)&&wantedLoaded<MaximumResident)
-                {var resident=new Resident(snapshot);Published?.Invoke(resident);_loaded.Add(job.Address,resident);wantedLoaded++;}
+                bool room=_shrinking?wantedLoaded<MaximumResident:_loaded.Count<MaximumResident;
+                if(_wanted.Contains(job.Address)&&!_loaded.ContainsKey(job.Address)&&room)
+                {var resident=new Resident(snapshot);Published?.Invoke(resident);_loaded.Add(job.Address,resident);if(_shrinking)wantedLoaded++;}
             }
             catch(OperationCanceledException){}
             catch(Exception e){Error=e;_failed.Add(job.Address);}
@@ -191,7 +211,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         }
         _evictions.Clear();
         int captures=0;
-        int captureLimit=_loaded.Count>MaximumResident?8:2;
+        int captureLimit=_shrinking?8:2;
         foreach(var pair in _loaded)
         {
             if(_wanted.Contains(pair.Key))
@@ -213,7 +233,8 @@ internal sealed class StreamingChunks : IAsyncDisposable
         foreach(var address in _evictions){Retiring?.Invoke(_loaded[address]);_loaded.Remove(address);}
         foreach(var address in _desired)
         {
-            if(_loading.Count>=MaximumWorkers || wantedLoaded+_loading.Count>=MaximumResident)break;
+            int activeCount=_shrinking?wantedLoaded:_loaded.Count;
+            if(_loading.Count>=MaximumWorkers || activeCount+_loading.Count>=MaximumResident)break;
             if(_loaded.ContainsKey(address)||IsLoading(address)||_failed.Contains(address))continue;
             var cancellation=new CancellationTokenSource();var token=cancellation.Token;
             Season? season=Seasons!=null && Seasons.Mode!=SeasonsMode.Off?Seasons.Current:null;
@@ -222,14 +243,20 @@ internal sealed class StreamingChunks : IAsyncDisposable
                 byte[] stored=await _store.ReadAsync(address,token).ConfigureAwait(false);
                 if(stored!=null)
                 {
-                    var snapshot=await Task.Run(()=>ChunkSnapshot.Decode(address,stored),token).ConfigureAwait(false);
+                    var snapshot=await Task.Run(()=>
+                    {
+                        var decoded=ChunkSnapshot.Decode(address,stored);
+                        var states=decoded.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(decoded.Blocks);
+                        return decoded with{StateData=states,Caches=Chunk.ComputeCaches(states)};
+                    },token).ConfigureAwait(false);
                     if(snapshot.GeneratorVersion!=GeneratorVersion)throw new InvalidDataException("Chunk generator does not match world manifest.");
                     return snapshot;
                 }
                 return await Task.Run(()=>
                 {
                     var generated=_generator.GenerateComplete(address,token,season);
-                    return generated with{StateData=generated.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(generated.Blocks)};
+                    var states=generated.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(generated.Blocks);
+                    return generated with{StateData=states,Caches=Chunk.ComputeCaches(states)};
                 },token).ConfigureAwait(false);
             }
             _loading.Add(new(address,Load(),cancellation));
@@ -239,7 +266,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private bool IsLoading(ChunkAddress address){foreach(var job in _loading)if(job.Address==address)return true;return false;}
     private void Save(Resident chunk)
     {
-        var snapshot=new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata,StateData:chunk.Storage.Clone());
+        var snapshot=new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata,StateData:chunk.Storage.CloneReadOnly());
         long revision=chunk.Revision;
         _saving.Add(new(chunk,revision,Task.Run(async()=>await _store.WriteAsync(snapshot.Address,snapshot.Encode()).ConfigureAwait(false))));
     }
@@ -247,7 +274,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     {
         Owner();_checkpointBusy=true;
         var snapshots=new List<ChunkSnapshot>(_loaded.Count);
-        foreach(var r in _loaded.Values)snapshots.Add(new(r.Address,GeneratorVersion,null,Metadata:r.FrozenMetadata??Capturing?.Invoke(r)??r.Metadata,StateData:r.Storage.Clone()));
+        foreach(var r in _loaded.Values)snapshots.Add(new(r.Address,GeneratorVersion,null,Metadata:r.FrozenMetadata??Capturing?.Invoke(r)??r.Metadata,StateData:r.Storage.CloneReadOnly()));
         return snapshots;
     }
     internal async Task WriteCheckpointAsync(List<ChunkSnapshot> snapshots)
@@ -269,7 +296,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         var pending=new List<(ChunkAddress Address,byte[] Bytes)>();
         foreach(var chunk in _loaded.Values)if(!checkpointIsCurrent&&(chunk.Dirty || Capturing!=null))
         {
-            try{pending.Add((chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata,StateData:chunk.Storage.Clone()).Encode()));}catch(Exception e){errors.Add(e);}
+            try{pending.Add((chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata,StateData:chunk.Storage.CloneReadOnly()).Encode()));}catch(Exception e){errors.Add(e);}
         }
         try
         {

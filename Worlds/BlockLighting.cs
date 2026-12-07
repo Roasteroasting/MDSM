@@ -30,7 +30,7 @@ public sealed partial class BlockLighting
     private static readonly byte[] Costs=CreateCosts();
     private int[] _queue;
     private int _read,_write,_count;
-    private int _fieldStage,_fieldY,_fieldZ; private long _fieldOriginX,_fieldOriginZ;
+    private int _fieldStage,_fieldY,_fieldZ,_fieldMaxY; private long _fieldOriginX,_fieldOriginZ;
     private bool _warming;
     private bool _workerScratch;
     internal void UseWorkerScratch()=>_workerScratch=true;
@@ -304,14 +304,35 @@ public sealed partial class BlockLighting
         Side=side;
         _light??=Bytes(MaximumVolume);_cost??=Bytes(MaximumVolume);_queued??=Bytes(MaximumVolume);_queue??=Ints(MaximumVolume);
         _direct??=Bytes(MaximumSide*MaximumSide);_columns??=_workerScratch?ArrayPool<Chunk>.Shared.Rent(MaximumSide*MaximumSide):new Chunk[MaximumSide*MaximumSide];_columnOffsets??=Ints(MaximumSide*MaximumSide);
-        Array.Clear(_light,0,Volume);Array.Clear(_queued,0,Volume);_read=_write=_count=0;
+        Array.Clear(_queued,0,Volume);_read=_write=_count=0;
+        bool anyNullInfinite=false;
+        int highestSection=-1;
         for(int z=0;z<Side;z++)for(int x=0;x<Side;x++)
         {
             long wx=originX+x,wz=originZ+z;int column=z*Side+x;
-            _columns[column]=_world.TryGetChunkAt(wx,wz,out var resident)?resident:null;
+            Chunk resident=_world.TryGetChunkAt(wx,wz,out var found)?found:null;
+            _columns[column]=resident;
             _columnOffsets[column]=(int)((wz&15)*16+(wx&15));_direct[column]=14;
+            if(resident==null){if(_world.IsInfinite)anyNullInfinite=true;}
+            else if(!anyNullInfinite && highestSection<7 && (x==0||(wx&15)==0) && (z==0||(wz&15)==0))
+            {
+                for(int s=7;s>highestSection;s--)
+                {
+                    var sec=resident.Storage.Section(s);
+                    if(sec.BitsPerCell!=0 || sec.TypeAt(0)!=BlockType.Air){highestSection=s;break;}
+                }
+            }
         }
-        _fieldStage=1;_fieldY=World.Height-1;_fieldZ=0;
+        _fieldMaxY=anyNullInfinite?World.Height-1:highestSection<0?-1:highestSection*16+15;
+        if(_fieldMaxY>=0)Array.Clear(_light,0,(_fieldMaxY+1)*Slice);
+        if(_fieldMaxY<World.Height-1)
+        {
+            int aboveStart=(_fieldMaxY+1)*Slice;
+            int aboveCount=(World.Height-1-_fieldMaxY)*Slice;
+            Array.Fill(_light,(byte)0xe0,aboveStart,aboveCount);
+            Array.Clear(_cost,aboveStart,aboveCount);
+        }
+        _fieldStage=_fieldMaxY>=0?1:3;_fieldY=_fieldMaxY;_fieldZ=0;
     }
     private byte[] Bytes(int length)=>_workerScratch?ArrayPool<byte>.Shared.Rent(length):new byte[length];
     private int[] Ints(int length)=>_workerScratch?ArrayPool<int>.Shared.Rent(length):new int[length];
@@ -347,7 +368,7 @@ public sealed partial class BlockLighting
             int i=y*Slice+z*Side+x,sky=_light[i]>>4;if(sky<=1)continue;
             if(x>0 && SkyCanReach(sky,i-1) || x<Side-1 && SkyCanReach(sky,i+1) || z>0 && SkyCanReach(sky,i-Side) || z<Side-1 && SkyCanReach(sky,i+Side))Enqueue(i);
             }
-            if(++_fieldZ==Side){_fieldZ=0;if(++_fieldY==World.Height)_fieldStage=3;}
+            if(++_fieldZ==Side){_fieldZ=0;if(++_fieldY>_fieldMaxY)_fieldStage=3;}
             if((_fieldZ&7)==0 && Stopwatch.GetTimestamp()>=deadline)return false;
         }
         int batch=0;

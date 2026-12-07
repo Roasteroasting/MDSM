@@ -104,12 +104,23 @@ public sealed class PaletteSection
         Width(bits);if(bits>0){int per=64/bits;_words=new ulong[(CellCount+per-1)/per];}
         for(int i=0;i<states.Length;i++)Put(i,_indices[states[i]]);
     }
+    private PaletteSection(int capacity, bool readOnly)
+    {
+        _palette = new List<int>(capacity);
+        _indices = readOnly ? null : new Dictionary<int, int>(capacity);
+    }
     public PaletteSection Clone()
     {
-        var copy=new PaletteSection();copy._palette.Clear();copy._indices.Clear();
+        var copy=new PaletteSection(_palette.Count,false);
         // Distinct saved entries can normalize to one runtime state (e.g. a
         // newly declared default). Preserve their local indices when cloning.
         for(int i=0;i<_palette.Count;i++){copy._palette.Add(_palette[i]);copy._indices.TryAdd(_palette[i],i);}
-        copy.Width(BitsPerCell);copy._types=_types;copy._words=(ulong[])_words.Clone();return copy;
+        copy.Width(BitsPerCell);copy._types=_types;copy._words=_words.Length==0?Array.Empty<ulong>():(ulong[])_words.Clone();return copy;
+    }
+    internal PaletteSection CloneReadOnly()
+    {
+        var copy=new PaletteSection(_palette.Count,true);
+        for(int i=0;i<_palette.Count;i++)copy._palette.Add(_palette[i]);
+        copy.Width(BitsPerCell);copy._types=_types;copy._words=_words.Length==0?Array.Empty<ulong>():(ulong[])_words.Clone();return copy;
     }
 }

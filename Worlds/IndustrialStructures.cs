@@ -34,7 +34,8 @@ public sealed class IndustrialStructures(World world)
     public int Validations {get;private set;}
     public int LightingRevision {get;private set;}
     public Structure At(Point3 p)=>_structures.GetValueOrDefault(p);
-    internal bool HiddenRim(Point3 p)=>_rim.Contains(p);
+    internal bool HasAnyRims=>_rim.Count>0;
+    internal bool HiddenRim(Point3 p)=>_rim.Count>0 && _rim.Contains(p);
     internal bool HasRim(Chunk chunk)=>_rimChunks.ContainsKey(new(chunk.X,chunk.Z));
     internal HashSet<int> RimIndices(Chunk chunk)
     {

@@ -78,6 +78,7 @@ public sealed partial class ElectricalNetwork(World world)
     public ElectricalStatistics Statistics(Point3 cell) => _statistics.GetValueOrDefault(cell);
     internal void CopyConsumerGeometry(ElectricalNetwork source,Point3 origin)
     {
+        if(source._consumers.Count==0)return;
         _meshConsumerPorts=new();_meshHouseholdPorts=new();
         foreach(var c in source._consumers.Values)if(c.Cell.X>=origin.X-16&&c.Cell.X<origin.X+32&&c.Cell.Z>=origin.Z-16&&c.Cell.Z<origin.Z+32){var p=new Point3(c.Cell.X-origin.X,c.Cell.Y,c.Cell.Z-origin.Z);_meshConsumerPorts.Add(p);if(c.HouseholdCompatible)_meshHouseholdPorts.Add(p);}
     }

@@ -45,16 +45,21 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
     }
     internal void IndexChunk(Chunk chunk)
     {
+        Span<bool> stackMatches=stackalloc bool[256];
         for(int sectionIndex=0;sectionIndex<8;sectionIndex++)
         {
-            var section=chunk.Storage.Section(sectionIndex);var matches=new bool[section.PaletteCount];bool any=false;
-            for(int n=0;n<matches.Length;n++)
+            var section=chunk.Storage.Section(sectionIndex);
+            int pCount=section.PaletteCount;
+            Span<bool> matches=pCount<=256?stackMatches[..pCount]:new bool[pCount];
+            bool any=false;
+            for(int n=0;n<pCount;n++)
             {
                 var entry=BlockStates.Get(section.StatePalette[n]);var type=entry.Type;
-                matches[n]=type is BlockType.Torch or BlockType.Door or BlockType.FenceGate or BlockType.Bed or BlockType.BedHead||World.OrientedBuilding(type)||entry.Facing!=0||entry.Open||WoolMaterials.Block(entry.Type)&&entry.Color!=0;any|=matches[n];
+                bool match=type is BlockType.Torch or BlockType.Door or BlockType.FenceGate or BlockType.Bed or BlockType.BedHead||World.OrientedBuilding(type)||entry.Facing!=0||entry.Open||WoolMaterials.Block(entry.Type)&&entry.Color!=0;
+                matches[n]=match;any|=match;
             }
             if(!any)continue;
-            for(int i=0;i<4096;i++)if(matches[section.LocalIndex(i)])_cells.Add(new(chunk.OriginX+i%16,sectionIndex*16+i/256,chunk.OriginZ+i/16%16));
+            for(int i=0;i<4096;i++)if(matches[section.LocalIndex(i)])_cells.Add(new(chunk.OriginX+(i&15),sectionIndex*16+(i>>8),chunk.OriginZ+((i>>4)&15)));
         }
     }
     public IEnumerator<KeyValuePair<Point3,StructureState>> GetEnumerator()=>_cells.Select(p=>new KeyValuePair<Point3,StructureState>(p,Read(p))).GetEnumerator();

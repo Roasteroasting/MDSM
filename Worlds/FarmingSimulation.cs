@@ -89,20 +89,40 @@ public sealed partial class FarmingSimulation(World world)
     internal void InitializeChunk(Chunk chunk)
     {
         if(chunk==null)return;
-        for(int y=0;y<World.Height;y++)
-        for(int lz=0;lz<Chunk.Size;lz++)
-        for(int lx=0;lx<Chunk.Size;lx++)
+        if(chunk.Storage.ContainsTypeRange((int)BlockType.FarmlandDry,(int)BlockType.FarmlandWet))
         {
-            if(lx>=HydrationRadius && lx<Chunk.Size-HydrationRadius && lz>=HydrationRadius && lz<Chunk.Size-HydrationRadius)continue;
-            BlockType b=chunk.GetBlock(lx,y,lz);
-            long wx=chunk.OriginX+lx,wz=chunk.OriginZ+lz;
-            if(Blocks.Soil(b))Queue(new(wx,y,wz));
-            else if(Water.IsWater(b))
+            for(int s=0;s<8;s++)
             {
-                for(int sy=Math.Max(0,y-1);sy<=Math.Min(World.Height-1,y+1);sy++)
-                for(long sz=wz-HydrationRadius;sz<=wz+HydrationRadius;sz++)
-                for(long sx=wx-HydrationRadius;sx<=wx+HydrationRadius;sx++)
-                    if(Blocks.Soil(world.GetBlock(sx,sy,sz)))Queue(new(sx,sy,sz));
+                var section=chunk.Storage.Section(s);
+                if(!section.ContainsTypeRange((int)BlockType.FarmlandDry,(int)BlockType.FarmlandWet))continue;
+                int yBase=s*16;
+                for(int ly=0;ly<16;ly++)
+                for(int lz=0;lz<Chunk.Size;lz++)
+                for(int lx=0;lx<Chunk.Size;lx++)
+                {
+                    if(lx>=HydrationRadius && lx<Chunk.Size-HydrationRadius && lz>=HydrationRadius && lz<Chunk.Size-HydrationRadius)continue;
+                    if(Blocks.Soil(section.TypeAt((ly*16+lz)*16+lx)))Queue(new(chunk.OriginX+lx,yBase+ly,chunk.OriginZ+lz));
+                }
+            }
+        }
+        if(chunk.WaterCount==0)return;
+        for(int dz=-1;dz<=1;dz++)
+        for(int dx=-1;dx<=1;dx++)
+        {
+            if(dx==0 && dz==0)continue;
+            if(!world.TryGetChunkAt(chunk.OriginX+dx*Chunk.Size,chunk.OriginZ+dz*Chunk.Size,out var neighbor))continue;
+            if(!neighbor.Storage.ContainsTypeRange((int)BlockType.FarmlandDry,(int)BlockType.FarmlandWet))continue;
+            int minX=dx<0?Chunk.Size-HydrationRadius:0,maxX=dx>0?HydrationRadius-1:Chunk.Size-1;
+            int minZ=dz<0?Chunk.Size-HydrationRadius:0,maxZ=dz>0?HydrationRadius-1:Chunk.Size-1;
+            for(int s=0;s<8;s++)
+            {
+                var section=neighbor.Storage.Section(s);
+                if(!section.ContainsTypeRange((int)BlockType.FarmlandDry,(int)BlockType.FarmlandWet))continue;
+                int yBase=s*16;
+                for(int ly=0;ly<16;ly++)
+                for(int lz=minZ;lz<=maxZ;lz++)
+                for(int lx=minX;lx<=maxX;lx++)
+                    if(Blocks.Soil(section.TypeAt((ly*16+lz)*16+lx)))Queue(new(neighbor.OriginX+lx,yBase+ly,neighbor.OriginZ+lz));
             }
         }
     }

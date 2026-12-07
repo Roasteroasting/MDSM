@@ -14,12 +14,12 @@ public sealed partial class World
     public int Depth => Width;
     public int ChunksX => Width / Chunk.Size;
     public int ChunksZ => Depth / Chunk.Size;
-    public int ChunkCount => IsInfinite?_residentChunks.Length:ChunksX * ChunksZ;
+    public int ChunkCount => IsInfinite?_resident.Count:ChunksX * ChunksZ;
     public int BlockCount => Width * Height * Depth;
     public const int DefaultSeed = 173;
 
     private readonly Chunk[] _chunks;
-    public ReadOnlySpan<Chunk> Chunks => IsInfinite?_residentChunks:_chunks;
+    public ReadOnlySpan<Chunk> Chunks => IsInfinite?EnsureResidentArray():_chunks;
     public int Seed { get; }
     public int Revision { get; private set; }
     internal event Action<Point3> MeshGeometryChanged;
@@ -58,6 +58,21 @@ public sealed partial class World
     // Loading and test fixtures fill empty storage directly without generating terrain.
     internal World(int seed, bool generateTerrain) : this(seed, WorldSize.Normal, generateTerrain) { }
 
+    // Lightweight read-only world shell used exclusively by World.MeshSnapshot on worker threads.
+    // Skips gameplay-only simulation subsystems that meshing and lighting never touch.
+    private World(int seed, Climate sourceClimate)
+    {
+        Seed = seed;
+        Size = WorldSize.Infinite;
+        _chunks = Array.Empty<Chunk>();
+        Climate = new(seed) { VariedGeneration = sourceClimate.VariedGeneration, NoiseBiomes = sourceClimate.NoiseBiomes };
+        Fire = new(this);
+        Lighting = new BlockLighting(this);
+        Containers = new BlockEntities(this);
+        Electricity = new(this);
+        Household = new(this);
+        Industry = new(this);
+    }
     internal World(int seed, WorldSize size, bool generateTerrain, SeasonsMode seasons=SeasonsMode.Off)
     {
         Seed = seed;

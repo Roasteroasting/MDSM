@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
@@ -11,12 +12,20 @@ namespace MDSM.Rendering;
 
 public sealed partial class WorldRenderer
 {
-    private readonly List<StreamedMeshJob> _jobs=new(2);
-    private void ApplyChunkTransform(ChunkMesh mesh,Camera camera,EffectPass pass)
+    private readonly List<StreamedMeshJob> _jobs=new(4);
+    private readonly ConcurrentBag<ChunkMeshBuilder> _builderPool=new();
+    private ChunkMeshBuilder RentBuilder()=>_builderPool.TryTake(out var builder)?builder:new ChunkMeshBuilder();
+    private void ReturnBuilder(ChunkMeshBuilder builder)
+    {
+        if (builder == null) return;
+        builder.Clear();
+        if (_builderPool.Count < 4) _builderPool.Add(builder);
+    }
+    private void ApplyChunkTransform(ChunkMesh mesh,in Matrix viewProjection,EffectPass pass)
     {
         // Subtract Int64 origins before float conversion, independently for every chunk.
-        var translation=Matrix.CreateTranslation(mesh.Chunk.OriginX-_world.OriginX,0,mesh.Chunk.OriginZ-_world.OriginZ);
-        _terrainEffect.Parameters["ViewProjection"].SetValue(translation*camera.View*camera.Projection(_device.Viewport.AspectRatio));pass.Apply();
+        Matrix translation=Matrix.CreateTranslation(mesh.Chunk.OriginX-_world.OriginX,0,mesh.Chunk.OriginZ-_world.OriginZ);
+        _viewProjectionParam.SetValue(translation*viewProjection);pass.Apply();
     }
     private void EnsureSlotCapacity(int capacity)
     {
@@ -30,25 +39,42 @@ public sealed partial class WorldRenderer
         EnsureSlotCapacity(_world.ChunkSlotCapacity);
         long started=Stopwatch.GetTimestamp();RebuiltChunks=0;
         _frustum.Matrix=camera.View*camera.Projection(_device.Viewport.AspectRatio);
-        if(_region.Update(camera.Position,_device.Viewport.AspectRatio,camera.ViewFarPlane,camera.FieldOfView))foreach(int i in _region.Removed){_meshes[i]?.Dispose();_meshes[i]=null;_water.Evict(i);}
+        if(_region.Update(camera.Position,_device.Viewport.AspectRatio,camera.ViewFarPlane,camera.FieldOfView))
+            foreach(int i in _region.Removed)
+            {
+                if(_meshes[i] is ChunkMesh old){_retiring.Enqueue(old);_retiringBytes+=old.BufferBytes;}
+                _meshes[i]=null;_water.Evict(i);
+            }
+        for(int i=0;i<MaximumBuildsPerFrame && _retiring.TryDequeue(out var retiring);i++){_retiringBytes-=retiring.BufferBytes;retiring.Dispose();}
         for(int i=_jobs.Count-1;i>=0;i--)
         {
             var job=_jobs[i];if(!job.Task.IsCompleted)continue;
             var result=job.Task.GetAwaiter().GetResult();_jobs.RemoveAt(i);
-            int slot=job.Source.Slot;
-            if(_world.ChunkAtSlot(slot)!=job.Source || !_region.Contains(slot) || job.Source.Revision!=job.Revision)continue;
-            bool terrainReady=result.Terrain!=null && result.Terrain.SmoothLighting==SmoothLighting && result.Terrain.FancyGraphics==FancyGraphics;
-            bool waterReady=result.Water!=null && job.Source.WaterRevision==job.WaterRevision;
-            if (!terrainReady && !waterReady) continue;
-            if (result.Light!=null) _world.Lighting.AcceptPage(job.Source.X,job.Source.Z,result.Light);
-            if (terrainReady)
+            try
             {
-                _meshes[slot]??=new ChunkMesh(_device,job.Source);
-                _meshes[slot].UploadPrepared(result.Terrain,job.Revision);
+                int slot=job.Source.Slot;
+                if(_world.ChunkAtSlot(slot)!=job.Source || !_region.Contains(slot) || job.Source.Revision!=job.Revision)continue;
+                bool terrainReady=result.Terrain!=null && result.Terrain.SmoothLighting==SmoothLighting && result.Terrain.FancyGraphics==FancyGraphics;
+                bool waterReady=result.Water!=null && job.Source.WaterRevision==job.WaterRevision;
+                if (!terrainReady && !waterReady) continue;
+                if (result.Light!=null) _world.Lighting.AcceptPage(job.Source.X,job.Source.Z,result.Light);
+                if (terrainReady)
+                {
+                    _meshes[slot]??=new ChunkMesh(_device,job.Source);
+                    _meshes[slot].UploadPrepared(result.Terrain,job.Revision);
+                }
+                if (waterReady) _water.UploadPrepared(slot,result.Water,job.WaterRevision);
+                RebuiltChunks++;PreparedChunks++;if(RebuiltChunks>=budget)break;
             }
-            if (waterReady) _water.UploadPrepared(slot,result.Water,job.WaterRevision);
-            RebuiltChunks++;PreparedChunks++;if(RebuiltChunks>=budget)break;
+            finally
+            {
+                ReturnBuilder(result.Terrain);
+            }
         }
+        var lifecycle = _world.IsRemote ? null : _world.ChunkLifecycle;
+        var camAbs = _world.AbsolutePosition(camera.Position);
+        long camCX = MDSM.Worlds.Streaming.Coordinates.FloorDiv((long)Math.Floor(camAbs.X), 16);
+        long camCZ = MDSM.Worlds.Streaming.Coordinates.FloorDiv((long)Math.Floor(camAbs.Z), 16);
         if(_jobs.Count<2)
         {
             Chunk next=null;float priority=float.MaxValue;
@@ -56,9 +82,16 @@ public sealed partial class WorldRenderer
             {
                 var chunk=_world.ChunkAtSlot(i);if(chunk==null||_meshes[i]!=null&&!_meshes[i].NeedsBuild&&!_water.NeedsBuild(i))continue;
                 bool building=false;foreach(var job in _jobs)if(job.Source==chunk){building=true;break;}if(building)continue;
+                bool nearCamera=Math.Abs(chunk.X-camCX)<=1 && Math.Abs(chunk.Z-camCZ)<=1;
+                bool neighborsReady=lifecycle==null || lifecycle.LoadingCount==0 || AllWantedNeighborsLoaded(chunk,lifecycle);
+                // Wait until all wanted halo neighbors are resident for outer chunks while
+                // streaming is active, preventing 2-4x wasted light/mesh/GPU rebuilds.
+                // Never stall the immediate 3x3 around the camera (required by PrepareInitialMeshes).
+                if(!neighborsReady && !nearCamera)continue;
                 float dx=chunk.OriginX-_world.OriginX+8-camera.Position.X,dz=chunk.OriginZ-_world.OriginZ+8-camera.Position.Z;
                 float score=dx*dx+dz*dz;if(_meshes[i]?.NeedsBuild==true)score-=1000000;
                 else if(!_frustum.Intersects(_world.RelativeBounds(chunk))&&score>1024)score+=100000;
+                if(!neighborsReady)score+=500000;
                 if(score<priority){next=chunk;priority=score;}
             }
             if(next!=null)
@@ -76,11 +109,13 @@ public sealed partial class WorldRenderer
                 {
                     try
                     {
-                        var center=snapshot.GetChunk(0L,0L);center.RebuildCaches();
+                        var center=snapshot.GetChunk(0L,0L);
                         ChunkMeshBuilder builder=null;
                         if (buildTerrain)
                         {
-                            builder=new ChunkMeshBuilder{SmoothLighting=smooth,FancyGraphics=fancy};
+                            builder=RentBuilder();
+                            builder.SmoothLighting=smooth;
+                            builder.FancyGraphics=fancy;
                             builder.Build(snapshot,center);
                         }
                         List<WaterFace> faces=null;if(buildWater){faces=new();WaterMeshBuilder.Build(snapshot,center,faces);}
@@ -91,8 +126,21 @@ public sealed partial class WorldRenderer
                 _jobs.Add(new(next,revision,waterRevision,task));
             }
         }
-        MeshedChunks=GpuChunks=PendingChunks=0;BufferBytes=VertexCount=0;
+        MeshedChunks=GpuChunks=PendingChunks=0;BufferBytes=_retiringBytes;VertexCount=0;
         foreach(int i in _region.Indices){var mesh=_meshes[i];if(mesh==null||mesh.NeedsBuild||_water.NeedsBuild(i))PendingChunks++;if(mesh==null)continue;MeshedChunks++;if(mesh.BufferBytes>0)GpuChunks++;BufferBytes+=mesh.BufferBytes;VertexCount+=mesh.VertexCount;}
         PrepareMilliseconds=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+    }
+    private bool AllWantedNeighborsLoaded(Chunk chunk,MDSM.Worlds.Streaming.StreamingChunks lifecycle)
+    {
+        long cx=chunk.X,cz=chunk.Z;
+        for(int dz=-1;dz<=1;dz++)
+        for(int dx=-1;dx<=1;dx++)
+        {
+            if(dx==0 && dz==0)continue;
+            var neighbor=new MDSM.Worlds.Streaming.ChunkAddress(cx+dx,cz+dz);
+            if(lifecycle.IsWanted(neighbor) && !_world.TryGetChunkAt(neighbor.BlockX,neighbor.BlockZ,out _))
+                return false;
+        }
+        return true;
     }
 }

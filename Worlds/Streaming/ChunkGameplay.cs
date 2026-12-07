@@ -32,6 +32,17 @@ internal sealed record ChunkGameplay
     public LocatedArrow[] Arrows {get;init;}=Array.Empty<LocatedArrow>();
     public LocatedBoat[] Boats {get;init;}=Array.Empty<LocatedBoat>();
     public MobRespawnState[] Respawns {get;init;}=Array.Empty<MobRespawnState>();
+    internal static readonly ChunkGameplay Empty = new();
+    internal static readonly byte[] EmptyJson = StreamingJson.Encode(Empty);
+    internal bool IsEmpty =>
+        Structures.Length == 0 && Signs.Length == 0 && Containers.Length == 0
+        && Vegetation.Leaves.Length == 0 && Vegetation.Decay.Length == 0 && Vegetation.Saplings.Length == 0
+        && Crops.Length == 0 && Hydration.Length == 0 && Fire.Length == 0
+        && Water.Length == 0 && Lava.Length == 0 && Gravity.Length == 0 && Falling.Length == 0
+        && Passive.Length == 0 && Hostile.Length == 0 && Drops.Length == 0 && Arrows.Length == 0
+        && (Boats == null || Boats.Length == 0) && Respawns.Length == 0;
+    internal static byte[] Encode(ChunkGameplay state) => state.IsEmpty ? EmptyJson : StreamingJson.Encode(state);
+    internal static ChunkGameplay Decode(byte[] bytes) => bytes.AsSpan().SequenceEqual(EmptyJson) ? Empty : StreamingJson.Decode<ChunkGameplay>(bytes);
     // Only the complete owner chunk is persisted; replicas used by mesh workers are read-only.
     internal static bool Owns(ChunkAddress a,Point3 p)=>ChunkAddress.At(p.X,p.Z)==a;
     internal static bool Owns(ChunkAddress a,WorldPosition p)=>ChunkAddress.At((long)Math.Floor(p.X),(long)Math.Floor(p.Z))==a;
@@ -41,6 +52,7 @@ internal sealed record ChunkGameplay
         if(state.Structures==null||state.Signs==null||state.Containers==null||state.Vegetation==null||state.Vegetation.Leaves==null||state.Vegetation.Decay==null||state.Vegetation.Saplings==null
             ||state.Crops==null||state.Hydration==null||state.Fire==null||state.Water==null||state.Lava==null||state.Gravity==null||state.Falling==null||state.Passive==null||state.Hostile==null||state.Drops==null||state.Arrows==null||state.Respawns==null)
             throw new System.IO.InvalidDataException("Missing chunk gameplay sections.");
+        if(ReferenceEquals(state, Empty) || state.IsEmpty) return;
         foreach(var p in state.Structures.Select(s=>s.Cell).Concat(state.Signs.Select(s=>s.Cell)).Concat(state.Containers.Select(s=>s.Cell))
             .Concat(state.Vegetation.Leaves).Concat(state.Vegetation.Decay.Select(s=>s.Cell)).Concat(state.Vegetation.Saplings.Select(s=>s.Cell))
             .Concat(state.Crops.Select(s=>s.Cell)).Concat(state.Hydration).Concat(state.Fire.Select(s=>s.Cell)).Concat(state.Water).Concat(state.Lava).Concat(state.Gravity))

@@ -28,28 +28,87 @@ internal static class WaterMeshBuilder
     public static void Build(World world, Chunk chunk, List<WaterFace> faces)
     {
         faces.Clear();
-        if (chunk.WaterCount == 0&&!world.Industry.HasRim(chunk)) return;
-        var light=world.Lighting.GetPage(chunk.X,chunk.Z);
-        for (int y = 0; y < World.Height; y++)
-        for (long z = chunk.OriginZ; z < chunk.OriginZ + Chunk.Size; z++)
-        for (long x = chunk.OriginX; x < chunk.OriginX + Chunk.Size; x++)
+        bool hasRim = world.Industry.HasRim(chunk);
+        if (chunk.WaterCount == 0 && !hasRim) return;
+        var light = world.Lighting.GetPage(chunk.X, chunk.Z);
+        long ox = chunk.OriginX, oz = chunk.OriginZ;
+        if (hasRim)
         {
-            if (!Water.IsWater(world.Industry.WaterAt(new(x,y,z)))) continue;
-            bool Visible(long nx, int ny, long nz) => !Water.IsWater(world.Industry.WaterAt(new(nx,ny,nz))) && !Blocks.IsOpaque(world.Industry.WaterAt(new(nx,ny,nz)));
-            bool top = Visible(x, y + 1, z), bottom = Visible(x, y - 1, z), near = Visible(x, y, z - 1), far = Visible(x, y, z + 1),
-                left = Visible(x - 1, y, z), right = Visible(x + 1, y, z);
-            // Deep lakes contain mostly enclosed cells: no corner-height work or geometry for them.
-            if (!(top || bottom || near || far || left || right)) continue;
-            Vector3 a = new(x, y + Water.CornerHeight(world, x, y, z), z);
-            Vector3 b = new(x + 1, y + Water.CornerHeight(world, x + 1, y, z), z);
-            Vector3 c = new(x + 1, y + Water.CornerHeight(world, x + 1, y, z + 1), z + 1);
-            Vector3 d = new(x, y + Water.CornerHeight(world, x, y, z + 1), z + 1);
-            if (top) faces.Add(new WaterFace(d, c, b, a, 1,light.At(x,y+1,z)));
-            if (near) faces.Add(new WaterFace(new(x + 1, y, z), new(x, y, z), a, b, 0.9f,light.At(x,y,z-1),Side:true));
-            if (far) faces.Add(new WaterFace(new(x, y, z + 1), new(x + 1, y, z + 1), c, d, 0.9f,light.At(x,y,z+1),Side:true));
-            if (left) faces.Add(new WaterFace(new(x, y, z), new(x, y, z + 1), d, a, 0.78f,light.At(x-1,y,z),Side:true));
-            if (right) faces.Add(new WaterFace(new(x + 1, y, z + 1), new(x + 1, y, z), b, c, 0.78f,light.At(x+1,y,z),Side:true));
-            if (bottom) faces.Add(new WaterFace(new(x, y, z), new(x + 1, y, z), new(x + 1, y, z + 1), new(x, y, z + 1), 0.5f,light.At(x,y-1,z)));
+            for (int y = 0; y < World.Height; y++)
+            for (long z = oz; z < oz + Chunk.Size; z++)
+            for (long x = ox; x < ox + Chunk.Size; x++)
+            {
+                if (!Water.IsWater(world.Industry.WaterAt(new(x, y, z)))) continue;
+                bool Visible(long nx, int ny, long nz) { BlockType b = world.Industry.WaterAt(new(nx, ny, nz)); return !Water.IsWater(b) && !Blocks.IsOpaque(b); }
+                EmitCell(world, light, faces, x, y, z, Visible(x, y + 1, z), Visible(x, y - 1, z), Visible(x, y, z - 1), Visible(x, y, z + 1), Visible(x - 1, y, z), Visible(x + 1, y, z));
+            }
+            return;
         }
+        bool anyRims = world.Industry.HasAnyRims;
+        Chunk nPosX = world.TryGetChunkAt(ox + Chunk.Size, oz, out var px) ? px : null;
+        Chunk nNegX = world.TryGetChunkAt(ox - Chunk.Size, oz, out var nxChunk) ? nxChunk : null;
+        Chunk nPosZ = world.TryGetChunkAt(ox, oz + Chunk.Size, out var pz) ? pz : null;
+        Chunk nNegZ = world.TryGetChunkAt(ox, oz - Chunk.Size, out var nzChunk) ? nzChunk : null;
+        bool isInfinite = world.IsInfinite;
+        bool atEdge = isInfinite && (!MDSM.Worlds.Streaming.Coordinates.Valid(ox - 16, oz - 16) || !MDSM.Worlds.Streaming.Coordinates.Valid(ox + 31, oz + 31));
+
+        BlockType Neighbor(int lx, int ly, int lz)
+        {
+            if ((uint)ly >= World.Height) return BlockType.Air;
+            if ((uint)lx < Chunk.Size && (uint)lz < Chunk.Size) return chunk.GetBlock(lx, ly, lz);
+            if (anyRims) return world.Industry.WaterAt(new(ox + lx, ly, oz + lz));
+            Chunk c = lx < 0 ? nNegX : lx >= Chunk.Size ? nPosX : lz < 0 ? nNegZ : nPosZ;
+            if (c != null) return c.GetBlock(lx & 15, ly, lz & 15);
+            if (!isInfinite) return BlockType.Air;
+            return atEdge && !MDSM.Worlds.Streaming.Coordinates.Valid(ox + lx, oz + lz) ? BlockType.Air : BlockType.Bedrock;
+        }
+        bool VisibleFast(int lx, int ly, int lz)
+        {
+            BlockType b = Neighbor(lx, ly, lz);
+            return !Water.IsWater(b) && !Blocks.IsOpaque(b);
+        }
+
+        for (int s = 0; s < 8; s++)
+        {
+            var section = chunk.Storage.Section(s);
+            if (!section.ContainsTypeRange((int)BlockType.WaterSource, (int)BlockType.WaterFlow7)) continue;
+            bool uniformWater = section.BitsPerCell == 0 && Water.IsWater(section.TypeAt(0));
+            int yBase = s * 16;
+            for (int ly = 0; ly < 16; ly++)
+            {
+                int y = yBase + ly;
+                bool innerY = uniformWater && ly > 0 && ly < 15;
+                for (int lz = 0; lz < Chunk.Size; lz++)
+                {
+                    int xStep = innerY && lz > 0 && lz < 15 ? 15 : 1;
+                    long z = oz + lz;
+                    for (int lx = 0; lx < Chunk.Size; lx += xStep)
+                    {
+                        if (!uniformWater && !Water.IsWater(chunk.GetBlock(lx, y, lz))) continue;
+                        bool top = VisibleFast(lx, y + 1, lz), bottom = VisibleFast(lx, y - 1, lz),
+                            near = VisibleFast(lx, y, lz - 1), far = VisibleFast(lx, y, lz + 1),
+                            left = VisibleFast(lx - 1, y, lz), right = VisibleFast(lx + 1, y, lz);
+                        if (!(top || bottom || near || far || left || right)) continue;
+                        EmitCell(world, light, faces, ox + lx, y, z, top, bottom, near, far, left, right);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void EmitCell(World world, BlockLighting.Page light, List<WaterFace> faces, long x, int y, long z,
+        bool top, bool bottom, bool near, bool far, bool left, bool right)
+    {
+        if (!(top || bottom || near || far || left || right)) return;
+        Vector3 a = new(x, y + Water.CornerHeight(world, x, y, z), z);
+        Vector3 b = new(x + 1, y + Water.CornerHeight(world, x + 1, y, z), z);
+        Vector3 c = new(x + 1, y + Water.CornerHeight(world, x + 1, y, z + 1), z + 1);
+        Vector3 d = new(x, y + Water.CornerHeight(world, x, y, z + 1), z + 1);
+        if (top) faces.Add(new WaterFace(d, c, b, a, 1, light.At(x, y + 1, z)));
+        if (near) faces.Add(new WaterFace(new(x + 1, y, z), new(x, y, z), a, b, 0.9f, light.At(x, y, z - 1), Side: true));
+        if (far) faces.Add(new WaterFace(new(x, y, z + 1), new(x + 1, y, z + 1), c, d, 0.9f, light.At(x, y, z + 1), Side: true));
+        if (left) faces.Add(new WaterFace(new(x, y, z), new(x, y, z + 1), d, a, 0.78f, light.At(x - 1, y, z), Side: true));
+        if (right) faces.Add(new WaterFace(new(x + 1, y, z + 1), new(x + 1, y, z), b, c, 0.78f, light.At(x + 1, y, z), Side: true));
+        if (bottom) faces.Add(new WaterFace(new(x, y, z), new(x + 1, y, z), new(x + 1, y, z + 1), new(x, y, z + 1), 0.5f, light.At(x, y - 1, z)));
     }
 }
