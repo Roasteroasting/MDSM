@@ -224,7 +224,10 @@ public static class Blocks
     internal static bool HasPlacementOrientation(BlockType block) => WoolMaterials.Block(block)||block==BlockType.WoodLog || Get(block).FrontTile>=0;
     public static bool SupportsPlant(BlockType block) => block == BlockType.Grass;
     public static bool SupportsPlant(BlockType ground,BlockType plant) => plant==BlockType.DoubleTallGrassUpper?ground==BlockType.DoubleTallGrassLower
-        :plant==CoastalContent.Sugarcane?ground==CoastalContent.Sugarcane||ground is BlockType.Grass or BlockType.Sand:plant==BlockType.DeadBush||DesertFloraContent.IsPlant(plant)?ground is BlockType.Sand or BlockType.Dirt:Crop(plant)?Soil(ground):SupportsPlant(ground) || plant==BlockType.Sapling && ground==BlockType.Dirt;
+        :plant==CoastalContent.Sugarcane?ground==CoastalContent.Sugarcane||ground is BlockType.Grass or BlockType.Sand
+        :DesertFloraContent.IsPlant(plant)?ground==BlockType.Sand
+        :plant==BlockType.DeadBush?ground is BlockType.Sand or BlockType.Dirt
+        :Crop(plant)?Soil(ground):SupportsPlant(ground) || plant==BlockType.Sapling && ground==BlockType.Dirt;
     public static bool Soil(BlockType block)=>block is BlockType.FarmlandDry or BlockType.FarmlandWet;
     public static bool Crop(BlockType block)=>block is >=BlockType.Wheat1 and <=BlockType.Wheat7 or >=BlockType.Carrot1 and <=BlockType.Potato7;
     public static bool MatureCrop(BlockType block)=>block is BlockType.Wheat7 or BlockType.Carrot7 or BlockType.Potato7;

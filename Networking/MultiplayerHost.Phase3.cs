@@ -619,9 +619,8 @@ public sealed partial class MultiplayerHost
         if (peer == null || !peer.Joined || string.IsNullOrWhiteSpace(text)) return;
         foreach (string rawLine in text.Split('\n'))
         {
-            string line = rawLine.Trim();
+            string line = MultiplayerCodec.TruncateUtf8(rawLine.Trim(), 120).Trim();
             if (line.Length == 0) continue;
-            if (line.Length > 120) line = line[..120];
             _server.Send(peer.ConnectionId, MessageType.WorldState,
                 MultiplayerCodec.EncodeChatBroadcast(new ChatBroadcastPacket("", line)));
         }
@@ -685,9 +684,8 @@ public sealed partial class MultiplayerHost
     private void BroadcastChat(string sender, string text)
     {
         string cleanSender = GameSettings.SanitizePlayerName(sender);
-        string cleanText = (text ?? "").Trim();
+        string cleanText = MultiplayerCodec.TruncateUtf8((text ?? "").Trim(), 120).Trim();
         if (cleanText.Length == 0) return;
-        if (cleanText.Length > 120) cleanText = cleanText[..120];
         _chatInbox.Enqueue((cleanSender, cleanText));
         byte[] bytes = MultiplayerCodec.EncodeChatBroadcast(new ChatBroadcastPacket(cleanSender, cleanText));
         foreach (var peer in _peers.Values)

@@ -140,6 +140,13 @@ public sealed partial class DroppedItems
         }
     }
 
+    private bool BurnsAt(ItemId item, Vector3 position)
+    {
+        if (Items.LavaResistant(item)) return false;
+        var bounds = new BoundingBox(position - new Vector3(DroppedItem.Radius), position + new Vector3(DroppedItem.Radius));
+        return Lava.Intersects(_world, bounds) || _world.Fire.Contact(bounds);
+    }
+
     public void Spawn(ItemId item, int count, Vector3 position, float pickupDelay = 0.35f)
     {
         if(!Items.IsDefined(item) || count<1)throw new ArgumentException("Invalid dropped item quantity/type.");
@@ -156,7 +163,7 @@ public sealed partial class DroppedItems
                 Math.Clamp(position.Z, _world.LocalMinZ + DroppedItem.Radius, _world.LocalMaxZ - DroppedItem.Radius)), 0, pickupDelay,stack.Durability,stack.InstanceId);
         Validate(state, _world.Size);
         if (!CanSpawn()) throw new InvalidOperationException("Dropped-item limit reached.");
-        if(!Items.LavaResistant(item) && Lava.Intersects(_world,new BoundingBox(state.Position-new Vector3(DroppedItem.Radius),state.Position+new Vector3(DroppedItem.Radius))))return;
+        if(BurnsAt(item, state.Position))return;
         _items.Add(Make(state));
     }
 
@@ -169,7 +176,7 @@ public sealed partial class DroppedItems
             Math.Clamp(position.Z, _world.LocalMinZ + DroppedItem.Radius, _world.LocalMaxZ - DroppedItem.Radius));
         var state=new DroppedItemState(stack.Item,stack.Count,clamped,0,pickupDelay,stack.Durability,stack.InstanceId);
         Validate(state,_world.Size);
-        if(!Items.LavaResistant(stack.Item) && Lava.Intersects(_world,new BoundingBox(clamped-new Vector3(DroppedItem.Radius),clamped+new Vector3(DroppedItem.Radius))))return true;
+        if(BurnsAt(stack.Item, clamped))return true;
         var entity=Make(state);entity.Throw(velocity);_items.Add(entity);
         return true;
     }
@@ -189,12 +196,12 @@ public sealed partial class DroppedItems
             var abs = current.AbsolutePosition;
             if(!_world.IsSimulated(World.GlobalCell(abs)))continue;
             using var _ = _world.TemporaryOrigin(abs);
-            if(!Items.LavaResistant(current.Item) && Lava.Intersects(_world,new BoundingBox(current.Position-new Vector3(DroppedItem.Radius),current.Position+new Vector3(DroppedItem.Radius))))
+            if(BurnsAt(current.Item, current.Position))
             {_items[i]=_items[^1];_items.RemoveAt(_items.Count-1);i--;continue;}
             _items[i].PickupDelay = Math.Max(0, _items[i].PickupDelay - elapsed);
             _items[i].Update(_world, dt);
             current=_items[i];
-            if(!Items.LavaResistant(current.Item) && Lava.Intersects(_world,new BoundingBox(current.Position-new Vector3(DroppedItem.Radius),current.Position+new Vector3(DroppedItem.Radius))))
+            if(BurnsAt(current.Item, current.Position))
             {_items[i]=_items[^1];_items.RemoveAt(_items.Count-1);i--;}
         }
         _mergeElapsed += elapsed;

@@ -477,7 +477,7 @@ internal static class PlaytestFixesChecks
         lavaCam.Position = new Vector3(48.5f, 3.5f, 38.5f);
         Require(!UnderwaterView.SubmergedInLava(fluidWorld, lavaCam), "SubmergedInLava false-positive above lava.");
 
-        // 4. Clipboard Ctrl+V paste in CommandLineInput.
+        // 4. Clipboard Ctrl+V paste in CommandLineInput (including rapid paste spam & huge clipboard).
         try
         {
             MDSM.Input.ClipboardInput.OverrideProvider = () => "192.168.1.42:26950\nignored";
@@ -487,8 +487,45 @@ internal static class PlaytestFixesChecks
             var curr = new Microsoft.Xna.Framework.Input.KeyboardState(Microsoft.Xna.Framework.Input.Keys.LeftControl, Microsoft.Xna.Framework.Input.Keys.V);
             cmd.Update(curr, prev);
             Require(cmd.Text == "192.168.1.42:26950", $"CommandLineInput Ctrl+V paste failed: '{cmd.Text}'.");
+
+            // Spam Ctrl+V 50 times (filling to 256 chars) and also test huge 20,000-char clipboard.
+            for (int rep = 0; rep < 50; rep++) cmd.Update(curr, prev);
+            Require(cmd.Text.Length == MDSM.Input.CommandLineInput.MaximumLength && cmd.Caret == cmd.Text.Length,
+                $"CommandLineInput spam paste broke bounds: len={cmd.Text.Length}, caret={cmd.Caret}.");
+
+            MDSM.Input.ClipboardInput.OverrideProvider = () => new string('X', 20_000);
+            Require(MDSM.Input.ClipboardInput.ReadText().Length <= MDSM.Input.ClipboardInput.MaximumReadBytes,
+                "ClipboardInput did not bound huge clipboard text.");
+            cmd.Open();
+            for (int rep = 0; rep < 20; rep++) cmd.Update(curr, prev);
+            Require(cmd.Text.Length == MDSM.Input.CommandLineInput.MaximumLength, "Huge clipboard paste exceeded CommandLineInput max.");
         }
         finally { MDSM.Input.ClipboardInput.OverrideProvider = null; }
+
+        // 4b. Dropped items burn in fire (while lava-resistant Obsidian survives).
+        var fireWorld = PigChecks.Flat();
+        var fireDrops = new DroppedItems(fireWorld);
+        var firePlayer = new Player(new Vector3(5, 1, 5));
+        var fireInv = new Inventory();
+        fireWorld.SetBlock(10, 0, 10, BlockType.Stone);
+        Require(fireWorld.Fire.Ignite(new Point3(10, 1, 10), new Point3(0, -1, 0)), "Could not ignite floor fire.");
+        // Spawning directly in fire burns ordinary items immediately, but not Obsidian.
+        fireDrops.Spawn(Items.Stick, 3, new Vector3(10.5f, 1.2f, 10.5f), 0.5f);
+        Require(fireDrops.Entities.Count == 0, "Dropped item spawned inside fire did not burn.");
+        fireDrops.Spawn(Items.FromBlock(BlockType.Obsidian), 1, new Vector3(10.5f, 1.2f, 10.5f), 0.5f);
+        Require(fireDrops.Entities.Count == 1, "Obsidian burned in fire.");
+        fireDrops.RemoveAll();
+        // Item spawned above fire falls into fire during Update and burns.
+        Require(fireDrops.TrySpawn(new ItemStack(Items.Coal, 2), new Vector3(10.5f, 2.5f, 10.5f), 1.0f), "Could not spawn falling item above fire.");
+        for (int i = 0; i < 40; i++) fireDrops.Update(firePlayer, fireInv, 0.05f);
+        Require(fireDrops.Entities.Count == 0, "Dropped item falling into fire did not burn.");
+        // Lighting fire on an existing resting dropped item burns it on next Update.
+        fireWorld.SetBlock(12, 0, 10, BlockType.Stone);
+        fireDrops.Spawn(Items.Bread, 1, new Vector3(12.5f, 1.2f, 10.5f), 1.0f);
+        Require(fireDrops.Entities.Count == 1, "Resting bread drop missing before fire.");
+        Require(fireWorld.Fire.Ignite(new Point3(12, 1, 10), new Point3(0, -1, 0)), "Could not ignite fire on resting item.");
+        fireDrops.Update(firePlayer, fireInv, 0.05f);
+        Require(fireDrops.Entities.Count == 0, "Igniting fire on resting dropped item did not burn it.");
 
         // 5. BlockDeltaBatch codec compresses 250 deltas into 1 packet and round-trips cleanly.
         var batchChunk = new ChunkAddress(2, -3);
@@ -1189,6 +1226,31 @@ internal static class PlaytestFixesChecks
                 $"12-TNT stress test disconnected clients (c1={client1.DisconnectedReason}, c2={client2.DisconnectedReason}).");
             Require(hostSession.Tnt.Active.Count == 0 && c1Session.Tnt.Active.Count == 0 && c2Session.Tnt.Active.Count == 0,
                 $"Ghost primed TNT remained after 12-TNT blast (host={hostSession.Tnt.Active.Count}, c1={c1Session.Tnt.Active.Count}, c2={c2Session.Tnt.Active.Count}).");
+
+            // 9b. Multiplayer paste-spam chat (>120 chars up to 256 chars) & sign edit (>128 chars) must NOT crash!
+            string spammedChat = new string('A', 256);
+            Require(client1.SendChatMessage(spammedChat), "Client SendChatMessage failed on 256-char pasted text.");
+            Require(client1.SendChatMessage(new string('\u2603', 80)), "Client SendChatMessage failed on multi-byte UTF-8 text.");
+            host.SendHostChat("HOST", spammedChat);
+            Require(client1.SendSignEdit(new Point3(6, 1, 10), new string('S', 200)), "Client SendSignEdit threw on oversized pasted text.");
+            Pump(10);
+            Require(client1.IsConnected && client2.IsConnected, "Multiplayer paste-spam chat/sign crashed or disconnected clients.");
+
+            // 9c. Multiplayer dropped item burning in fire destroys drop on host and replicates despawn to clients.
+            hostSession.Items.RemoveAll();
+            hostWorld.SetBlock(6, 0, 12, BlockType.Stone);
+            hostWorld.SetBlock(6, 1, 12, BlockType.Air);
+            hostSession.Items.Spawn(Items.Stick, 2, new Vector3(6.5f, 1.2f, 12.5f), DroppedItems.DeliberatePickupDelay);
+            Pump(6);
+            Require(hostSession.Items.Entities.Count == 1, "Host drop missing before fire test.");
+            Require(hostWorld.Fire.Ignite(new Point3(6, 1, 12), new Point3(0, -1, 0)), "Could not ignite multiplayer fire.");
+            for (int tick = 0; tick < 8; tick++)
+            {
+                hostSession.Items.Update(hostSession.Player, hostSession.Inventory, 0.05f);
+                Pump(1);
+            }
+            Require(hostSession.Items.Entities.Count == 0 && c1Session.Items.Entities.Count == 0,
+                $"Multiplayer dropped item did not burn/despawn in fire (host={hostSession.Items.Entities.Count}, client={c1Session.Items.Entities.Count}).");
 
             // 9. Rapid Far Lands teleport churn (Spawn -> +FarLands -> -FarLands -> Spawn) without kick or deadlock!
             foreach (var dest in new[]

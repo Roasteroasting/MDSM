@@ -63,6 +63,7 @@ internal sealed class CommandLineInput
         }
         if (count == 0) return;
         if (_selectAll) { Text = ""; _caret = 0; _selectAll = false; }
+        _caret = Math.Clamp(_caret, 0, Text.Length);
         Text = Text.Insert(_caret, new string(buffer[..count]));
         _caret += count;
     }

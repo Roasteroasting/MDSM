@@ -242,9 +242,10 @@ internal sealed partial class MenuController : IDisposable
     public void PasteText(string text)
     {
         if (!IsTextField || string.IsNullOrEmpty(text)) return;
+        int scanned = 0;
         foreach (char c in text)
         {
-            if (c is '\r' or '\n' || IsActiveFieldFull()) break;
+            if (++scanned > 1024 || c is '\r' or '\n' || IsActiveFieldFull()) break;
             if (c >= ' ' && c <= '~') TextInput(c);
         }
     }

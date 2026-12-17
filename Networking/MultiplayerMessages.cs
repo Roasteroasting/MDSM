@@ -85,6 +85,22 @@ public static partial class MultiplayerCodec
     private static bool Finite(float v) => float.IsFinite(v);
     internal static bool ValidPosition(WorldPosition p) => p.Valid && Math.Abs(p.X) <= Coordinates.MaximumBlock + 16 && Math.Abs(p.Z) <= Coordinates.MaximumBlock + 16 && p.Y is >= -64 and <= 1_000_000;
 
+    internal static string TruncateUtf8(string text, int maxBytes)
+    {
+        if (string.IsNullOrEmpty(text) || maxBytes <= 0) return "";
+        if (Encoding.UTF8.GetByteCount(text) <= maxBytes) return text;
+        int bytes = 0, len = 0;
+        while (len < text.Length)
+        {
+            int charStep = char.IsHighSurrogate(text[len]) && len + 1 < text.Length && char.IsLowSurrogate(text[len + 1]) ? 2 : 1;
+            int stepBytes = Encoding.UTF8.GetByteCount(text.AsSpan(len, charStep));
+            if (bytes + stepBytes > maxBytes) break;
+            bytes += stepBytes;
+            len += charStep;
+        }
+        return text[..len];
+    }
+
     private static byte[] Utf8Bytes(string text, int maxBytes)
     {
         if (string.IsNullOrEmpty(text)) return Array.Empty<byte>();

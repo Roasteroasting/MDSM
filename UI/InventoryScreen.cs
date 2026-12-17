@@ -136,9 +136,10 @@ internal sealed partial class InventoryScreen : IDisposable
     {
         if (!SearchFocused || string.IsNullOrEmpty(text) || SearchText.Length >= 32) return;
         string updated = SearchText;
+        int scanned = 0;
         foreach (char c in text)
         {
-            if (c is '\r' or '\n') break;
+            if (++scanned > 1024 || c is '\r' or '\n') break;
             if (c >= ' ' && c <= '~')
             {
                 updated += c;

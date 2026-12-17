@@ -123,11 +123,13 @@ internal static class LandscapeUpdateChecks
             "New desert flora items missing from Creative catalog.");
         var w=PigChecks.Flat();var player=new Player(new(10,1,10));var inv=new Inventory();var drops=new MDSM.Entities.DroppedItems(w);
         w.SetBlock(20,0,20,BlockType.Sand);w.SetBlock(21,0,20,BlockType.Sand);w.SetBlock(22,0,20,BlockType.Sand);
-        w.SetBlock(23,0,20,BlockType.Stone);
+        w.SetBlock(23,0,20,BlockType.Stone);w.SetBlock(24,0,20,BlockType.Dirt);w.SetBlock(25,0,20,BlockType.Grass);w.SetBlock(26,0,20,BlockType.Sandstone);
         C(w.TryPlace(new(20,1,20),DesertFloraContent.Brittlebush,player.Bounds),"Brittlebush refused sand.");
         C(w.TryPlace(new(21,1,20),DesertFloraContent.DesertMarigold,player.Bounds),"Desert Marigold refused sand.");
         C(w.TryPlace(new(22,1,20),DesertFloraContent.PricklyPear,player.Bounds),"Prickly Pear refused sand.");
-        C(!w.TryPlace(new(23,1,20),DesertFloraContent.PricklyPear,player.Bounds),"Prickly Pear allowed stone substrate.");
+        foreach(var plant in new[]{DesertFloraContent.PricklyPear,DesertFloraContent.Brittlebush,DesertFloraContent.DesertMarigold})
+        foreach(int badX in new[]{23,24,25,26})
+            C(!w.TryPlace(new(badX,1,20),plant,player.Bounds),$"{plant} allowed non-sand substrate {w.GetBlock(badX,0,20)}.");
         // Newly planted Prickly Pear starts bare and regrows fruit on VegetationSimulation.
         C(!DesertFloraContent.IsFruiting(w,new(22,1,20)),"Newly planted Prickly Pear started fruiting.");
         w.Vegetation.Update(DesertFloraContent.PricklyPearMaximumGrowth+1,drops);

@@ -205,13 +205,16 @@ public sealed class MultiplayerClient : IDisposable
     public bool SendSignEdit(Point3 cell, string text)
     {
         if (!IsConnected || !WorldSnapshot.HasValue) return false;
-        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeSignEdit(new SignEditRequestPacket(cell, text ?? "")));
+        string safe = MultiplayerCodec.TruncateUtf8(text ?? "", 128);
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeSignEdit(new SignEditRequestPacket(cell, safe)));
     }
 
     public bool SendChatMessage(string text)
     {
         if (!IsConnected || !WorldSnapshot.HasValue || string.IsNullOrWhiteSpace(text)) return false;
-        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeChatMessage(new ChatMessageRequestPacket(text.Trim())));
+        string clean = MultiplayerCodec.TruncateUtf8(text.Trim(), 120).Trim();
+        if (clean.Length == 0) return false;
+        return _client.Send(LocalPeerId, MessageType.InteractionRequest, MultiplayerCodec.EncodeChatMessage(new ChatMessageRequestPacket(clean)));
     }
 
     public bool SendPickBlock(Point3 cell)

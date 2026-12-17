@@ -31,8 +31,10 @@ internal sealed class SignEditor:IDisposable
     {
         if (_world == null || string.IsNullOrEmpty(text)) return;
         bool changed = false;
+        int scanned = 0;
         foreach (char c in text)
         {
+            if (++scanned > 1024) break;
             if (c == '\r') continue;
             if (c == '\n') { if (_line < 3) _line++; else break; continue; }
             if (c >= ' ' && c <= '~')
@@ -48,6 +50,7 @@ internal sealed class SignEditor:IDisposable
         if (changed)
         {
             string joined = string.Join('\n', _lines);
+            if (!World.ValidSignText(joined)) return;
             _world.EditSign(_cell, joined);
             _onEdit?.Invoke(_cell, joined);
         }

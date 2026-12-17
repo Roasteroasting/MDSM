@@ -210,9 +210,8 @@ public sealed partial class MultiplayerHost : IDisposable
 
     public void SendHostChat(string hostName, string text)
     {
-        string clean = (text ?? "").Trim();
+        string clean = MultiplayerCodec.TruncateUtf8((text ?? "").Trim(), 120).Trim();
         if (clean.Length == 0) return;
-        if (clean.Length > 120) clean = clean[..120];
         string sender = GameSettings.SanitizePlayerName(hostName);
         BroadcastChat(sender, clean);
     }

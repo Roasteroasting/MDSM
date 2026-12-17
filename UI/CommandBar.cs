@@ -48,10 +48,12 @@ internal sealed class CommandBar : IDisposable
         _sprites.Begin(samplerState: SamplerState.PointClamp);
         _sprites.Draw(_pixel, bar, new Color(15,18,22,235));
         // Long commands scroll horizontally so the caret always remains visible.
-        int start = Math.Max(0, Input.Caret - columns + 1), length = Math.Min(columns, Input.Text.Length - start);
+        int caret = Math.Clamp(Input.Caret, 0, Input.Text.Length);
+        int start = Math.Clamp(caret - columns + 1, 0, Input.Text.Length);
+        int length = Math.Clamp(Math.Min(columns, Input.Text.Length - start), 0, Input.Text.Length - start);
         if (Input.Selected) _sprites.Draw(_pixel, new Rectangle(bar.X + 8, bar.Y + 5 * scale, Math.Max(1,length * charWidth), 9 * scale), new Color(65,85,120));
         PixelFont.Draw(_sprites, _pixel, Input.Text.AsSpan(start, length), bar.X + 8, bar.Y + 5 * scale, scale, Color.White);
-        _sprites.Draw(_pixel, new Rectangle(bar.X + 8 + (Input.Caret - start) * charWidth, bar.Y + 4 * scale, scale, 9 * scale), Color.White);
+        _sprites.Draw(_pixel, new Rectangle(bar.X + 8 + (caret - start) * charWidth, bar.Y + 4 * scale, scale, 9 * scale), Color.White);
         string hint = "ENTER: SEND / RUN  ESC: CLOSE  TAB: COMPLETE  UP/DOWN: HISTORY";
         PixelFont.Draw(_sprites,_pixel, PixelFont.Fit(hint,columns),bar.X+8,bar.Y-12*scale,scale,new Color(215,215,215));
         var choices=Input.Suggestions;int choiceRows=Math.Min(6,Math.Min(choices.Count,Math.Max(0,(bar.Y-30*scale)/lineHeight)));
