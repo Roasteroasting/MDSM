@@ -40,9 +40,11 @@ public sealed partial class WorldRenderer : IDisposable
     public float Brightness { get; set; }=.5f;
     public bool ShadowsEnabled { get; set; }
     public bool EnhancedWater { get; set; }
+    public bool RainAtmosphere { get; set; } = true;
     public float EmissiveBoost { get; set; }
     public float PsxVertexSnap { get; set; }
     internal ShadowMapRenderer Shadows => _shadows;
+    internal WeatherRenderer Weather => _weather;
     private bool _smoothLighting;
     public bool SmoothLighting
     {
@@ -243,7 +245,7 @@ public sealed partial class WorldRenderer : IDisposable
         _world.Lighting.UpdateTowers();
         Prepare(camera);
         _preparedForShadow = true;
-        var atmo = WorldAtmosphere.Evaluate(_world.Time);
+        var atmo = WorldAtmosphere.Evaluate(_world.Time, RainAtmosphere);
         _shadows.Render(_world, camera, _atlas, _meshes, _region, in atmo, ShadowsEnabled, _fancyGraphics);
     }
 
@@ -264,7 +266,7 @@ public sealed partial class WorldRenderer : IDisposable
             Prepare(camera);
         }
         _preparedForShadow = false;
-        var atmo = WorldAtmosphere.Evaluate(_world.Time);
+        var atmo = WorldAtmosphere.Evaluate(_world.Time, RainAtmosphere);
         if(!camera.Underwater && !camera.InLava)_sky.DrawSky(camera,_world.Time,in atmo,EmissiveBoost);
         foreach (int index in _region.Indices)
         {
@@ -280,7 +282,7 @@ public sealed partial class WorldRenderer : IDisposable
         _device.SamplerStates[0] = SamplerState.PointClamp;
         var season = _world.Seasons.Current;
         Texture2D terrainTexture=_atlas.Terrain(season,_fancyGraphics);
-        FlatLighting.Apply(_terrainEffect,_device,terrainTexture,_world,camera,Brightness,.5f,atmosphere:true);
+        FlatLighting.Apply(_terrainEffect,_device,terrainTexture,_world,camera,Brightness,.5f,atmosphere:true,rainAtmosphere:RainAtmosphere);
         _emissiveBoostParam?.SetValue(EmissiveBoost);
         _psxVertexSnapParam?.SetValue(PsxVertexSnap);
         bool useShadows = ShadowsEnabled && _shadows.ShadowStrength > 0.001f && _shadows.ShadowMap != null && !camera.Underwater && !camera.InLava;
@@ -333,7 +335,7 @@ public sealed partial class WorldRenderer : IDisposable
         bool signs=false;for(int i=0;i<VisibleChunks;i++)signs|=_visible[i].HasText;
         if(signs)
         {
-            FlatLighting.Apply(_terrainEffect,_device,_textTexture,_world,camera,Brightness,.5f,atmosphere:true);
+            FlatLighting.Apply(_terrainEffect,_device,_textTexture,_world,camera,Brightness,.5f,atmosphere:true,rainAtmosphere:RainAtmosphere);
             _psxVertexSnapParam?.SetValue(PsxVertexSnap);
             foreach(var pass in _terrainEffect.CurrentTechnique.Passes)
             {pass.Apply();for(int i=0;i<VisibleChunks;i++){if(!_visible[i].HasText)continue;if(_world.IsInfinite)ApplyChunkTransform(_visible[i],in viewProjection,pass);_visible[i].DrawText();}}
@@ -346,15 +348,15 @@ public sealed partial class WorldRenderer : IDisposable
         _emissiveBoostParam?.SetValue(0f);
         _psxVertexSnapParam?.SetValue(0f);
 
-        _items.Draw(camera, items,_world,Brightness,fallingInterpolation);
-        _falling.Draw(camera, _world.Gravity, fallingInterpolation,_world,Brightness);
+        _items.Draw(camera, items,_world,Brightness,fallingInterpolation,RainAtmosphere);
+        _falling.Draw(camera, _world.Gravity, fallingInterpolation,_world,Brightness,RainAtmosphere);
         var cracking=miningTarget;
         if(cracking.HasValue)_cracks.Draw(_world,camera,cracking.Value,miningProgress);
         if (selection is BlockHit hit)
             DrawSelection(hit, camera, miningProgress);
     }
 
-    public void DrawWater(Camera camera) { _burning.Draw(camera,_world);_water.Brightness=Brightness;_water.EnhancedWater=EnhancedWater;_water.EmissiveBoost=EmissiveBoost;_water.PsxVertexSnap=PsxVertexSnap;_water.Draw(camera);if(!camera.Underwater && !camera.InLava)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics);_particles.Draw(camera,_world,Brightness);if(!camera.Underwater && !camera.InLava)_weather.Draw(camera,_world); }
+    public void DrawWater(Camera camera) { _burning.Draw(camera,_world,RainAtmosphere);_water.Brightness=Brightness;_water.EnhancedWater=EnhancedWater;_water.RainAtmosphere=RainAtmosphere;_water.EmissiveBoost=EmissiveBoost;_water.PsxVertexSnap=PsxVertexSnap;_water.Draw(camera);if(!camera.Underwater && !camera.InLava)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics,RainAtmosphere);_particles.Draw(camera,_world,Brightness,RainAtmosphere);if(!camera.Underwater && !camera.InLava)_weather.Draw(camera,_world,RainAtmosphere); }
     internal void DrawUnderwater(Camera camera)=>_underwater.Draw(camera);
 
     private void DrawSelection(BlockHit hit, Camera camera, float miningProgress)
@@ -363,7 +365,8 @@ public sealed partial class WorldRenderer : IDisposable
         Span<BoundingBox> boxes=stackalloc BoundingBox[9];int count=_world.BlockBoxes(hit.Cell,boxes);
         _selectionEffect.View = camera.View;
         _selectionEffect.Projection = camera.Projection(_device.Viewport.AspectRatio);
-        UnderwaterView.Fog(_selectionEffect, camera, WorldAtmosphere.Evaluate(_world.Time).FogColorByte);
+        var atmo = WorldAtmosphere.Evaluate(_world.Time, RainAtmosphere);
+        UnderwaterView.Fog(_selectionEffect, camera, in atmo);
         if(Blocks.GlassPane(_world.GetBlock(hit.Cell.X,hit.Cell.Y,hit.Cell.Z)))
         {
             for(int i=0;i<count;i++)DrawSelectionBox(boxes[i],miningProgress);

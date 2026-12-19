@@ -138,7 +138,7 @@ internal sealed partial class MenuController : IDisposable
         _ => MainButtons
     };
     private int FocusOffset => _screen == GameState.WorldCreation ? 7
-        : _screen == GameState.VideoSettings ? 13
+        : _screen == GameState.VideoSettings ? 14
         : _screen == GameState.SoundSettings ? 5
         : _screen == GameState.GameplaySettings ? 3
         : _screen == GameState.Multiplayer ? 4
@@ -637,7 +637,8 @@ internal sealed partial class MenuController : IDisposable
             float oldBrightness = _settings.Brightness;
             bool oldFancy = _settings.FancyGraphics, oldSmooth = _settings.SmoothLighting,
                 oldUncapped = _settings.UncappedFps, oldVSync = _settings.VSync, oldBobbing = _settings.ViewBobbing,
-                oldSunShadows = _settings.SunShadows, oldWater = _settings.EnhancedWater, oldPost = _settings.PostProcessing;
+                oldSunShadows = _settings.SunShadows, oldWater = _settings.EnhancedWater, oldPost = _settings.PostProcessing,
+                oldRainAtmo = _settings.RainAtmosphere;
             PsxFilterMode oldPsx = _settings.PsxFilter;
 
             Rectangle rdSlider = SettingsLayout.RenderDistance(viewport);
@@ -715,11 +716,14 @@ internal sealed partial class MenuController : IDisposable
                 else if (Pressed(Keys.Right) || Pressed(Keys.Space) || Pressed(Keys.Enter)) _settings.PsxFilter = (PsxFilterMode)(((int)_settings.PsxFilter + 1) % 4);
             }
 
+            if (click && SettingsLayout.RainAtmosphere(viewport).Contains(_mouse)) { _focus = 13; _settings.RainAtmosphere = !_settings.RainAtmosphere; }
+            else if (_focus == 13 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) _settings.RainAtmosphere = !_settings.RainAtmosphere;
+
             if (oldRd != _settings.RenderDistance || oldFov != _settings.FieldOfView || oldBrightness != _settings.Brightness
                 || oldCap != _settings.FpsCap || oldFancy != _settings.FancyGraphics || oldSmooth != _settings.SmoothLighting
                 || oldUncapped != _settings.UncappedFps || oldVSync != _settings.VSync || oldBobbing != _settings.ViewBobbing
                 || oldSunShadows != _settings.SunShadows || oldWater != _settings.EnhancedWater
-                || oldPost != _settings.PostProcessing || oldPsx != _settings.PsxFilter)
+                || oldPost != _settings.PostProcessing || oldPsx != _settings.PsxFilter || oldRainAtmo != _settings.RainAtmosphere)
                 return MenuAction.SettingsChanged;
             return MenuAction.None;
         }
@@ -805,6 +809,7 @@ internal sealed partial class MenuController : IDisposable
             Choice(SettingsLayout.EnhancedWater(viewport), "WATER SHADER", 10, _settings.EnhancedWater);
             Choice(SettingsLayout.PostProcessing(viewport), "BLOOM / TONEMAP", 11, _settings.PostProcessing);
             Choice(SettingsLayout.PsxFilter(viewport), $"PSX FILTER: {_settings.PsxFilter.ToString().ToUpperInvariant()}", 12);
+            Choice(SettingsLayout.RainAtmosphere(viewport), "RAIN ATMOSPHERE", 13, _settings.RainAtmosphere);
         }
         else if (_screen == GameState.SoundSettings)
         {

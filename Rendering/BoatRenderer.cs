@@ -35,21 +35,24 @@ internal sealed class BoatRenderer : IDisposable
         };
     }
 
-    public void Draw(Camera camera, BoatCollection boats, World world = null, float brightness = 0.5f)
+    public void Draw(Camera camera, BoatCollection boats, World world = null, float brightness = 0.5f, bool rainAtmosphere = true)
     {
         if (boats == null || boats.Entities.Count == 0) return;
         _count = 0;
-        if (world != null) UnderwaterView.Fog(_effect, camera, WorldAtmosphere.Evaluate(world.Time).FogColorByte);
+        var atmo = world != null ? WorldAtmosphere.Evaluate(world.Time, rainAtmosphere) : default;
+        if (world != null) UnderwaterView.Fog(_effect, camera, in atmo);
 
-        float maxDistSq = camera.FogEnd * camera.FogEnd;
+        float fogEnd = world != null ? atmo.FogEnd(camera) : camera.FogEnd;
+        float maxDistSq = fogEnd * fogEnd;
         for (int i = 0; i < boats.Entities.Count; i++)
         {
             Boat boat = boats.Entities[i];
             if (boat.Broken) continue;
             if (Vector3.DistanceSquared(camera.Position, boat.Position) > maxDistSq) continue;
 
-            float light = world == null ? 1f : BlockLighting.Visibility(world.Lighting.ForRendering(boat.Position + new Vector3(0, 0.35f, 0)), brightness);
-            Color tint = new(new Vector3(light));
+            Vector3 samplePos = boat.Position + new Vector3(0, 0.35f, 0);
+            float light = world == null ? 1f : BlockLighting.Visibility(world.Lighting.ForRendering(samplePos), brightness);
+            Color tint = world == null ? new Color(new Vector3(light)) : atmo.ApplyEntityLight(Color.White, light, atmo.OutdoorRainMask(world, samplePos));
             Matrix transform = Matrix.CreateRotationZ(boat.RockAngle) * Matrix.CreateRotationY(boat.Yaw) * Matrix.CreateTranslation(boat.Position);
             AppendBoatHull(transform, tint);
         }

@@ -18,9 +18,10 @@ internal sealed class LeashRenderer(GraphicsDevice device) : IDisposable
     private VertexPositionColor[] _vertices=new VertexPositionColor[512];
     private int _count;
 
-    internal void Draw(Camera camera,PassiveMobPopulation population,World world,Vector3? player)
+    internal void Draw(Camera camera,PassiveMobPopulation population,World world,Vector3? player,bool rainAtmosphere=true)
     {
         _count=0;_knots.Clear();
+        var atmo=world!=null?WorldAtmosphere.Evaluate(world.Time,rainAtmosphere):default;
         foreach(var mob in population.Entities)
         {
             if(!mob.Leash.Active || mob.IsDead)continue;
@@ -31,7 +32,7 @@ internal sealed class LeashRenderer(GraphicsDevice device) : IDisposable
                 if(!world.IsLoaded(fence) || world.GetBlock(fence.X,fence.Y,fence.Z)!=BlockType.Fence)continue;
                 anchor=PassiveMobPopulation.FenceTip(world,fence);
                 if(Vector3.DistanceSquared(mob.Position,anchor)>121)continue;
-                if(_knots.Add(fence))DrawKnot(anchor,camera);
+                if(_knots.Add(fence))DrawKnot(anchor,camera,atmo.ApplyEntityLight(Knot,1f,atmo.OutdoorRainMask(world,anchor)),atmo.ApplyEntityLight(Rope,1f,atmo.OutdoorRainMask(world,anchor)));
             }
             else
             {
@@ -41,10 +42,11 @@ internal sealed class LeashRenderer(GraphicsDevice device) : IDisposable
             Vector3 start=mob.Position+Vector3.Up*(mob.Bounds.Max.Y-mob.Position.Y)*.73f;
             if(Vector3.DistanceSquared(start,anchor)>121)continue;
             Vector3 previous=start;
+            Color ropeColor=world==null?Rope:atmo.ApplyEntityLight(Rope,1f,atmo.OutdoorRainMask(world,(start+anchor)*.5f));
             for(int i=1;i<=Segments;i++)
             {
                 Vector3 next=RopePoint(start,anchor,i/(float)Segments);
-                Ribbon(previous,next,camera,.014f,Rope);
+                Ribbon(previous,next,camera,.014f,ropeColor);
                 previous=next;
             }
         }
@@ -54,7 +56,7 @@ internal sealed class LeashRenderer(GraphicsDevice device) : IDisposable
         {
             device.RasterizerState=RasterizerState.CullNone;
             _effect.View=camera.View;_effect.Projection=camera.Projection(device.Viewport.AspectRatio);
-            if(world!=null)UnderwaterView.Fog(_effect,camera,WorldAtmosphere.Evaluate(world.Time).FogColorByte);
+            if(world!=null)UnderwaterView.Fog(_effect,camera,in atmo);
             foreach(var pass in _effect.CurrentTechnique.Passes)
             {pass.Apply();device.DrawUserPrimitives(PrimitiveType.TriangleList,_vertices,0,_count/3);}
         }
@@ -67,16 +69,16 @@ internal sealed class LeashRenderer(GraphicsDevice device) : IDisposable
         return Vector3.Lerp(start,end,t)-Vector3.Up*(sag*4*t*(1-t));
     }
 
-    private void DrawKnot(Vector3 center,Camera camera)
+    private void DrawKnot(Vector3 center,Camera camera,Color knotColor,Color ropeColor)
     {
         // The crossing turns on the central post read as a small tied knot from any side.
         for(int i=0;i<4;i++)
         {
             Vector3 a=Corner(i),b=Corner((i+1)%4);
-            Ribbon(a,b,camera,.027f,Knot);
-            Ribbon(a-Vector3.Up*.055f,b-Vector3.Up*.055f,camera,.027f,Rope);
+            Ribbon(a,b,camera,.027f,knotColor);
+            Ribbon(a-Vector3.Up*.055f,b-Vector3.Up*.055f,camera,.027f,ropeColor);
         }
-        Ribbon(center+new Vector3(-.055f,.08f,-.16f),center+new Vector3(.055f,-.075f,-.16f),camera,.031f,Knot);
+        Ribbon(center+new Vector3(-.055f,.08f,-.16f),center+new Vector3(.055f,-.075f,-.16f),camera,.031f,knotColor);
         Vector3 Corner(int i)=>center+new Vector3(i<2?-.143f:.143f,0,i is 0 or 3?-.143f:.143f);
     }
 

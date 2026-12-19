@@ -44,7 +44,7 @@ internal sealed class RemotePlayerRenderer : IDisposable
         };
     }
 
-    public void Draw(Camera camera, IReadOnlyList<RemotePlayerVisual> players, World world, float brightness, Viewport viewport, bool drawLabels = true)
+    public void Draw(Camera camera, IReadOnlyList<RemotePlayerVisual> players, World world, float brightness, Viewport viewport, bool drawLabels = true, bool rainAtmosphere = true)
     {
         if (players == null || players.Count == 0 || world == null) return;
         Matrix view = camera.View;
@@ -66,7 +66,8 @@ internal sealed class RemotePlayerRenderer : IDisposable
             _device.SamplerStates[0] = SamplerState.PointClamp;
             _effect.View = view;
             _effect.Projection = projection;
-            UnderwaterView.Fog(_effect, camera, WorldAtmosphere.Evaluate(world.Time).FogColorByte);
+            var atmo = WorldAtmosphere.Evaluate(world.Time, rainAtmosphere);
+            UnderwaterView.Fog(_effect, camera, in atmo);
 
             for (int i = 0; i < players.Count; i++)
             {
@@ -77,10 +78,12 @@ internal sealed class RemotePlayerRenderer : IDisposable
                 if (!_frustum.Intersects(bounds)) continue;
                 int start = _builder.Count;
                 AppendAvatar(_builder, remote, local);
-                float light = BlockLighting.Visibility(world.Lighting.ForRendering(local + Vector3.Up * 0.9f), brightness);
-                if (light != 1f)
+                Vector3 samplePos = local + Vector3.Up * 0.9f;
+                float light = BlockLighting.Visibility(world.Lighting.ForRendering(samplePos), brightness);
+                float rainMask = atmo.OutdoorRainMask(world, samplePos);
+                if (light != 1f || rainMask > 0.001f)
                     for (int v = start; v < _builder.Count; v++)
-                        _builder.Vertices[v].Color = new Color(_builder.Vertices[v].Color.ToVector3() * light);
+                        _builder.Vertices[v].Color = atmo.ApplyEntityLight(_builder.Vertices[v].Color, light, rainMask);
             }
 
             if (_builder.Count > 0)
@@ -102,7 +105,7 @@ internal sealed class RemotePlayerRenderer : IDisposable
                 }
             }
 
-            if (drawLabels) DrawNameTags(players, world, camera, view, projection, viewport);
+            if (drawLabels) DrawNameTags(players, world, camera, view, projection, viewport, in atmo);
         }
         finally
         {
@@ -135,7 +138,7 @@ internal sealed class RemotePlayerRenderer : IDisposable
         mesh.Sphere(new(0.14f, eyeY, -0.32f), 0.068f, root, EyeColor, stacks: 6, slices: 10);
     }
 
-    private void DrawNameTags(IReadOnlyList<RemotePlayerVisual> players, World world, Camera camera, Matrix view, Matrix projection, Viewport viewport)
+    private void DrawNameTags(IReadOnlyList<RemotePlayerVisual> players, World world, Camera camera, Matrix view, Matrix projection, Viewport viewport, in WorldAtmosphere atmo)
     {
         int scale = Math.Max(1, Math.Min(2, ClassicHudLayout.Scale(viewport)));
         bool begun = false;
@@ -144,7 +147,7 @@ internal sealed class RemotePlayerRenderer : IDisposable
             RemotePlayerVisual remote = players[i];
             if ((remote.Flags & PlayerPoseFlags.Dead) != 0 || string.IsNullOrEmpty(remote.Name)) continue;
             Vector3 local = world.LocalPosition(remote.Position);
-            float maxDistance = MathF.Min(64f, camera.InLava ? 2.5f : camera.Underwater ? 24f : camera.FogEnd);
+            float maxDistance = MathF.Min(64f, camera.InLava ? 2.5f : camera.Underwater ? 24f : atmo.FogEnd(camera));
             if (Vector3.DistanceSquared(local, camera.Position) > maxDistance * maxDistance) continue;
             Vector3 anchor = local + Vector3.Up * (((remote.Flags & PlayerPoseFlags.Crouching) != 0 ? 2.08f : 2.26f));
             Vector3 projected = viewport.Project(anchor, projection, view, Matrix.Identity);

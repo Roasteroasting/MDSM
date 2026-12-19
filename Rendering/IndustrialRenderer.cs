@@ -27,7 +27,7 @@ public sealed partial class WorldRenderer
         void DrawModel(Vector3 at,byte packed){
             if (!applied)
             {
-                FlatLighting.Apply(_terrainEffect,_device,_atlas.Terrain(_world.Seasons.Current,_fancyGraphics),_world,camera,Brightness,.5f);
+                FlatLighting.Apply(_terrainEffect,_device,_atlas.Terrain(_world.Seasons.Current,_fancyGraphics),_world,camera,Brightness,.5f,atmosphere:true,rainAtmosphere:RainAtmosphere);
                 applied = true;
             }
             for(int i=0;i<_industrialBuilder.VertexCount;i++){ref var v=ref _industrialBuilder.Vertices[i];v.Position+=at;v.Color=FlatLighting.Encode(v.Color,packed);}

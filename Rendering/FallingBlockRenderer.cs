@@ -27,11 +27,12 @@ internal sealed class FallingBlockRenderer : IDisposable
             AlphaFunction = CompareFunction.GreaterEqual, ReferenceAlpha = 128,
             FogEnabled = true, FogColor = WorldRenderer.SkyColor.ToVector3(), FogStart = WorldRenderer.FogStart, FogEnd = WorldRenderer.FogEnd };
     }
-    public void Draw(Camera camera, FallingBlockSimulation simulation, float fraction = 1,World world=null,float brightness=.5f)
+    public void Draw(Camera camera, FallingBlockSimulation simulation, float fraction = 1,World world=null,float brightness=.5f,bool rainAtmosphere=true)
     {
         if (simulation.Active.Count == 0) return;
         _effect.View = camera.View; _effect.Projection = camera.Projection(_device.Viewport.AspectRatio);
-        if(world!=null)UnderwaterView.Fog(_effect,camera,WorldAtmosphere.Evaluate(world.Time).FogColorByte);
+        var atmo=world!=null?WorldAtmosphere.Evaluate(world.Time,rainAtmosphere):default;
+        if(world!=null)UnderwaterView.Fog(_effect,camera,in atmo);
         _frustum.Matrix = _effect.View * _effect.Projection;
         int count = 0;
         for (int i = 0; i < simulation.Active.Count; i++)
@@ -40,10 +41,12 @@ internal sealed class FallingBlockRenderer : IDisposable
             Vector3 position = world==null?block.RenderPosition(fraction):new Vector3(block.X-world.OriginX,(float)(block.PreviousY+(block.Y-block.PreviousY)*Math.Clamp(fraction,0,1)),block.Z-world.OriginZ);
             if (!_frustum.Intersects(new BoundingBox(position, position + Vector3.One))) continue;
             VertexPositionColorTexture[] template = block.Block == BlockType.Sand ? _sand : _gravel;
-            float light=world==null?1:BlockLighting.Visibility(world.Lighting.ForRendering(position+Vector3.One*.5f),brightness);
+            Vector3 samplePos=position+Vector3.One*.5f;
+            float light=world==null?1:BlockLighting.Visibility(world.Lighting.ForRendering(samplePos),brightness);
+            float rainMask=world==null?0:atmo.OutdoorRainMask(world,samplePos);
             if (count + template.Length > _vertices.Length) Array.Resize(ref _vertices, _vertices.Length * 2);
             foreach (VertexPositionColorTexture vertex in template)
-                _vertices[count++] = new VertexPositionColorTexture(vertex.Position + position, new Color(vertex.Color.ToVector3()*light), vertex.TextureCoordinate);
+                _vertices[count++] = new VertexPositionColorTexture(vertex.Position + position, world==null?new Color(vertex.Color.ToVector3()*light):atmo.ApplyEntityLight(vertex.Color,light,rainMask), vertex.TextureCoordinate);
         }
         if (count == 0) return;
         if (_buffer == null || _buffer.VertexCount < count)

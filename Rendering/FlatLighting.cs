@@ -7,22 +7,27 @@ namespace MDSM.Rendering;
 
 internal static class FlatLighting
 {
-    public static void Apply(Effect effect,GraphicsDevice device,Texture2D texture,World world,Camera camera,float brightness,float alphaCutoff,bool atmosphere=false)
+    public static void Apply(Effect effect,GraphicsDevice device,Texture2D texture,World world,Camera camera,float brightness,float alphaCutoff,bool atmosphere=false,bool rainAtmosphere=true)
     {
         effect.Parameters["ViewProjection"].SetValue(camera.View*camera.Projection(device.Viewport.AspectRatio));
         effect.Parameters["Texture"].SetValue(texture);
         effect.Parameters["Daylight"].SetValue(world.Time.Daylight);
         effect.Parameters["Brightness"].SetValue(brightness);
         bool useAtmo=atmosphere && !camera.Underwater && !camera.InLava;
-        var atmo=useAtmo?WorldAtmosphere.Evaluate(world.Time):default;
+        var atmo=useAtmo?WorldAtmosphere.Evaluate(world.Time,rainAtmosphere):default;
         effect.Parameters["FogColor"].SetValue((camera.InLava?UnderwaterView.LavaFogColor:camera.Underwater?UnderwaterView.FogColor:useAtmo?atmo.FogColorByte:world.Time.Sky).ToVector3());
         effect.Parameters["WaterFog"].SetValue(camera.Underwater && !camera.InLava?1f:0f);
-        effect.Parameters["FogStart"].SetValue(camera.InLava?0f:camera.FogStart);effect.Parameters["FogEnd"].SetValue(camera.InLava?2.5f:camera.FogEnd);
+        effect.Parameters["FogStart"].SetValue(camera.InLava?0f:useAtmo?atmo.FogStart(camera):camera.FogStart);
+        effect.Parameters["FogEnd"].SetValue(camera.InLava?2.5f:useAtmo?atmo.FogEnd(camera):camera.FogEnd);
         effect.Parameters["AlphaCutoff"].SetValue(alphaCutoff);
         effect.Parameters["ChunkOffset"]?.SetValue(Vector3.Zero);
         effect.Parameters["CameraPosition"]?.SetValue(camera.Position);
         effect.Parameters["ShadowStrength"]?.SetValue(0f);
         effect.Parameters["AtmosphereFog"]?.SetValue(useAtmo?1f:0f);
+        effect.Parameters["RainCover"]?.SetValue(useAtmo?atmo.RainEffect:0f);
+        effect.Parameters["WorldOriginOffset"]?.SetValue(new Vector2(
+            MDSM.Worlds.Streaming.Coordinates.Mod(world.OriginX, 64),
+            MDSM.Worlds.Streaming.Coordinates.Mod(world.OriginZ, 64)));
         if(useAtmo)
         {
             effect.Parameters["SunDirection"]?.SetValue(atmo.SunDirection);

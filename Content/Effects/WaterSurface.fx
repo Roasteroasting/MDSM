@@ -19,7 +19,9 @@ float3 ZenithColor;
 float3 SunDirection;
 float3 SunGlowColor;
 float SunHorizonGlow;
+float RainCover;
 float WaterFog;
+float AtmosphereFog;
 float FogStart;
 float FogEnd;
 float EnhancedWater;
@@ -58,9 +60,7 @@ VSOutput VSMain(VSInput input)
 
     float3 camDelta = input.Position.xyz - CameraPosition;
     float radialDist = sqrt(dot(camDelta, camDelta) + 0.00001);
-    output.Distance = EnhancedWater > 0.5 && WaterFog < 0.5
-        ? radialDist
-        : output.Position.w;
+    output.Distance = AtmosphereFog > 0.5 ? radialDist : output.Position.w;
     output.Color = input.Color;
     output.Uv = input.Uv;
     return output;
@@ -69,8 +69,9 @@ VSOutput VSMain(VSInput input)
 float4 PSMain(VSOutput input) : COLOR0
 {
     float gByte = floor(input.Color.g * 255.0 + 0.5);
-    float depthBlocks = max(1.0, floor(gByte / 16.0));
-    float sky = gByte - floor(gByte / 16.0) * 16.0;
+    float depthVal = floor((gByte + 0.01) * 0.0625);
+    float depthBlocks = max(1.0, depthVal);
+    float sky = gByte - depthVal * 16.0;
     float block = floor(input.Color.b * 255.0 + 0.5);
     float level = max(block, max(0.0, sky - (14.0 - floor(Daylight + 0.00001))));
     float minimum = 0.025 + 0.12 * Brightness;
@@ -82,11 +83,20 @@ float4 PSMain(VSOutput input) : COLOR0
     {
         fog = 1.0 - exp(-max(0.0, input.Distance) * 0.1);
     }
-    else if (EnhancedWater > 0.5)
+    else if (AtmosphereFog > 0.5)
     {
         float fogT = saturate((input.Distance - FogStart) / (abs(FogEnd - FogStart) + 0.001));
         fog = fogT * fogT * (3.0 - 2.0 * fogT);
-        fogCol = HorizonColor;
+        float3 toFrag = input.WorldPos - CameraPosition;
+        float3 dir = toFrag * rsqrt(dot(toFrag, toFrag) + 0.00001);
+        float up = saturate(dir.y * 0.8 + 0.15);
+        fogCol = lerp(HorizonColor, ZenithColor, up * up * lerp(0.55, 0.20, RainCover));
+        if (SunHorizonGlow > 0.001)
+        {
+            float sunDot = saturate(dot(dir, SunDirection));
+            float s2 = sunDot * sunDot;
+            fogCol += SunGlowColor * (s2 * s2 * sunDot * SunHorizonGlow * 0.55);
+        }
     }
     else
     {
@@ -95,8 +105,17 @@ float4 PSMain(VSOutput input) : COLOR0
 
     if (EnhancedWater <= 0.5)
     {
-        float4 baseTex = tex2D(TextureSampler, input.Uv);
+        float4 baseTex = tex2D(TextureSampler, saturate(input.Uv));
         float3 lit = baseTex.rgb * input.Color.r * light;
+        if (RainCover > 0.001)
+        {
+            float skyLit = max(0.0, sky - (14.0 - floor(Daylight + 0.00001)));
+            float blockProtect = 1.0 - smoothstep(4.0, 12.0, block);
+            float rainMask = smoothstep(2.0, 13.5, skyLit) * blockProtect * RainCover;
+            float waterLuma = dot(lit, float3(0.299, 0.587, 0.114));
+            lit = lerp(lit, float3(waterLuma, waterLuma, waterLuma), rainMask * 0.45);
+            lit *= lerp(float3(1.0, 1.0, 1.0), float3(0.68, 0.74, 0.82), rainMask);
+        }
         return float4(lerp(lit, fogCol, fog), baseTex.a * input.Color.a);
     }
 
@@ -125,11 +144,11 @@ float4 PSMain(VSOutput input) : COLOR0
 
     float4 tex = tex2D(TextureSampler, animUv);
     float depthT = saturate((depthBlocks - 1.0) / 10.0);
-    float3 shallowTint = float3(0.45, 0.80, 0.98);
-    float3 deepTint = float3(0.10, 0.24, 0.48);
+    float3 shallowTint = lerp(float3(0.45, 0.80, 0.98), float3(0.34, 0.44, 0.52), RainCover);
+    float3 deepTint = lerp(float3(0.10, 0.24, 0.48), float3(0.14, 0.20, 0.27), RainCover);
     float3 tint = lerp(shallowTint, deepTint, depthT);
 
-    float3 rgb = tex.rgb * tint * input.Color.r * light * 1.15;
+    float3 rgb = tex.rgb * tint * input.Color.r * light * 1.15 * lerp(1.0, 0.88, RainCover);
 
     float fresnel = 0.0;
     float alpha = 0.54 + depthT * 0.22;
@@ -139,6 +158,14 @@ float4 PSMain(VSOutput input) : COLOR0
         // Perturbed ripple normal, attenuated smoothly with distance & grazing angle to eliminate moiré aliasing.
         float nx = (cos(wp.x * 2.8 + TimeSeconds * 1.7) * 0.08 + cos((wp.x + wp.y) * 2.1 - TimeSeconds * 1.35) * 0.05) * rippleFade;
         float nz = (-sin(wp.y * 2.6 + TimeSeconds * 1.55) * 0.08 + sin((wp.x - wp.y) * 2.3 + TimeSeconds * 1.15) * 0.05) * rippleFade;
+        float skyVisibility = saturate(sky / 14.0);
+        if (RainCover > 0.001)
+        {
+            // High-frequency raindrop ripple perturbation (frequencies are multiples of 0.1 for exact 20π Far Lands continuity).
+            float rainRippleFade = (1.0 - smoothstep(8.0, 32.0, camDist)) * lerp(0.2, 1.0, angleAtten) * RainCover * skyVisibility;
+            nx += (sin(wp.x * 7.3 + TimeSeconds * 4.1) * cos(wp.y * 8.7 - TimeSeconds * 3.4)) * 0.055 * rainRippleFade;
+            nz += (cos(wp.x * 9.1 - TimeSeconds * 3.8) * sin(wp.y * 6.8 + TimeSeconds * 5.4)) * 0.055 * rainRippleFade;
+        }
         float3 nVec = float3(nx, 1.0, nz);
         float3 nrm = nVec * rsqrt(dot(nVec, nVec) + 0.00001);
 
@@ -148,7 +175,6 @@ float4 PSMain(VSOutput input) : COLOR0
         fresnel = f2 * f2;
         float3 refl = reflect(-viewDir, nrm);
         float3 skyRefl = lerp(HorizonColor, ZenithColor, saturate(refl.y * 1.4));
-        float skyVisibility = saturate(sky / 14.0);
         rgb = lerp(rgb, skyRefl * lerp(0.35, 1.0, skyVisibility), fresnel * 0.52);
 
         if (SunDirection.y > 0.02 && skyVisibility > 0.1)

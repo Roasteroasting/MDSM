@@ -159,7 +159,7 @@ internal sealed class SkyRenderer : IDisposable
         }
     }
 
-    public void DrawClouds(Camera camera, WorldTime time, int seed = 0, double seconds = 0, long originX = 0, long originZ = 0, bool fancy = true)
+    public void DrawClouds(Camera camera, WorldTime time, int seed = 0, double seconds = 0, long originX = 0, long originZ = 0, bool fancy = true, bool rainAtmosphere = true)
     {
         // Beta 1.7.3 clouds drift westward (-X) at 0.03 blocks/tick = 0.6 blocks/sec.
         double drift = -seconds * CloudPattern.DriftBlocksPerSecond;
@@ -194,7 +194,8 @@ internal sealed class SkyRenderer : IDisposable
             b += (gray - b) * rain;
         }
 
-        float fogEnd = MathF.Max(40f, camera.FogEnd - 4f);
+        var atmo = WorldAtmosphere.Evaluate(time, rainAtmosphere);
+        float fogEnd = MathF.Max(40f, atmo.FogEnd(camera) - 4f);
         float fogStart = MathF.Max(20f, fogEnd * (72f / 140f));
 
         BlendState prevBlend = _device.BlendState;
@@ -214,7 +215,7 @@ internal sealed class SkyRenderer : IDisposable
             _effect.FogEnabled = true;
             _effect.FogStart = fogStart;
             _effect.FogEnd = fogEnd;
-            _effect.FogColor = WorldAtmosphere.Evaluate(time).HorizonColor;
+            _effect.FogColor = atmo.HorizonColor;
 
             _device.RasterizerState = RasterizerState.CullNone;
             _device.SetVertexBuffer(_cloudBuffer);

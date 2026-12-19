@@ -45,12 +45,13 @@ internal sealed class TntRenderer : IDisposable
         };
     }
 
-    public void Draw(Camera camera, TntCollection collection, World world, float brightness = 0.5f)
+    public void Draw(Camera camera, TntCollection collection, World world, float brightness = 0.5f, bool rainAtmosphere = true)
     {
         if (collection == null || collection.Active.Count == 0) return;
         _effect.View = camera.View;
         _effect.Projection = camera.Projection(_device.Viewport.AspectRatio);
-        if (world != null) UnderwaterView.Fog(_effect, camera, WorldAtmosphere.Evaluate(world.Time).FogColorByte);
+        var atmo = world != null ? WorldAtmosphere.Evaluate(world.Time, rainAtmosphere) : default;
+        if (world != null) UnderwaterView.Fog(_effect, camera, in atmo);
         _frustum.Matrix = _effect.View * _effect.Projection;
 
         int texCount = 0, flashCount = 0;
@@ -65,6 +66,7 @@ internal sealed class TntRenderer : IDisposable
             float swell = tnt.FuseSeconds < 0.25f ? 1f + (1f - tnt.FuseSeconds / 0.25f) * 0.28f : 1f;
             float scale = 0.98f * swell;
             float light = world == null ? 1f : BlockLighting.Visibility(world.Lighting.ForRendering(center), brightness);
+            float rainMask = world == null ? 0f : atmo.OutdoorRainMask(world, center);
 
             if (whiteFlash)
             {
@@ -86,7 +88,7 @@ internal sealed class TntRenderer : IDisposable
                     var src = _cube[v];
                     _textured[texCount++] = new VertexPositionColorTexture(
                         center + src.Position * scale,
-                        new Color(src.Color.ToVector3() * light),
+                        world == null ? new Color(src.Color.ToVector3() * light) : atmo.ApplyEntityLight(src.Color, light, rainMask),
                         src.TextureCoordinate);
                 }
             }

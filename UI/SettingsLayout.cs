@@ -59,7 +59,8 @@ internal static class SettingsLayout
     public static Rectangle SunShadows(Viewport viewport) => Row(viewport, VideoRows, 4, 1);
     public static Rectangle EnhancedWater(Viewport viewport) => Row(viewport, VideoRows, 5, 0);
     public static Rectangle PostProcessing(Viewport viewport) => Row(viewport, VideoRows, 5, 1);
-    public static Rectangle PsxFilter(Viewport viewport) => Row(viewport, VideoRows, 6);
+    public static Rectangle PsxFilter(Viewport viewport) => Row(viewport, VideoRows, 6, 0);
+    public static Rectangle RainAtmosphere(Viewport viewport) => Row(viewport, VideoRows, 6, 1);
     public static Rectangle VideoBack(Viewport viewport) => Row(viewport, VideoRows, 7);
 
     // Sound settings sub-menu (GameState.SoundSettings)

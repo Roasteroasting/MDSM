@@ -54,10 +54,11 @@ internal sealed class DroppedItemRenderer : IDisposable
     }
     private static void Reserve(ref VertexPositionColorTexture[] vertices,int count)
     {if(vertices.Length<count)Array.Resize(ref vertices,Math.Max(count,vertices.Length*2));}
-    public void Draw(Camera camera,DroppedItems items,World world=null,float brightness=.5f,float interpolation=1)
+    public void Draw(Camera camera,DroppedItems items,World world=null,float brightness=.5f,float interpolation=1,bool rainAtmosphere=true)
     {
         BlockVertices=SpriteVertices=ShadowVertices=0;
         if(items==null || items.Entities.Count==0)return;
+        var atmo=world!=null?WorldAtmosphere.Evaluate(world.Time,rainAtmosphere):default;
         var blend=_device.BlendState;var depth=_device.DepthStencilState;var raster=_device.RasterizerState;var sampler=_device.SamplerStates[0];var texture=_device.Textures[0];
         try
         {
@@ -69,11 +70,12 @@ internal sealed class DroppedItemRenderer : IDisposable
                 float rotation=item.RenderPhase(interpolation)*.5f;
                 Matrix turn=Matrix.CreateRotationY(rotation);
                 float light=world==null?1:BlockLighting.Visibility(world.Lighting.ForRendering(item.Position),brightness);
+                float rainMask=world==null?0:atmo.OutdoorRainMask(world,item.Position);
                 if(!Items.IsSprite(item.Item) && Items.TryGetBlock(item.Item,out var block))
                 {
                     var model=Model(item.Item);Reserve(ref _blocks,BlockVertices+model.Vertices.Length);center.Y+=model.Lift;
                     if(_blockPages.Length<_blocks.Length)Array.Resize(ref _blockPages,_blocks.Length);
-                    for(int i=0;i<model.Vertices.Length;i++){var v=model.Vertices[i];_blockPages[BlockVertices]=model.Pages[i];_blocks[BlockVertices++]=new(Vector3.Transform(v.Position,turn)+center,new Color(v.Color.ToVector3()*light),v.TextureCoordinate);}
+                    for(int i=0;i<model.Vertices.Length;i++){var v=model.Vertices[i];_blockPages[BlockVertices]=model.Pages[i];_blocks[BlockVertices++]=new(Vector3.Transform(v.Position,turn)+center,world==null?new Color(v.Color.ToVector3()*light):atmo.ApplyEntityLight(v.Color,light,rainMask),v.TextureCoordinate);}
                 }
                 else if(Items.IsSprite(item.Item))
                 {
@@ -81,18 +83,19 @@ internal sealed class DroppedItemRenderer : IDisposable
                     ItemSpriteGeometry.Fill(_sprites,SpriteVertices,center,Vector3.TransformNormal(Vector3.Right,turn),Vector3.Up,item.Item);
                     if(_spritePages.Length<_sprites.Length)Array.Resize(ref _spritePages,_sprites.Length);
                     Array.Fill(_spritePages,MDSM.ContentModel.TextureRegistries.Items.Region(Items.Get(item.Item).Sprite).Page,SpriteVertices,ItemSpriteGeometry.VertexCount);
-                    for(int v=SpriteVertices;v<SpriteVertices+ItemSpriteGeometry.VertexCount;v++)_sprites[v].Color=new Color(new Vector3(light));
+                    Color spriteTint=world==null?new Color(new Vector3(light)):atmo.ApplyEntityLight(Color.White,light,rainMask);
+                    for(int v=SpriteVertices;v<SpriteVertices+ItemSpriteGeometry.VertexCount;v++)_sprites[v].Color=spriteTint;
                     SpriteVertices+=ItemSpriteGeometry.VertexCount;
                 }
                 if(world!=null)AppendShadow(world,item.RenderPosition(interpolation));
             }
             _effect.View=camera.View;_effect.Projection=camera.Projection(_device.Viewport.AspectRatio);
-            if(world!=null)UnderwaterView.Fog(_effect,camera,WorldAtmosphere.Evaluate(world.Time).FogColorByte);
+            if(world!=null)UnderwaterView.Fog(_effect,camera,in atmo);
             _device.BlendState=BlendState.Opaque;_device.DepthStencilState=DepthStencilState.Default;_device.RasterizerState=RasterizerState.CullNone;_device.SamplerStates[0]=SamplerState.PointClamp;
             TextureBatches.Draw(_blocks,_blockPages,BlockVertices,(page,start,count)=>PagedBatch(_blocks,start,count,_atlas.TerrainPage(page)));
             TextureBatches.Draw(_sprites,_spritePages,SpriteVertices,(page,start,count)=>PagedBatch(_sprites,start,count,_atlas.ItemPage(page)));
             _shadowEffect.View=camera.View;_shadowEffect.Projection=_effect.Projection;
-            if(world!=null)UnderwaterView.Fog(_shadowEffect,camera,WorldAtmosphere.Evaluate(world.Time).FogColorByte);
+            if(world!=null)UnderwaterView.Fog(_shadowEffect,camera,in atmo);
             _device.BlendState=BlendState.NonPremultiplied;_device.DepthStencilState=DepthStencilState.DepthRead;
             Batch(_shadows,ShadowVertices,_shadow,_shadowEffect);
         }

@@ -30,11 +30,23 @@ internal sealed class UnderwaterView:IDisposable
         if(camera.InLava){effect.FogColor=LavaFogColor.ToVector3();effect.FogStart=0;effect.FogEnd=2.5f;return;}
         effect.FogColor=(camera.Underwater?FogColor:normal).ToVector3();effect.FogStart=camera.Underwater?0:camera.FogStart;effect.FogEnd=camera.Underwater?24:camera.FogEnd;
     }
+    internal static void Fog(BasicEffect effect,Camera camera,in WorldAtmosphere atmosphere)
+    {
+        effect.FogEnabled=true;
+        if(camera.InLava){effect.FogColor=LavaFogColor.ToVector3();effect.FogStart=0;effect.FogEnd=2.5f;return;}
+        effect.FogColor=camera.Underwater?FogColor.ToVector3():atmosphere.FogColor;effect.FogStart=camera.Underwater?0:atmosphere.FogStart(camera);effect.FogEnd=camera.Underwater?24:atmosphere.FogEnd(camera);
+    }
     internal static void Fog(AlphaTestEffect effect,Camera camera,Color normal)
     {
         effect.FogEnabled=true;
         if(camera.InLava){effect.FogColor=LavaFogColor.ToVector3();effect.FogStart=0;effect.FogEnd=2.5f;return;}
         effect.FogColor=(camera.Underwater?FogColor:normal).ToVector3();effect.FogStart=camera.Underwater?0:camera.FogStart;effect.FogEnd=camera.Underwater?24:camera.FogEnd;
+    }
+    internal static void Fog(AlphaTestEffect effect,Camera camera,in WorldAtmosphere atmosphere)
+    {
+        effect.FogEnabled=true;
+        if(camera.InLava){effect.FogColor=LavaFogColor.ToVector3();effect.FogStart=0;effect.FogEnd=2.5f;return;}
+        effect.FogColor=camera.Underwater?FogColor.ToVector3():atmosphere.FogColor;effect.FogStart=camera.Underwater?0:atmosphere.FogStart(camera);effect.FogEnd=camera.Underwater?24:atmosphere.FogEnd(camera);
     }
     internal void Draw(Camera camera)
     {

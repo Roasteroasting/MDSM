@@ -55,17 +55,18 @@ internal static class VisualPolishGraphicsChecks
             SunShadows = false,
             EnhancedWater = false,
             PostProcessing = false,
+            RainAtmosphere = false,
             PsxFilter = PsxFilterMode.Authentic
         };
         store.Save(settings);
         var loaded = store.Load();
-        Require(!loaded.SunShadows && !loaded.EnhancedWater && !loaded.PostProcessing && loaded.PsxFilter == PsxFilterMode.Authentic,
+        Require(!loaded.SunShadows && !loaded.EnhancedWater && !loaded.PostProcessing && !loaded.RainAtmosphere && loaded.PsxFilter == PsxFilterMode.Authentic,
             "Visual polish settings did not round-trip through SettingsStore.");
 
         File.WriteAllText(path, "{\"SunShadows\":true,\"EnhancedWater\":true,\"PostProcessing\":true,\"PsxFilter\":\"Classic\"}");
         var fromString = store.Load();
-        Require(fromString.SunShadows && fromString.EnhancedWater && fromString.PostProcessing && fromString.PsxFilter == PsxFilterMode.Classic,
-            "PsxFilter string enum did not parse cleanly.");
+        Require(fromString.SunShadows && fromString.EnhancedWater && fromString.PostProcessing && fromString.RainAtmosphere && fromString.PsxFilter == PsxFilterMode.Classic,
+            "PsxFilter string enum or RainAtmosphere default did not parse cleanly.");
 
         File.WriteAllText(path, "{\"PsxFilter\":999}");
         var invalid = store.Load();
@@ -90,6 +91,7 @@ internal static class VisualPolishGraphicsChecks
                 SettingsLayout.EnhancedWater(vp),
                 SettingsLayout.PostProcessing(vp),
                 SettingsLayout.PsxFilter(vp),
+                SettingsLayout.RainAtmosphere(vp),
                 SettingsLayout.VideoBack(vp)
             };
             for (int i = 0; i < rects.Length; i++)
@@ -208,6 +210,7 @@ internal static class VisualPolishGraphicsChecks
                 VerifyAtmosphereAndSky();
                 VerifyPostProcessAndBloom();
                 VerifyPsxAndResize();
+                VerifyRainAtmosphere(time);
                 DumpVideoSettings();
 
                 Verified = true;
@@ -279,6 +282,30 @@ internal static class VisualPolishGraphicsChecks
                 Require(nonSkyFlat > (w * h / 6) && varFlat > 25.0,
                     $"Live Infinite terrain appears missing/flat (Smooth=false): nonSky={nonSkyFlat}, variance={varFlat:F2}, chunks={Renderer.VisibleChunks}, verts={Renderer.DrawnVertices}");
 
+                // Rainy daytime check on the exact same live Infinite scene (confirms gloomy overcast + mist).
+                world.Time.UpdateRainVisual(true, 10.0);
+                var rainAtmo = WorldAtmosphere.Evaluate(world.Time);
+                Require(rainAtmo.RainCover > 0.99f, $"Expected full RainCover=1, got {rainAtmo.RainCover}");
+                Require(rainAtmo.FogStart(Session.Camera) < Session.Camera.FogStart
+                    && rainAtmo.FogEnd(Session.Camera) < Session.Camera.FogEnd,
+                    "Expected closer misty rain fog distances when RainCover=1.");
+                base.Draw(time);
+                var liveRain = ReadPixels();
+                SaveDump("11-infinite-rain.png", liveRain, w, h);
+                double clearLuma = LowerLuma(liveFlat, w, h);
+                double rainLuma = LowerLuma(liveRain, w, h);
+                double clearSat = LowerSat(liveFlat, w, h);
+                double rainSat = LowerSat(liveRain, w, h);
+                Require(rainLuma < clearLuma - 5.0, $"Expected rain to darken outdoor terrain: clear={clearLuma:F2}, rain={rainLuma:F2}");
+                Require(rainSat < clearSat - 5.0, $"Expected rain to desaturate outdoor terrain: clear={clearSat:F2}, rain={rainSat:F2}");
+                // Restore clear weather so subsequent checks remain exact.
+                world.Time.UpdateRainVisual(false, 10.0);
+                var clearRestoredAtmo = WorldAtmosphere.Evaluate(world.Time);
+                Require(clearRestoredAtmo.RainCover == 0f
+                    && clearRestoredAtmo.FogStart(Session.Camera) == Session.Camera.FogStart
+                    && clearRestoredAtmo.FogEnd(Session.Camera) == Session.Camera.FogEnd,
+                    "Expected exact clear-weather fog distances when RainCover=0.");
+
                 // SmoothLighting=true check on the same live Infinite scene.
                 Settings.SmoothLighting = true;
                 warmSw.Restart();
@@ -316,6 +343,436 @@ internal static class VisualPolishGraphicsChecks
             {
                 if (Session?.World == world) Session.CloseStreaming();
                 else tempSession?.CloseStreaming();
+            }
+        }
+
+        private static double LowerLuma(Color[] pixels, int w, int h)
+        {
+            double sum = 0; int n = 0;
+            for (int y = h / 2; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                Color c = pixels[y * w + x];
+                sum += c.R * 0.299 + c.G * 0.587 + c.B * 0.114;
+                n++;
+            }
+            return sum / Math.Max(1, n);
+        }
+
+        private static double LowerSat(Color[] pixels, int w, int h)
+        {
+            double sum = 0; int n = 0;
+            for (int y = h / 2; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                Color c = pixels[y * w + x];
+                int max = Math.Max(c.R, Math.Max(c.G, c.B));
+                int min = Math.Min(c.R, Math.Min(c.G, c.B));
+                sum += max - min;
+                n++;
+            }
+            return sum / Math.Max(1, n);
+        }
+
+        private void VerifyRainAtmosphere(GameTime time)
+        {
+            // Torch + shelter + wet outdoor grass fixture during full daytime rain.
+            World rainWorld = WaterChecks.Floor();
+            for (int z = 50; z <= 80; z++)
+                for (int x = 50; x <= 80; x++)
+                    rainWorld.SetGeneratedBlock(x, 0, z, BlockType.Grass);
+            // Build a small wooden corner wall with torches & lava to verify warm block light stays cozy.
+            for (int y = 1; y <= 3; y++)
+                for (int x = 63; x <= 65; x++)
+                    rainWorld.SetGeneratedBlock(x, y, 58, BlockType.WoodenPlanks);
+            var dummyBounds = new Player(new(80, 1, 80)).Bounds;
+            Require(rainWorld.PlaceStructure(new(63, 1, 59), BlockType.Torch, 0, new(0, -1, 0), dummyBounds), "Failed to place rain torch x=63.");
+            Require(rainWorld.PlaceStructure(new(65, 1, 59), BlockType.Torch, 0, new(0, -1, 0), dummyBounds), "Failed to place rain torch x=65.");
+            rainWorld.SetGeneratedBlock(64, 1, 60, BlockType.LavaSource);
+            rainWorld.Time.Restore(300); // Daytime noon.
+
+            BeginFixture(rainWorld, new Vector3(64.5f, 3.0f, 67.5f), 0f, -0.18f);
+            var clearScene = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.PostProcessing = true;
+                Settings.PsxFilter = PsxFilterMode.Off;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.EmissiveBoost = 0.85f;
+                Renderer.PsxVertexSnap = 0f;
+            });
+
+            rainWorld.Time.UpdateRainVisual(true, 10.0);
+            var rainScene = RenderTargetScene(() => { });
+            int w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height;
+            SaveDump("12-rain-torch-wet.png", rainScene, w, h);
+
+            // Confirm outdoor grass corners darkened & desaturated while warm center lava/torch stays bright & warm.
+            int warmCount = 0;
+            for (int y = h / 2 - 40; y < h / 2 + 120; y++)
+            for (int x = w / 2 - 120; x < w / 2 + 120; x++)
+            {
+                Color c = rainScene[y * w + x];
+                if (c.R > 180 && c.R > c.B + 80) warmCount++;
+            }
+            Require(warmCount > 200, $"Expected warm torch/lava pixels to stay bright during rain, got {warmCount}");
+            Require(MeanLuma(rainScene) < MeanLuma(clearScene) - 5.0,
+                $"Expected gloomy rain darkening: clear={MeanLuma(clearScene):F2}, rain={MeanLuma(rainScene):F2}");
+
+            // Rain water check: dark, desaturated slate-blue/grey with subtle raindrop ripples.
+            World rainWaterWorld = WaterChecks.Floor();
+            for (int z = 54; z <= 64; z++)
+                for (int x = 56; x <= 72; x++)
+                    for (int y = 0; y <= 14; y++)
+                        rainWaterWorld.SetGeneratedBlock(x, y, z, BlockType.Stone);
+            for (int z = 56; z <= 62; z++)
+            {
+                for (int x = 58; x <= 62; x++) rainWaterWorld.SetGeneratedBlock(x, 14, z, BlockType.WaterSource);
+                for (int x = 66; x <= 70; x++)
+                    for (int y = 3; y <= 14; y++) rainWaterWorld.SetGeneratedBlock(x, y, z, BlockType.WaterSource);
+            }
+            rainWaterWorld.Time.Restore(300);
+            BeginFixture(rainWaterWorld, new Vector3(64.5f, 18.5f, 67f), 0f, -0.55f);
+            var clearWater = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = false;
+                Settings.EnhancedWater = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = false;
+                Renderer.EnhancedWater = true;
+                Renderer.EmissiveBoost = 0.85f;
+            });
+            rainWaterWorld.Time.UpdateRainVisual(true, 10.0);
+            var rainWater = RenderTargetScene(() => { });
+            SaveDump("13-rain-water.png", rainWater, w, h);
+            Require(LowerLuma(rainWater, w, h) < LowerLuma(clearWater, w, h) - 8.0,
+                $"Expected rain water to darken: clear={LowerLuma(clearWater, w, h):F2}, rain={LowerLuma(rainWater, w, h):F2}");
+            Require(LowerSat(rainWater, w, h) < LowerSat(clearWater, w, h) - 5.0,
+                $"Expected rain water to desaturate: clear={LowerSat(clearWater, w, h):F2}, rain={LowerSat(rainWater, w, h):F2}");
+
+            // Legacy water (EnhancedWater = false) must fade into rain mist instead of cutting through with bright blue.
+            World legacyLake = WaterChecks.Floor();
+            for (int z = 10; z <= 130; z++)
+                for (int x = 40; x <= 90; x++)
+                {
+                    legacyLake.SetGeneratedBlock(x, 0, z, BlockType.Stone);
+                    legacyLake.SetGeneratedBlock(x, 1, z, BlockType.WaterSource);
+                    legacyLake.SetGeneratedBlock(x, 2, z, BlockType.WaterSource);
+                    legacyLake.SetGeneratedBlock(x, 3, z, BlockType.WaterSource);
+                }
+            legacyLake.Time.Restore(300);
+            BeginFixture(legacyLake, new Vector3(64.5f, 8.5f, 128f), 0f, -0.06f);
+            var legacyClear = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = false;
+                Settings.EnhancedWater = false;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Settings.PsxFilter = PsxFilterMode.Off;
+                Renderer.ShadowsEnabled = false;
+                Renderer.EnhancedWater = false;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+                Renderer.PsxVertexSnap = 0f;
+            });
+            legacyLake.Time.UpdateRainVisual(true, 10.0);
+            var legacyRain = RenderTargetScene(() => { });
+            SaveDump("14-legacy-rain-water.png", legacyRain, w, h);
+            // Distant water band right near the far end of the lake (~95..118 blocks away, past rain FogEnd ~83.5) must dissolve into rain mist.
+            double distRainWaterVsStone = RegionColorDiff(legacyRain, w, h, w / 2 - 40, w / 2 + 40, h / 2 + 8, h / 2 + 20, w / 12, w / 12 + 80);
+            Require(distRainWaterVsStone < 12.0,
+                $"Expected distant legacy water to dissolve into the exact same rain mist as stone: diff={distRainWaterVsStone:F2}");
+            Require(LowerLuma(legacyRain, w, h) < LowerLuma(legacyClear, w, h) - 6.0,
+                $"Expected legacy rain water to darken: clear={LowerLuma(legacyClear, w, h):F2}, rain={LowerLuma(legacyRain, w, h):F2}");
+
+            // RainAtmosphere = false must revert cleanly to classic fog distances, classic lighting, and zero splashes.
+            var rainOffAtmo = WorldAtmosphere.Evaluate(legacyLake.Time, false);
+            Require(rainOffAtmo.RainEffect == 0f
+                && rainOffAtmo.FogStart(Session.Camera) == Session.Camera.FogStart
+                && rainOffAtmo.FogEnd(Session.Camera) == Session.Camera.FogEnd,
+                "Expected RainAtmosphere=false to revert RainEffect and fog distances to classic values.");
+            legacyLake.Weather.SetRain(new(64.5, 0, 64.5));
+            var legacyRainOff = RenderTargetScene(() =>
+            {
+                Settings.RainAtmosphere = false;
+                Renderer.RainAtmosphere = false;
+            });
+            SaveDump("16-rain-atmosphere-off.png", legacyRainOff, w, h);
+            Require(Renderer.Weather.LastSplashQuadCount == 0,
+                $"Expected zero splash quads when RainAtmosphere=false, got {Renderer.Weather.LastSplashQuadCount}");
+            double distOffWaterVsStone = RegionColorDiff(legacyRainOff, w, h, w / 2 - 40, w / 2 + 40, h / 2 + 8, h / 2 + 20, w / 12, w / 12 + 80);
+            Require(distOffWaterVsStone > distRainWaterVsStone + 15.0,
+                $"Expected RainAtmosphere=false to restore classic fog distance on legacy water: off={distOffWaterVsStone:F2}, on={distRainWaterVsStone:F2}");
+
+            // Mobs in rain mist: distant sheep must fade into closer rain fog; sheltered torch-lit sheep stays bright.
+            var mobRenderer = Field<PassiveMobRenderer>("_mobRenderer");
+            World mobWorld = WaterChecks.Floor();
+            for (int z = 20; z <= 130; z++)
+                for (int x = 50; x <= 80; x++)
+                    mobWorld.SetGeneratedBlock(x, 0, z, BlockType.Grass);
+            // Small sheltered stone alcove on the right with a torch protecting the indoor sheep.
+            for (int x = 67; x <= 71; x++)
+                for (int z = 114; z <= 118; z++)
+                    mobWorld.SetGeneratedBlock(x, 4, z, BlockType.Stone);
+            for (int y = 1; y <= 3; y++)
+                for (int x = 67; x <= 71; x++)
+                    mobWorld.SetGeneratedBlock(x, y, 114, BlockType.Stone);
+            Require(mobWorld.PlaceStructure(new(69, 1, 115), BlockType.Torch, 0, new(0, -1, 0), dummyBounds), "Failed to place mob shelter torch.");
+            mobWorld.Time.Restore(300);
+            var farState = new MDSM.Entities.MobState(MDSM.Entities.MobSpecies.Sheep, new Vector3(64.5f, 1.0f, 36.0f), 0f, 8);
+            var nearOutdoorState = new MDSM.Entities.MobState(MDSM.Entities.MobSpecies.Sheep, new Vector3(61.5f, 1.0f, 116.5f), 0f, 8);
+            var shelteredState = new MDSM.Entities.MobState(MDSM.Entities.MobSpecies.Sheep, new Vector3(69.0f, 1.0f, 116.5f), 0f, 8);
+            var mobs = new MDSM.Entities.PassiveMobPopulation(mobWorld, new[] { farState, nearOutdoorState, shelteredState });
+            var farSheep = mobs.Entities[0];
+            var nearOutdoorSheep = mobs.Entities[1];
+            var shelteredSheep = mobs.Entities[2];
+            BeginFixture(mobWorld, new Vector3(64.5f, 2.8f, 126.0f), 0f, -0.04f);
+            mobWorld.Time.UpdateRainVisual(true, 10.0);
+            mobWorld.Weather.SetRain(new(64.5, 0, 120.0));
+            var mobsRainOnAtmo = WorldAtmosphere.Evaluate(mobWorld.Time, true);
+            var mobsRainOffAtmo = WorldAtmosphere.Evaluate(mobWorld.Time, false);
+            Require(mobsRainOnAtmo.OutdoorRainMask(mobWorld, nearOutdoorSheep.Position + Vector3.Up * 0.6f) > 0.8f,
+                "Expected outdoor sheep to receive rain darkening mask.");
+            Require(mobsRainOnAtmo.OutdoorRainMask(mobWorld, shelteredSheep.Position + Vector3.Up * 0.6f) < 0.05f,
+                "Expected roof-sheltered torch-lit sheep to remain protected from rain darkening.");
+            Require(mobsRainOffAtmo.OutdoorRainMask(mobWorld, nearOutdoorSheep.Position + Vector3.Up * 0.6f) == 0f,
+                "Expected RainAtmosphere=false to disable entity rain darkening mask.");
+            var mobRainScene = RenderTargetSceneWithExtra(() =>
+            {
+                Settings.SunShadows = false;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = false;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            }, () => mobRenderer.Draw(Session.Camera, mobs, null, mobWorld, Settings.Brightness, null, Settings.RainAtmosphere));
+            SaveDump("15-rain-mobs-fog.png", mobRainScene, w, h);
+            var mobRainNoMobs = RenderTargetScene(() => { });
+            // Far sheep at ~90 blocks (> rain FogEnd ~83.5) must be fully dissolved into the rain fog.
+            double farSheepDiff = 0;
+            int farSamples = 0;
+            for (int y = h / 2 - 40; y < h / 2 + 40; y++)
+            for (int x = w / 2 - 30; x < w / 2 + 30; x++)
+            {
+                Color a = mobRainScene[y * w + x], b = mobRainNoMobs[y * w + x];
+                farSheepDiff += Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+                farSamples++;
+            }
+            double meanFarSheepDiff = farSheepDiff / Math.Max(1.0, farSamples * 3.0);
+            Require(meanFarSheepDiff < 1.5, $"Expected distant sheep (~90b) to dissolve into rain fog, got meanDiff={meanFarSheepDiff:F2}");
+
+            // Pixelated puddles & ground/water droplet splashes + strict environmental edge cases.
+            World puddleWorld = WaterChecks.Floor();
+            for (int z = 50; z <= 80; z++)
+                for (int x = 50; x <= 80; x++)
+                    puddleWorld.SetGeneratedBlock(x, 0, z, BlockType.Grass);
+            for (int z = 58; z <= 64; z++)
+                for (int x = 66; x <= 72; x++)
+                    puddleWorld.SetGeneratedBlock(x, 0, z, BlockType.WaterSource);
+            puddleWorld.Time.Restore(300);
+            puddleWorld.Time.UpdateRainVisual(true, 10.0);
+            puddleWorld.Weather.SetRain(new(64.5, 0, 64.5));
+            puddleWorld.Weather.Update(0.4, new Vector3(64.5f, 2f, 64.5f));
+            BeginFixture(puddleWorld, new Vector3(64.5f, 3.6f, 69.5f), -0.18f, -0.45f);
+            var puddleScene = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = false;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = false;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            });
+            SaveDump("17-rain-puddles-splashes.png", puddleScene, w, h);
+            Require(Renderer.Weather.LastSplashQuadCount > 0,
+                $"Expected active rain splashes on open-sky ground/water, got {Renderer.Weather.LastSplashQuadCount}");
+            Require(WeatherRenderer.TryFindSplashSurface(puddleWorld, 60, 60, out float grassSy, out bool grassWater) && !grassWater && grassSy > 1.0f && grassSy < 1.05f,
+                $"Expected dry ground splash height on open grass, got sy={grassSy}, isWater={grassWater}");
+            Require(WeatherRenderer.TryFindSplashSurface(puddleWorld, 68, 60, out float waterSy, out bool waterHit) && waterHit && waterSy > 0.8f && waterSy < 1.0f,
+                $"Expected water-surface splash hit on open pool, got sy={waterSy}, isWater={waterHit}");
+
+            // Open-sky tree canopy check: leaves must block both splashes and puddles on the grass underneath.
+            for (int z = 58; z <= 62; z++)
+                for (int x = 53; x <= 57; x++)
+                    puddleWorld.SetBlock(x, 5, z, BlockType.Leaves);
+            Require(WeatherRenderer.TryFindSplashSurface(puddleWorld, 55, 60, out float canopySy, out bool canopyWater) && !canopyWater && canopySy >= 6.0f,
+                $"Expected splash surface to hit tree canopy top (>=6), not ground below leaves; got sy={canopySy}, isWater={canopyWater}");
+            int underCanopySky = puddleWorld.Lighting.Packed(new(55, 1, 60)) >> 4;
+            Require(underCanopySky <= 13,
+                $"Expected grass beneath tree canopy to have skyLevel<=13 (strictly below puddle threshold), got {underCanopySky}");
+
+            // Strict shelter / cave / overhang / tree canopy check: zero puddles and zero splashes underneath.
+            World shelterWorld = WaterChecks.Floor();
+            for (int z = 50; z <= 80; z++)
+                for (int x = 50; x <= 80; x++)
+                    shelterWorld.SetGeneratedBlock(x, 0, z, BlockType.Stone);
+            // Solid stone roof at Y=14 (>10 blocks above camera at Y=2.6 and extending beyond SplashRadius=10 in all directions).
+            for (int z = 52; z <= 78; z++)
+                for (int x = 52; x <= 78; x++)
+                    shelterWorld.SetGeneratedBlock(x, 14, z, BlockType.Stone);
+            // Side walls leaving an open doorway view + interior torches so shelter floor is clearly lit and visible.
+            for (int y = 1; y <= 13; y++)
+                for (int x = 52; x <= 76; x++)
+                    shelterWorld.SetGeneratedBlock(x, y, 52, BlockType.Stone);
+            // Tree canopy overhang patch at Y=5 above (60..63, 60..63) (outside roof test below).
+            for (int z = 58; z <= 61; z++)
+                for (int x = 58; x <= 61; x++)
+                    shelterWorld.SetGeneratedBlock(x, 5, z, BlockType.Leaves);
+            Require(shelterWorld.PlaceStructure(new(62, 1, 58), BlockType.Torch, 0, new(0, -1, 0), dummyBounds), "Failed to place shelter torch.");
+            Require(shelterWorld.PlaceStructure(new(66, 1, 58), BlockType.Torch, 0, new(0, -1, 0), dummyBounds), "Failed to place shelter torch 2.");
+            shelterWorld.Time.Restore(300);
+            shelterWorld.Time.UpdateRainVisual(true, 10.0);
+            shelterWorld.Weather.SetRain(new(64.5, 0, 64.5));
+            shelterWorld.Weather.Update(0.4, new Vector3(64.5f, 2f, 64.5f));
+            BeginFixture(shelterWorld, new Vector3(64.5f, 2.6f, 67.5f), 0f, -0.35f);
+            var shelterRainOn = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = false;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = false;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            });
+            SaveDump("18-rain-under-shelter-dry.png", shelterRainOn, w, h);
+            Require(Renderer.Weather.LastSplashQuadCount == 0,
+                $"Expected zero splash quads deep under solid roof, got {Renderer.Weather.LastSplashQuadCount}");
+            Require(WeatherRenderer.TryFindSplashSurface(shelterWorld, 64, 64, out float roofSy, out bool roofWater) && !roofWater && roofSy >= 15.0f,
+                $"Expected splash surface to hit roof top (>=15), not sheltered floor; got sy={roofSy}");
+            var shelterRainOff = RenderTargetScene(() =>
+            {
+                Settings.RainAtmosphere = false;
+                Renderer.RainAtmosphere = false;
+            });
+            // Compare sheltered floor pixels directly below the roof: must match closely (zero puddles/wetness).
+            double shelterFloorDiff = 0;
+            int shelterSamples = 0;
+            for (int y = (int)(h * 0.65); y < (int)(h * 0.90); y++)
+            for (int x = w / 3; x < 2 * w / 3; x++)
+            {
+                Color a = shelterRainOn[y * w + x], b = shelterRainOff[y * w + x];
+                shelterFloorDiff += Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+                shelterSamples++;
+            }
+            double meanShelterDiff = shelterFloorDiff / Math.Max(1.0, shelterSamples * 3.0);
+            Require(meanShelterDiff < 2.0, $"Expected sheltered interior floor to stay dry (zero puddles/rain tint), got meanDiff={meanShelterDiff:F2}");
+
+            // SnowyForest & Desert biomes must never spawn rain splashes, and Underwater camera must skip splashes.
+            int snowSeed = -1, desertSeed = -1;
+            for (int s = 1; s < 5000 && (snowSeed < 0 || desertSeed < 0); s++)
+            {
+                var c = new Climate(s) { VariedGeneration = true };
+                Biome b = c.At(64, 64);
+                if (snowSeed < 0 && b == Biome.SnowyForest)
+                {
+                    bool allSnow = true;
+                    for (int dz = -11; dz <= 11 && allSnow; dz += 2)
+                        for (int dx = -11; dx <= 11 && allSnow; dx += 2)
+                            allSnow = c.At(64 + dx, 64 + dz) == Biome.SnowyForest;
+                    if (allSnow) snowSeed = s;
+                }
+                if (desertSeed < 0 && b == Biome.Desert) desertSeed = s;
+            }
+            Require(snowSeed >= 0 && desertSeed >= 0, "Failed to find compact SnowyForest and Desert climate seeds.");
+            var snowWorld = WaterChecks.Floor(snowSeed);
+            snowWorld.Climate.VariedGeneration = true;
+            snowWorld.Time.Restore(300);
+            snowWorld.Time.UpdateRainVisual(true, 10.0);
+            snowWorld.Weather.SetRain(new(64.5, 0, 64.5));
+            Require(!WeatherRenderer.TryFindSplashSurface(snowWorld, 64, 64, out _, out _),
+                "Expected zero rain splash surface in SnowyForest biome.");
+            BeginFixture(snowWorld, new Vector3(64.5f, 3.0f, 64.5f), 0f, -0.3f);
+            RenderTargetScene(() => { Settings.RainAtmosphere = true; Renderer.RainAtmosphere = true; });
+            Require(Renderer.Weather.LastSplashQuadCount == 0,
+                $"Expected zero splash quads in SnowyForest biome, got {Renderer.Weather.LastSplashQuadCount}");
+
+            var desertWorld = WaterChecks.Floor(desertSeed);
+            desertWorld.Climate.VariedGeneration = true;
+            desertWorld.Time.Restore(300);
+            desertWorld.Time.UpdateRainVisual(true, 10.0);
+            desertWorld.Weather.SetRain(new(64.5, 0, 64.5));
+            Require(!WeatherRenderer.TryFindSplashSurface(desertWorld, 64, 64, out _, out _),
+                "Expected zero rain splash surface in Desert biome.");
+            // Underwater camera check on puddleWorld pool.
+            BeginFixture(puddleWorld, new Vector3(68.5f, 0.4f, 60.5f), 0f, -0.2f);
+            puddleWorld.SetBlock(68, 1, 60, BlockType.WaterSource);
+            puddleWorld.SetBlock(68, 2, 60, BlockType.WaterSource);
+            puddleWorld.Time.UpdateRainVisual(true, 10.0);
+            puddleWorld.Weather.SetRain(new(68.5, 0, 60.5));
+            RenderTargetScene(() =>
+            {
+                Settings.RainAtmosphere = true;
+                Renderer.RainAtmosphere = true;
+            });
+            Require(Session.Camera.Underwater && Renderer.Weather.LastSplashQuadCount == 0,
+                $"Expected underwater camera to skip rain splashes: underwater={Session.Camera.Underwater}, quads={Renderer.Weather.LastSplashQuadCount}");
+
+            // Restore default RainAtmosphere = true for remaining checks & VideoSettings dump.
+            Settings.RainAtmosphere = true;
+            Renderer.RainAtmosphere = true;
+        }
+
+        private static double RegionColorDiff(Color[] pixels, int w, int h, int ax0, int ax1, int y0, int y1, int bx0, int bx1)
+        {
+            double ar = 0, ag = 0, ab = 0, br = 0, bg = 0, bb = 0;
+            int an = 0, bn = 0;
+            for (int y = Math.Clamp(y0, 0, h - 1); y < Math.Clamp(y1, 0, h); y++)
+            {
+                for (int x = Math.Clamp(ax0, 0, w - 1); x < Math.Clamp(ax1, 0, w); x++)
+                {
+                    Color c = pixels[y * w + x];
+                    ar += c.R; ag += c.G; ab += c.B; an++;
+                }
+                for (int x = Math.Clamp(bx0, 0, w - 1); x < Math.Clamp(bx1, 0, w); x++)
+                {
+                    Color c = pixels[y * w + x];
+                    br += c.R; bg += c.G; bb += c.B; bn++;
+                }
+            }
+            double da = Math.Abs(ar / Math.Max(1, an) - br / Math.Max(1, bn));
+            double dg = Math.Abs(ag / Math.Max(1, an) - bg / Math.Max(1, bn));
+            double db = Math.Abs(ab / Math.Max(1, an) - bb / Math.Max(1, bn));
+            return (da + dg + db) / 3.0;
+        }
+
+        private Color[] RenderTargetSceneWithExtra(Action setup, Action drawExtra)
+        {
+            setup();
+            int w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height;
+            var target = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24);
+            var prev = GraphicsDevice.GetRenderTargets();
+            try
+            {
+                GraphicsDevice.SetRenderTarget(target);
+                Renderer.RenderShadowMap(Session.Camera);
+                bool usingPost = PostProcess.BeginScene(Settings);
+                try
+                {
+                    GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, WorldAtmosphere.Evaluate(Session.World.Time, Settings.RainAtmosphere).FogColorByte, 1f, 0);
+                    Renderer.Draw(Session.Camera, null);
+                    drawExtra?.Invoke();
+                    Renderer.DrawWater(Session.Camera);
+                }
+                finally
+                {
+                    if (usingPost) PostProcess.EndSceneAndResolve();
+                }
+                var pixels = new Color[w * h];
+                target.GetData(pixels);
+                return pixels;
+            }
+            finally
+            {
+                GraphicsDevice.SetRenderTargets(prev);
+                target.Dispose();
             }
         }
 

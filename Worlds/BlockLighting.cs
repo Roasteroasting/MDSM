@@ -98,6 +98,18 @@ public sealed partial class BlockLighting
         }
         return Math.Max(TowerLevel(p),p.Y>_world.SurfaceY(p.X,p.Z)?_world.Time.SunlightLevel:0);
     }
+    internal byte PackedForRendering(Vector3 position)
+    {
+        if (!_world.IsInfinite) return Packed(_world.GlobalCell(position));
+        Point3 p = _world.GlobalCell(position);
+        if (p.Y >= World.Height) return 0xe0;
+        if (p.Y < 0) return 0;
+        if (_pages.TryGetValue(ChunkAddress.At(p.X, p.Z), out var cached))
+            return cached.Value.At(p.X, p.Y, p.Z);
+        int sky = p.Y > _world.SurfaceY(p.X, p.Z) ? Maximum : 0;
+        int block = Math.Clamp(TowerLevel(p), 0, Maximum);
+        return (byte)((sky << 4) | block);
+    }
     internal bool CopyReadyPage(long cx,long cz,BlockLighting target)
     {
         if (!_pages.TryGetValue(new(cx,cz),out var entry) || entry.Value.Dirty) return false;

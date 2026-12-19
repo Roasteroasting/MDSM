@@ -17,14 +17,15 @@ internal sealed class ParticleRenderer:IDisposable
     private readonly VertexPositionColorTexture[] _vertices=new VertexPositionColorTexture[BlockParticles.Capacity*6];
     public ParticleRenderer(GraphicsDevice device,Texture2D texture)
     {_device=device;_texture=texture;_effect=new(device){TextureEnabled=true,VertexColorEnabled=true};}
-    public void Draw(Camera camera,World world,float brightness)
+    public void Draw(Camera camera,World world,float brightness,bool rainAtmosphere=true)
     {
-        UnderwaterView.Fog(_effect,camera,WorldAtmosphere.Evaluate(world.Time).FogColorByte);
+        var atmo=WorldAtmosphere.Evaluate(world.Time,rainAtmosphere);
+        UnderwaterView.Fog(_effect,camera,in atmo);
         int count=0,sparks=0;Vector3 right=camera.Right,up=Vector3.Normalize(Vector3.Cross(right,camera.Forward));
         foreach(var p in world.Particles.Active)
         {
             if(p.Life<=0||Vector3.DistanceSquared(p.Position,camera.Position)>48*48)continue;
-            Color color=p.Spark?new Color(255,175,65)*Math.Clamp(p.Life*3,0,1):new(new Vector3(BlockLighting.Visibility(world.Lighting.ForRendering(p.Position),brightness)));
+            Color color=p.Spark?new Color(255,175,65)*Math.Clamp(p.Life*3,0,1):atmo.ApplyEntityLight(Color.White,BlockLighting.Visibility(world.Lighting.ForRendering(p.Position),brightness),atmo.OutdoorRainMask(world,p.Position));
             var region=MDSM.ContentModel.TextureRegistries.Terrain.Region(p.Tile);Rectangle tile=region.Pixels;float du=1f/region.Width,dv=1f/region.Height;
             float u=(tile.X+p.Patch%8*2+.5f)/region.Width,v=(tile.Y+p.Patch/8*2+.5f)/region.Height;
             Vector3 r=right*p.Size,h=up*p.Size;

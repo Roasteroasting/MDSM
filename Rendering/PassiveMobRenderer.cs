@@ -36,9 +36,10 @@ internal sealed class PassiveMobRenderer : IDisposable
             AlphaFunction = CompareFunction.GreaterEqual, ReferenceAlpha = 128,
             FogEnabled = true, FogColor = WorldRenderer.SkyColor.ToVector3(), FogStart = WorldRenderer.FogStart, FogEnd = WorldRenderer.FogEnd };
     }
-    public void Draw(Camera camera, PassiveMobPopulation population,HostilePopulation hostiles=null,World world=null,float brightness=.5f,Vector3? leashPlayer=null)
+    public void Draw(Camera camera, PassiveMobPopulation population,HostilePopulation hostiles=null,World world=null,float brightness=.5f,Vector3? leashPlayer=null,bool rainAtmosphere=true)
     {
         _frustum.Matrix = camera.View * camera.Projection(_device.Viewport.AspectRatio);
+        var atmo=world!=null?WorldAtmosphere.Evaluate(world.Time,rainAtmosphere):default;
         BlendState blend = _device.BlendState; DepthStencilState depth = _device.DepthStencilState;
         RasterizerState raster = _device.RasterizerState; SamplerState sampler = _device.SamplerStates[0]; Texture texture = _device.Textures[0];
         try
@@ -47,7 +48,7 @@ internal sealed class PassiveMobRenderer : IDisposable
             _device.BlendState = BlendState.Opaque; _device.DepthStencilState = DepthStencilState.Default;
             _device.RasterizerState = RasterizerState.CullCounterClockwise; _device.SamplerStates[0] = SamplerState.PointClamp;
             _effect.View = camera.View; _effect.Projection = camera.Projection(_device.Viewport.AspectRatio);
-            if(world!=null)UnderwaterView.Fog(_effect,camera,WorldAtmosphere.Evaluate(world.Time).FogColorByte);
+            if(world!=null)UnderwaterView.Fog(_effect,camera,in atmo);
             for (int species = 0; species < _textures.Length; species++)
             {
                 _builder.Clear();
@@ -61,7 +62,7 @@ internal sealed class PassiveMobRenderer : IDisposable
                 DrawBatch(_builder,_textures[species]);
             }
             DrawBatch(_bows,_bowAtlas);
-            if(world!=null)_leashes.Draw(camera,population,world,leashPlayer);
+            if(world!=null)_leashes.Draw(camera,population,world,leashPlayer,rainAtmosphere);
         }
         finally
         {
@@ -71,20 +72,22 @@ internal sealed class PassiveMobRenderer : IDisposable
         void Append(PassiveMob mob)
         {
             int start=_builder.Count;PassiveMobModels.Append(_builder,mob);
-            float light=world==null?1:BlockLighting.Visibility(world.Lighting.ForRendering(mob.Position+Vector3.Up*(mob.Definition.Height*.5f)),brightness);
-            Shade(_builder,start,light);
+            Vector3 samplePos=mob.Position+Vector3.Up*(mob.Definition.Height*.5f);
+            float light=world==null?1:BlockLighting.Visibility(world.Lighting.ForRendering(samplePos),brightness);
+            float rainMask=world==null?0:atmo.OutdoorRainMask(world,samplePos);
+            Shade(_builder,start,light,rainMask,in atmo);
             if(mob.Species==MobSpecies.Skeleton)
             {
                 int bowStart=_bows.Count;
                 PassiveMobModels.AppendBow(_bows,mob);
-                Shade(_bows,bowStart,light);
+                Shade(_bows,bowStart,light,rainMask,in atmo);
             }
         }
     }
-    private static void Shade(CuboidModelBuilder mesh,int start,float light)
+    private static void Shade(CuboidModelBuilder mesh,int start,float light,float rainMask,in WorldAtmosphere atmo)
     {
-        if(light==1)return;
-        for(int v=start;v<mesh.Count;v++)mesh.Vertices[v].Color=new Color(mesh.Vertices[v].Color.ToVector3()*light);
+        if(light==1 && rainMask<=0.001f)return;
+        for(int v=start;v<mesh.Count;v++)mesh.Vertices[v].Color=atmo.ApplyEntityLight(mesh.Vertices[v].Color,light,rainMask);
     }
     private void DrawBatch(CuboidModelBuilder mesh,Texture2D texture)
     {

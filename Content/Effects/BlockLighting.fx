@@ -30,6 +30,8 @@ float3 ZenithColor;
 float3 SunGlowColor;
 float SunHorizonGlow;
 float AtmosphereFog;
+float RainCover;
+float2 WorldOriginOffset;
 
 float EmissiveBoost;
 float PsxVertexSnap;
@@ -227,6 +229,61 @@ float4 PSMain(VSOutput input) : COLOR0
         }
     }
 
+    if (RainCover > 0.001)
+    {
+        float skyLit = max(0.0, skyLevel - (14.0 - floor(Daylight + 0.00001)));
+        // Protect warm block-lit emissives, torches, lava, and cozy interiors from overcast gloom.
+        float blockProtect = 1.0 - smoothstep(4.0, 12.0, blockLevel);
+        float outdoorDayMask = smoothstep(2.0, 13.5, skyLit) * blockProtect * RainCover;
+        float rainLuma = dot(rgb, float3(0.299, 0.587, 0.114));
+        rgb = lerp(rgb, float3(rainLuma, rainLuma, rainLuma), outdoorDayMask * 0.30);
+        rgb *= lerp(float3(1.0, 1.0, 1.0), float3(0.76, 0.81, 0.88), outdoorDayMask);
+
+        // Pixelated (16x16 block-texel-snapped) patchy puddles on strictly sky-exposed flat top faces only.
+        float3 rainCross = cross(ddx(input.WorldPos) * 1024.0, ddy(input.WorldPos) * 1024.0);
+        float rainLenSq = dot(rainCross, rainCross);
+        if (rainLenSq > 0.00001)
+        {
+            float3 nrm = rainCross * rsqrt(rainLenSq + 0.00001);
+            float3 toCam = CameraPosition - input.WorldPos;
+            float camDist = sqrt(dot(toCam, toCam) + 0.00001);
+            float3 viewDir = toCam / camDist;
+            if (dot(nrm, viewDir) < 0.0) nrm = -nrm;
+            float isFlatTop = step(0.92, nrm.y);
+            // BlockLighting.Maximum == 14: requiring ~13.65..13.95 guarantees overhangs, canopies, roofs & caves stay dry.
+            float openSky = smoothstep(13.65, 13.95, skyLevel);
+            float dryNearEmissive = 1.0 - smoothstep(10.0, 13.5, blockLevel);
+            float notSnowLeaves = 1.0 - step(0.5, input.Tint.a);
+            float puddleDistFade = 1.0 - smoothstep(24.0, 48.0, camDist);
+            float puddleMask = isFlatTop * openSky * dryNearEmissive * notSnowLeaves * puddleDistFade * RainCover;
+            if (puddleMask > 0.001)
+            {
+                float2 texelXZ = (floor((input.WorldPos.xz + WorldOriginOffset) * 16.0) + 0.5) * 0.0625;
+                float yPhase = floor(input.WorldPos.y + 0.5) * 1.37;
+                float px = texelXZ.x;
+                float pz = texelXZ.y;
+                float4 p1 = float4(
+                    px * 0.785398 + pz * 0.392699 + 0.7 + yPhase,
+                    px * 1.963495 + pz * 1.178097 + 2.4 - yPhase * 0.5,
+                    px * 4.319690 + pz * 3.534292 + 3.1,
+                    px * 0.392699 - pz * 1.178097 + 1.9 - yPhase);
+                float4 s1 = sin(p1);
+                float2 p2 = float2(
+                    px * 1.570796 - pz * 2.748894 + 0.4 + yPhase * 0.7,
+                    px * 5.105088 - pz * 4.319690 + 1.2);
+                float2 c2 = cos(p2);
+                float puddleField = dot(s1, float4(0.35, 0.22, 0.10, 0.32)) + dot(c2, float2(0.16, 0.08));
+                float dampRim = smoothstep(0.28, 0.38, puddleField);
+                float puddleCore = smoothstep(0.34, 0.44, puddleField);
+                rgb *= lerp(1.0, 0.85, dampRim * puddleMask);
+                float f1 = 1.0 - saturate(viewDir.y);
+                float reflStrength = lerp(0.26, 0.56, f1 * f1);
+                float3 puddleSkyCol = lerp(HorizonColor, ZenithColor, 0.22) * (0.42 + 0.58 * saturate(skyLit / 14.0)) * 1.12;
+                rgb = lerp(rgb, puddleSkyCol, puddleCore * puddleMask * reflStrength);
+            }
+        }
+    }
+
     if (EmissiveBoost > 0.001)
     {
         float luma = dot(tex.rgb, float3(0.299, 0.587, 0.114));
@@ -250,7 +307,7 @@ float4 PSMain(VSOutput input) : COLOR0
         float distInv = rsqrt(dot(toFrag, toFrag) + 0.00001);
         float3 dir = toFrag * distInv;
         float up = saturate(dir.y * 0.8 + 0.15);
-        fogCol = lerp(HorizonColor, ZenithColor, up * up * 0.55);
+        fogCol = lerp(HorizonColor, ZenithColor, up * up * lerp(0.55, 0.20, RainCover));
         if (SunHorizonGlow > 0.001)
         {
             float sunDot = saturate(dot(dir, SunDirection));

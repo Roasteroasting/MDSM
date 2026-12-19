@@ -1132,6 +1132,7 @@ public partial class Game1 : Game
             _renderer.FancyGraphics=_settings.FancyGraphics;
             _renderer.ShadowsEnabled=_settings.SunShadows;
             _renderer.EnhancedWater=_settings.EnhancedWater;
+            _renderer.RainAtmosphere=_settings.RainAtmosphere;
             bool hdrBloom=_settings.PostProcessing && _postProcess.SupportsHdr;
             _renderer.EmissiveBoost=hdrBloom?0.85f:0f;
             _renderer.PsxVertexSnap=PostProcessPipeline.PsxVertexSnap(_settings.PsxFilter);
@@ -1139,19 +1140,19 @@ public partial class Game1 : Game
             bool usingPost=_postProcess.BeginScene(_settings);
             try
             {
-                GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, WorldAtmosphere.Evaluate(_session.World.Time).FogColorByte, 1f, 0);
+                GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, WorldAtmosphere.Evaluate(_session.World.Time, _settings.RainAtmosphere).FogColorByte, 1f, 0);
                 float progress = State == GameState.Playing ? (IsMultiplayerClient ? RemoteMiningProgress : _session.Mining.Progress) : 0;
                 Point3? miningCell = State == GameState.Playing
                     ? (IsMultiplayerClient ? (_remoteMiningTarget == _selection?.Cell ? _remoteMiningTarget : null) : (_session.Mining.Target == _selection?.Cell ? _session.Mining.Target : null))
                     : null;
                 _renderer.Draw(_session.Camera, State == GameState.Playing && _presentation.HudVisible ? _selection : null, _session.Items, progress, _fallingInterpolation, miningCell);
                 _mobRenderer.Draw(_session.Camera, _session.Mobs,_session.Hostiles,_session.World,_settings.Brightness,
-                    _session.Player.Position+new Vector3(0,1.28f,0)+_session.Camera.Right*.22f);
+                    _session.Player.Position+new Vector3(0,1.28f,0)+_session.Camera.Right*.22f,_settings.RainAtmosphere);
                 if (ActiveRemotePlayers is { Count: > 0 } remotes)
-                    _remotePlayers.Draw(_session.Camera, remotes, _session.World, _settings.Brightness, GraphicsDevice.Viewport, _presentation.HudVisible);
-                _projectileRenderer.Draw(_session.Camera,_session.Projectiles,_session.World,_settings.Brightness);
-                _boatRenderer.Draw(_session.Camera,_session.Boats,_session.World,_settings.Brightness);
-                _tntRenderer.Draw(_session.Camera,_session.Tnt,_session.World,_settings.Brightness);
+                    _remotePlayers.Draw(_session.Camera, remotes, _session.World, _settings.Brightness, GraphicsDevice.Viewport, _presentation.HudVisible, _settings.RainAtmosphere);
+                _projectileRenderer.Draw(_session.Camera,_session.Projectiles,_session.World,_settings.Brightness,_settings.RainAtmosphere);
+                _boatRenderer.Draw(_session.Camera,_session.Boats,_session.World,_settings.Brightness,_settings.RainAtmosphere);
+                _tntRenderer.Draw(_session.Camera,_session.Tnt,_session.World,_settings.Brightness,_settings.RainAtmosphere);
                 _renderer.DrawWater(_session.Camera);
                 _diagnostics.Mobs = _session.Mobs.Entities.Count+_session.Hostiles.Entities.Count; _diagnostics.Items = _session.Items.Entities.Count;
                 _diagnostics.FallingBlocks = _session.World.Gravity.Active.Count;

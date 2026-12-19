@@ -13,9 +13,10 @@ internal sealed class BurningRenderer:IDisposable
     private readonly VertexPositionColorTexture[] _vertices=new VertexPositionColorTexture[128*24];private int _count;
     public BurningRenderer(GraphicsDevice device,Texture2D atlas)
     {_device=device;_atlas=atlas;_effect=new(device){VertexColorEnabled=true,AlphaFunction=CompareFunction.GreaterEqual,ReferenceAlpha=128,World=Matrix.Identity};}
-    public void Draw(Camera camera,World world)
+    public void Draw(Camera camera,World world,bool rainAtmosphere=true)
     {
-        UnderwaterView.Fog(_effect,camera,WorldAtmosphere.Evaluate(world.Time).FogColorByte);
+        var atmo=WorldAtmosphere.Evaluate(world.Time,rainAtmosphere);
+        UnderwaterView.Fog(_effect,camera,in atmo);
         _count=0;
         if(world.LiveMobs!=null)foreach(var mob in world.LiveMobs.Entities)Append(mob);
         if(world.LiveHostiles!=null)foreach(var mob in world.LiveHostiles.Entities)Append(mob);

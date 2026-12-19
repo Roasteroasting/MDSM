@@ -6,33 +6,237 @@ using MDSM.Worlds;
 
 namespace MDSM.Rendering;
 
-internal sealed class WeatherRenderer:IDisposable
+internal sealed class WeatherRenderer : IDisposable
 {
+    private const int SplashRadius = 10;
+    private const float SplashMaxDistSq = 10.5f * 10.5f;
+    private const float SplashDuration = 0.22f;
+    private const float PixelHalf = 1f / 32f; // 1/16 block wide droplet pixel.
+
     private readonly GraphicsDevice _device;
     private readonly BasicEffect _effect;
-    private readonly VertexPositionColor[] _vertices=new VertexPositionColor[17*17*6];
-    public WeatherRenderer(GraphicsDevice device){_device=device;_effect=new(device){VertexColorEnabled=true};}
-    public void Draw(Camera camera,World world)
+    private VertexPositionColor[] _vertices = new VertexPositionColor[8192];
+    internal int LastSplashQuadCount { get; private set; }
+
+    public WeatherRenderer(GraphicsDevice device)
     {
-        if(!world.Weather.Active)return;int count=0,cx=(int)camera.Position.X,cz=(int)camera.Position.Z;
-        float time=(float)(world.Weather.MotionSeconds%100000);
-        for(int z=cz-8;z<=cz+8;z++)for(int x=cx-8;x<=cx+8;x++)
-        {
-            if(!world.Contains(x,0,z)||!world.Weather.Precipitation(x,z))continue;
-            bool snow=world.Climate.At(x,z)==Biome.SnowyForest;
-            uint hash=unchecked((uint)(x*73856093^z*19349663));
-            float y=camera.Position.Y+7-((time*(snow?1.5f:18)+(hash%997)/71f)%14);
-            if(y<=world.SurfaceY(x,z)+1)continue;
-            Vector3 center=new(x+.5f+(snow?MathF.Sin(time+hash%13)*.3f:0),y,z+.5f);
-            Vector3 r=camera.Right*(snow?.06f:.012f),h=Vector3.Up*(snow?.06f:.5f);
-            Color color=snow?new Color(225,233,245,190):new Color(135,171,210,130);
-            var a=new VertexPositionColor(center-r-h,color);var b=new VertexPositionColor(center+r-h,color);var c=new VertexPositionColor(center+r+h,color);var d=new VertexPositionColor(center-r+h,color);
-            _vertices[count++]=a;_vertices[count++]=b;_vertices[count++]=c;_vertices[count++]=a;_vertices[count++]=c;_vertices[count++]=d;
-        }
-        if(count==0)return;
-        _device.BlendState=BlendState.NonPremultiplied;_device.DepthStencilState=DepthStencilState.DepthRead;_device.RasterizerState=RasterizerState.CullNone;
-        _effect.World=Matrix.Identity;_effect.View=camera.View;_effect.Projection=camera.Projection(_device.Viewport.AspectRatio);
-        foreach(var pass in _effect.CurrentTechnique.Passes){pass.Apply();_device.DrawUserPrimitives(PrimitiveType.TriangleList,_vertices,0,count/3);}
+        _device = device;
+        _effect = new(device) { VertexColorEnabled = true };
     }
-    public void Dispose()=>_effect.Dispose();
+
+    internal static bool TryFindSplashSurface(World world, int x, int z, out float surfaceY, out bool isWater)
+    {
+        surfaceY = 0f;
+        isWater = false;
+        if (!world.Contains(x, 0, z) || !world.Weather.RainAt(x, z)) return false;
+        int solidY = world.SurfaceY(x, z);
+        if (solidY >= World.Height - 1) return false;
+        if (!world.TryGetChunkAt(world.OriginX + x, world.OriginZ + z, out var chunk)) return false;
+
+        if (chunk.WaterCount > 0 || chunk.LavaCount > 0)
+        {
+            int lx = MDSM.Worlds.Streaming.Coordinates.Mod(world.OriginX + x, Chunk.Size);
+            int lz = MDSM.Worlds.Streaming.Coordinates.Mod(world.OriginZ + z, Chunk.Size);
+            for (int y = World.Height - 1; y > solidY; y--)
+            {
+                BlockType b = chunk.GetBlock(lx, y, lz);
+                if (Water.IsWater(b))
+                {
+                    surfaceY = y + Water.Height(b) + 0.02f;
+                    isWater = true;
+                    return true;
+                }
+                if (Lava.IsLava(b)) return false;
+            }
+        }
+        if (solidY < 0) return false;
+
+        BlockType above = world.GetBlock(x, solidY + 1, z);
+        if (above is BlockType.Snow or BlockType.Fire || Lava.IsLava(above) || Water.IsWater(above))
+            return false;
+
+        BlockType topBlock = world.GetBlock(x, solidY, z);
+        BlockShape shape = Blocks.Get(topBlock).Shape;
+        if (shape == BlockShape.Cube)
+        {
+            surfaceY = solidY + 1f + 0.015f;
+        }
+        else if (shape == BlockShape.Farmland)
+        {
+            surfaceY = solidY + 15f / 16f + 0.015f;
+        }
+        else
+        {
+            Span<BoundingBox> boxes = stackalloc BoundingBox[9];
+            int boxCount = world.BlockBoxes(world.GlobalCell(x, solidY, z), boxes);
+            if (boxCount <= 0) return false;
+            float maxY = boxes[0].Max.Y;
+            for (int i = 1; i < boxCount; i++)
+                if (boxes[i].Max.Y > maxY) maxY = boxes[i].Max.Y;
+            surfaceY = maxY + 0.015f;
+        }
+        return true;
+    }
+
+    private void EnsureCapacity(int needed)
+    {
+        if (needed <= _vertices.Length) return;
+        int next = _vertices.Length;
+        while (next < needed) next *= 2;
+        Array.Resize(ref _vertices, next);
+    }
+
+    private void AddQuad(ref int count, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color)
+    {
+        EnsureCapacity(count + 6);
+        var va = new VertexPositionColor(a, color);
+        var vb = new VertexPositionColor(b, color);
+        var vc = new VertexPositionColor(c, color);
+        var vd = new VertexPositionColor(d, color);
+        _vertices[count++] = va;
+        _vertices[count++] = vb;
+        _vertices[count++] = vc;
+        _vertices[count++] = va;
+        _vertices[count++] = vc;
+        _vertices[count++] = vd;
+    }
+
+    public void Draw(Camera camera, World world, bool rainAtmosphere = true)
+    {
+        LastSplashQuadCount = 0;
+        if (!world.Weather.Active) return;
+
+        int count = 0;
+        int cx = (int)MathF.Floor(camera.Position.X);
+        int cz = (int)MathF.Floor(camera.Position.Z);
+        float time = (float)(world.Weather.MotionSeconds % 100000);
+        for (int z = cz - 8; z <= cz + 8; z++)
+        for (int x = cx - 8; x <= cx + 8; x++)
+        {
+            if (!world.Contains(x, 0, z) || !world.Weather.Precipitation(x, z)) continue;
+            bool snow = world.Climate.At(x, z) == Biome.SnowyForest;
+            uint hash = unchecked((uint)(x * 73856093 ^ z * 19349663));
+            float y = camera.Position.Y + 7 - ((time * (snow ? 1.5f : 18) + (hash % 997) / 71f) % 14);
+            if (y <= world.SurfaceY(x, z) + 1) continue;
+            Vector3 center = new(x + .5f + (snow ? MathF.Sin(time + hash % 13) * .3f : 0), y, z + .5f);
+            Vector3 r = camera.Right * (snow ? .06f : .012f), h = Vector3.Up * (snow ? .06f : .5f);
+            Color color = snow ? new Color(225, 233, 245, 190) : new Color(135, 171, 210, 130);
+            AddQuad(ref count, center - r - h, center + r - h, center + r + h, center - r + h, color);
+        }
+
+        var atmo = WorldAtmosphere.Evaluate(world.Time, rainAtmosphere);
+        float rainEffect = atmo.RainEffect;
+        if (rainAtmosphere && rainEffect > 0.05f && !camera.Underwater && !camera.InLava)
+        {
+            float lightScale = 0.28f + 0.72f * atmo.DaylightRatio;
+            Vector3 right = camera.Right;
+            Vector3 up = Vector3.Up;
+            float camX = camera.Position.X, camY = camera.Position.Y, camZ = camera.Position.Z;
+
+            for (int z = cz - SplashRadius; z <= cz + SplashRadius; z++)
+            for (int x = cx - SplashRadius; x <= cx + SplashRadius; x++)
+            {
+                float dx = x + 0.5f - camX;
+                float dz = z + 0.5f - camZ;
+                float distSq = dx * dx + dz * dz;
+                if (distSq > SplashMaxDistSq) continue;
+                if (!TryFindSplashSurface(world, x, z, out float sy, out bool isWater)) continue;
+                if (MathF.Abs(sy - camY) > 10f) continue;
+
+                long gx = world.OriginX + x;
+                long gz = world.OriginZ + z;
+                uint h = unchecked((uint)(gx * 374761393L + gz * 668265263L));
+                h = (h ^ (h >> 13)) * 1274126177u;
+                h ^= h >> 16;
+
+                float period = 0.55f + (h & 255) / 255f * 0.35f;
+                float offset = ((h >> 8) & 1023) / 1024f * period;
+                float cycle = (time + offset) % period;
+                if (cycle >= SplashDuration) continue;
+
+                float phase = cycle / SplashDuration;
+                uint cycleIdx = (uint)Math.Max(0, (int)MathF.Floor((time + offset) / period));
+                uint ch = unchecked(h ^ (cycleIdx * 2246822519u));
+                float ox = (2 + (ch % 12)) / 16f;
+                float oz = (2 + ((ch >> 4) % 12)) / 16f;
+                float distFade = 1f - Math.Clamp((MathF.Sqrt(distSq) - 5.5f) / 5.0f, 0f, 1f);
+                float alpha = (1f - phase) * rainEffect * distFade;
+                if (alpha <= 0.02f) continue;
+
+                int rCol = Math.Clamp((int)(168 * lightScale), 0, 255);
+                int gCol = Math.Clamp((int)(192 * lightScale), 0, 255);
+                int bCol = Math.Clamp((int)(218 * lightScale), 0, 255);
+                byte aCol = (byte)Math.Clamp((int)(alpha * 175f), 0, 255);
+                Color splashColor = new((byte)rCol, (byte)gCol, (byte)bCol, aCol);
+
+                Vector3 basePos = new(x + ox, sy, z + oz);
+                if (isWater)
+                {
+                    float ringRadius = (1 + (int)(phase * 3f)) / 16f;
+                    const float thick = 1f / 16f;
+                    float x0 = basePos.X - ringRadius, x1 = basePos.X + ringRadius;
+                    float z0 = basePos.Z - ringRadius, z1 = basePos.Z + ringRadius;
+                    float ry = sy + 0.005f;
+                    AddQuad(ref count, new(x0, ry, z0), new(x1, ry, z0), new(x1, ry, z0 + thick), new(x0, ry, z0 + thick), splashColor);
+                    AddQuad(ref count, new(x0, ry, z1 - thick), new(x1, ry, z1 - thick), new(x1, ry, z1), new(x0, ry, z1), splashColor);
+                    AddQuad(ref count, new(x0, ry, z0 + thick), new(x0 + thick, ry, z0 + thick), new(x0 + thick, ry, z1 - thick), new(x0, ry, z1 - thick), splashColor);
+                    AddQuad(ref count, new(x1 - thick, ry, z0 + thick), new(x1, ry, z0 + thick), new(x1, ry, z1 - thick), new(x1 - thick, ry, z1 - thick), splashColor);
+                    LastSplashQuadCount += 4;
+
+                    float dy = 0.24f * phase - 0.30f * phase * phase;
+                    float dr = 0.11f * phase;
+                    for (int d = 0; d < 2; d++)
+                    {
+                        float ang = ((ch >> (8 + d * 4)) & 15) * (MathHelper.TwoPi / 16f);
+                        Vector3 dropCenter = new(basePos.X + MathF.Cos(ang) * dr, sy + 0.03f + dy, basePos.Z + MathF.Sin(ang) * dr);
+                        Vector3 rx = right * PixelHalf, ryOff = up * PixelHalf;
+                        AddQuad(ref count, dropCenter - rx - ryOff, dropCenter + rx - ryOff, dropCenter + rx + ryOff, dropCenter - rx + ryOff, splashColor);
+                        LastSplashQuadCount++;
+                    }
+                }
+                else
+                {
+                    float dy = 0.28f * phase - 0.34f * phase * phase;
+                    float dr = 0.14f * phase;
+                    for (int d = 0; d < 3; d++)
+                    {
+                        float ang = ((ch >> (8 + d * 4)) & 15) * (MathHelper.TwoPi / 16f);
+                        Vector3 dropCenter = new(basePos.X + MathF.Cos(ang) * dr, sy + 0.03f + dy, basePos.Z + MathF.Sin(ang) * dr);
+                        Vector3 rx = right * PixelHalf, ryOff = up * PixelHalf;
+                        AddQuad(ref count, dropCenter - rx - ryOff, dropCenter + rx - ryOff, dropCenter + rx + ryOff, dropCenter - rx + ryOff, splashColor);
+                        LastSplashQuadCount++;
+                    }
+                }
+            }
+        }
+
+        if (count == 0) return;
+
+        BlendState prevBlend = _device.BlendState;
+        DepthStencilState prevDepth = _device.DepthStencilState;
+        RasterizerState prevRaster = _device.RasterizerState;
+        try
+        {
+            _device.BlendState = BlendState.NonPremultiplied;
+            _device.DepthStencilState = DepthStencilState.DepthRead;
+            _device.RasterizerState = RasterizerState.CullNone;
+            _effect.World = Matrix.Identity;
+            _effect.View = camera.View;
+            _effect.Projection = camera.Projection(_device.Viewport.AspectRatio);
+            UnderwaterView.Fog(_effect, camera, in atmo);
+            foreach (var pass in _effect.CurrentTechnique.Passes)
+            {
+                pass.Apply();
+                _device.DrawUserPrimitives(PrimitiveType.TriangleList, _vertices, 0, count / 3);
+            }
+        }
+        finally
+        {
+            _device.BlendState = prevBlend;
+            _device.DepthStencilState = prevDepth;
+            _device.RasterizerState = prevRaster;
+        }
+    }
+
+    public void Dispose() => _effect.Dispose();
 }

@@ -52,6 +52,7 @@ public sealed class GameSettings
     public bool SunShadows { get; set; } = true;
     public bool EnhancedWater { get; set; } = true;
     public bool PostProcessing { get; set; } = true;
+    public bool RainAtmosphere { get; set; } = true;
     private PsxFilterMode _psxFilter = PsxFilterMode.Off;
     public PsxFilterMode PsxFilter { get => _psxFilter; set => _psxFilter = Enum.IsDefined(value) ? value : PsxFilterMode.Off; }
     private float _brightness=.5f;
@@ -130,6 +131,8 @@ public sealed class SettingsStore
                 settings.EnhancedWater=enhancedWater.GetBoolean();
             if(root.TryGetProperty("PostProcessing",out var postProcessing) && postProcessing.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 settings.PostProcessing=postProcessing.GetBoolean();
+            if(root.TryGetProperty("RainAtmosphere",out var rainAtmosphere) && rainAtmosphere.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                settings.RainAtmosphere=rainAtmosphere.GetBoolean();
             if(root.TryGetProperty("PsxFilter",out var psxFilter))
             {
                 if(psxFilter.ValueKind==JsonValueKind.Number && psxFilter.TryGetInt32(out int psxInt) && Enum.IsDefined((PsxFilterMode)psxInt))
@@ -171,7 +174,7 @@ public sealed class SettingsStore
             {
                 JsonSerializer.Serialize(file, new { settings.FpsCap, settings.RenderDistance, settings.FieldOfView, settings.MouseSensitivity, settings.FancyGraphics,
                     settings.UncappedFps, settings.VSync, settings.ViewBobbing, settings.SmoothLighting, settings.LegacyVisualPrecision,
-                    settings.SunShadows, settings.EnhancedWater, settings.PostProcessing, settings.PsxFilter, settings.Brightness,
+                    settings.SunShadows, settings.EnhancedWater, settings.PostProcessing, settings.RainAtmosphere, settings.PsxFilter, settings.Brightness,
                     settings.MasterVolume,settings.EffectsVolume,settings.MobVolume,settings.InterfaceVolume,settings.MusicVolume, settings.PlayerId, settings.PlayerName, settings.PlayerColor }, new JsonSerializerOptions { WriteIndented = true });
                 file.Flush(true);
             }
