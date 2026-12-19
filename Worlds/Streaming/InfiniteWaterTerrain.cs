@@ -138,7 +138,7 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
         int top=surface(x,z);var result=new WaterColumn(top,top,-1,NaturalWater.None);
         // Preserve all high 3D formations, including Far Lands pillars. Excavate
         // only lowland surface caps; no density changes or deep void filling.
-        if(top is >=45 and <=88)
+        if(top is >=45 and <=96)
         {
             if(top<Sea)
             {
@@ -176,9 +176,10 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
                 if(!_basins.TryGetValue(key,out var basin))
                     basin=RememberBasin(key,cx,cz,rx,rz,kind);
                 if(!basin.Valid)continue;
-                // Leave an intruding hill as an island/peninsula rather than
-                // flattening it down to a distant basin's water surface.
-                if(top>basin.Level+5)continue;
+                // Smoothly taper basin excavation into rising hills so shorelines
+                // descend naturally instead of shearing into vertical stone walls.
+                if(top>basin.Level+11)continue;
+                double hillWeight=1.0-Smooth((top-(basin.Level+2))/9.0);
                 double dx=(x-cx)/rx,dz=(z-cz)/rz;
                 double q=1-dx*dx-dz*dz+.14*Noise(seed^0x53484f52,x/(kind==3?24.0:10),z/(kind==3?24.0:10));
                 if(q<-.5)continue;
@@ -186,13 +187,17 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
                 {
                     if(!result.Wet && (result.Level<0||result.Level==basin.Level))
                     {
-                        int bank=(int)Math.Round(Mix(top,basin.Level+1,Smooth((q+.5)/.5)));
+                        int bank=(int)Math.Round(Mix(top,basin.Level+1,Smooth((q+.5)/.5)*hillWeight));
                         if(bank<=result.Floor)result=new(top,bank,basin.Level,kind==3?NaturalWater.Lake:NaturalWater.Pond);
                     }
                     continue;
                 }
-                int depth=1+(int)Math.Round(basin.Depth*Smooth(q));
-                Merge(basin.Level-depth,basin.Level,kind==3?NaturalWater.Lake:NaturalWater.Pond);
+                int targetBed=basin.Level-1-(int)Math.Round((basin.Depth-1)*Smooth(q));
+                int blended=(int)Math.Round(Mix(top,targetBed,hillWeight));
+                if(blended<basin.Level)
+                    Merge(blended,basin.Level,kind==3?NaturalWater.Lake:NaturalWater.Pond);
+                else if(!result.Wet && blended<result.Floor)
+                    result=new(top,blended,-1,kind==3?NaturalWater.Lake:NaturalWater.Pond);
             }
         }
         void ApplyRivers()
@@ -212,11 +217,18 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
                     double px=x-river.X[i-1]-t*dx,pz=z-river.Z[i-1]-t*dz;distance=Math.Min(distance,Math.Sqrt(px*px+pz*pz));
                 }
                 double width=3.2+1.0*Noise(seed^0x57494454,x/48.0,z/48.0);
-                if(distance>width+4||top>Sea+4)continue;
-                if(distance<width)Merge(Sea-1-(int)Math.Round(2*Smooth(1-distance/width)),Sea,NaturalWater.River);
+                if(distance>width+6||top>Sea+10)continue;
+                double hillWeight=1.0-Smooth((top-(Sea+2))/8.0);
+                if(distance<width)
+                {
+                    int targetBed=Sea-1-(int)Math.Round(2*Smooth(1-distance/width));
+                    int blended=(int)Math.Round(Mix(top,targetBed,hillWeight));
+                    if(blended<Sea)Merge(blended,Sea,NaturalWater.River);
+                    else if(!result.Wet && blended<result.Floor)result=new(top,blended,-1,NaturalWater.River);
+                }
                 else if(!result.Wet)
                 {
-                    int bank=(int)Math.Round(Mix(Sea+1,top,Smooth((distance-width)/4)));
+                    int bank=(int)Math.Round(Mix(top,Sea+1,(1.0-Smooth((distance-width)/6.0))*hillWeight));
                     if(bank<result.Floor)result=new(top,bank,-1,NaturalWater.River);
                 }
             }
@@ -305,7 +317,7 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
         // Water only edits a bounded surface cap. Cave wetness probes below
         // that cap must not initialize expensive remote surface feature plans.
         if(y<top-16)return original;
-        if(top is <45 or >88)
+        if(top is <45 or >96)
         {
             if((surfaceClimate??_climate).At(x,z)!=Biome.Desert)return original;
             if(raw(x,top,z) is not (BlockType.Grass or BlockType.Dirt))return original;
@@ -318,8 +330,14 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
         if(y>c.Floor||y<c.Floor-5||!Blocks.IsSolid(original))return original;
         if(!_materials.TryGetValue((x,z),out var material))
         {material=Material(x,z,c);_materials.Add((x,z),material);}
-        if(y<c.Floor-2)return material==BlockType.Sand && original is (BlockType.Stone or BlockType.Dirt)
-            ?SandstoneSurface.Layer(seed,x,z,c.Floor-3-y)?BlockType.Sandstone:BlockType.Stone:original;
+        if(y<c.Floor-2)
+        {
+            if(material==BlockType.Sand && original is (BlockType.Stone or BlockType.Dirt))
+                return SandstoneSurface.Layer(seed,x,z,c.Floor-3-y)?BlockType.Sandstone:BlockType.Stone;
+            if(material==BlockType.Stone && original==BlockType.Dirt)
+                return BlockType.Stone;
+            return original;
+        }
         if(y==c.Floor)return material;
         return material==BlockType.Stone?BlockType.Stone:material==BlockType.Sand?BlockType.Sand:BlockType.Dirt;
     }
@@ -350,12 +368,12 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
             BlockType surfaceBlock=raw(x,c.Floor,z);
             return surfaceBlock==BlockType.Dirt?BlockType.Grass:surfaceBlock;
         }
-        if(slope>=5)return BlockType.Stone;
         double sediment=Noise(seed^0x53454449,x/36.0,z/36.0);
         double coastType=Noise(seed^0x434f4153,x/110.0,z/110.0);
         double beachDetail=Noise(seed^0x42454143,x/28.0,z/28.0);
         if(c.Wet)
         {
+            if(slope>=6)return BlockType.Stone;
             int depth=c.Level-c.Floor;
             if(snowy)return sediment>-0.15?BlockType.Gravel:BlockType.Dirt;
             if(desert)return depth<=4 && slope<=3?BlockType.Sand:sediment>.05?BlockType.Gravel:BlockType.Dirt;
@@ -366,15 +384,14 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
         if(desert)return BlockType.Sand;
         if(snowy)
         {
-            if(slope>=4)return BlockType.Stone;
-            if(nearWater3>=0 && c.Floor<=nearWater3+1 && coastType<0.15)
+            if(nearWater3>=0 && c.Floor<=nearWater3+1 && slope<=3 && coastType<0.15)
                 return sediment>-0.10?BlockType.Gravel:BlockType.Stone;
             return BlockType.Grass;
         }
-        // Temperate varied coastlines: steep banks drop naturally into dirt/grass,
+        // Temperate varied coastlines: steep banks keep classic grass/dirt tops,
         // riverbanks stay mostly grassy with gravel bars, and open shores alternate
         // between wide organic sandy beaches/coves, grassy banks, and gravel/stone shores.
-        if(slope>=4)return sediment>0.15?BlockType.Dirt:BlockType.Grass;
+        if(slope>=4)return BlockType.Grass;
         if(c.Kind==NaturalWater.River)
         {
             if(nearWater3>=0 && c.Floor<=nearWater3+1)

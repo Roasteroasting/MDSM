@@ -992,6 +992,54 @@ internal static class VisualPolishGraphicsChecks
             double coastVar = AnalyzeLowerViewport(tempCoastImg, w, h, tempCoastImg[10 * w + w / 2]).Variance;
             Require(coastVar > 100.0, $"Expected rich varied temperate coastline & framed blocks, got variance={coastVar:F2}");
 
+            // Real coastal hill / rocky cliff fixture built through InfiniteWaterTerrain (verifies smooth transition & zero mid-cliff dirt stripes).
+            int CoastCliffH(long x, long z)
+            {
+                double wave = Math.Sin(x * 0.19) * 2.5 + Math.Cos(x * 0.09) * 1.5;
+                int shore = 62 + (int)Math.Round(wave);
+                if (z >= shore) return Math.Max(56, 61 - (int)((z - shore) * 0.45));
+                int rise = (int)Math.Round(Math.Pow(Math.Max(0, shore - z), 1.32) * 0.65);
+                return Math.Min(92, 62 + rise);
+            }
+            BlockType CoastCliffRaw(long x, int y, long z)
+            {
+                int top = CoastCliffH(x, z);
+                if (y > top) return BlockType.Air;
+                if (y == top) return BlockType.Grass;
+                if (y >= top - 3) return BlockType.Dirt;
+                return BlockType.Stone;
+            }
+            var cliffClimate = new Climate(173) { VariedGeneration = false };
+            var cliffGen = new MDSM.Worlds.Streaming.InfiniteWaterTerrain(
+                173, CoastCliffH, CoastCliffH, CoastCliffRaw, new MDSM.Worlds.Streaming.WaterFeaturePlans(), default, cliffClimate);
+            World cliffWorld = WaterChecks.Floor(173);
+            for (int z = 44; z <= 84; z++)
+                for (int x = 44; x <= 84; x++)
+                {
+                    int top = CoastCliffH(x, z);
+                    for (int y = 0; y <= 96; y++)
+                    {
+                        BlockType orig = y == 0 ? BlockType.Bedrock : CoastCliffRaw(x, y, z);
+                        BlockType b = y == 0 ? BlockType.Bedrock : cliffGen.At(x, y, z, orig, top);
+                        if (b != BlockType.Air) cliffWorld.SetGeneratedBlock(x, y, z, b);
+                        else if (cliffWorld.GetBlock(x, y, z) != BlockType.Air) cliffWorld.SetGeneratedBlock(x, y, z, BlockType.Air);
+                    }
+                }
+            cliffWorld.Time.Restore(300);
+            BeginFixture(cliffWorld, new Vector3(64.5f, 70.0f, 76.5f), 0f, -0.14f);
+            var cliffImg = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            });
+            SaveDump("25-coastal-hill-cliff.png", cliffImg, w, h);
+
             var desertWorld = WaterChecks.Floor(desertSeed);
             desertWorld.Climate.VariedGeneration = true;
             desertWorld.Time.Restore(300);

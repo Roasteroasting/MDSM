@@ -28,8 +28,9 @@ internal static class IceChecks
         PalettePersistence();
         BiggerBiomesAndOrganicIce();
         VariedCoastlines();
+        CoastalCliffSmoothnessAndNoDirtStripes();
         EdgeToEdgeUvs();
-        Console.WriteLine("PASS: Ice registration, slippery physics, mining, freezing, heat melting, persistence, bigger biomes, organic ice floes, varied coastlines, and edge-to-edge UVs.");
+        Console.WriteLine("PASS: Ice registration, slippery physics, mining, weather freeze/thaw, heat melting, persistence, bigger biomes, organic ice floes, varied coastlines, smooth cliffs, and edge-to-edge UVs.");
     }
 
     internal static void RegistrationAndProperties()
@@ -199,17 +200,66 @@ internal static class IceChecks
         snowWorld.SetGeneratedBlock(68, 5, 64, BlockType.Air);
         Require(snowWorld.PlaceStructure(new(68, 5, 64), BlockType.Torch, 0, new(0, -1, 0), dummyBounds), "Failed to place warm torch.");
 
+        // Clear weather MUST NOT freeze open-sky water.
+        snowWorld.Weather.SetClear();
+        Require(!snowWorld.Weather.TryFreezeColumn(63, 64, requireShoreOrIce: true),
+            "Clear weather must NOT freeze open-sky water in SnowyForest.");
+        Require(snowWorld.GetBlock(63, 5, 64) == BlockType.WaterSource,
+            "Water must remain liquid during clear weather.");
+
+        // Active snowfall freezes shore-adjacent open-sky water (respecting roof/heat/mask).
+        snowWorld.Weather.SetRain(new(64.5, 0, 64.5));
+        Require(snowWorld.Weather.SnowAt(63, 64), "Expected active snowfall in SnowyForest fixture.");
         Require(snowWorld.Weather.TryFreezeColumn(63, 64, requireShoreOrIce: true),
-            "Expected shore-adjacent open-sky water in SnowyForest to freeze.");
+            "Expected shore-adjacent open-sky water in SnowyForest to freeze during active snowfall.");
         Require(snowWorld.GetBlock(63, 5, 64) == IceContent.Block, "Frozen column must become Ice.");
         Require(!snowWorld.Weather.TryFreezeColumn(65, 64, requireShoreOrIce: true),
             "Expected water under roof to remain unfrozen.");
         Require(!snowWorld.Weather.TryFreezeColumn(67, 64, requireShoreOrIce: true),
             "Expected water near torch heat source to remain unfrozen.");
 
-        // Temperate water must never freeze.
+        // Sunny daytime radiant thaw checks.
+        snowWorld.Time.Restore(300); // Daytime
+        snowWorld.SetGeneratedBlock(63, 5, 65, BlockType.WaterSource); // Water next to ice at (63,5,64)
+        // Refuses during active snowfall.
+        Require(!snowWorld.Weather.TryRadiantThawColumn(63, 64, deterministic: true),
+            "Radiant daytime thaw must not occur during active snowfall.");
+        // Refuses at night even in clear weather.
+        snowWorld.Weather.SetClear();
+        snowWorld.Time.Restore(900); // Midnight
+        Require(!snowWorld.Weather.TryRadiantThawColumn(63, 64, deterministic: true),
+            "Radiant thaw must not occur at night.");
+        // Deep-cold land-anchored ice shelf stays stable in sunny daytime.
+        snowWorld.Time.Restore(300);
+        Require(!snowWorld.Weather.TryRadiantThawColumn(63, 64, deterministic: true),
+            "Deep-cold land-anchored ice shelf must stay stable during sunny daytime thaw.");
+        // Deep-cold interior ice (no adjacent water) stays stable in sunny daytime.
+        World interiorCold = WaterChecks.Floor(snowSeed);
+        interiorCold.Climate.VariedGeneration = true;
+        interiorCold.Time.Restore(300);
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+                interiorCold.SetGeneratedBlock(63 + dx, 5, 64 + dz, IceContent.Block);
+        Require(!interiorCold.Weather.TryRadiantThawColumn(63, 64, deterministic: true),
+            "Deep-cold interior ice sheet must stay stable during sunny daytime thaw.");
+        // Border/temperate ice exposed to clear daytime sun thaws back to WaterSource (and refuses under a roof).
+        World thawWorld = WaterChecks.Floor(tempSeed);
+        thawWorld.Climate.VariedGeneration = true;
+        thawWorld.Time.Restore(300);
+        thawWorld.SetGeneratedBlock(64, 5, 64, IceContent.Block);
+        thawWorld.SetGeneratedBlock(65, 5, 64, BlockType.WaterSource);
+        thawWorld.SetGeneratedBlock(66, 5, 64, IceContent.Block);
+        thawWorld.SetGeneratedBlock(66, 9, 64, BlockType.Stone); // Roof
+        Require(!thawWorld.Weather.TryRadiantThawColumn(66, 64, deterministic: true),
+            "Ice under a solid roof must not experience radiant sun thaw.");
+        Require(thawWorld.Weather.TryRadiantThawColumn(64, 64, deterministic: true) &&
+                thawWorld.GetBlock(64, 5, 64) == BlockType.WaterSource,
+            "Open-sky border/temperate ice must slowly thaw to WaterSource in clear daytime sun.");
+
+        // Temperate water must never freeze even during rain.
         World tempWorld = WaterChecks.Floor(tempSeed);
         tempWorld.Climate.VariedGeneration = true;
+        tempWorld.Weather.SetRain(new(64.5, 0, 64.5));
         tempWorld.SetGeneratedBlock(63, 0, 64, BlockType.Stone);
         tempWorld.SetGeneratedBlock(64, 0, 64, BlockType.WaterSource);
         Require(!tempWorld.Weather.TryFreezeColumn(64, 64, requireShoreOrIce: true),
@@ -252,6 +302,15 @@ internal static class IceChecks
         Require(meltWorld.GetBlock(56, 1, 56) == IceContent.Block, "Distant Ice must remain frozen.");
         Require(meltWorld.GetBlock(57, 1, 56) == BlockType.Snow, "Distant Snow must remain frozen.");
 
+        // Run enough TickFreezeMelt steps in active SNOWFALL too -> heat sources still melt nearby Snow/Ice.
+        meltWorld.Weather.SetRain(new(64.5, 0, 64.5));
+        meltWorld.SetGeneratedBlock(60, 1, 64, IceContent.Block);
+        meltWorld.SetGeneratedBlock(61, 1, 64, BlockType.Snow);
+        for (int i = 0; i < 30; i++)
+            meltWorld.Weather.TickFreezeMelt(0.25, new Vector3(64.5f, 1.5f, 64.5f));
+        Require(meltWorld.GetBlock(60, 1, 64) == BlockType.WaterSource && meltWorld.GetBlock(61, 1, 64) == BlockType.Air,
+            "Heat sources must still melt nearby Ice/Snow during active snowfall.");
+
         // Rain splashes must never spawn on Ice.
         Require(!WeatherRenderer.TryFindSplashSurface(meltWorld, 56, 56, out _, out _),
             "Rain splashes must not spawn on Ice.");
@@ -259,6 +318,7 @@ internal static class IceChecks
         // Gameplay TryFreezeColumn must also respect ShouldFreezeWater (never freezing a border cell that organic noise leaves open).
         var borderWorld = WaterChecks.Floor(snowSeed);
         borderWorld.Climate.VariedGeneration = true;
+        borderWorld.Weather.SetRain(new(64.5, 0, 64.5));
         bool foundOpenColdCell = false;
         for (int z = 52; z <= 76 && !foundOpenColdCell; z++)
         for (int x = 52; x <= 76 && !foundOpenColdCell; x++)
@@ -341,6 +401,80 @@ internal static class IceChecks
             $"Snowy coastlines must not generate yellow sand rings: snowySand={snowySand}, snowyNonSand={snowyNonSand}.");
         Require(tempSand > 0 && tempGrass > 0 && tempGravelOrStone > 0,
             $"Expected varied temperate coastlines (sand, grass, gravel/stone): sand={tempSand}, grass={tempGrass}, gravelStone={tempGravelOrStone}.");
+    }
+
+    internal static void CoastalCliffSmoothnessAndNoDirtStripes()
+    {
+        // 1. Rising coastal hill entering a basin must taper smoothly (no knife-edge shear).
+        int HillHeight(long x, long z) => x < 40 ? 60 : x > 62 ? 82 : 60 + (int)(x - 40);
+        BlockType HillRaw(long x, int y, long z)
+        {
+            int top = HillHeight(x, z);
+            if (y > top) return BlockType.Air;
+            if (y == top) return BlockType.Grass;
+            if (y >= top - 3) return BlockType.Dirt;
+            return BlockType.Stone;
+        }
+        var climate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
+        var hillWater = new InfiniteWaterTerrain(173, HillHeight, HillHeight, HillRaw, new WaterFeaturePlans(), default, climate);
+        int maxJump = 0;
+        int prevFloor = hillWater.Column(35, 64).Floor;
+        for (long x = 36; x <= 70; x++)
+        {
+            int cur = hillWater.Column(x, 64).Floor;
+            maxJump = Math.Max(maxJump, Math.Abs(cur - prevFloor));
+            prevFloor = cur;
+        }
+        Require(maxJump <= 4, $"Coastal hill-to-water transition sheared vertically (max adjacent jump={maxJump}).");
+
+        // 2. Normal moderately steep hillsides must retain classic Minecraft Grass -> Dirt -> Stone layering (never shaved bare).
+        int HillsideH(long x, long z) => x < 0 ? 60 : Math.Min(98, 60 + (int)(x * 2));
+        BlockType HillsideRaw(long x, int y, long z)
+        {
+            int top = HillsideH(x, z);
+            if (y > top) return BlockType.Air;
+            if (y == top) return BlockType.Grass;
+            if (y >= top - 3) return BlockType.Dirt;
+            return BlockType.Stone;
+        }
+        var tempClimate = new Climate(173) { VariedGeneration = false };
+        var hillsideWater = new InfiniteWaterTerrain(173, HillsideH, HillsideH, HillsideRaw, new WaterFeaturePlans(), default, tempClimate);
+        // Check a moderately steep hill column (x=5 -> top=70, slope=6) and a tall hillside column (x=19 -> top=98).
+        int midTop = 70;
+        Require(hillsideWater.At(5, midTop, 0, HillsideRaw(5, midTop, 0), midTop) == BlockType.Grass,
+            "Moderately steep hillside must keep its Grass top (not be shaved to bare Stone).");
+        for (int y = midTop - 3; y < midTop; y++)
+            Require(hillsideWater.At(5, y, 0, HillsideRaw(5, y, 0), midTop) == BlockType.Dirt,
+                $"Moderately steep hillside must keep its Dirt soil cap at y={y}.");
+        Require(hillsideWater.At(19, 98, 0, HillsideRaw(19, 98, 0), 98) == BlockType.Grass,
+            "Tall hillside (>96) must keep its classic Grass top.");
+        Require(hillsideWater.At(19, 95, 0, HillsideRaw(19, 95, 0), 98) == BlockType.Dirt,
+            "Tall hillside (>96) must keep its classic Dirt soil cap.");
+
+        // 3. Real BetaDensityGenerator(173) chunks must have zero 1-block horizontal dirt sandwiches on exposed stone faces.
+        var gen = new BetaDensityGenerator(173);
+        int sandwiches = 0;
+        for (int cz = -2; cz <= 2; cz++)
+        for (int cx = -2; cx <= 2; cx++)
+        {
+            var snap = gen.GenerateComplete(new ChunkAddress(cx, cz));
+            var blocks = snap.Blocks;
+            for (int y = 45; y <= 115; y++)
+            for (int z = 1; z < 15; z++)
+            for (int x = 1; x < 15; x++)
+            {
+                if ((BlockType)blocks[Coordinates.Index(x, y, z)] != BlockType.Dirt) continue;
+                bool stoneAbove = (BlockType)blocks[Coordinates.Index(x, y + 1, z)] == BlockType.Stone;
+                bool stoneBelow = (BlockType)blocks[Coordinates.Index(x, y - 1, z)] == BlockType.Stone;
+                if (!stoneAbove || !stoneBelow) continue;
+                bool exposed = !Blocks.IsSolid((BlockType)blocks[Coordinates.Index(x + 1, y, z)])
+                    || !Blocks.IsSolid((BlockType)blocks[Coordinates.Index(x - 1, y, z)])
+                    || !Blocks.IsSolid((BlockType)blocks[Coordinates.Index(x, y, z + 1)])
+                    || !Blocks.IsSolid((BlockType)blocks[Coordinates.Index(x, y, z - 1)]);
+                if (exposed) sandwiches++;
+            }
+        }
+        Require(sandwiches == 0, $"Found {sandwiches} exposed horizontal 1-block Dirt sandwiches in real generated cliffs.");
     }
 
     internal static void EdgeToEdgeUvs()

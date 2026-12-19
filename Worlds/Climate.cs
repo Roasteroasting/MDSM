@@ -225,14 +225,15 @@ public sealed class Weather
             }
         }
         _freezeTick+=dt;
-        if(_freezeTick>=0.5)
+        if(_freezeTick>=2.0)
         {
-            _freezeTick%=0.5;
+            _freezeTick%=2.0;
             int px=(int)MathF.Floor(center.X),pz=(int)MathF.Floor(center.Z);
-            for(int i=0;i<8;i++)
+            for(int i=0;i<4;i++)
             {
                 int x=px+(int)(Next()*65)-32,z=pz+(int)(Next()*65)-32;
-                TryFreezeColumn(x,z,requireShoreOrIce:false);
+                if(SnowAt(x,z))TryFreezeColumn(x,z,requireShoreOrIce:false,requireSnowfall:true);
+                else if(_world.Time.Daylight>=10)TryRadiantThawColumn(x,z,deterministic:false);
             }
         }
     }
@@ -243,9 +244,10 @@ public sealed class Weather
         if((_world.Lighting.Packed(new(x,y,z))&15)<HeatMeltLightThreshold)return;
         _world.SetBlock(x,y,z,b==BlockType.Snow?BlockType.Air:BlockType.WaterSource);
     }
-    internal bool TryFreezeColumn(int x,int z,bool requireShoreOrIce=true)
+    internal bool TryFreezeColumn(int x,int z,bool requireShoreOrIce=true,bool requireSnowfall=true)
     {
         if(_world.IsRemote || !_world.Contains(x,0,z) || _world.Climate.At(x,z)!=Biome.SnowyForest)return false;
+        if(requireSnowfall && !SnowAt(x,z))return false;
         if(!_world.TryGetChunkAt(_world.OriginX+x,_world.OriginZ+z,out var chunk) || chunk.WaterCount==0)return false;
         int lx=Streaming.Coordinates.Mod(_world.OriginX+x,Chunk.Size);
         int lz=Streaming.Coordinates.Mod(_world.OriginZ+z,Chunk.Size);
@@ -262,11 +264,50 @@ public sealed class Weather
                 || IsFreezeAnchor(_world.GetBlock(x-1,y,z))
                 || IsFreezeAnchor(_world.GetBlock(x,y,z+1))
                 || IsFreezeAnchor(_world.GetBlock(x,y,z-1));
-            if(!nearAnchor && (requireShoreOrIce || Next()>=0.12f))return false;
+            if(requireShoreOrIce)
+            {
+                if(!nearAnchor)return false;
+            }
+            else if(Next()>=(nearAnchor?0.25f:0.03f))
+            {
+                return false;
+            }
             _world.SetBlock(x,y,z,IceContent.Block);
             return true;
         }
         return false;
+    }
+    internal bool TryRadiantThawColumn(int x,int z,bool deterministic=false)
+    {
+        if(_world.IsRemote || !_world.Contains(x,0,z) || SnowAt(x,z) || _world.Time.Daylight<10)return false;
+        if(!_world.TryGetChunkAt(_world.OriginX+x,_world.OriginZ+z,out var chunk))return false;
+        int lx=Streaming.Coordinates.Mod(_world.OriginX+x,Chunk.Size);
+        int lz=Streaming.Coordinates.Mod(_world.OriginZ+z,Chunk.Size);
+        int y=chunk.SurfaceY(lx,lz);
+        if(y<1 || y+1>=World.Height)return false;
+        if(!IceContent.IsIce(chunk.GetBlock(lx,y,lz)) || chunk.GetBlock(lx,y+1,lz)!=BlockType.Air)return false;
+        if((_world.Lighting.Packed(new(x,y+1,z))>>4)<BlockLighting.Maximum)return false;
+        int waterAdj=0,landAdj=0;
+        foreach(var d in new[]{(1,0),(-1,0),(0,1),(0,-1)})
+        {
+            BlockType n=_world.GetBlock(x+d.Item1,y,z+d.Item2);
+            if(Water.IsWater(n))waterAdj++;
+            else if(Blocks.IsSolid(n) && !IceContent.IsIce(n))landAdj++;
+        }
+        double coldEdge=_world.Climate.NoiseBiomes?-0.26:-0.30;
+        double coldness=_world.Climate.VariedGeneration?coldEdge-_world.Climate.SampleTemperature(_world.OriginX+x,_world.OriginZ+z):-1.0;
+        double coldFactor=Math.Clamp(coldness/0.14,0.0,1.0);
+        if(coldness>0.0)
+        {
+            if(waterAdj==0 && coldFactor>=0.55)return false;
+            if(landAdj>0 && coldFactor>=0.70)return false;
+        }
+        float chance=coldness<=0.0?0.20f
+            :coldFactor<0.45?(waterAdj>0?0.08f:0.04f)
+            :0.025f*(1.0f-(float)coldFactor*0.6f);
+        if(!deterministic && Next()>=chance)return false;
+        _world.SetBlock(x,y,z,BlockType.WaterSource);
+        return true;
     }
     private static bool IsFreezeAnchor(BlockType b)=>Blocks.IsSolid(b)||IceContent.IsIce(b);
     public void SetClear()

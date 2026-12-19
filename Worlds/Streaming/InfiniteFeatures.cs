@@ -290,6 +290,13 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
         {
             cancellation.ThrowIfCancellationRequested();long wx=address.BlockX+x,wz=address.BlockZ+z;Column column=Profile(wx,wz);
             for(int y=1;y<128;y++)_blocks[Coordinates.Index(x,y,z)]=(byte)TerrainAt(wx,y,wz,column,carve);
+            // Only remove stray Dirt sandwiched directly beneath Stone (never strip normal Grass -> Dirt -> Stone hill caps).
+            for(int y=126;y>=1;y--)
+            {
+                int idx=Coordinates.Index(x,y,z);
+                if(_blocks[idx]==(byte)BlockType.Dirt && _blocks[Coordinates.Index(x,y+1,z)]==(byte)BlockType.Stone)
+                    _blocks[idx]=(byte)BlockType.Stone;
+            }
         }
         return _blocks;
     }
