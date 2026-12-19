@@ -30,6 +30,8 @@ internal static class FlatLighting
         effect.Parameters["OutdoorDesat"]?.SetValue(useAtmo?atmo.OutdoorDesat:0f);
         effect.Parameters["OutdoorTint"]?.SetValue(useAtmo && atmo.OutdoorTint!=default?atmo.OutdoorTint:Vector3.One);
         effect.Parameters["OutdoorLift"]?.SetValue(useAtmo?atmo.OutdoorLift:Vector3.Zero);
+        effect.Parameters["ShadowTint"]?.SetValue(useAtmo && atmo.ShadowTint!=default?atmo.ShadowTint:new Vector3(0.64f,0.70f,0.80f));
+        effect.Parameters["SnowSparkle"]?.SetValue(useAtmo?atmo.SnowSparkle:0f);
         effect.Parameters["TimeSeconds"]?.SetValue((float)(world.Weather.MotionSeconds % 10000.0));
         effect.Parameters["WorldOriginOffset"]?.SetValue(new Vector2(
             MDSM.Worlds.Streaming.Coordinates.Mod(world.OriginX, 64),

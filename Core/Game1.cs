@@ -160,8 +160,11 @@ public partial class Game1 : Game
         bool playing = State is GameState.Playing or GameState.Inventory or GameState.Command or GameState.SignEditing;
         bool raining = _session != null && _session.World.Weather.RainAt(_session.Player.Position);
         bool precipitating = _session != null && _session.World.Weather.Precipitation(_session.Player.Position);
-        bool snowyBiome = _session != null && _session.World.Climate.At((int)MathF.Floor(_session.Player.Position.X), (int)MathF.Floor(_session.Player.Position.Z)) == Biome.SnowyForest;
-        if (playing && IsActive) _session?.World.Time.UpdateWeatherVisual(precipitating, snowyBiome, elapsed);
+        Biome playerBiome = _session != null
+            ? _session.World.Climate.At((int)MathF.Floor(_session.Player.Position.X), (int)MathF.Floor(_session.Player.Position.Z))
+            : Biome.Temperate;
+        bool snowyWeather = playerBiome == Biome.SnowyForest || (_session != null && _session.World.Seasons.Winter && playerBiome == Biome.Temperate);
+        if (playing && IsActive) _session?.World.Time.UpdateWeatherVisual(precipitating, snowyWeather, elapsed);
         _soundtrack.Update(elapsed, _session != null, playing, raining, IsActive);
         _audio.Update(elapsed,_uiSounds,_session?.Sounds,
             _session?.Camera.Position??Vector3.Zero,_session?.Camera.Right??Vector3.Right,playing,IsActive);

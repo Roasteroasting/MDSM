@@ -36,6 +36,8 @@ float OutdoorTintStrength;
 float OutdoorDesat;
 float3 OutdoorTint;
 float3 OutdoorLift;
+float3 ShadowTint;
+float SnowSparkle;
 float TimeSeconds;
 float2 WorldOriginOffset;
 
@@ -230,7 +232,7 @@ float4 PSMain(VSOutput input) : COLOR0
         {
             float shadowFactor = SampleShadow(input.WorldPos, ShadowSunDirection);
             float shadowAmt = shadowFactor * shadowMask;
-            float3 shadowColor = lerp(float3(1.0, 1.0, 1.0), float3(0.64, 0.70, 0.80), shadowAmt);
+            float3 shadowColor = lerp(float3(1.0, 1.0, 1.0), ShadowTint, shadowAmt);
             rgb *= shadowColor;
         }
     }
@@ -245,6 +247,29 @@ float4 PSMain(VSOutput input) : COLOR0
         rgb = lerp(rgb, float3(outLuma, outLuma, outLuma), outdoorMask * OutdoorDesat);
         rgb *= lerp(float3(1.0, 1.0, 1.0), OutdoorTint, outdoorMask);
         rgb += OutdoorLift * outdoorMask * saturate(skyLit / 14.0);
+    }
+
+    if (SnowSparkle > 0.001)
+    {
+        float maxC = max(baseTex.r, max(baseTex.g, baseTex.b));
+        float minC = min(baseTex.r, min(baseTex.g, baseTex.b));
+        float isSnowSurf = step(0.76, maxC) * step(maxC - minC, 0.16) * step(13.5, skyLevel) * (1.0 - step(0.5, input.Tint.a)) * step(0.25, AlphaCutoff);
+        float3 toCamS = CameraPosition - input.WorldPos;
+        float camDistS = sqrt(dot(toCamS, toCamS) + 0.00001);
+        float spFade = (1.0 - smoothstep(10.0, 26.0, camDistS)) * isSnowSurf * SnowSparkle;
+        if (spFade > 0.001)
+        {
+            float3 vDirS = toCamS / camDistS;
+            float2 tCell = floor((input.WorldPos.xz + WorldOriginOffset) * 16.0);
+            float2 tWrap = frac(tCell * 0.015625) * 64.0 + floor(input.WorldPos.y + 0.5) * 0.37;
+            float2 spH = frac(tWrap * float2(0.1031, 0.1030));
+            spH += dot(spH, spH.yx + 33.33);
+            float h1 = frac((spH.x + spH.y) * spH.x);
+            float h2 = frac(h1 * 17.13 + 0.27);
+            float viewFlash = frac(h2 + dot(vDirS.xz, float2(2.4, 3.1)) + vDirS.y * 1.9);
+            float glint = step(0.92, h1) * step(0.82, viewFlash);
+            rgb += float3(0.55, 0.72, 0.86) * glint * spFade;
+        }
     }
 
     if (RainCover > 0.001)

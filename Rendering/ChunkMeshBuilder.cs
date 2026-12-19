@@ -28,7 +28,7 @@ internal sealed partial class ChunkMeshBuilder
     public VertexPositionColorTexture[] TranslucentVertices=>_translucentVertices;
     public int TranslucentVertexCount {get;private set;}
     internal bool FancyGraphics { get; set; } = true;
-    internal Season FoliageSeason { get; set; } = Season.Summer;
+    internal SeasonProfile FoliageProfile { get; set; } = SeasonProfile.Summer;
     private World _world;
     private BlockLighting.Page _lightPage;
     private Chunk _buildingChunk;
@@ -42,7 +42,8 @@ internal sealed partial class ChunkMeshBuilder
     internal static readonly Color SnowyLeafTint = new(248, 250, 255);
     private BlockType _surfaceBlock;
     private bool _snowyLeaves;
-    private Color _autumnLeafTint;
+    private Color _seasonalTint;
+    private bool _seasonalRecolor;
     private Color _surfaceWoolTint=Color.White,_constructionTint=Color.White;
     private int _buildY,_buildZ;
     private Point3? _singleBlock;
@@ -312,10 +313,37 @@ internal sealed partial class ChunkMeshBuilder
 
             long worldX = chunk.OriginX + x, worldZ = chunk.OriginZ + z;
             _snowyLeaves = block == BlockType.Leaves && IsSnowyColumn(x, z, worldX, worldZ);
-            if (block == BlockType.Leaves && !_snowyLeaves && (world.Seasons?.Current ?? FoliageSeason) == Season.Autumn)
-                _autumnLeafTint = AutumnLeafColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
-            else
-                _autumnLeafTint = default;
+            SeasonProfile activeProfile = world.Seasons?.Profile ?? FoliageProfile;
+            _seasonalTint = default;
+            _seasonalRecolor = false;
+            if (activeProfile == SeasonProfile.Autumn && block == BlockType.Leaves && !_snowyLeaves)
+            {
+                _seasonalTint = AutumnLeafColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                _seasonalRecolor = true;
+            }
+            else if (activeProfile == SeasonProfile.Winter && Blocks.Flower(block))
+            {
+                _seasonalTint = new Color(168, 186, 216);
+                _seasonalRecolor = false;
+            }
+            else if (activeProfile == SeasonProfile.NuclearWinter)
+            {
+                if (block == BlockType.Leaves)
+                {
+                    _seasonalTint = _snowyLeaves ? new Color(142, 144, 140) : new Color(116, 112, 104);
+                    _seasonalRecolor = true;
+                }
+                else if (Blocks.Flower(block) || block == DesertFloraContent.DesertMarigold || block == DesertFloraContent.Brittlebush)
+                {
+                    _seasonalTint = new Color(124, 120, 112);
+                    _seasonalRecolor = true;
+                }
+                else if (block is BlockType.TallGrass or BlockType.DoubleTallGrassLower or BlockType.DoubleTallGrassUpper or BlockType.Sapling)
+                {
+                    _seasonalTint = new Color(110, 110, 100);
+                    _seasonalRecolor = true;
+                }
+            }
             Vector3 position = GeometryOrigin(new(worldX,y,worldZ));
             if(_hasRims && world.Industry.HiddenRim(new(worldX,y,worldZ)))continue;
             if(definition.Shape==BlockShape.Industrial){AppendIndustrial(block,position,(world.Structure(new(worldX,y,worldZ)).Facing&1)!=0);continue;}
@@ -668,10 +696,10 @@ internal sealed partial class ChunkMeshBuilder
         Vector2 tintOffset=default;
         if(_world!=null && !_singleBlock.HasValue)
         {
-            if(_surfaceBlock==BlockType.Leaves && _snowyLeaves)
+            if(_seasonalTint.A>0)
+                tintOffset=new(1+(_seasonalTint.R>>3)*64+(_seasonalTint.G>>2),(_seasonalRecolor?32:0)+(_seasonalTint.B>>3));
+            else if(_surfaceBlock==BlockType.Leaves && _snowyLeaves)
                 tintOffset=new(1+(SnowyLeafTint.R>>3)*64+(SnowyLeafTint.G>>2),32+(SnowyLeafTint.B>>3));
-            else if(_surfaceBlock==BlockType.Leaves && _autumnLeafTint.A>0)
-                tintOffset=new(1+(_autumnLeafTint.R>>3)*64+(_autumnLeafTint.G>>2),32+(_autumnLeafTint.B>>3));
             else if(tile==DyePalette.GlassTile||WoolMaterials.Block(_surfaceBlock)&&tile==15||_surfaceBlock==StoneMaterials.Concrete&&tile==127)
             {
                 Color tint=_surfaceBlock==StoneMaterials.Concrete?_surfaceWoolTint:WoolMaterials.Block(_surfaceBlock)?_surfaceWoolTint:GlassConstruction.Shape(_surfaceBlock)?_constructionTint:DyePalette.Tint(_surfaceBlock);
@@ -760,10 +788,20 @@ internal sealed partial class ChunkMeshBuilder
     {
         double macro = MDSM.Worlds.Streaming.InfiniteFeatures.Noise(seed ^ 0x4155544d, wx / 24.0, wy / 32.0, wz / 24.0);
         double detail = MDSM.Worlds.Streaming.InfiniteFeatures.Noise(seed ^ 0x4c454146, wx / 7.5, wy / 10.0, wz / 7.5);
-        double t = Math.Clamp(0.5 + (macro * 0.72 + detail * 0.28) * 0.95, 0.0, 1.0);
-        if (t < 0.5)
-            return Color.Lerp(new Color(204, 44, 34), new Color(234, 114, 32), (float)(t * 2.0));
-        return Color.Lerp(new Color(234, 114, 32), new Color(244, 198, 52), (float)((t - 0.5) * 2.0));
+        double baseT = 0.5 + (macro * 0.78 + detail * 0.22) * 0.95;
+        ulong h = MDSM.Worlds.Streaming.InfiniteFeatures.Hash(seed ^ 0x414c4546, wx, wy, wz);
+        double hHue = ((h & 255UL) / 127.5) - 1.0;
+        double hBright = (((h >> 8) & 255UL) / 127.5) - 1.0;
+        double t = Math.Clamp(baseT + hHue * 0.13, 0.0, 1.0);
+        Color c = t < 0.5
+            ? Color.Lerp(new Color(204, 44, 34), new Color(234, 114, 32), (float)(t * 2.0))
+            : Color.Lerp(new Color(234, 114, 32), new Color(244, 198, 52), (float)((t - 0.5) * 2.0));
+        float bScale = 1.0f + (float)(hBright * 0.12);
+        return new Color(
+            Math.Clamp((int)MathF.Round(c.R * bScale), 0, 255),
+            Math.Clamp((int)MathF.Round(c.G * bScale), 0, 255),
+            Math.Clamp((int)MathF.Round(c.B * bScale), 0, 255),
+            255);
     }
 
     private readonly record struct Face(Point3 Offset, Vector3 Normal, float Shade, Vector3 A, Vector3 B, Vector3 C, Vector3 D);

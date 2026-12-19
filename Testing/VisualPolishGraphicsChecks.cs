@@ -1124,6 +1124,22 @@ internal static class VisualPolishGraphicsChecks
                             }
                         }
                     }
+                    // Foreground flowers to verify Winter frost-muting and Nuclear Winter withering.
+                    BlockType[] flowers = { BlockType.RedFlower, BlockType.YellowFlower, BlockType.Cornflower, BlockType.Peony };
+                    for (int i = 0; i < flowers.Length; i++)
+                    {
+                        int fx = 25 + i * 2, fz = 31;
+                        if (world.GetBlock(fx, 3, fz) == BlockType.Air)
+                            world.SetGeneratedBlock(fx, 3, fz, flowers[i]);
+                    }
+                    if (overrideSeason == Season.Winter)
+                    {
+                        // Visible foreground snow patch for crisp icy-blue Winter lighting, sparkles, and spindrift.
+                        for (int sz = 29; sz <= 35; sz++)
+                        for (int sx = 22; sx <= 35; sx++)
+                            if (world.GetBlock(sx, 3, sz) == BlockType.Air)
+                                world.SetGeneratedBlock(sx, 3, sz, BlockType.Snow);
+                    }
                 }
                 if (addWarmLights)
                 {

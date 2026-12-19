@@ -150,7 +150,7 @@ internal static class CommandChecks
 
         Good(commands, session, "/help season");
         Check(CommandCompletion.Candidates("/se",3,out _,out _).SequenceEqual(new[] { "/season" }) &&
-            CommandCompletion.Candidates("/season ",8,out _,out _).SequenceEqual(new[] { "autumn","spring","summer","winter" }),
+            CommandCompletion.Candidates("/season ",8,out _,out _).SequenceEqual(new[] { "auto","autumn","spring","summer","winter" }),
             "Season completion candidates are missing or incorrect.");
 
         using var stream = new MemoryStream();
@@ -158,8 +158,16 @@ internal static class CommandChecks
         stream.Position = 0;
         var loaded = WorldSerializer.Read(stream).World;
         loaded.Seasons.Refresh(new DateTime(2026, 7, 1));
-        Check(loaded.Seasons.Mode == SeasonsMode.On && loaded.Seasons.Current == Season.Summer,
-            "Reload did not restore calendar-driven seasons.");
+        Check(loaded.Seasons.Mode == SeasonsMode.On && loaded.Seasons.Override == Season.Winter && loaded.Seasons.Current == Season.Winter,
+            "Reload did not persist the manual /season override.");
+        Good(commands, session, "/season auto");
+        using var autoStream = new MemoryStream();
+        WorldSerializer.Write(autoStream, session.Capture());
+        autoStream.Position = 0;
+        var autoLoaded = WorldSerializer.Read(autoStream).World;
+        autoLoaded.Seasons.Refresh(new DateTime(2026, 7, 1));
+        Check(autoLoaded.Seasons.Mode == SeasonsMode.On && autoLoaded.Seasons.Override == null && autoLoaded.Seasons.Current == Season.Summer,
+            "Reload after /season auto did not restore calendar-driven seasons.");
     }
 
     public static void Spawning()

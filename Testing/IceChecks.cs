@@ -25,6 +25,7 @@ internal static class IceChecks
         MiningBehavior();
         WorldgenFreezing();
         GameplayFreezingAndMelting();
+        WinterSeasonTemperateSnowAndIce();
         PalettePersistence();
         BiggerBiomesAndOrganicIce();
         VariedCoastlines();
@@ -178,6 +179,45 @@ internal static class IceChecks
         // Verify ShouldFreezeWater rejects non-cold climates and accepts deep cold shoreline water.
         Require(!tempWorld.Climate.ShouldFreezeWater(64, 64, 1f), "Temperate water must never pass ShouldFreezeWater.");
         Require(snowWorld.Climate.ShouldFreezeWater(64, 64, 1f), "Deep cold shoreline water must pass ShouldFreezeWater.");
+    }
+
+    internal static void WinterSeasonTemperateSnowAndIce()
+    {
+        int tempSeed = FindBiomeSeed(Biome.Temperate, 64, 64);
+        var dummyBounds = new Player(new(90, 2, 90)).Bounds;
+        World world = WaterChecks.Floor(tempSeed);
+        world.Climate.VariedGeneration = true;
+        world.RestoreSeasons(SeasonsMode.On);
+        world.Seasons.TryOverride(Season.Winter);
+        Require(world.Seasons.Winter, "Expected Winter season override.");
+
+        for (int z = 62; z <= 66; z++)
+            for (int x = 60; x <= 70; x++)
+                for (int y = 0; y <= 5; y++)
+                    world.SetGeneratedBlock(x, y, z, BlockType.Stone);
+        world.SetGeneratedBlock(64, 5, 64, BlockType.WaterSource); // shore-adjacent open-sky
+        world.SetGeneratedBlock(66, 5, 64, BlockType.WaterSource); // roofed
+        world.SetGeneratedBlock(66, 9, 64, BlockType.Stone);
+        world.SetGeneratedBlock(68, 5, 64, BlockType.WaterSource); // near torch
+        world.SetGeneratedBlock(69, 5, 64, BlockType.Air);
+        Require(world.PlaceStructure(new(69, 5, 64), BlockType.Torch, 0, new(0, -1, 0), dummyBounds), "Failed to place torch.");
+
+        world.Weather.SetRain(new(64.5, 0, 64.5));
+        Require(world.Weather.SnowAt(64, 64) && !world.Weather.RainAt(64, 64),
+            "Temperate precipitation during Winter season must register as snowfall, not rain.");
+        Require(world.Weather.TryFreezeColumn(64, 64, requireShoreOrIce: true)
+            && world.GetBlock(64, 5, 64) == IceContent.Block,
+            "Shore-adjacent temperate open-sky water must freeze during Winter snowfall.");
+        Require(!world.Weather.TryFreezeColumn(66, 64, requireShoreOrIce: true),
+            "Roofed temperate water must not freeze in Winter.");
+        Require(!world.Weather.TryFreezeColumn(68, 64, requireShoreOrIce: true),
+            "Torch-lit temperate water must not freeze in Winter.");
+
+        world.Weather.SetClear();
+        world.Time.Restore(300);
+        Require(world.Weather.TryRadiantThawColumn(64, 64, deterministic: true)
+            && world.GetBlock(64, 5, 64) == BlockType.WaterSource,
+            "Temperate Winter ice must gently thaw on clear sunny days.");
     }
 
     internal static void GameplayFreezingAndMelting()

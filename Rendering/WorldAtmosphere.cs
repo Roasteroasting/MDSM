@@ -31,7 +31,9 @@ internal readonly record struct WorldAtmosphere(
     Vector3 WaterShallowTint = default,
     Vector3 WaterDeepTint = default,
     float WaterBrightness = 1f,
-    Vector3 CloudTint = default)
+    Vector3 CloudTint = default,
+    Vector3 ShadowTint = default,
+    float SnowSparkle = 0f)
 {
     private static readonly Vector3 NightZenith = new Vector3(5f, 8f, 22f) / 255f;
     private static readonly Vector3 DayZenith = new Vector3(66f, 126f, 224f) / 255f;
@@ -59,8 +61,8 @@ internal readonly record struct WorldAtmosphere(
     private static readonly Vector3 WinterDayHorizon = new Vector3(176f, 196f, 218f) / 255f;
     private static readonly Vector3 WinterTwilight = new Vector3(156f, 136f, 146f) / 255f;
 
-    private static readonly Vector3 NuclearDayZenith = new Vector3(96f, 102f, 104f) / 255f;
-    private static readonly Vector3 NuclearDayHorizon = new Vector3(124f, 128f, 126f) / 255f;
+    private static readonly Vector3 NuclearDayZenith = new Vector3(68f, 72f, 74f) / 255f;
+    private static readonly Vector3 NuclearDayHorizon = new Vector3(94f, 98f, 96f) / 255f;
     private static readonly Vector3 NuclearNightZenith = new Vector3(10f, 12f, 14f) / 255f;
     private static readonly Vector3 NuclearNightHorizon = new Vector3(24f, 27f, 28f) / 255f;
     private static readonly Vector3 NuclearTwilight = new Vector3(82f, 80f, 82f) / 255f;
@@ -113,6 +115,8 @@ internal readonly record struct WorldAtmosphere(
         Vector3 waterDeep = new(0.10f, 0.24f, 0.48f);
         float waterBright = 1f;
         Vector3 cloudTint = Vector3.One;
+        Vector3 shadowTint = new(0.64f, 0.70f, 0.80f);
+        float snowSparkle = 0f;
 
         switch (season)
         {
@@ -178,13 +182,16 @@ internal readonly record struct WorldAtmosphere(
                 skyOvercast = 0.22f;
                 overcastSunCol = new(0.86f, 0.94f, 1.0f);
                 sunObscure = 0.12f;
-                sunShadowScale = 0.72f;
+                sunShadowScale = 0.80f;
                 sunHorizonScale = 0.62f;
                 groundScale = 0.76f;
                 baseStrength = 1f;
-                baseDesat = 0.14f;
-                baseTint = new(0.87f, 0.94f, 1.05f);
-                baseLift = new(0.010f, 0.022f, 0.038f);
+                baseDesat = 0.12f;
+                baseTint = new(0.84f, 0.93f, 1.08f);
+                baseLift = new(0.012f, 0.028f, 0.052f);
+                shadowTint = new(0.50f, 0.64f, 0.86f);
+                float sunOut = Math.Clamp((sunDir.Y - 0.08f) / 0.25f, 0f, 1f);
+                snowSparkle = sunOut * (1f - skyPrecip) * day * 0.90f;
                 waterShallow = new(0.42f, 0.60f, 0.74f);
                 waterDeep = new(0.13f, 0.23f, 0.36f);
                 waterBright = 0.92f;
@@ -199,23 +206,23 @@ internal readonly record struct WorldAtmosphere(
                 clearHorizon = Vector3.Lerp(clearHorizon, NuclearTwilight, rawHorizon * 0.24f);
                 noonGlow = new(0.70f, 0.70f, 0.66f);
                 horizonGlowCol = new(0.62f, 0.56f, 0.52f);
-                fogStartScale = 0.22f;
-                fogEndScale = 0.48f;
-                skyOvercast = 0.92f;
-                overcastSunCol = new(0.72f, 0.73f, 0.70f);
-                sunObscure = 0.86f;
-                sunShadowScale = 0.18f;
-                sunHorizonScale = 0.15f;
-                starScale = 0.12f;
-                groundScale = 0.80f;
+                fogStartScale = 0.16f;
+                fogEndScale = 0.40f;
+                skyOvercast = 0.96f;
+                overcastSunCol = new(0.64f, 0.65f, 0.62f);
+                sunObscure = 0.94f;
+                sunShadowScale = 0.10f;
+                sunHorizonScale = 0.12f;
+                starScale = 0.10f;
+                groundScale = 0.78f;
                 baseStrength = 1f;
-                baseDesat = 0.60f;
-                baseTint = new(0.64f, 0.67f, 0.68f);
+                baseDesat = 0.80f;
+                baseTint = new(0.46f, 0.49f, 0.50f);
                 baseLift = Vector3.Zero;
-                waterShallow = new(0.24f, 0.29f, 0.30f);
-                waterDeep = new(0.08f, 0.11f, 0.12f);
-                waterBright = 0.72f;
-                cloudTint = new(0.58f, 0.60f, 0.59f);
+                waterShallow = new(0.17f, 0.21f, 0.22f);
+                waterDeep = new(0.05f, 0.07f, 0.08f);
+                waterBright = 0.58f;
+                cloudTint = new(0.42f, 0.44f, 0.43f);
                 break;
             }
             default:
@@ -281,8 +288,8 @@ internal readonly record struct WorldAtmosphere(
             outdoorLift = Vector3.Lerp(outdoorLift, SnowOutdoorLift, snowEffect);
             if (season == SeasonProfile.NuclearWinter)
             {
-                outdoorDesat = MathF.Max(outdoorDesat, 0.60f);
-                outdoorTint = Vector3.Min(outdoorTint, new Vector3(0.68f, 0.70f, 0.71f));
+                outdoorDesat = MathF.Max(outdoorDesat, 0.80f);
+                outdoorTint = Vector3.Min(outdoorTint, new Vector3(0.50f, 0.52f, 0.53f));
                 outdoorLift = Vector3.Zero;
             }
         }
@@ -294,9 +301,9 @@ internal readonly record struct WorldAtmosphere(
         waterBright *= MathHelper.Lerp(1f, 0.88f, rainEffect) * MathHelper.Lerp(1f, 0.96f, snowEffect);
         if (season == SeasonProfile.NuclearWinter)
         {
-            waterShallow = Vector3.Min(waterShallow, new Vector3(0.24f, 0.29f, 0.30f));
-            waterDeep = Vector3.Min(waterDeep, new Vector3(0.08f, 0.11f, 0.12f));
-            waterBright = MathF.Min(waterBright, 0.72f);
+            waterShallow = Vector3.Min(waterShallow, new Vector3(0.17f, 0.21f, 0.22f));
+            waterDeep = Vector3.Min(waterDeep, new Vector3(0.05f, 0.07f, 0.08f));
+            waterBright = MathF.Min(waterBright, 0.58f);
         }
 
         return new WorldAtmosphere(
@@ -305,7 +312,7 @@ internal readonly record struct WorldAtmosphere(
             season, fogStartScale, fogEndScale,
             outdoorStrength, outdoorDesat, outdoorTint, outdoorLift,
             skyOvercast, overcastSunCol, sunObscure, sunShadowScale,
-            waterShallow, waterDeep, waterBright, cloudTint);
+            waterShallow, waterDeep, waterBright, cloudTint, shadowTint, snowSparkle);
     }
 
     private static Vector3 ApplyOvercast(Vector3 color, float rain)

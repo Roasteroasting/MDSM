@@ -56,7 +56,7 @@ internal static class CommandCompletion
                 if(before.Length==1)options.AddRange(new[]{"set","query"});
                 else if(before.Length==2 && before[1].Equals("set",StringComparison.OrdinalIgnoreCase))options.AddRange(new[]{"sunrise","day","noon","sunset","night","midnight"});break;
             case "/weather":if(before.Length==1)options.AddRange(new[]{"clear","rain"});break;
-            case "/season":if(before.Length==1)options.AddRange(new[]{"spring","summer","autumn","winter"});break;
+            case "/season":if(before.Length==1)options.AddRange(new[]{"spring","summer","autumn","winter","auto"});break;
             case "/gamemode":
                 if(before.Length==1)options.AddRange(new[]{"survival","creative"});
                 else if(before.Length==2)options.AddRange(new[]{"@p","@s","@a"});

@@ -31,13 +31,18 @@ public sealed class Climate(int seed)
         return SampleTemperature(x,z)
             switch { > .32 => Biome.Desert, < -.30 => Biome.SnowyForest, _ => Biome.Temperate };
     }
-    internal bool ShouldFreezeWater(long wx,long wz,float shoreDistance)
+    internal bool ShouldFreezeWater(long wx,long wz,float shoreDistance,bool winterSeason=false)
     {
         if (!VariedGeneration) return false;
         double coldEdge = NoiseBiomes ? -0.26 : -0.30;
         double coldness = coldEdge - SampleTemperature(wx,wz);
-        if (coldness <= 0.0) return false;
-        double coldFactor = Math.Clamp(coldness / 0.14, 0.0, 1.0);
+        double coldFactor;
+        if (coldness > 0.0)
+            coldFactor = Math.Clamp(coldness / 0.14, 0.0, 1.0);
+        else if (winterSeason && At(wx, wz) == Biome.Temperate)
+            coldFactor = 0.42;
+        else
+            return false;
         double shelfBonus = Math.Clamp(1.0 - shoreDistance / 6.5, 0.0, 1.0);
         double sheet = Streaming.InfiniteFeatures.Noise(seed ^ 0x49434553, wx / 26.0, 0, wz / 26.0);
         double detail = Streaming.InfiniteFeatures.Noise(seed ^ 0x49434546, wx / 9.5, 0, wz / 9.5);
@@ -161,11 +166,16 @@ public sealed class Weather
     public double Remaining=>_remaining;
     public Weather(World world){_world=world;_random=unchecked((uint)world.Seed^0x57454154);if(_random==0)_random=1;_next=90+Next()*150;}
     private float Next(){_random^=_random<<13;_random^=_random>>17;_random^=_random<<5;return(_random&0xffffff)/16777216f;}
+    private bool IsSnowClimate(int x,int z)
+    {
+        Biome b=_world.Climate.At(x,z);
+        return b==Biome.SnowyForest || (_world.Seasons.Winter && b==Biome.Temperate);
+    }
     public bool Precipitation(int x,int z)=>Active && _world.Climate.At(x,z)!=Biome.Desert && (x-_x)*(x-_x)+(z-_z)*(z-_z)<_radius*_radius;
     internal bool Precipitation(Vector3 position)=>Precipitation((int)MathF.Floor(position.X),(int)MathF.Floor(position.Z));
-    public bool RainAt(int x,int z)=>Precipitation(x,z) && _world.Climate.At(x,z)!=Biome.SnowyForest;
+    public bool RainAt(int x,int z)=>Precipitation(x,z) && !IsSnowClimate(x,z);
     internal bool RainAt(Vector3 position)=>RainAt((int)MathF.Floor(position.X),(int)MathF.Floor(position.Z));
-    public bool SnowAt(int x,int z)=>Precipitation(x,z) && _world.Climate.At(x,z)==Biome.SnowyForest;
+    public bool SnowAt(int x,int z)=>Precipitation(x,z) && IsSnowClimate(x,z);
     internal bool SnowAt(Vector3 position)=>SnowAt((int)MathF.Floor(position.X),(int)MathF.Floor(position.Z));
     public bool ExposedRain(Vector3 p)
     {int x=(int)MathF.Floor(p.X),z=(int)MathF.Floor(p.Z);return RainAt(x,z) && _world.SurfaceY(x,z)<p.Y;}
@@ -185,7 +195,7 @@ public sealed class Weather
         for(int i=0;i<8;i++)
         {
             int x=(int)player.X+(int)(Next()*65)-32,z=(int)player.Z+(int)(Next()*65)-32;
-            if(!_world.Contains(x,0,z)||!Precipitation(x,z)||_world.Climate.At(x,z)!=Biome.SnowyForest)continue;
+            if(!_world.Contains(x,0,z)||!Precipitation(x,z)||!IsSnowClimate(x,z))continue;
             int y=_world.SurfaceY(x,z);
             if(y<0 || y+1>=World.Height || _world.GetBlock(x,y+1,z)!=BlockType.Air)continue;
             BlockType top=_world.GetBlock(x,y,z);
@@ -246,7 +256,7 @@ public sealed class Weather
     }
     internal bool TryFreezeColumn(int x,int z,bool requireShoreOrIce=true,bool requireSnowfall=true)
     {
-        if(_world.IsRemote || !_world.Contains(x,0,z) || _world.Climate.At(x,z)!=Biome.SnowyForest)return false;
+        if(_world.IsRemote || !_world.Contains(x,0,z) || !IsSnowClimate(x,z))return false;
         if(requireSnowfall && !SnowAt(x,z))return false;
         if(!_world.TryGetChunkAt(_world.OriginX+x,_world.OriginZ+z,out var chunk) || chunk.WaterCount==0)return false;
         int lx=Streaming.Coordinates.Mod(_world.OriginX+x,Chunk.Size);
@@ -259,7 +269,7 @@ public sealed class Weather
             if(b!=BlockType.WaterSource || chunk.GetBlock(lx,y+1,lz)!=BlockType.Air)return false;
             if((_world.Lighting.Packed(new(x,y,z))&15)>=HeatMeltLightThreshold)return false;
             float shoreDist=Climate.EstimateShoreDistance((px,py,pz)=>_world.GetBlock(px,py,pz),x,y,z);
-            if(!_world.Climate.ShouldFreezeWater(_world.OriginX+x,_world.OriginZ+z,shoreDist))return false;
+            if(!_world.Climate.ShouldFreezeWater(_world.OriginX+x,_world.OriginZ+z,shoreDist,winterSeason:_world.Seasons.Winter))return false;
             bool nearAnchor=IsFreezeAnchor(_world.GetBlock(x+1,y,z))
                 || IsFreezeAnchor(_world.GetBlock(x-1,y,z))
                 || IsFreezeAnchor(_world.GetBlock(x,y,z+1))
@@ -302,9 +312,11 @@ public sealed class Weather
             if(waterAdj==0 && coldFactor>=0.55)return false;
             if(landAdj>0 && coldFactor>=0.70)return false;
         }
-        float chance=coldness<=0.0?0.20f
-            :coldFactor<0.45?(waterAdj>0?0.08f:0.04f)
-            :0.025f*(1.0f-(float)coldFactor*0.6f);
+        bool winterTemp = coldness <= 0.0 && _world.Seasons.Winter && _world.Climate.At(x, z) == Biome.Temperate;
+        float chance = winterTemp ? (waterAdj > 0 ? 0.06f : 0.03f)
+            : coldness <= 0.0 ? 0.20f
+            : coldFactor < 0.45 ? (waterAdj > 0 ? 0.08f : 0.04f)
+            : 0.025f * (1.0f - (float)coldFactor * 0.6f);
         if(!deterministic && Next()>=chance)return false;
         _world.SetBlock(x,y,z,BlockType.WaterSource);
         return true;

@@ -399,6 +399,94 @@ internal static class SeasonLeadChecks
         }
         Require(sawCrimson && sawOrange && sawGold,
             $"Autumn foliage palette missing hues: crimson={sawCrimson}, orange={sawOrange}, gold={sawGold}");
+
+        // Subtle per-leaf variation on a single tree canopy (multiple distinct RGBs, cohesive hue band).
+        var canopyColors = new System.Collections.Generic.HashSet<Color>();
+        int minR = 255, maxR = 0, minG = 255, maxG = 0;
+        for (int dy = 0; dy <= 2; dy++)
+        for (int dz = -2; dz <= 2; dz++)
+        for (int dx = -2; dx <= 2; dx++)
+        {
+            Color c = ChunkMeshBuilder.AutumnLeafColor(173, 120 + dx, 70 + dy, 120 + dz);
+            canopyColors.Add(c);
+            minR = Math.Min(minR, c.R); maxR = Math.Max(maxR, c.R);
+            minG = Math.Min(minG, c.G); maxG = Math.Max(maxG, c.G);
+        }
+        Require(canopyColors.Count >= 4, $"Expected dappled per-leaf variation on one canopy, got {canopyColors.Count} unique colors.");
+        Require((maxR - minR) < 120 && (maxG - minG) < 120,
+            $"Per-leaf variation drifted too widely on one canopy: R={minR}..{maxR}, G={minG}..{maxG}");
+
+        // Winter frost-muted flowers emit multiplicative tint (Y < 32, X >= 1); Nuclear Winter flowers/leaves emit recolor (Y >= 32).
+        var floraWorld = Flat(SeasonsMode.On);
+        floraWorld.SetGeneratedBlock(20, 1, 20, BlockType.Grass);
+        floraWorld.SetGeneratedBlock(20, 2, 20, BlockType.RedFlower);
+        floraWorld.SetGeneratedBlock(22, 5, 22, BlockType.Leaves);
+        floraWorld.Seasons.TryOverride(Season.Winter);
+        builder.Build(floraWorld, floraWorld.GetChunk(1, 1));
+        Require(builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.X >= 1f && v.TextureCoordinate.Y < 32f),
+            "Winter flowers should emit multiplicative frost-muted tint.");
+
+        var nwFloraWorld = Flat(SeasonsMode.NuclearWinter);
+        nwFloraWorld.SetGeneratedBlock(20, 1, 20, BlockType.Grass);
+        nwFloraWorld.SetGeneratedBlock(20, 2, 20, BlockType.RedFlower);
+        nwFloraWorld.SetGeneratedBlock(22, 5, 22, BlockType.Leaves);
+        builder.Build(nwFloraWorld, nwFloraWorld.GetChunk(1, 1));
+        Require(builder.Vertices.Take(builder.VertexCount).All(v => v.Position.Y <= 2.01f || v.TextureCoordinate.Y >= 32f),
+            "Nuclear Winter flowers and leaves should emit withered recolor UVs.");
+
+        // /season override persistence (finite modern + Infinite streamed) and /season auto / reset.
+        var finiteSave = new WorldSave(summerWorld, "SeasonPersist", new(20.5f, 1, 20.5f), 0, 0);
+        summerWorld.Seasons.TryOverride(Season.Autumn);
+        using (var ms = new MemoryStream())
+        {
+            WorldSerializer.Write(ms, finiteSave);
+            ms.Position = 0;
+            var loaded = WorldSerializer.Read(ms).World;
+            Require(loaded.Seasons.Override == Season.Autumn
+                && loaded.Seasons.Current == Season.Autumn
+                && loaded.Time.ActiveSeason == SeasonProfile.Autumn,
+                "Finite save lost manual /season override.");
+        }
+        Require(cmds.Execute("/season auto", session, new GameSettings()).Success
+            && summerWorld.Seasons.Override == null
+            && summerWorld.Seasons.Current == SeasonManager.Resolve(SeasonsMode.On, DateTime.Today),
+            "/season auto did not clear override and restore calendar season.");
+        Require(cmds.Execute("/season spring", session, new GameSettings()).Success
+            && summerWorld.Seasons.Override == Season.Spring,
+            "/season spring did not set override.");
+        Require(cmds.Execute("/season reset", session, new GameSettings()).Success
+            && summerWorld.Seasons.Override == null,
+            "/season reset did not clear override.");
+
+        // Infinite manifest /season persistence + auto.
+        string infParent = Path.GetFullPath(AppContext.BaseDirectory);
+        string infDir = Path.Combine(infParent, ".season-override-" + Guid.NewGuid().ToString("N"));
+        World infWorld = null, infLoaded = null, infAutoLoaded = null;
+        try
+        {
+            infWorld = World.OpenStreamed(173, Path.Combine(infDir, "regions"), 2, 0, 0, seasons: SeasonsMode.On);
+            infWorld.AllowCheats = true;
+            infWorld.Seasons.TryOverride(Season.Winter);
+            InfiniteWorldPersistence.Save(infDir, new(infWorld, "SeasonInf", infWorld.Spawn, 0, 0, ExactPosition: infWorld.InfiniteSpawn));
+            infLoaded = InfiniteWorldPersistence.Load(infDir).World;
+            Require(infLoaded.Seasons.Override == Season.Winter
+                && infLoaded.Seasons.Current == Season.Winter
+                && infLoaded.Time.ActiveSeason == SeasonProfile.Winter,
+                "Infinite manifest lost manual /season override.");
+            infWorld.Seasons.ClearOverride();
+            InfiniteWorldPersistence.Save(infDir, new(infWorld, "SeasonInf", infWorld.Spawn, 0, 0, ExactPosition: infWorld.InfiniteSpawn));
+            infAutoLoaded = InfiniteWorldPersistence.Load(infDir).World;
+            Require(infAutoLoaded.Seasons.Override == null,
+                "Infinite manifest failed to persist cleared /season auto state.");
+        }
+        finally
+        {
+            infWorld?.ChunkLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            infLoaded?.ChunkLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            infAutoLoaded?.ChunkLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            if (Directory.Exists(infDir) && Path.GetDirectoryName(infDir) == Path.TrimEndingDirectorySeparator(infParent))
+                Directory.Delete(infDir, true);
+        }
     }
 
     private static void Leashes()

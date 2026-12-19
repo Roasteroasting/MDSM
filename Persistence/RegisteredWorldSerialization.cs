@@ -37,6 +37,7 @@ public static partial class WorldSerializer
         public Difficulty Difficulty {get;init;}
         public bool Cheats {get;init;}
         public SeasonsMode Seasons {get;init;}
+        public Season? SeasonOverride {get;init;}
         public WeatherState Weather {get;init;}
         public bool VariedGeneration {get;init;}
         public bool NoiseBiomes {get;init;}
@@ -48,7 +49,7 @@ public static partial class WorldSerializer
             Health=save.Health,ExactHealth=save.ExactHealth<0?save.Health:save.ExactHealth,Burning=save.PlayerFire,Drops=save.DroppedItems??Array.Empty<DroppedItemState>(),
             Pigs=save.Pigs??Array.Empty<PigState>(),Mobs=save.Mobs??Array.Empty<MobState>(),Hostiles=save.Hostiles??Array.Empty<MobState>(),Population=save.Population??MobPopulationState.FromLiving(save.Pigs??Array.Empty<PigState>(),save.Mobs??Array.Empty<MobState>()),
             Arrows=save.Arrows??Array.Empty<ArrowState>(),Snowballs=save.Snowballs??Array.Empty<ArrowState>(),Time=w.Time.Seconds,Mode=w.SavedGameMode??GameMode.Survival,Difficulty=w.SavedDifficulty,Cheats=w.AllowCheats,
-            Seasons=w.Seasons.Mode,Weather=w.Weather.Capture(),VariedGeneration=w.Climate.VariedGeneration,NoiseBiomes=w.Climate.NoiseBiomes};
+            Seasons=w.Seasons.Mode,SeasonOverride=w.Seasons.Override,Weather=w.Weather.Capture(),VariedGeneration=w.Climate.VariedGeneration,NoiseBiomes=w.Climate.NoiseBiomes};
     }
     internal static void WriteRegistered(Stream destination,WorldSave save)
     {
@@ -101,6 +102,7 @@ public static partial class WorldSerializer
         }
         var core=Frame();if(core.Tag!=1||core.Sequence!=0)throw new InvalidDataException("Missing registered player record.");var player=StreamingJson.Decode<RegisteredPlayer>(core.Raw);
         var world=new World(metadata.Seed,metadata.Size,false,player.Seasons){Dimension=new(player.Dimension)};world.SavedDifficulty=player.Difficulty;world.SavedGameMode=player.Mode;world.AllowCheats=player.Cheats;
+        if(player.SeasonOverride.HasValue)world.Seasons.RestoreOverride(player.SeasonOverride);
         for(int i=0;i<world.ChunkCount;i++)
         {
             var record=Frame();if(record.Tag!=2||record.Sequence!=i)throw new InvalidDataException("Missing or unordered registered chunks.");
@@ -120,7 +122,7 @@ public static partial class WorldSerializer
     private static void ValidateRegisteredPlayer(World world,RegisteredPlayer p,Vector3 position,float yaw,float pitch)
     {
         ValidatePose(position,yaw,pitch,world.Size);ValidateHealth(p.Health);ValidateBurn(p.Burning);
-        if(p.Inventory?.Length!=36||p.Armor?.Length!=4||p.Selected is <0 or >8||!double.IsFinite(p.ExactHealth)||p.ExactHealth<0||p.ExactHealth>20||Math.Ceiling(p.ExactHealth)!=p.Health||!Enum.IsDefined(p.Mode)||!Enum.IsDefined(p.Difficulty)||!Enum.IsDefined(p.Seasons)||!double.IsFinite(p.Time)||p.Time<0||p.Time>=1200||p.Drops==null||p.Pigs==null||p.Mobs==null||p.Hostiles==null||p.Arrows==null||p.Snowballs==null||p.Hostiles.Length>HostilePopulation.Maximum||p.Drops.Length>DroppedItems.MaximumEntities||p.Pigs.Length+p.Mobs.Length>PassiveMobPopulation.MaximumMobs||p.Arrows.Length+p.Snowballs.Length>Projectiles.Maximum)throw new InvalidDataException("Invalid registered player/world state.");
+        if(p.Inventory?.Length!=36||p.Armor?.Length!=4||p.Selected is <0 or >8||!double.IsFinite(p.ExactHealth)||p.ExactHealth<0||p.ExactHealth>20||Math.Ceiling(p.ExactHealth)!=p.Health||!Enum.IsDefined(p.Mode)||!Enum.IsDefined(p.Difficulty)||!Enum.IsDefined(p.Seasons)||(p.SeasonOverride.HasValue&&!Enum.IsDefined(p.SeasonOverride.Value))||!double.IsFinite(p.Time)||p.Time<0||p.Time>=1200||p.Drops==null||p.Pigs==null||p.Mobs==null||p.Hostiles==null||p.Arrows==null||p.Snowballs==null||p.Hostiles.Length>HostilePopulation.Maximum||p.Drops.Length>DroppedItems.MaximumEntities||p.Pigs.Length+p.Mobs.Length>PassiveMobPopulation.MaximumMobs||p.Arrows.Length+p.Snowballs.Length>Projectiles.Maximum)throw new InvalidDataException("Invalid registered player/world state.");
         foreach(var drop in p.Drops)DroppedItems.Validate(drop,world.Size);foreach(var pig in p.Pigs)PassiveMobPopulation.Validate(pig.ToMobState(),world.Size);foreach(var mob in p.Mobs)PassiveMobPopulation.Validate(mob,world.Size);foreach(var mob in p.Hostiles)HostilePopulation.Validate(mob,world);foreach(var arrow in p.Arrows.Concat(p.Snowballs))Projectiles.Validate(arrow,world);
         (p.Population??MobPopulationState.FromLiving(p.Pigs,p.Mobs)).Validate(MobPopulationState.LivingCounts(p.Pigs,p.Mobs));
     }

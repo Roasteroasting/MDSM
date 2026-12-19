@@ -60,7 +60,7 @@ public sealed partial class WorldRenderer : IDisposable
         }
     }
     private bool _fancyGraphics=true;
-    private Season _lastFoliageSeason;
+    private SeasonProfile _lastFoliageProfile;
     public bool FancyGraphics
     {
         get=>_fancyGraphics;
@@ -135,11 +135,11 @@ public sealed partial class WorldRenderer : IDisposable
     // All creation/uploads/evictions happen here on the graphics thread. No CPU mesh cache.
     internal void Prepare(Camera camera, int budget = MaximumBuildsPerFrame,bool initial=false)
     {
-        Season currentSeason = _world.Seasons.Current;
-        if (currentSeason != _lastFoliageSeason)
+        SeasonProfile currentProfile = _world.Seasons.Profile;
+        if (currentProfile != _lastFoliageProfile)
         {
-            _lastFoliageSeason = currentSeason;
-            _builder.FoliageSeason = currentSeason;
+            _lastFoliageProfile = currentProfile;
+            _builder.FoliageProfile = currentProfile;
             _building = -1;
             foreach (int index in _region.Indices) _meshes[index]?.Invalidate();
         }
@@ -216,8 +216,8 @@ public sealed partial class WorldRenderer : IDisposable
         _underwater=new UnderwaterView(device,atlas.Water,atlas.Texture);
         _cracks=new MiningCracks(device,atlas);
         _world = world;
-        _lastFoliageSeason = world.Seasons.Current;
-        _builder.FoliageSeason = _lastFoliageSeason;
+        _lastFoliageProfile = world.Seasons.Profile;
+        _builder.FoliageProfile = _lastFoliageProfile;
         _atlas=atlas;
         _textTexture=atlas.Text;_sky=new SkyRenderer(device,atlas.Texture,atlas.SkyEffect);
         _shadows=new ShadowMapRenderer(device,atlas.ShadowDepthEffect);

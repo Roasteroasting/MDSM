@@ -17,6 +17,7 @@ public sealed class SeasonManager
     internal event Action<SeasonProfile> Changed;
     public SeasonsMode Mode { get; }
     public Season Current { get; private set; }
+    public Season? Override => _override;
     public SeasonProfile Profile => Mode == SeasonsMode.Off
         ? SeasonProfile.Summer
         : Mode == SeasonsMode.NuclearWinter
@@ -58,6 +59,28 @@ public sealed class SeasonManager
         _override = Current = season;
         if (Profile != previous) Changed?.Invoke(Profile);
         return true;
+    }
+
+    internal bool ClearOverride()
+    {
+        if (Mode != SeasonsMode.On) return false;
+        SeasonProfile previous = Profile;
+        _override = null;
+        _untilRefresh = 0;
+        Current = Resolve(Mode, DateTime.Today);
+        if (Profile != previous) Changed?.Invoke(Profile);
+        return true;
+    }
+
+    internal void RestoreOverride(Season? seasonOverride)
+    {
+        if (!seasonOverride.HasValue) return;
+        if (!Enum.IsDefined(seasonOverride.Value))
+            throw new System.IO.InvalidDataException("Invalid season override.");
+        if (Mode != SeasonsMode.On) return;
+        SeasonProfile previous = Profile;
+        _override = Current = seasonOverride.Value;
+        if (Profile != previous) Changed?.Invoke(Profile);
     }
 
     internal static Season Resolve(SeasonsMode mode, DateTime localDate)

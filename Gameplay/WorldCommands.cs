@@ -21,7 +21,7 @@ internal sealed class WorldCommands
     private readonly Random _random = new();
     private const string HelpUsage = "/help [give|spawn|kill|time|weather|season|gamemode|locate|tp|op|deop|precision|items [page]|mobs]";
     private const string WeatherUsage = "/weather [clear|rain]";
-    private const string SeasonUsage = "/season <winter|summer|spring|autumn>";
+    private const string SeasonUsage = "/season <spring|summer|autumn|winter|auto>";
     private const string Overview = HelpUsage + "\n/give <@p|@a|player> <item> [quantity]\n/spawn <mob> [quantity]\n/kill <@p|@a|player> OR /kill @e [type=<entity>]\n/time set <0-23999|day|noon|sunset|night|midnight|sunrise>\n/time query\n" + WeatherUsage + "\n" + SeasonUsage + "\n/gamemode <survival|creative> [player|@a]\n/locate dungeon\n/tp [source] <targetPlayer|x y z>\n/op <player>  /deop <player>\n/precision <modern|legacy>\nTip: Put quotes around names with spaces, e.g. /op \"wd gaster\".";
     private static CommandResult Error(string text) => new(false, text);
 
@@ -164,7 +164,14 @@ internal sealed class WorldCommands
                 return Error("Usage: " + WeatherUsage);
             case "/season":
                 if (args.Length != 2) return Error("Usage: " + SeasonUsage);
-                Season? season = args[1].ToLowerInvariant() switch
+                string seasonArg = args[1].ToLowerInvariant();
+                if (seasonArg is "auto" or "reset")
+                {
+                    if (!session.World.Seasons.ClearOverride())
+                        return Error("Season override requires a world created with Seasons: On.");
+                    return new(true, $"Season reset to automatic ({session.World.Seasons.Current}).");
+                }
+                Season? season = seasonArg switch
                 {
                     "winter" => Season.Winter, "summer" => Season.Summer,
                     "spring" => Season.Spring, "autumn" => Season.Autumn,
@@ -173,7 +180,7 @@ internal sealed class WorldCommands
                 if (!season.HasValue) return Error("Usage: " + SeasonUsage);
                 if (!session.World.Seasons.TryOverride(season.Value))
                     return Error("Season override requires a world created with Seasons: On.");
-                return new(true, $"Season set to {season.Value} until the world is reloaded.");
+                return new(true, $"Season set to {season.Value} (saved with world). Use /season auto to resume calendar seasons.");
             case "/gamemode": return SetGameMode(args, session, settings, host, resolvedHostName, senderPeer);
             default: return Error("Unknown command. Use /help.");
         }
@@ -557,7 +564,7 @@ internal sealed class WorldCommands
             "mobs" => new(true, string.Join("\n", Enum.GetValues<MobSpecies>().Select(s => $"{(byte)s}: {s.ToString().ToLowerInvariant()}"))),
             "time" => new(true, "/time set <0-23999|sunrise|day|noon|sunset|night|midnight>\n/time query\n0 sunrise, 1000 day, 6000 noon, 12000 sunset,\n14000 night, 18000 midnight. 20 ticks = 1 gameplay second."),
             "weather" => new(true, WeatherUsage + "\nQuery the current weather, clear active precipitation,\nor start rain (snow in snowy biomes) centered on you."),
-            "season" => new(true, SeasonUsage + "\nRequires Seasons: On and Allow Cheats: On.\nReload the world to resume using the local calendar."),
+            "season" => new(true, SeasonUsage + "\nRequires Seasons: On and Allow Cheats: On.\nManual overrides persist with the world; use /season auto (or reset) to resume the local calendar."),
             "gamemode" => new(true, "/gamemode <survival|creative> [player|@a]\nDefaults to yourself. Specify a player name for one player, or @a for everyone.\nPreserves inventory and equipment."),
             _ => Error("Unknown help topic. Use /help.")
         };
