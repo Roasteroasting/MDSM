@@ -108,7 +108,8 @@ internal sealed class SkyRenderer : IDisposable
             _skyEffect.Parameters["SunGlowColor"].SetValue(atmosphere.SunGlowColor);
             _skyEffect.Parameters["SunHorizonGlow"].SetValue(atmosphere.SunHorizonGlow);
             _skyEffect.Parameters["StarVisibility"].SetValue(atmosphere.StarVisibility);
-            _skyEffect.Parameters["SnowCover"]?.SetValue(atmosphere.SnowEffect);
+            _skyEffect.Parameters["SnowCover"]?.SetValue(MathF.Max(atmosphere.SnowEffect, atmosphere.SkyOvercast));
+            _skyEffect.Parameters["OvercastSunColor"]?.SetValue(atmosphere.OvercastSunColor == default ? new Vector3(0.85f, 0.95f, 1.0f) : atmosphere.OvercastSunColor);
             foreach (var pass in _skyEffect.CurrentTechnique.Passes)
             {
                 pass.Apply();
@@ -124,14 +125,22 @@ internal sealed class SkyRenderer : IDisposable
         _effect.TextureEnabled = false;
 
         float cloudCover = atmosphere.RainCover;
+        float sunObscure = Math.Clamp(MathF.Max(cloudCover, atmosphere.SunObscure), 0f, 1f);
         Color sky = atmosphere.FogColorByte;
         float skyDistance = MathF.Min(120f, camera.ViewFarPlane * 0.75f);
         float skyScale = skyDistance / 120f;
-        Square(0, time.SunDirection, 7 * skyScale, Color.Lerp(new Color(255, 238, 158), sky, cloudCover));
-        Square(6, time.MoonDirection, 5 * skyScale, Color.Lerp(new Color(203, 217, 235), sky, cloudCover));
+        Color sunDiscBase = atmosphere.Season switch
+        {
+            SeasonProfile.Autumn => new Color(255, 224, 134),
+            SeasonProfile.Winter => new Color(238, 240, 232),
+            SeasonProfile.NuclearWinter => new Color(172, 174, 166),
+            _ => new Color(255, 238, 158)
+        };
+        Square(0, time.SunDirection, 7 * skyScale, Color.Lerp(sunDiscBase, sky, sunObscure));
+        Square(6, time.MoonDirection, 5 * skyScale, Color.Lerp(new Color(203, 217, 235), sky, sunObscure));
 
         // Draw Sun with subtle HDR boost when bloom is active, then Moon without excessive glow.
-        float sunBoost = emissiveBoost > 0.001f && cloudCover < 0.9f ? 1f + emissiveBoost * 1.15f * (1f - cloudCover) : 1f;
+        float sunBoost = emissiveBoost > 0.001f && sunObscure < 0.9f ? 1f + emissiveBoost * 1.15f * (1f - sunObscure) : 1f;
         _effect.DiffuseColor = new Vector3(sunBoost);
         foreach (var pass in _effect.CurrentTechnique.Passes)
         {
@@ -187,6 +196,10 @@ internal sealed class SkyRenderer : IDisposable
         float g = day * 0.9f + 0.1f;
         float b = day * 0.85f + 0.15f;
         var atmo = WorldAtmosphere.Evaluate(time, rainAtmosphere);
+        Vector3 cloudTint = atmo.CloudTint == default ? Vector3.One : atmo.CloudTint;
+        r *= cloudTint.X;
+        g *= cloudTint.Y;
+        b *= cloudTint.Z;
         float rain = Math.Clamp(atmo.RainCover, 0f, 1f);
         if (rain > 0f)
         {

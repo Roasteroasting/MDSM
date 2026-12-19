@@ -13,7 +13,6 @@ internal sealed class ShadowMapRenderer : IDisposable
     private const float ShadowNear = 1f;
     private const float ShadowFar = 260f;
     private const float LightDistance = 130f;
-    private const float SunAngleStep = MathHelper.Pi / 360f; // 0.5 degree steps prevent frame-to-frame shimmer.
     private const double DepthSnapStep = 4.0;
 
     private readonly GraphicsDevice _device;
@@ -33,6 +32,7 @@ internal sealed class ShadowMapRenderer : IDisposable
     private int _lastRevisionHash;
     private int _lastVisibleCount;
     private bool _lastFancy;
+    private SeasonProfile _lastSeason = SeasonProfile.Summer;
     private bool _valid;
 
     public bool SupportsShadows => _device.GraphicsProfile == GraphicsProfile.HiDef;
@@ -81,18 +81,19 @@ internal sealed class ShadowMapRenderer : IDisposable
 
         float elevFade = Math.Clamp((rawSun.Y - 0.04f) / 0.18f, 0f, 1f);
         float rainFade = 1f - Math.Clamp(atmosphere.RainCover / 0.98f, 0f, 1f);
-        ShadowStrength = elevFade * rainFade;
+        ShadowStrength = elevFade * rainFade * atmosphere.SunShadowScale;
         if (ShadowStrength <= 0.001f) return;
 
-        // Quantize sun direction along its X-Y orbit to discrete 0.5° steps so the light matrix never rotates every frame.
-        float sunAngle = MathF.Atan2(rawSun.Y, rawSun.X);
-        int sunStep = (int)MathF.Round(sunAngle / SunAngleStep);
-        float qAngle = sunStep * SunAngleStep;
-        Vector3 sunDir = Vector3.Normalize(new Vector3(MathF.Cos(qAngle), MathF.Sin(qAngle), 0.12f * MathF.Cos(qAngle)));
+        // Quantize orbital phase directly in 0.5° steps (1/720) so seasonal Z tilt is preserved with temporal stability.
+        int sunStep = (int)Math.Round(world.Time.Phase * 720.0);
+        sunStep = ((sunStep % 720) + 720) % 720;
+        double qPhase = sunStep / 720.0;
+        SeasonProfile seasonProfile = world.Time.ActiveSeason;
+        Vector3 sunDir = Vector3.Normalize(WorldTime.Direction(qPhase, seasonProfile));
         ShadowSunDirection = sunDir;
 
-        // Constant up vector perpendicular to the X-Y sun orbit (|Z| <= 0.12) so noon never flips.
-        Vector3 up = Vector3.Forward;
+        // Constant per-season up vector strictly bounded away from collinearity all day long.
+        Vector3 up = seasonProfile is SeasonProfile.Summer or SeasonProfile.Spring ? Vector3.Forward : Vector3.Up;
         Matrix lightViewBase = Matrix.CreateLookAt(sunDir * LightDistance, Vector3.Zero, up);
         Matrix lightProj = Matrix.CreateOrthographic(ShadowRadius * 2f, ShadowRadius * 2f, ShadowNear, ShadowFar);
         double worldUnitsPerTexel = (2.0 * ShadowRadius) / _resolution;
@@ -142,6 +143,7 @@ internal sealed class ShadowMapRenderer : IDisposable
             && revHash == _lastRevisionHash
             && meshCount == _lastVisibleCount
             && fancy == _lastFancy
+            && seasonProfile == _lastSeason
             && desiredRes == _resolution)
         {
             return;
@@ -165,6 +167,7 @@ internal sealed class ShadowMapRenderer : IDisposable
         _lastRevisionHash = revHash;
         _lastVisibleCount = meshCount;
         _lastFancy = fancy;
+        _lastSeason = seasonProfile;
         _valid = true;
         RenderedLastFrame = true;
 

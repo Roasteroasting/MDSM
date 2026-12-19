@@ -194,7 +194,40 @@ internal sealed class WaterRenderer : IDisposable
             _effect.Parameters["FogStart"].SetValue(camera.InLava ? 0f : atmo.FogStart(camera));
             _effect.Parameters["FogEnd"].SetValue(camera.InLava ? 2.5f : atmo.FogEnd(camera));
             _effect.Parameters["RainCover"]?.SetValue(useAtmo ? atmo.RainEffect : 0f);
-            _effect.Parameters["SnowCover"]?.SetValue(useAtmo ? atmo.SnowEffect : 0f);
+            _effect.Parameters["SnowCover"]?.SetValue(useAtmo ? MathF.Max(atmo.SnowEffect, atmo.SkyOvercast) : 0f);
+            _effect.Parameters["WaterShallowTint"]?.SetValue(atmo.WaterShallowTint == default ? new Vector3(0.45f, 0.80f, 0.98f) : atmo.WaterShallowTint);
+            _effect.Parameters["WaterDeepTint"]?.SetValue(atmo.WaterDeepTint == default ? new Vector3(0.10f, 0.24f, 0.48f) : atmo.WaterDeepTint);
+            _effect.Parameters["WaterBrightness"]?.SetValue(atmo.WaterBrightness);
+            if (!EnhancedWater)
+            {
+                float legacyStrength = atmo.OutdoorTintStrength;
+                float legacyDesat = atmo.OutdoorDesat;
+                Vector3 legacyTint = atmo.OutdoorTint == default ? Vector3.One : atmo.OutdoorTint;
+                float rEff = atmo.RainEffect, sEff = atmo.SnowEffect;
+                float total = rEff + sEff;
+                if (atmo.Season == SeasonProfile.Summer && total > 0.001f)
+                {
+                    float inv = 1f / total;
+                    legacyDesat = (0.45f * rEff + 0.32f * sEff) * inv;
+                    legacyTint = (new Vector3(0.68f, 0.74f, 0.82f) * rEff + new Vector3(0.76f, 0.86f, 0.96f) * sEff) * inv;
+                }
+                else if (atmo.Season != SeasonProfile.Summer)
+                {
+                    legacyDesat = MathF.Max(legacyDesat, atmo.Season == SeasonProfile.NuclearWinter ? 0.68f : 0.10f);
+                    if (atmo.Season == SeasonProfile.Autumn) legacyTint = new Vector3(0.84f, 0.90f, 0.96f);
+                    else if (atmo.Season == SeasonProfile.Winter) legacyTint = new Vector3(0.76f, 0.86f, 0.98f);
+                    else if (atmo.Season == SeasonProfile.NuclearWinter) legacyTint = new Vector3(0.56f, 0.60f, 0.60f);
+                }
+                _effect.Parameters["OutdoorTintStrength"]?.SetValue(useAtmo ? legacyStrength : 0f);
+                _effect.Parameters["OutdoorDesat"]?.SetValue(useAtmo ? legacyDesat : 0f);
+                _effect.Parameters["OutdoorTint"]?.SetValue(useAtmo ? legacyTint : Vector3.One);
+            }
+            else
+            {
+                _effect.Parameters["OutdoorTintStrength"]?.SetValue(0f);
+                _effect.Parameters["OutdoorDesat"]?.SetValue(0f);
+                _effect.Parameters["OutdoorTint"]?.SetValue(Vector3.One);
+            }
             _effect.Parameters["EnhancedWater"].SetValue(EnhancedWater ? 1f : 0f);
             _effect.Parameters["EmissiveBoost"].SetValue(EmissiveBoost);
             _effect.Parameters["PsxVertexSnap"].SetValue(PsxVertexSnap);

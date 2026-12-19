@@ -8,6 +8,7 @@ public sealed class WorldTime
 {
     public const double DaySeconds = 1200, Morning = 60;
     public double Seconds { get; private set; } = Morning;
+    internal SeasonProfile ActiveSeason { get; set; } = SeasonProfile.Summer;
     private float _rainTransition;
     private float _snowTransition;
     internal float RainCover => MathHelper.SmoothStep(0,1,_rainTransition);
@@ -46,10 +47,23 @@ public sealed class WorldTime
         Seconds = seconds;
     }
     public bool Sleep() { if (!CanSleep) return false; Seconds = Morning; return true; }
-    public Vector3 SunDirection => Direction(Phase);
+    public Vector3 SunDirection => Direction(Phase, ActiveSeason);
     public Vector3 MoonDirection => -SunDirection;
-    private static Vector3 Direction(double phase)
-    { float angle = (float)(phase * MathHelper.TwoPi); return new(MathF.Cos(angle), MathF.Sin(angle), .12f*MathF.Cos(angle)); }
+    internal static Vector3 Direction(double phase, SeasonProfile season = SeasonProfile.Summer)
+    {
+        float angle = (float)(phase * MathHelper.TwoPi);
+        float cos = MathF.Cos(angle), sin = MathF.Sin(angle);
+        if (season == SeasonProfile.Summer) return new(cos, sin, .12f * cos);
+        float tilt = season switch
+        {
+            SeasonProfile.Spring => 14f * MathHelper.Pi / 180f,
+            SeasonProfile.Autumn => 40f * MathHelper.Pi / 180f,
+            SeasonProfile.Winter => 58f * MathHelper.Pi / 180f,
+            SeasonProfile.NuclearWinter => 64f * MathHelper.Pi / 180f,
+            _ => 0f
+        };
+        return new(cos, sin * MathF.Cos(tilt), .12f * cos + sin * MathF.Sin(tilt));
+    }
     public Color Sky
     {
         get

@@ -58,7 +58,7 @@ public sealed partial class WorldRenderer
             {
                 int slot=job.Source.Slot;
                 if(_world.ChunkAtSlot(slot)!=job.Source || !_region.Contains(slot) || job.Source.Revision!=job.Revision)continue;
-                bool terrainReady=result.Terrain!=null && result.Terrain.SmoothLighting==SmoothLighting && result.Terrain.FancyGraphics==FancyGraphics;
+                bool terrainReady=result.Terrain!=null && result.Terrain.SmoothLighting==SmoothLighting && result.Terrain.FancyGraphics==FancyGraphics && result.Terrain.FoliageSeason==_world.Seasons.Current;
                 bool waterReady=result.Water!=null && job.Source.WaterRevision==job.WaterRevision;
                 if (!terrainReady && !waterReady) continue;
                 if (result.Light!=null) _world.Lighting.AcceptPage(job.Source.X,job.Source.Z,result.Light);
@@ -107,6 +107,7 @@ public sealed partial class WorldRenderer
                 World snapshot=_world.MeshSnapshot(next,false);
                 int revision=next.Revision,waterRevision=next.WaterRevision;
                 bool smooth=SmoothLighting,fancy=FancyGraphics,buildWater=_water.NeedsBuild(next.Slot);
+                Season foliageSeason=_world.Seasons.Current;
                 bool buildTerrain=_meshes[next.Slot]==null || _meshes[next.Slot].NeedsBuild;
                 bool cachedLight=_world.Lighting.CopyReadyPage(next.X,next.Z,snapshot.Lighting);
                 var task=Task.Run(()=>
@@ -120,6 +121,7 @@ public sealed partial class WorldRenderer
                             builder=RentBuilder();
                             builder.SmoothLighting=smooth;
                             builder.FancyGraphics=fancy;
+                            builder.FoliageSeason=foliageSeason;
                             builder.Build(snapshot,center);
                         }
                         List<WaterFace> faces=null;if(buildWater){faces=new();WaterMeshBuilder.Build(snapshot,center,faces);}

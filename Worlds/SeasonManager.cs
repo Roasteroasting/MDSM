@@ -4,6 +4,7 @@ namespace MDSM.Worlds;
 
 public enum SeasonsMode : byte { Off, On, NuclearWinter }
 public enum Season : byte { Spring, Summer, Autumn, Winter }
+public enum SeasonProfile : byte { Summer, Spring, Autumn, Winter, NuclearWinter }
 
 public sealed class SeasonManager
 {
@@ -13,8 +14,20 @@ public sealed class SeasonManager
     internal const double WinterBreedingChance = .5;
     private double _untilRefresh;
     private Season? _override;
+    internal event Action<SeasonProfile> Changed;
     public SeasonsMode Mode { get; }
     public Season Current { get; private set; }
+    public SeasonProfile Profile => Mode == SeasonsMode.Off
+        ? SeasonProfile.Summer
+        : Mode == SeasonsMode.NuclearWinter
+            ? SeasonProfile.NuclearWinter
+            : Current switch
+            {
+                Season.Spring => SeasonProfile.Spring,
+                Season.Autumn => SeasonProfile.Autumn,
+                Season.Winter => SeasonProfile.Winter,
+                _ => SeasonProfile.Summer
+            };
     internal bool Winter => Current == Season.Winter;
 
     internal SeasonManager(SeasonsMode mode)
@@ -31,12 +44,19 @@ public sealed class SeasonManager
         Refresh(DateTime.Today);
     }
 
-    internal void Refresh(DateTime localDate) => Current = _override ?? Resolve(Mode, localDate);
+    internal void Refresh(DateTime localDate)
+    {
+        SeasonProfile previous = Profile;
+        Current = _override ?? Resolve(Mode, localDate);
+        if (Profile != previous) Changed?.Invoke(Profile);
+    }
 
     internal bool TryOverride(Season season)
     {
         if (Mode != SeasonsMode.On) return false;
+        SeasonProfile previous = Profile;
         _override = Current = season;
+        if (Profile != previous) Changed?.Invoke(Profile);
         return true;
     }
 

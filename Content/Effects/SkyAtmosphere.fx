@@ -16,6 +16,7 @@ float3 SunGlowColor;
 float SunHorizonGlow;
 float StarVisibility;
 float SnowCover;
+float3 OvercastSunColor;
 
 struct VSInput { float4 Position : POSITION0; };
 struct VSOutput { float4 Position : SV_POSITION; float3 Direction : TEXCOORD0; };
@@ -61,7 +62,7 @@ float4 PSMain(VSOutput input) : COLOR0
         float sDot = saturate(dot(d, SunDirection));
         float s2 = sDot * sDot;
         float diffusedSun = s2 * s2 * 0.07 * SnowCover * saturate(SunDirection.y * 2.5);
-        col += float3(0.85, 0.95, 1.0) * diffusedSun;
+        col += OvercastSunColor * diffusedSun;
     }
 
     if (SunHorizonGlow > 0.001)

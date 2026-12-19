@@ -211,6 +211,7 @@ internal static class VisualPolishGraphicsChecks
                 VerifyPostProcessAndBloom();
                 VerifyPsxAndResize();
                 VerifyRainAtmosphere(time);
+                VerifySeasons();
                 DumpVideoSettings();
 
                 Verified = true;
@@ -1064,6 +1065,160 @@ internal static class VisualPolishGraphicsChecks
             // Restore default RainAtmosphere = true for remaining checks & VideoSettings dump.
             Settings.RainAtmosphere = true;
             Renderer.RainAtmosphere = true;
+        }
+
+        private void VerifySeasons()
+        {
+            int w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height;
+            void EnableLive()
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            }
+
+            World BuildSeasonScene(SeasonsMode mode, Season? overrideSeason, double timeSeconds, bool addTreesAndWater, bool addWarmLights)
+            {
+                var world = new World(173, WorldSize.Small, false, mode);
+                // Keep test biome temperate so leaves reflect seasonal foliage colors instead of permanent SnowyForest whiteout.
+                world.Climate.VariedGeneration = false;
+                for (int z = 0; z < world.Depth; z++)
+                for (int x = 0; x < world.Width; x++)
+                {
+                    world.SetGeneratedBlock(x, 0, z, BlockType.Bedrock);
+                    world.SetGeneratedBlock(x, 1, z, BlockType.Dirt);
+                    if (z >= 10 && z <= 22 && x >= 10 && x <= 46)
+                    {
+                        world.SetGeneratedBlock(x, 1, z, BlockType.Sand);
+                        world.SetGeneratedBlock(x, 2, z, BlockType.WaterSource);
+                    }
+                    else
+                    {
+                        world.SetGeneratedBlock(x, 2, z, BlockType.Grass);
+                        if (mode == SeasonsMode.NuclearWinter && (x + z * 3) % 7 == 0)
+                            world.SetGeneratedBlock(x, 3, z, BlockType.Snow);
+                    }
+                }
+                if (addTreesAndWater)
+                {
+                    // Spread trees across a wide crescent so camera view stays unobstructed toward water & warm lights.
+                    int[] tx = { 10, 16, 22, 34, 40, 46, 19, 37, 26, 31 };
+                    int[] tz = { 26, 26, 25, 25, 26, 26, 32, 32, 23, 23 };
+                    for (int i = 0; i < tx.Length; i++)
+                    {
+                        int x = tx[i], z = tz[i];
+                        for (int y = 3; y <= 6; y++) world.SetGeneratedBlock(x, y, z, BlockType.WoodLog);
+                        for (int dz = -2; dz <= 2; dz++)
+                        for (int dx = -2; dx <= 2; dx++)
+                        for (int dy = 6; dy <= 8; dy++)
+                        {
+                            if (Math.Abs(dx) + Math.Abs(dz) <= (dy == 8 ? 1 : 3))
+                            {
+                                if (world.GetBlock(x + dx, dy, z + dz) == BlockType.Air)
+                                    world.SetGeneratedBlock(x + dx, dy, z + dz, BlockType.Leaves);
+                            }
+                        }
+                    }
+                }
+                if (addWarmLights)
+                {
+                    var dummy = new Player(new(50, 3, 50)).Bounds;
+                    world.SetGeneratedBlock(27, 3, 29, BlockType.Cobblestone);
+                    world.PlaceStructure(new(27, 4, 29), BlockType.Torch, 0, new(0, -1, 0), dummy);
+                    world.SetGeneratedBlock(24, 3, 28, BlockType.Cobblestone);
+                    world.PlaceStructure(new(24, 4, 28), BlockType.Torch, 0, new(0, -1, 0), dummy);
+                    world.SetGeneratedBlock(31, 2, 29, BlockType.LavaSource);
+                    world.SetGeneratedBlock(32, 2, 29, BlockType.LavaSource);
+                }
+                if (overrideSeason.HasValue) world.Seasons.TryOverride(overrideSeason.Value);
+                world.Time.Restore(timeSeconds);
+                world.Weather.Update(0.5, new Vector3(28.5f, 4f, 36.5f));
+                return world;
+            }
+
+            // 1. Summer parity: zero ambient seasonal particles.
+            var summerWorld = BuildSeasonScene(SeasonsMode.On, Season.Summer, 300, true, false);
+            BeginFixture(summerWorld, new Vector3(28.5f, 6.2f, 38.5f), 0f, -0.14f);
+            RenderTargetScene(EnableLive);
+            Require(Renderer.Weather.LastAmbientParticleCount == 0,
+                $"Expected 0 ambient particles in Summer, got {Renderer.Weather.LastAmbientParticleCount}");
+
+            // 2. Spring morning (sunrise dewy mist + spring sky + petals/pollen).
+            var springWorld = BuildSeasonScene(SeasonsMode.On, Season.Spring, 0.045 * WorldTime.DaySeconds, true, false);
+            BeginFixture(springWorld, new Vector3(28.5f, 6.2f, 41.5f), 0f, -0.06f);
+            var springImg = RenderTargetScene(EnableLive);
+            SaveDump("26-season-spring-morning.png", springImg, w, h);
+            Require(Renderer.Weather.LastAmbientParticleCount > 0,
+                "Expected ambient pollen/petal particles in Spring.");
+
+            // 3. Autumn forest (multi-tone crimson/orange/gold canopies + low golden sun shadows + falling leaves + deeper water).
+            var autumnWorld = BuildSeasonScene(SeasonsMode.On, Season.Autumn, 240, true, false);
+            BeginFixture(autumnWorld, new Vector3(28.5f, 8.4f, 40.0f), 0f, -0.22f);
+            var autumnImg = RenderTargetScene(EnableLive);
+            SaveDump("27-season-autumn-forest.png", autumnImg, w, h);
+            Require(Renderer.Weather.LastAmbientParticleCount > 0,
+                "Expected falling autumn leaf particles near trees.");
+            // 165 FPS shadow stability check under lower Autumn sun arc.
+            autumnWorld.Time.Advance(1.0 / 165.0);
+            var autumnImg2 = RenderTargetScene(EnableLive);
+            Require(!Renderer.Shadows.RenderedLastFrame,
+                "Expected Autumn shadow map cache hit across a single 1/165s tick.");
+            double autDiff = MeanAbsDiff(autumnImg, autumnImg2);
+            Require(autDiff < 0.35, $"Expected near-zero frame diff across 1/165s Autumn tick (got {autDiff:F3}).");
+
+            // 4. Clear Winter (pale chilly steel-blue sky + long shadows + crisp clear mist + cold slate water + frost dust).
+            var winterWorld = BuildSeasonScene(SeasonsMode.On, Season.Winter, 300, true, false);
+            BeginFixture(winterWorld, new Vector3(28.5f, 7.2f, 42.5f), 0f, -0.14f);
+            var winterImg = RenderTargetScene(EnableLive);
+            SaveDump("28-season-winter-clear.png", winterImg, w, h);
+            Require(Renderer.Weather.LastAmbientParticleCount > 0,
+                "Expected ambient frost dust particles in clear Winter.");
+            // 165 FPS shadow stability check under low Winter sun arc.
+            winterWorld.Time.Advance(1.0 / 165.0);
+            var winterImg2 = RenderTargetScene(EnableLive);
+            Require(!Renderer.Shadows.RenderedLastFrame,
+                "Expected Winter shadow map cache hit across a single 1/165s tick.");
+            double winDiff = MeanAbsDiff(winterImg, winterImg2);
+            Require(winDiff < 0.35, $"Expected near-zero frame diff across 1/165s Winter tick (got {winDiff:F3}).");
+
+            // 5. Nuclear Winter (bleak ash-grey overcast haze + murky water + falling ash + warm torch/lava pop).
+            var nucWorld = BuildSeasonScene(SeasonsMode.NuclearWinter, null, 300, true, true);
+            BeginFixture(nucWorld, new Vector3(28.5f, 5.8f, 36.5f), 0f, -0.16f);
+            var nucImg = RenderTargetScene(EnableLive);
+            SaveDump("29-season-nuclear-winter.png", nucImg, w, h);
+            Require(Renderer.Weather.LastAmbientParticleCount > 0,
+                "Expected falling ash particles in Nuclear Winter.");
+            // Confirm warm torch/lava pixels pop against desaturated ash-grey gloom.
+            int nucWarm = 0;
+            for (int y = h / 3; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    Color c = nucImg[y * w + x];
+                    if (c.R > 165 && c.R > c.B + 55) nucWarm++;
+                }
+            Require(nucWarm > 20, $"Expected warm torch/lava glow in Nuclear Winter, got {nucWarm} warm pixels.");
+
+            // 6. Strict ambient suppression under solid stone roof (> AmbientRadius + drift) and underwater.
+            for (int z = 12; z <= 44; z++)
+                for (int x = 12; x <= 44; x++)
+                    nucWorld.SetGeneratedBlock(x, 12, z, BlockType.Stone);
+            BeginFixture(nucWorld, new Vector3(28.5f, 4.0f, 28.5f), 0f, -0.05f);
+            RenderTargetScene(EnableLive);
+            Require(Renderer.Weather.LastAmbientParticleCount == 0,
+                $"Expected 0 ambient particles under solid stone roof, got {Renderer.Weather.LastAmbientParticleCount}");
+
+            BeginFixture(winterWorld, new Vector3(28.5f, 1.4f, 16.5f), 0f, -0.1f);
+            winterWorld.SetBlock(28, 1, 16, BlockType.WaterSource);
+            winterWorld.SetBlock(28, 2, 16, BlockType.WaterSource);
+            winterWorld.SetBlock(28, 3, 16, BlockType.WaterSource);
+            RenderTargetScene(EnableLive);
+            Require(Session.Camera.Underwater && Renderer.Weather.LastAmbientParticleCount == 0,
+                $"Expected 0 ambient particles underwater: underwater={Session.Camera.Underwater}, count={Renderer.Weather.LastAmbientParticleCount}");
         }
 
         private static double RegionColorDiff(Color[] pixels, int w, int h, int ax0, int ax1, int y0, int y1, int bx0, int bx1)

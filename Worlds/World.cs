@@ -44,7 +44,13 @@ public sealed partial class World
     public MDSM.Core.Difficulty SavedDifficulty { get; internal set; } = MDSM.Core.Difficulty.Normal;
     public SeasonManager Seasons { get; private set; }
     internal ShelterCache Shelters { get; }
-    internal void RestoreSeasons(SeasonsMode mode)=>Seasons=new(mode);
+    private void BindSeasons(SeasonsMode mode)
+    {
+        Seasons = new(mode);
+        Time.ActiveSeason = Seasons.Profile;
+        Seasons.Changed += p => Time.ActiveSeason = p;
+    }
+    internal void RestoreSeasons(SeasonsMode mode)=>BindSeasons(mode);
     internal bool WinterCrop(Point3 crop)=>Seasons.Winter && !Shelters.ShelteredCrop(crop);
     public bool AllowCheats { get; internal set; } = true; // Legacy worlds/test fixtures retain command access.
     public WaterFeatureCounts GeneratedWaterFeatures { get; private set; }
@@ -76,7 +82,7 @@ public sealed partial class World
     internal World(int seed, WorldSize size, bool generateTerrain, SeasonsMode seasons=SeasonsMode.Off)
     {
         Seed = seed;
-        Seasons=new(seasons);Shelters=new(this);Climate=new(seed);Weather=new(this);Fire=new(this);
+        BindSeasons(seasons);Shelters=new(this);Climate=new(seed);Weather=new(this);Fire=new(this);
         Lighting = new BlockLighting(this);
         Farming=new FarmingSimulation(this);
         Vegetation=new VegetationSimulation(this);

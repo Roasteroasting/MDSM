@@ -25,6 +25,7 @@ internal sealed class ChunkMesh : IDisposable
     internal bool NeedsBuild => _revision != _chunk.Revision;
     internal bool SmoothLighting {get;private set;}
     internal bool FancyGraphics {get;private set;} = true;
+    internal Season FoliageSeason {get;private set;} = Season.Summer;
     internal void Invalidate()=>_revision=-1;
     internal int VertexCount => _vertexCount+_textCount+_translucentCount;
     internal long BufferBytes => ((long)(_vertices?.VertexCount ?? 0)+(_text?.VertexCount??0)+(_translucent?.VertexCount??0)) * VertexPositionColorTexture.VertexDeclaration.VertexStride;
@@ -39,7 +40,7 @@ internal sealed class ChunkMesh : IDisposable
 
     public bool Update(World world, ChunkMeshBuilder builder)
     {
-        if (_revision == _chunk.Revision && SmoothLighting==builder.SmoothLighting && FancyGraphics==builder.FancyGraphics)
+        if (_revision == _chunk.Revision && SmoothLighting==builder.SmoothLighting && FancyGraphics==builder.FancyGraphics && FoliageSeason==builder.FoliageSeason)
             return false;
 
         builder.Build(world, _chunk);
@@ -49,6 +50,7 @@ internal sealed class ChunkMesh : IDisposable
     {
         SmoothLighting=builder.SmoothLighting;
         FancyGraphics=builder.FancyGraphics;
+        FoliageSeason=builder.FoliageSeason;
         _vertexCount = builder.VertexCount;
         _textCount=builder.TextVertexCount;
         VertexPositionColorTexture[] uploadVertices;

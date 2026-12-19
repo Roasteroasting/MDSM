@@ -14,12 +14,15 @@ internal sealed class WeatherRenderer : IDisposable
     private const float PixelHalf = 1f / 32f; // 1/16 block wide droplet pixel.
     private const int SnowRadius = 9;
     private const float SnowMaxDistSq = 9.5f * 9.5f;
+    private const int AmbientRadius = 11;
+    private const float AmbientMaxDistSq = 11.5f * 11.5f;
 
     private readonly GraphicsDevice _device;
     private readonly BasicEffect _effect;
     private VertexPositionColor[] _vertices = new VertexPositionColor[8192];
     internal int LastSplashQuadCount { get; private set; }
     internal int LastSnowFlakeCount { get; private set; }
+    internal int LastAmbientParticleCount { get; private set; }
 
     public WeatherRenderer(GraphicsDevice device)
     {
@@ -109,12 +112,17 @@ internal sealed class WeatherRenderer : IDisposable
     {
         LastSplashQuadCount = 0;
         LastSnowFlakeCount = 0;
-        if (!world.Weather.Active) return;
+        LastAmbientParticleCount = 0;
+        SeasonProfile season = world.Time.ActiveSeason;
+        if (!world.Weather.Active && season == SeasonProfile.Summer) return;
 
         int count = 0;
         int cx = (int)MathF.Floor(camera.Position.X);
         int cz = (int)MathF.Floor(camera.Position.Z);
         float time = (float)(world.Weather.MotionSeconds % 100000);
+        var atmo = WorldAtmosphere.Evaluate(world.Time, rainAtmosphere);
+        if (world.Weather.Active)
+        {
         // Existing falling raindrop streak loop kept identical for temperate rain.
         for (int z = cz - 8; z <= cz + 8; z++)
         for (int x = cx - 8; x <= cx + 8; x++)
@@ -129,7 +137,6 @@ internal sealed class WeatherRenderer : IDisposable
             AddQuad(ref count, center - r - h, center + r - h, center + r + h, center - r + h, color);
         }
 
-        var atmo = WorldAtmosphere.Evaluate(world.Time, rainAtmosphere);
         // Natural wind-drifting, fluttering snowflakes with varied size/speed and drifted-cell roof suppression.
         if (!camera.Underwater && !camera.InLava)
         {
@@ -282,6 +289,10 @@ internal sealed class WeatherRenderer : IDisposable
                 }
             }
         }
+        }
+
+        if (season != SeasonProfile.Summer && !camera.Underwater && !camera.InLava)
+            EmitAmbientSeasonal(ref count, camera, world, season, in atmo, cx, cz, time);
 
         if (count == 0) return;
 
@@ -309,6 +320,208 @@ internal sealed class WeatherRenderer : IDisposable
             _device.DepthStencilState = prevDepth;
             _device.RasterizerState = prevRaster;
         }
+    }
+
+    private void EmitAmbientSeasonal(ref int count, Camera camera, World world, SeasonProfile season, in WorldAtmosphere atmo, int cx, int cz, float time)
+    {
+        Vector3 right = camera.Right;
+        Vector3 up = Vector3.Cross(right, camera.Forward);
+        if (up.LengthSquared() > 1e-6f) up.Normalize();
+        else up = Vector3.Up;
+
+        float camX = camera.Position.X, camY = camera.Position.Y, camZ = camera.Position.Z;
+        float lightScale = 0.40f + 0.60f * atmo.DaylightRatio;
+
+        for (int z = cz - AmbientRadius; z <= cz + AmbientRadius; z++)
+        for (int x = cx - AmbientRadius; x <= cx + AmbientRadius; x++)
+        {
+            float bdx = x + 0.5f - camX;
+            float bdz = z + 0.5f - camZ;
+            if (bdx * bdx + bdz * bdz > (AmbientRadius + 2f) * (AmbientRadius + 2f)) continue;
+            if (!world.Contains(x, 0, z)) continue;
+
+            long gx = world.OriginX + x;
+            long gz = world.OriginZ + z;
+            uint h = unchecked((uint)(gx * 374761393L + gz * 668265263L + (int)season * 1442695041L));
+            h = (h ^ (h >> 13)) * 1274126177u;
+            h ^= h >> 16;
+
+            if (season == SeasonProfile.Spring)
+            {
+                if ((h & 7) > 2) continue;
+                bool isPetal = ((h >> 3) & 3) == 0;
+                float fallSpeed = isPetal ? 0.52f + ((h >> 5) & 31) / 31f * 0.25f : 0.14f + ((h >> 5) & 31) / 31f * 0.14f;
+                float span = isPetal ? 10f : 8f;
+                float yOff = ((h >> 10) & 1023) / 1024f * span;
+                float phase = (time * fallSpeed + yOff) % span;
+                float fy = camY + (isPetal ? 5f : 4f) - phase;
+                float swayP = ((h >> 20) & 63) / 63f * MathHelper.TwoPi;
+                float fx = x + 0.5f + MathF.Sin(time * (isPetal ? 1.2f : 0.65f) + swayP) * 0.65f + (phase - span * 0.5f) * 0.20f;
+                float fz = z + 0.5f + MathF.Cos(time * 0.85f + swayP * 1.4f) * 0.55f + (phase - span * 0.5f) * 0.10f;
+                float dx = fx - camX, dy = fy - camY, dz = fz - camZ;
+                float distSq = dx * dx + dz * dz;
+                if (distSq > AmbientMaxDistSq) continue;
+                int px = (int)MathF.Floor(fx), py = (int)MathF.Floor(fy), pz = (int)MathF.Floor(fz);
+                if (!IsOpenAirAboveSurface(world, px, py, pz, fy)) continue;
+                float dist3 = MathF.Sqrt(distSq + dy * dy);
+                float nearFade = Math.Clamp((dist3 - 1.5f) / 1.8f, 0f, 1f);
+                float fade = (1f - Math.Clamp((MathF.Sqrt(distSq) - 7.5f) / 4.0f, 0f, 1f)) * nearFade;
+                Color col;
+                float hw, hh;
+                if (isPetal)
+                {
+                    bool white = ((h >> 26) & 1) == 0;
+                    byte pr = (byte)Math.Clamp((int)((white ? 248 : 244) * lightScale), 0, 255);
+                    byte pg = (byte)Math.Clamp((int)((white ? 242 : 186) * lightScale), 0, 255);
+                    byte pb = (byte)Math.Clamp((int)((white ? 244 : 206) * lightScale), 0, 255);
+                    byte pa = (byte)Math.Clamp((int)(190 * fade), 0, 255);
+                    if (pa < 12) continue;
+                    col = new(pr, pg, pb, pa);
+                    hw = 0.044f; hh = 0.028f;
+                }
+                else
+                {
+                    byte pa = (byte)Math.Clamp((int)((95 + 50 * MathF.Sin(time * 2.2f + swayP)) * fade), 0, 255);
+                    if (pa < 12) continue;
+                    col = new((byte)Math.Clamp((int)(246 * lightScale), 0, 255), (byte)Math.Clamp((int)(238 * lightScale), 0, 255), (byte)Math.Clamp((int)(172 * lightScale), 0, 255), pa);
+                    hw = 0.024f; hh = 0.024f;
+                }
+                Vector3 center = new(fx, fy, fz);
+                Vector3 rx = right * hw, ry = up * hh;
+                AddQuad(ref count, center - rx - ry, center + rx - ry, center + rx + ry, center - rx + ry, col);
+                LastAmbientParticleCount++;
+            }
+            else if (season == SeasonProfile.Autumn)
+            {
+                if ((h & 3) != 0) continue;
+                int canopyY = world.SurfaceY(x, z);
+                if (canopyY < 1 || canopyY >= World.Height || world.GetBlock(x, canopyY, z) != BlockType.Leaves) continue;
+                float fallSpeed = 0.58f + ((h >> 4) & 31) / 31f * 0.34f;
+                float dropSpan = 7.5f;
+                float yOff = ((h >> 9) & 1023) / 1024f * dropSpan;
+                float drop = (time * fallSpeed + yOff) % dropSpan;
+                float fy = canopyY + 0.15f - drop;
+                if (MathF.Abs(fy - camY) > 12f) continue;
+                float swayP = ((h >> 19) & 63) / 63f * MathHelper.TwoPi;
+                float fx = x + 0.5f + MathF.Sin(time * 1.45f + swayP) * 0.52f + drop * 0.22f;
+                float fz = z + 0.5f + MathF.Cos(time * 1.15f + swayP * 1.3f) * 0.44f + drop * 0.10f;
+                float dx = fx - camX, dy = fy - camY, dz = fz - camZ;
+                float distSq = dx * dx + dz * dz;
+                if (distSq > AmbientMaxDistSq) continue;
+                int px = (int)MathF.Floor(fx), py = (int)MathF.Floor(fy), pz = (int)MathF.Floor(fz);
+                if (!IsAutumnLeafAir(world, px, py, pz, fy)) continue;
+                float dist3 = MathF.Sqrt(distSq + dy * dy);
+                float nearFade = Math.Clamp((dist3 - 1.5f) / 1.8f, 0f, 1f);
+                float fade = (1f - Math.Clamp((MathF.Sqrt(distSq) - 7.5f) / 4.0f, 0f, 1f)) * nearFade;
+                byte pa = (byte)Math.Clamp((int)(215 * fade), 0, 255);
+                if (pa < 12) continue;
+                Color leafBase = ((h >> 25) % 3) switch
+                {
+                    0 => new Color(204, 48, 38),
+                    1 => new Color(232, 118, 36),
+                    _ => new Color(242, 196, 58)
+                };
+                Color col = new(
+                    (byte)Math.Clamp((int)(leafBase.R * lightScale), 0, 255),
+                    (byte)Math.Clamp((int)(leafBase.G * lightScale), 0, 255),
+                    (byte)Math.Clamp((int)(leafBase.B * lightScale), 0, 255), pa);
+                Vector3 center = new(fx, fy, fz);
+                float tilt = MathF.Sin(time * 2.4f + swayP) * 0.35f;
+                Vector3 rx = right * 0.052f + up * (0.018f * tilt);
+                Vector3 ry = up * 0.034f - right * (0.012f * tilt);
+                AddQuad(ref count, center - rx - ry, center + rx - ry, center + rx + ry, center - rx + ry, col);
+                LastAmbientParticleCount++;
+            }
+            else if (season == SeasonProfile.Winter)
+            {
+                if ((h & 3) != 0) continue;
+                float speedX = 1.45f + ((h >> 4) & 31) / 31f * 0.90f;
+                float fallSpeed = 0.28f + ((h >> 9) & 31) / 31f * 0.24f;
+                float yOff = ((h >> 14) & 1023) / 1024f * 10f;
+                float fallPhase = (time * fallSpeed + yOff) % 10f;
+                float fy = camY + 5f - fallPhase;
+                float swayP = ((h >> 24) & 63) / 63f * MathHelper.TwoPi;
+                float fx = x + 0.5f + ((time * speedX + ((h >> 6) & 63) / 63f * 4f) % 4f - 2f);
+                float fz = z + 0.5f + MathF.Sin(time * 1.3f + swayP) * 0.45f;
+                float dx = fx - camX, dy = fy - camY, dz = fz - camZ;
+                float distSq = dx * dx + dz * dz;
+                if (distSq > AmbientMaxDistSq) continue;
+                int px = (int)MathF.Floor(fx), py = (int)MathF.Floor(fy), pz = (int)MathF.Floor(fz);
+                if (!IsOpenAirAboveSurface(world, px, py, pz, fy)) continue;
+                if (world.Weather.Active && world.Weather.SnowAt(px, pz)) continue;
+                float sparkle = 0.45f + 0.55f * MathF.Max(0f, MathF.Sin(time * 5.2f + swayP * 3.1f));
+                float dist3 = MathF.Sqrt(distSq + dy * dy);
+                float nearFade = Math.Clamp((dist3 - 1.5f) / 1.8f, 0f, 1f);
+                float fade = (1f - Math.Clamp((MathF.Sqrt(distSq) - 7.5f) / 4.0f, 0f, 1f)) * nearFade;
+                byte pa = (byte)Math.Clamp((int)(145 * sparkle * fade), 0, 255);
+                if (pa < 12) continue;
+                Color col = new(
+                    (byte)Math.Clamp((int)(218 * lightScale + 22 * sparkle), 0, 255),
+                    (byte)Math.Clamp((int)(236 * lightScale + 16 * sparkle), 0, 255),
+                    (byte)Math.Clamp((int)(252 * lightScale), 0, 255), pa);
+                Vector3 center = new(fx, fy, fz);
+                Vector3 rx = right * 0.025f, ry = up * 0.025f;
+                AddQuad(ref count, center - rx - ry, center + rx - ry, center + rx + ry, center - rx + ry, col);
+                LastAmbientParticleCount++;
+            }
+            else if (season == SeasonProfile.NuclearWinter)
+            {
+                if ((h & 1) != 0) continue;
+                float fallSpeed = 0.62f + ((h >> 4) & 31) / 31f * 0.45f;
+                float yOff = ((h >> 9) & 1023) / 1024f * 12f;
+                float fallPhase = (time * fallSpeed + yOff) % 12f;
+                float fy = camY + 6f - fallPhase;
+                float swayP = ((h >> 19) & 63) / 63f * MathHelper.TwoPi;
+                float fx = x + 0.5f + MathF.Sin(time * 0.72f + swayP) * 0.58f + (fallPhase - 6f) * 0.14f;
+                float fz = z + 0.5f + MathF.Cos(time * 0.58f + swayP * 1.6f) * 0.52f + (fallPhase - 6f) * 0.08f;
+                float dx = fx - camX, dy = fy - camY, dz = fz - camZ;
+                float distSq = dx * dx + dz * dz;
+                if (distSq > AmbientMaxDistSq) continue;
+                int px = (int)MathF.Floor(fx), py = (int)MathF.Floor(fy), pz = (int)MathF.Floor(fz);
+                if (!IsOpenAirAboveSurface(world, px, py, pz, fy)) continue;
+                float dist3 = MathF.Sqrt(distSq + dy * dy);
+                float nearFade = Math.Clamp((dist3 - 1.5f) / 1.8f, 0f, 1f);
+                float fade = (1f - Math.Clamp((MathF.Sqrt(distSq) - 7.5f) / 4.0f, 0f, 1f)) * nearFade;
+                byte pa = (byte)Math.Clamp((int)(168 * fade), 0, 255);
+                if (pa < 12) continue;
+                byte tone = ((h >> 25) % 3) switch { 0 => 176, 1 => 136, _ => 204 };
+                float ashLight = 0.34f + 0.52f * atmo.DaylightRatio;
+                byte r = (byte)Math.Clamp((int)(tone * ashLight), 0, 255);
+                byte g = (byte)Math.Clamp((int)((tone + 2) * ashLight), 0, 255);
+                byte b = (byte)Math.Clamp((int)((tone - 2) * ashLight), 0, 255);
+                Color col = new(r, g, b, pa);
+                float hs = 0.032f + ((h >> 27) & 7) / 7f * 0.016f;
+                Vector3 center = new(fx, fy, fz);
+                Vector3 rx = right * hs, ry = up * hs;
+                AddQuad(ref count, center - rx - ry, center + rx - ry, center + rx + ry, center - rx + ry, col);
+                LastAmbientParticleCount++;
+            }
+        }
+    }
+
+    private static bool IsOpenAirAboveSurface(World world, int px, int py, int pz, float fy)
+    {
+        if (!world.Contains(px, py, pz)) return false;
+        if (fy <= world.SurfaceY(px, pz) + 0.15f) return false;
+        BlockType at = world.GetBlock(px, py, pz);
+        return !Blocks.IsSolid(at) && !Water.IsWater(at) && !Lava.IsLava(at);
+    }
+
+    private static bool IsAutumnLeafAir(World world, int px, int py, int pz, float fy)
+    {
+        if (!world.Contains(px, py, pz)) return false;
+        BlockType at = world.GetBlock(px, py, pz);
+        if (Blocks.IsSolid(at) || Water.IsWater(at) || Lava.IsLava(at)) return false;
+        int solidTop = world.SurfaceY(px, pz);
+        if (fy > solidTop + 0.15f) return true;
+        if (world.GetBlock(px, solidTop, pz) != BlockType.Leaves) return false;
+        if ((world.Lighting.PackedForRendering(new Vector3(px + 0.5f, fy, pz + 0.5f)) >> 4) < 12) return false;
+        for (int checkY = py + 1; checkY <= solidTop; checkY++)
+        {
+            BlockType above = world.GetBlock(px, checkY, pz);
+            if (Blocks.IsSolid(above) && above != BlockType.Leaves) return false;
+        }
+        return true;
     }
 
     public void Dispose() => _effect.Dispose();

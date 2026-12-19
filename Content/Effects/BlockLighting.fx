@@ -32,6 +32,10 @@ float SunHorizonGlow;
 float AtmosphereFog;
 float RainCover;
 float SnowCover;
+float OutdoorTintStrength;
+float OutdoorDesat;
+float3 OutdoorTint;
+float3 OutdoorLift;
 float TimeSeconds;
 float2 WorldOriginOffset;
 
@@ -231,16 +235,21 @@ float4 PSMain(VSOutput input) : COLOR0
         }
     }
 
+    if (OutdoorTintStrength > 0.001)
+    {
+        float skyLit = max(0.0, skyLevel - (14.0 - floor(Daylight + 0.00001)));
+        // Protect warm block-lit emissives, torches, lava, and cozy interiors from seasonal/overcast gloom.
+        float blockProtect = 1.0 - smoothstep(4.0, 12.0, blockLevel);
+        float outdoorMask = smoothstep(2.0, 13.5, skyLit) * blockProtect * OutdoorTintStrength;
+        float outLuma = dot(rgb, float3(0.299, 0.587, 0.114));
+        rgb = lerp(rgb, float3(outLuma, outLuma, outLuma), outdoorMask * OutdoorDesat);
+        rgb *= lerp(float3(1.0, 1.0, 1.0), OutdoorTint, outdoorMask);
+        rgb += OutdoorLift * outdoorMask * saturate(skyLit / 14.0);
+    }
+
     if (RainCover > 0.001)
     {
         float skyLit = max(0.0, skyLevel - (14.0 - floor(Daylight + 0.00001)));
-        // Protect warm block-lit emissives, torches, lava, and cozy interiors from overcast gloom.
-        float blockProtect = 1.0 - smoothstep(4.0, 12.0, blockLevel);
-        float outdoorDayMask = smoothstep(2.0, 13.5, skyLit) * blockProtect * RainCover;
-        float rainLuma = dot(rgb, float3(0.299, 0.587, 0.114));
-        rgb = lerp(rgb, float3(rainLuma, rainLuma, rainLuma), outdoorDayMask * 0.30);
-        rgb *= lerp(float3(1.0, 1.0, 1.0), float3(0.76, 0.81, 0.88), outdoorDayMask);
-
         // Pixelated (16x16 block-texel-snapped) patchy puddles on strictly sky-exposed flat top faces only.
         float3 rainCross = cross(ddx(input.WorldPos) * 1024.0, ddy(input.WorldPos) * 1024.0);
         float rainLenSq = dot(rainCross, rainCross);
@@ -314,17 +323,6 @@ float4 PSMain(VSOutput input) : COLOR0
                 }
             }
         }
-    }
-
-    if (SnowCover > 0.001)
-    {
-        float skyLit = max(0.0, skyLevel - (14.0 - floor(Daylight + 0.00001)));
-        float blockProtect = 1.0 - smoothstep(4.0, 12.0, blockLevel);
-        float outdoorSnowMask = smoothstep(2.0, 13.5, skyLit) * blockProtect * SnowCover;
-        float snowLuma = dot(rgb, float3(0.299, 0.587, 0.114));
-        rgb = lerp(rgb, float3(snowLuma, snowLuma, snowLuma), outdoorSnowMask * 0.14);
-        rgb *= lerp(float3(1.0, 1.0, 1.0), float3(0.82, 0.93, 1.07), outdoorSnowMask);
-        rgb += float3(0.018, 0.044, 0.076) * outdoorSnowMask * saturate(skyLit / 14.0);
     }
 
     if (EmissiveBoost > 0.001)

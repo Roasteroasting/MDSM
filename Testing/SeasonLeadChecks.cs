@@ -26,6 +26,7 @@ internal static class SeasonLeadChecks
             ("Authored seasonal atlas artwork matches original RGBA pixels",Artwork),
             ("Snow-responsive mesh tiles and original flowers",SnowAndFlowers),
             ("Spring generation and immutable streamed season metadata",StreamedSeasons),
+            ("Seasonal sun arcs, atmosphere palettes, and multi-tone autumn foliage",SeasonalAtmosphereAndFoliage),
             ("Lead crafting, movement, attachment, breakage, death and persistence",Leashes)
     };
 
@@ -294,6 +295,110 @@ internal static class SeasonLeadChecks
             if(Directory.Exists(directory) && Path.GetDirectoryName(directory)==Path.TrimEndingDirectorySeparator(parent))
                 Directory.Delete(directory,true);
         }
+    }
+
+    private static void SeasonalAtmosphereAndFoliage()
+    {
+        var offWorld = Flat(SeasonsMode.Off);
+        var summerWorld = Flat(SeasonsMode.On);
+        summerWorld.Seasons.TryOverride(Season.Summer);
+        offWorld.Time.Restore(300);
+        summerWorld.Time.Restore(300);
+        Require(offWorld.Time.ActiveSeason == SeasonProfile.Summer && summerWorld.Time.ActiveSeason == SeasonProfile.Summer,
+            "SeasonsMode.Off and Summer should share the exact Summer profile.");
+        Require(offWorld.Time.SunDirection == summerWorld.Time.SunDirection,
+            "SeasonsMode.Off and Summer sun directions differed.");
+        var offAtmo = WorldAtmosphere.Evaluate(offWorld.Time);
+        var summerAtmo = WorldAtmosphere.Evaluate(summerWorld.Time);
+        Require(offAtmo == summerAtmo && offAtmo.OutdoorTintStrength == 0f,
+            "SeasonsMode.Off and Summer atmosphere should be identical passthrough.");
+
+        // Noon sun elevation strictly orders: NuclearWinter < Winter < Autumn < Spring < Summer.
+        float PeakY(SeasonProfile profile) => Vector3.Normalize(WorldTime.Direction(0.25, profile)).Y;
+        float yNuc = PeakY(SeasonProfile.NuclearWinter);
+        float yWin = PeakY(SeasonProfile.Winter);
+        float yAut = PeakY(SeasonProfile.Autumn);
+        float ySpr = PeakY(SeasonProfile.Spring);
+        float ySum = PeakY(SeasonProfile.Summer);
+        Require(yNuc < yWin && yWin < yAut && yAut < ySpr && ySpr < ySum,
+            $"Unexpected seasonal noon sun order: nuc={yNuc:F3} win={yWin:F3} aut={yAut:F3} spr={ySpr:F3} sum={ySum:F3}");
+        foreach (SeasonProfile p in Enum.GetValues<SeasonProfile>())
+        {
+            Require(MathF.Abs(WorldTime.Direction(0.0, p).Y) < 1e-4f
+                && MathF.Abs(WorldTime.Direction(0.5, p).Y) < 1e-4f,
+                $"Sunrise/sunset Y shifted away from 0 in {p}.");
+        }
+
+        // /season command updates ActiveSeason & atmosphere immediately.
+        summerWorld.AllowCheats = true;
+        var session = new GameSession("season-cmd", new WorldSave(summerWorld, "SeasonCmd", new(20, 1, 20), 0, 0));
+        var cmds = new WorldCommands();
+        var cam = new Camera { Position = new(20, 2, 20) };
+        Require(cmds.Execute("/season spring", session, new GameSettings()).Success
+            && summerWorld.Time.ActiveSeason == SeasonProfile.Spring,
+            "/season spring did not update ActiveSeason.");
+        summerWorld.Time.Restore(0.045 * WorldTime.DaySeconds);
+        float springMistEnd = WorldAtmosphere.Evaluate(summerWorld.Time).FogEnd(cam);
+        summerWorld.Time.Restore(300);
+        float springNoonEnd = WorldAtmosphere.Evaluate(summerWorld.Time).FogEnd(cam);
+        Require(springMistEnd < springNoonEnd,
+            $"Expected Spring sunrise mist ({springMistEnd:F1}) closer than Spring noon ({springNoonEnd:F1}).");
+
+        Require(cmds.Execute("/season autumn", session, new GameSettings()).Success
+            && summerWorld.Time.ActiveSeason == SeasonProfile.Autumn,
+            "/season autumn did not update ActiveSeason.");
+        Require(cmds.Execute("/season winter", session, new GameSettings()).Success
+            && summerWorld.Time.ActiveSeason == SeasonProfile.Winter,
+            "/season winter did not update ActiveSeason.");
+        var winterAtmo = WorldAtmosphere.Evaluate(summerWorld.Time);
+        Require(winterAtmo.FogEnd(cam) < summerAtmo.FogEnd(cam) && winterAtmo.SunShadowScale < 0.85f,
+            "Expected Winter clear-day mist closer and shadows softer than Summer.");
+
+        // NuclearWinter atmosphere is bleak, heavily desaturated, foggy, and obscures the sun.
+        var nucWorld = Flat(SeasonsMode.NuclearWinter);
+        nucWorld.Time.Restore(300);
+        var nucAtmo = WorldAtmosphere.Evaluate(nucWorld.Time);
+        Require(nucWorld.Time.ActiveSeason == SeasonProfile.NuclearWinter
+            && nucAtmo.OutdoorDesat >= 0.55f
+            && nucAtmo.FogEnd(cam) < summerAtmo.FogEnd(cam) * 0.55f
+            && nucAtmo.SunObscure > 0.75f
+            && nucAtmo.SunShadowScale < 0.30f,
+            "NuclearWinter atmosphere did not match bleak haze/desat/obscure contract.");
+
+        // Multi-tone autumn foliage encodes recolor bits with distinct crimson/orange/golden RGBs,
+        // while Summer and Spring remain un-recolored.
+        var leafWorld = Flat(SeasonsMode.On);
+        leafWorld.Climate.VariedGeneration = true;
+        leafWorld.Climate.NoiseBiomes = true;
+        for (int z = 8; z < 48; z++)
+        for (int x = 8; x < 48; x++)
+        {
+            if (leafWorld.Climate.At(x, z) != Biome.SnowyForest)
+                leafWorld.SetGeneratedBlock(x, 6, z, BlockType.Leaves);
+        }
+        leafWorld.Seasons.TryOverride(Season.Summer);
+        var builder = new ChunkMeshBuilder();
+        builder.Build(leafWorld, leafWorld.GetChunk(1, 1));
+        Require(builder.VertexCount > 0 && !builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.Y >= 32f),
+            "Summer temperate leaves should not emit foliage recolor UVs.");
+
+        leafWorld.Seasons.TryOverride(Season.Autumn);
+        builder.Build(leafWorld, leafWorld.GetChunk(1, 1));
+        Require(builder.VertexCount > 0 && builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.Y >= 32f),
+            "Autumn temperate leaves should emit foliage recolor UVs.");
+
+        // Sample AutumnLeafColor across wide world coordinates to confirm crimson, orange, and gold variety.
+        bool sawCrimson = false, sawOrange = false, sawGold = false;
+        for (int z = -200; z <= 200; z += 8)
+        for (int x = -200; x <= 200; x += 8)
+        {
+            Color c = ChunkMeshBuilder.AutumnLeafColor(173, x, 70, z);
+            if (c.G < 80 && c.R > 180) sawCrimson = true;
+            else if (c.G >= 95 && c.G <= 145 && c.R > 210) sawOrange = true;
+            else if (c.G > 175 && c.R > 220) sawGold = true;
+        }
+        Require(sawCrimson && sawOrange && sawGold,
+            $"Autumn foliage palette missing hues: crimson={sawCrimson}, orange={sawOrange}, gold={sawGold}");
     }
 
     private static void Leashes()
