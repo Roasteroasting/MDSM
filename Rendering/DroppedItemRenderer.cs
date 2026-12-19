@@ -87,12 +87,12 @@ internal sealed class DroppedItemRenderer : IDisposable
                 if(world!=null)AppendShadow(world,item.RenderPosition(interpolation));
             }
             _effect.View=camera.View;_effect.Projection=camera.Projection(_device.Viewport.AspectRatio);
-            if(world!=null)UnderwaterView.Fog(_effect,camera,world.Time.Sky);
+            if(world!=null)UnderwaterView.Fog(_effect,camera,WorldAtmosphere.Evaluate(world.Time).FogColorByte);
             _device.BlendState=BlendState.Opaque;_device.DepthStencilState=DepthStencilState.Default;_device.RasterizerState=RasterizerState.CullNone;_device.SamplerStates[0]=SamplerState.PointClamp;
             TextureBatches.Draw(_blocks,_blockPages,BlockVertices,(page,start,count)=>PagedBatch(_blocks,start,count,_atlas.TerrainPage(page)));
             TextureBatches.Draw(_sprites,_spritePages,SpriteVertices,(page,start,count)=>PagedBatch(_sprites,start,count,_atlas.ItemPage(page)));
             _shadowEffect.View=camera.View;_shadowEffect.Projection=_effect.Projection;
-            if(world!=null)UnderwaterView.Fog(_shadowEffect,camera,world.Time.Sky);
+            if(world!=null)UnderwaterView.Fog(_shadowEffect,camera,WorldAtmosphere.Evaluate(world.Time).FogColorByte);
             _device.BlendState=BlendState.NonPremultiplied;_device.DepthStencilState=DepthStencilState.DepthRead;
             Batch(_shadows,ShadowVertices,_shadow,_shadowEffect);
         }

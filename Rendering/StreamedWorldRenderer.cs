@@ -24,8 +24,12 @@ public sealed partial class WorldRenderer
     private void ApplyChunkTransform(ChunkMesh mesh,in Matrix viewProjection,EffectPass pass)
     {
         // Subtract Int64 origins before float conversion, independently for every chunk.
-        Matrix translation=Matrix.CreateTranslation(mesh.Chunk.OriginX-_world.OriginX,0,mesh.Chunk.OriginZ-_world.OriginZ);
-        _viewProjectionParam.SetValue(translation*viewProjection);pass.Apply();
+        float ox = mesh.Chunk.OriginX - _world.OriginX;
+        float oz = mesh.Chunk.OriginZ - _world.OriginZ;
+        Matrix translation=Matrix.CreateTranslation(ox,0,oz);
+        _viewProjectionParam.SetValue(translation*viewProjection);
+        _chunkOffsetParam?.SetValue(new Vector3(ox,0,oz));
+        pass.Apply();
     }
     private void EnsureSlotCapacity(int capacity)
     {

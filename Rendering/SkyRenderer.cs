@@ -30,6 +30,8 @@ internal sealed class SkyRenderer : IDisposable
 
     private readonly GraphicsDevice _device;
     private readonly BasicEffect _effect;
+    private readonly Effect _skyEffect;
+    private readonly VertexPosition[] _skyDomeVertices;
     private readonly VertexPositionColor[] _skyVertices = new VertexPositionColor[12];
     private bool[] _cloudMask = new bool[(MaxCloudRadius * 2 + 1) * (MaxCloudRadius * 2 + 1)];
     private VertexPositionColor[] _cloudVertices = new VertexPositionColor[8192];
@@ -42,10 +44,36 @@ internal sealed class SkyRenderer : IDisposable
 
     internal int CloudVertexCount => _cloudVertexCount;
 
-    public SkyRenderer(GraphicsDevice device, Texture2D atlas = null)
+    public SkyRenderer(GraphicsDevice device, Texture2D atlas = null, Effect skyEffect = null)
     {
         _device = device;
         _effect = new BasicEffect(device) { World = Matrix.Identity, VertexColorEnabled = true };
+        if (skyEffect != null)
+        {
+            _skyEffect = skyEffect.Clone();
+            _skyDomeVertices = CreateSkyCube();
+        }
+    }
+
+    private static VertexPosition[] CreateSkyCube()
+    {
+        Vector3[] c =
+        {
+            new(-1, -1, -1), new( 1, -1, -1), new( 1,  1, -1), new(-1,  1, -1),
+            new(-1, -1,  1), new( 1, -1,  1), new( 1,  1,  1), new(-1,  1,  1)
+        };
+        int[] idx =
+        {
+            0, 1, 2, 0, 2, 3, // -Z
+            5, 4, 7, 5, 7, 6, // +Z
+            4, 0, 3, 4, 3, 7, // -X
+            1, 5, 6, 1, 6, 2, // +X
+            3, 2, 6, 3, 6, 7, // +Y
+            4, 5, 1, 4, 1, 0  // -Y
+        };
+        var verts = new VertexPosition[idx.Length];
+        for (int i = 0; i < idx.Length; i++) verts[i] = new VertexPosition(c[idx[i]]);
+        return verts;
     }
 
     // Convenience path for standalone tests that draw both sky and clouds together.
@@ -57,27 +85,63 @@ internal sealed class SkyRenderer : IDisposable
 
     public void DrawSky(Camera camera, WorldTime time)
     {
+        var atmo = WorldAtmosphere.Evaluate(time);
+        DrawSky(camera, time, in atmo);
+    }
+
+    public void DrawSky(Camera camera, WorldTime time, in WorldAtmosphere atmosphere, float emissiveBoost = 0f)
+    {
         _device.DepthStencilState = DepthStencilState.None;
         _device.BlendState = BlendState.Opaque;
         _device.RasterizerState = RasterizerState.CullNone;
+
+        if (_skyEffect != null && _skyDomeVertices != null)
+        {
+            Matrix rotView = camera.View;
+            rotView.Translation = Vector3.Zero;
+            Matrix rotVp = rotView * camera.Projection(_device.Viewport.AspectRatio);
+            _skyEffect.Parameters["RotationViewProjection"].SetValue(rotVp);
+            _skyEffect.Parameters["ZenithColor"].SetValue(atmosphere.ZenithColor);
+            _skyEffect.Parameters["HorizonColor"].SetValue(atmosphere.HorizonColor);
+            _skyEffect.Parameters["GroundColor"].SetValue(atmosphere.GroundColor);
+            _skyEffect.Parameters["SunDirection"].SetValue(atmosphere.SunDirection);
+            _skyEffect.Parameters["SunGlowColor"].SetValue(atmosphere.SunGlowColor);
+            _skyEffect.Parameters["SunHorizonGlow"].SetValue(atmosphere.SunHorizonGlow);
+            _skyEffect.Parameters["StarVisibility"].SetValue(atmosphere.StarVisibility);
+            foreach (var pass in _skyEffect.CurrentTechnique.Passes)
+            {
+                pass.Apply();
+                _device.DrawUserPrimitives(PrimitiveType.TriangleList, _skyDomeVertices, 0, _skyDomeVertices.Length / 3);
+            }
+        }
+
         _effect.World = Matrix.Identity;
         _effect.View = camera.View;
         _effect.Projection = camera.Projection(_device.Viewport.AspectRatio);
-        _effect.DiffuseColor = Vector3.One;
         _effect.Alpha = 1f;
         _effect.FogEnabled = false;
         _effect.TextureEnabled = false;
 
         float cloudCover = time.RainCover;
-        Color sky = time.Sky;
+        Color sky = atmosphere.FogColorByte;
         float skyDistance = MathF.Min(120f, camera.ViewFarPlane * 0.75f);
         float skyScale = skyDistance / 120f;
         Square(0, time.SunDirection, 7 * skyScale, Color.Lerp(new Color(255, 238, 158), sky, cloudCover));
         Square(6, time.MoonDirection, 5 * skyScale, Color.Lerp(new Color(203, 217, 235), sky, cloudCover));
+
+        // Draw Sun with subtle HDR boost when bloom is active, then Moon without excessive glow.
+        float sunBoost = emissiveBoost > 0.001f && cloudCover < 0.9f ? 1f + emissiveBoost * 1.15f * (1f - cloudCover) : 1f;
+        _effect.DiffuseColor = new Vector3(sunBoost);
         foreach (var pass in _effect.CurrentTechnique.Passes)
         {
             pass.Apply();
-            _device.DrawUserPrimitives(PrimitiveType.TriangleList, _skyVertices, 0, 4);
+            _device.DrawUserPrimitives(PrimitiveType.TriangleList, _skyVertices, 0, 2);
+        }
+        _effect.DiffuseColor = Vector3.One;
+        foreach (var pass in _effect.CurrentTechnique.Passes)
+        {
+            pass.Apply();
+            _device.DrawUserPrimitives(PrimitiveType.TriangleList, _skyVertices, 6, 2);
         }
 
         void Square(int offset, Vector3 direction, float radius, Color color)
@@ -150,7 +214,7 @@ internal sealed class SkyRenderer : IDisposable
             _effect.FogEnabled = true;
             _effect.FogStart = fogStart;
             _effect.FogEnd = fogEnd;
-            _effect.FogColor = time.Sky.ToVector3();
+            _effect.FogColor = WorldAtmosphere.Evaluate(time).HorizonColor;
 
             _device.RasterizerState = RasterizerState.CullNone;
             _device.SetVertexBuffer(_cloudBuffer);
@@ -284,6 +348,7 @@ internal sealed class SkyRenderer : IDisposable
     public void Dispose()
     {
         _cloudBuffer?.Dispose();
+        _skyEffect?.Dispose();
         _effect.Dispose();
     }
 }

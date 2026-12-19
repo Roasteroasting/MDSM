@@ -6,19 +6,22 @@ using MDSM.Worlds;
 
 namespace MDSM.Rendering;
 
-internal readonly record struct WaterFace(Vector3 A, Vector3 B, Vector3 C, Vector3 D, float Shade,byte Light=0xe0,bool Side=false)
+internal readonly record struct WaterFace(Vector3 A, Vector3 B, Vector3 C, Vector3 D, float Shade, byte Light = 0xe0, bool Side = false, byte Depth = 1)
 {
     public Vector3 Center => (A + B + C + D) * 0.25f;
     public void CopyTo(VertexPositionColorTexture[] vertices, int offset)
     {
-        Color color = FlatLighting.Encode(new Color(new Vector4(Shade, Shade, Shade, 0.58f)),Light);
+        byte shadeByte = (byte)Math.Clamp((int)MathF.Round(Shade * 255f), 0, 255);
+        byte g = (byte)((Math.Clamp((int)Depth, 1, 15) << 4) | ((Light >> 4) & 15));
+        byte b = (byte)(Light & 15);
+        var color = new Color(shadeByte, g, b, (byte)148);
         // Standalone tile: stay inside texel centers just like the terrain atlas.
         const float lo = 0.5f / 16, hi = 15.5f / 16;
         var a = new VertexPositionColorTexture(A, color, new Vector2(lo, hi));
-        var b = new VertexPositionColorTexture(B, color, new Vector2(hi, hi));
-        var c = new VertexPositionColorTexture(C, color, new Vector2(hi, Side ? MathHelper.Lerp(hi,lo,C.Y-B.Y) : lo));
-        var d = new VertexPositionColorTexture(D, color, new Vector2(lo, Side ? MathHelper.Lerp(hi,lo,D.Y-A.Y) : lo));
-        vertices[offset] = a; vertices[offset + 1] = c; vertices[offset + 2] = b;
+        var bVert = new VertexPositionColorTexture(B, color, new Vector2(hi, hi));
+        var c = new VertexPositionColorTexture(C, color, new Vector2(hi, Side ? MathHelper.Lerp(hi, lo, C.Y - B.Y) : lo));
+        var d = new VertexPositionColorTexture(D, color, new Vector2(lo, Side ? MathHelper.Lerp(hi, lo, D.Y - A.Y) : lo));
+        vertices[offset] = a; vertices[offset + 1] = c; vertices[offset + 2] = bVert;
         vertices[offset + 3] = a; vertices[offset + 4] = d; vertices[offset + 5] = c;
     }
 }
@@ -100,15 +103,21 @@ internal static class WaterMeshBuilder
         bool top, bool bottom, bool near, bool far, bool left, bool right)
     {
         if (!(top || bottom || near || far || left || right)) return;
+        byte depth = 1;
+        for (int dy = 1; dy < 15 && y - dy >= 0; dy++)
+        {
+            if (!Water.IsWater(world.GetBlock(x, y - dy, z))) break;
+            depth++;
+        }
         Vector3 a = new(x, y + Water.CornerHeight(world, x, y, z), z);
         Vector3 b = new(x + 1, y + Water.CornerHeight(world, x + 1, y, z), z);
         Vector3 c = new(x + 1, y + Water.CornerHeight(world, x + 1, y, z + 1), z + 1);
         Vector3 d = new(x, y + Water.CornerHeight(world, x, y, z + 1), z + 1);
-        if (top) faces.Add(new WaterFace(d, c, b, a, 1, light.At(x, y + 1, z)));
-        if (near) faces.Add(new WaterFace(new(x + 1, y, z), new(x, y, z), a, b, 0.9f, light.At(x, y, z - 1), Side: true));
-        if (far) faces.Add(new WaterFace(new(x, y, z + 1), new(x + 1, y, z + 1), c, d, 0.9f, light.At(x, y, z + 1), Side: true));
-        if (left) faces.Add(new WaterFace(new(x, y, z), new(x, y, z + 1), d, a, 0.78f, light.At(x - 1, y, z), Side: true));
-        if (right) faces.Add(new WaterFace(new(x + 1, y, z + 1), new(x + 1, y, z), b, c, 0.78f, light.At(x + 1, y, z), Side: true));
-        if (bottom) faces.Add(new WaterFace(new(x, y, z), new(x + 1, y, z), new(x + 1, y, z + 1), new(x, y, z + 1), 0.5f, light.At(x, y - 1, z)));
+        if (top) faces.Add(new WaterFace(d, c, b, a, 1, light.At(x, y + 1, z), Depth: depth));
+        if (near) faces.Add(new WaterFace(new(x + 1, y, z), new(x, y, z), a, b, 0.9f, light.At(x, y, z - 1), Side: true, Depth: depth));
+        if (far) faces.Add(new WaterFace(new(x, y, z + 1), new(x + 1, y, z + 1), c, d, 0.9f, light.At(x, y, z + 1), Side: true, Depth: depth));
+        if (left) faces.Add(new WaterFace(new(x, y, z), new(x, y, z + 1), d, a, 0.78f, light.At(x - 1, y, z), Side: true, Depth: depth));
+        if (right) faces.Add(new WaterFace(new(x + 1, y, z + 1), new(x + 1, y, z), b, c, 0.78f, light.At(x + 1, y, z), Side: true, Depth: depth));
+        if (bottom) faces.Add(new WaterFace(new(x, y, z), new(x + 1, y, z), new(x + 1, y, z + 1), new(x, y, z + 1), 0.5f, light.At(x, y - 1, z), Depth: depth));
     }
 }

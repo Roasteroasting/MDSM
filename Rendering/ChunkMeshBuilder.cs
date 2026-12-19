@@ -16,7 +16,10 @@ internal sealed partial class ChunkMeshBuilder
     public VertexPositionColorTexture[] Vertices => _vertices;
     private int[] _texturePages=new int[4096];
     internal int[] TexturePages=>_texturePages;
+    private bool[] _noShadow=new bool[4096];
+    internal bool[] NoShadow=>_noShadow;
     internal bool HasMultiPageTextures {get;private set;}
+    internal bool HasNonShadowGeometry {get;private set;}
     public int VertexCount { get; private set; }
     private VertexPositionColorTexture[] _textVertices=new VertexPositionColorTexture[256];
     public VertexPositionColorTexture[] TextVertices=>_textVertices;
@@ -49,6 +52,7 @@ internal sealed partial class ChunkMeshBuilder
     {
         VertexCount = TextVertexCount = 0;
         HasMultiPageTextures = false;
+        HasNonShadowGeometry = false;
         _world = null;
         _lightPage = null;
         _buildingChunk = null;
@@ -187,6 +191,7 @@ internal sealed partial class ChunkMeshBuilder
     {
         VertexCount = TextVertexCount = 0;
         HasMultiPageTextures = false;
+        HasNonShadowGeometry = false;
         _world=world;_lightPage=world.Lighting.GetPage(chunk.X,chunk.Z);
         _buildingChunk=chunk;_buildY=_buildZ=0;
         _sectionY=-1;_sectionEmpty=_sectionUniformOpaque=false;
@@ -684,9 +689,13 @@ internal sealed partial class ChunkMeshBuilder
         if(!text)
         {
             if(_texturePages.Length<at)Array.Resize(ref _texturePages,_vertices.Length);
+            if(_noShadow.Length<at)Array.Resize(ref _noShadow,_vertices.Length);
             int page=tile<256?0:MDSM.ContentModel.TextureRegistries.Terrain.Region(tile).Page;
             if(page!=0)HasMultiPageTextures=true;
             Array.Fill(_texturePages,page,VertexCount,at-VertexCount);
+            bool noShadow=twoSided||(_world!=null&&!_singleBlock.HasValue&&Blocks.Get(_surfaceBlock).Shape==BlockShape.Torch);
+            if(noShadow)HasNonShadowGeometry=true;
+            Array.Fill(_noShadow,noShadow,VertexCount,at-VertexCount);
         }
         if(text)TextVertexCount=at;else VertexCount=at;
     }

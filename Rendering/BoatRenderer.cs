@@ -39,7 +39,7 @@ internal sealed class BoatRenderer : IDisposable
     {
         if (boats == null || boats.Entities.Count == 0) return;
         _count = 0;
-        if (world != null) UnderwaterView.Fog(_effect, camera, world.Time.Sky);
+        if (world != null) UnderwaterView.Fog(_effect, camera, WorldAtmosphere.Evaluate(world.Time).FogColorByte);
 
         float maxDistSq = camera.FogEnd * camera.FogEnd;
         for (int i = 0; i < boats.Entities.Count; i++)

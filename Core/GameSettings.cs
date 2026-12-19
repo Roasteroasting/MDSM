@@ -27,6 +27,7 @@ public static class PlayerColors
 
 public enum Difficulty { Peaceful, Easy, Normal, Hard }
 public enum GameMode { Survival, Creative }
+public enum PsxFilterMode { Off, Subtle, Classic, Authentic }
 
 public sealed class GameSettings
 {
@@ -48,6 +49,11 @@ public sealed class GameSettings
     public bool ViewBobbing { get; set; } = true;
     public bool SmoothLighting { get; set; }
     public bool LegacyVisualPrecision { get; set; }
+    public bool SunShadows { get; set; } = true;
+    public bool EnhancedWater { get; set; } = true;
+    public bool PostProcessing { get; set; } = true;
+    private PsxFilterMode _psxFilter = PsxFilterMode.Off;
+    public PsxFilterMode PsxFilter { get => _psxFilter; set => _psxFilter = Enum.IsDefined(value) ? value : PsxFilterMode.Off; }
     private float _brightness=.5f;
     public float Brightness { get=>_brightness;set=>_brightness=float.IsFinite(value)?Math.Clamp(value,0,1):.5f; }
     private float _masterVolume=.8f,_effectsVolume=1,_mobVolume=1,_interfaceVolume=1,_musicVolume=.65f;
@@ -118,6 +124,19 @@ public sealed class SettingsStore
                 settings.SmoothLighting=smooth.GetBoolean();
             if(root.TryGetProperty("LegacyVisualPrecision",out var precision) && precision.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 settings.LegacyVisualPrecision=precision.GetBoolean();
+            if(root.TryGetProperty("SunShadows",out var sunShadows) && sunShadows.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                settings.SunShadows=sunShadows.GetBoolean();
+            if(root.TryGetProperty("EnhancedWater",out var enhancedWater) && enhancedWater.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                settings.EnhancedWater=enhancedWater.GetBoolean();
+            if(root.TryGetProperty("PostProcessing",out var postProcessing) && postProcessing.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                settings.PostProcessing=postProcessing.GetBoolean();
+            if(root.TryGetProperty("PsxFilter",out var psxFilter))
+            {
+                if(psxFilter.ValueKind==JsonValueKind.Number && psxFilter.TryGetInt32(out int psxInt) && Enum.IsDefined((PsxFilterMode)psxInt))
+                    settings.PsxFilter=(PsxFilterMode)psxInt;
+                else if(psxFilter.ValueKind==JsonValueKind.String && Enum.TryParse<PsxFilterMode>(psxFilter.GetString(),true,out var psxParsed) && Enum.IsDefined(psxParsed))
+                    settings.PsxFilter=psxParsed;
+            }
             // Mode/difficulty are active-world values, never application preferences.
             // Ignore obsolete JSON fields so they cannot override a loaded world.
             ReadVolume("MasterVolume",v=>settings.MasterVolume=v);ReadVolume("EffectsVolume",v=>settings.EffectsVolume=v);
@@ -151,7 +170,8 @@ public sealed class SettingsStore
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(file, new { settings.FpsCap, settings.RenderDistance, settings.FieldOfView, settings.MouseSensitivity, settings.FancyGraphics,
-                    settings.UncappedFps, settings.VSync, settings.ViewBobbing, settings.SmoothLighting, settings.LegacyVisualPrecision, settings.Brightness,
+                    settings.UncappedFps, settings.VSync, settings.ViewBobbing, settings.SmoothLighting, settings.LegacyVisualPrecision,
+                    settings.SunShadows, settings.EnhancedWater, settings.PostProcessing, settings.PsxFilter, settings.Brightness,
                     settings.MasterVolume,settings.EffectsVolume,settings.MobVolume,settings.InterfaceVolume,settings.MusicVolume, settings.PlayerId, settings.PlayerName, settings.PlayerColor }, new JsonSerializerOptions { WriteIndented = true });
                 file.Flush(true);
             }

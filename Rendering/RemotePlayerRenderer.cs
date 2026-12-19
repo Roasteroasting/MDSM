@@ -66,7 +66,7 @@ internal sealed class RemotePlayerRenderer : IDisposable
             _device.SamplerStates[0] = SamplerState.PointClamp;
             _effect.View = view;
             _effect.Projection = projection;
-            UnderwaterView.Fog(_effect, camera, world.Time.Sky);
+            UnderwaterView.Fog(_effect, camera, WorldAtmosphere.Evaluate(world.Time).FogColorByte);
 
             for (int i = 0; i < players.Count; i++)
             {

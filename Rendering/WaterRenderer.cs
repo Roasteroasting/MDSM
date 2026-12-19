@@ -14,6 +14,16 @@ internal sealed class WaterRenderer : IDisposable
     private readonly World _world;
     private readonly Effect _effect;
     public float Brightness { get; set; }=.5f;
+    public bool EnhancedWater { get; set; }
+    public float EmissiveBoost { get; set; }
+    public float PsxVertexSnap { get; set; }
+    private const double RipplePhasePeriod = 20.0 * Math.PI;
+    private static float PositiveMod(long value, double period)
+    {
+        double m = value % period;
+        if (m < 0) m += period;
+        return (float)m;
+    }
     private List<WaterFace>[] _chunks;
     private int[] _revisions;
     private readonly BoundingFrustum _frustum = new(Matrix.Identity);
@@ -63,7 +73,7 @@ internal sealed class WaterRenderer : IDisposable
         _ownsRegion = region == null; _region = region ?? new ChunkRegion(world);
         _chunks = new List<WaterFace>[world.ChunkSlotCapacity]; _revisions = new int[world.ChunkSlotCapacity];
         Array.Fill(_revisions, -1);
-        _effect = atlas.LightingEffect.Clone();
+        _effect = atlas.WaterEffect.Clone();
     }
 
     internal void EnsureSlotCapacity(int capacity)
@@ -162,9 +172,30 @@ internal sealed class WaterRenderer : IDisposable
             _device.BlendState = BlendState.NonPremultiplied;
             _device.DepthStencilState = DepthStencilState.DepthRead;
             _device.RasterizerState = RasterizerState.CullNone;
-            _device.SamplerStates[0] = SamplerState.PointClamp;
+            _device.SamplerStates[0] = SamplerState.PointWrap;
             _device.Textures[0] = _texture;
-            FlatLighting.Apply(_effect,_device,_texture,_world,camera,Brightness,0);
+            var atmo = WorldAtmosphere.Evaluate(_world.Time);
+            _effect.Parameters["ViewProjection"].SetValue(viewProjection);
+            _effect.Parameters["CameraPosition"].SetValue(camera.Position);
+            _effect.Parameters["WorldOriginOffset"].SetValue(new Vector2(PositiveMod(_world.OriginX, RipplePhasePeriod), PositiveMod(_world.OriginZ, RipplePhasePeriod)));
+            _effect.Parameters["TimeSeconds"].SetValue((float)_world.Weather.MotionSeconds);
+            _effect.Parameters["Daylight"].SetValue(_world.Time.Daylight);
+            _effect.Parameters["Brightness"].SetValue(Brightness);
+            _effect.Parameters["FogColor"].SetValue((camera.InLava ? UnderwaterView.LavaFogColor : camera.Underwater ? UnderwaterView.FogColor : EnhancedWater ? atmo.FogColorByte : _world.Time.Sky).ToVector3());
+            _effect.Parameters["HorizonColor"].SetValue(atmo.HorizonColor);
+            _effect.Parameters["ZenithColor"].SetValue(atmo.ZenithColor);
+            _effect.Parameters["SunDirection"].SetValue(atmo.SunDirection);
+            _effect.Parameters["SunGlowColor"].SetValue(atmo.SunGlowColor);
+            _effect.Parameters["SunHorizonGlow"].SetValue(atmo.SunHorizonGlow);
+            _effect.Parameters["WaterFog"].SetValue(camera.Underwater && !camera.InLava ? 1f : 0f);
+            _effect.Parameters["FogStart"].SetValue(camera.InLava ? 0f : camera.FogStart);
+            _effect.Parameters["FogEnd"].SetValue(camera.InLava ? 2.5f : camera.FogEnd);
+            _effect.Parameters["EnhancedWater"].SetValue(EnhancedWater ? 1f : 0f);
+            _effect.Parameters["EmissiveBoost"].SetValue(EmissiveBoost);
+            _effect.Parameters["PsxVertexSnap"].SetValue(PsxVertexSnap);
+            _effect.Parameters["AspectRatio"].SetValue(_device.Viewport.AspectRatio);
+            _effect.Parameters["Texture"].SetValue(_texture);
+            _device.Textures[0] = null; _device.Textures[0] = _texture;
             _device.SetVertexBuffer(_buffer);
             foreach (EffectPass pass in _effect.CurrentTechnique.Passes)
             { pass.Apply(); _device.DrawPrimitives(PrimitiveType.TriangleList, 0, _count * 2); }

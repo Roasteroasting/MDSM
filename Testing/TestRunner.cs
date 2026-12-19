@@ -118,6 +118,7 @@ internal static class TestRunner
         ["--smooth-lighting-reference"] = () => SmoothLightingChecks.Run(true),
         ["--smooth-lighting-test"] = () => SmoothLightingChecks.Run(),
         ["--streaming-graphics-test"] = StreamingGraphicsChecks.Run,
+        ["--visual-polish-graphics-test"] = VisualPolishGraphicsChecks.Run,
         ["--visual-refinement-test"] = VisualRefinementChecks.Run,
         ["--water-graphics-test"] = WaterGraphicsChecks.Run,
         ["--world-rules-graphics-test"] = WorldRuleGraphicsChecks.Run,

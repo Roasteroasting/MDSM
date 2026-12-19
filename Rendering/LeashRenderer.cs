@@ -54,7 +54,7 @@ internal sealed class LeashRenderer(GraphicsDevice device) : IDisposable
         {
             device.RasterizerState=RasterizerState.CullNone;
             _effect.View=camera.View;_effect.Projection=camera.Projection(device.Viewport.AspectRatio);
-            if(world!=null)UnderwaterView.Fog(_effect,camera,world.Time.Sky);
+            if(world!=null)UnderwaterView.Fog(_effect,camera,WorldAtmosphere.Evaluate(world.Time).FogColorByte);
             foreach(var pass in _effect.CurrentTechnique.Passes)
             {pass.Apply();device.DrawUserPrimitives(PrimitiveType.TriangleList,_vertices,0,_count/3);}
         }

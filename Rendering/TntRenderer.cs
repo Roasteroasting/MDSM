@@ -50,7 +50,7 @@ internal sealed class TntRenderer : IDisposable
         if (collection == null || collection.Active.Count == 0) return;
         _effect.View = camera.View;
         _effect.Projection = camera.Projection(_device.Viewport.AspectRatio);
-        if (world != null) UnderwaterView.Fog(_effect, camera, world.Time.Sky);
+        if (world != null) UnderwaterView.Fog(_effect, camera, WorldAtmosphere.Evaluate(world.Time).FogColorByte);
         _frustum.Matrix = _effect.View * _effect.Projection;
 
         int texCount = 0, flashCount = 0;

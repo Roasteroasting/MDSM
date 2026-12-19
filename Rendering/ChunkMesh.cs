@@ -12,10 +12,13 @@ internal sealed class ChunkMesh : IDisposable
     private readonly Chunk _chunk;
     private DynamicVertexBuffer _vertices,_text;
     private int _revision = -1;
-    private int _vertexCount,_textCount;
+    private int _vertexCount,_textCount,_shadowVertexCount;
     private TextureBatch[] _batches=Array.Empty<TextureBatch>();
+    private TextureBatch[] _shadowBatches=Array.Empty<TextureBatch>();
+    private static VertexPositionColorTexture[] _partitionScratch=Array.Empty<VertexPositionColorTexture>();
     public Microsoft.Xna.Framework.BoundingBox Bounds => _chunk.Bounds;
     public bool HasGeometry => _vertexCount > 0 || _textCount>0;
+    internal bool HasShadowGeometry => _shadowVertexCount > 0;
     internal bool HasText=>_textCount>0;
     internal Chunk Chunk => _chunk;
     internal bool NeedsBuild => _revision != _chunk.Revision;
@@ -48,17 +51,74 @@ internal sealed class ChunkMesh : IDisposable
         _vertexCount = builder.VertexCount;
         _textCount=builder.TextVertexCount;
         VertexPositionColorTexture[] uploadVertices;
-        if(!builder.HasMultiPageTextures)
+        if(!builder.HasMultiPageTextures && !builder.HasNonShadowGeometry)
         {
             if(_batches.Length!=1)_batches=new TextureBatch[1];
             _batches[0]=new TextureBatch(0,0,_vertexCount);
+            _shadowVertexCount=_vertexCount;
+            _shadowBatches=_vertexCount>0?_batches:Array.Empty<TextureBatch>();
             uploadVertices=builder.Vertices;
+        }
+        else if(!builder.HasMultiPageTextures)
+        {
+            if(_partitionScratch.Length<_vertexCount)_partitionScratch=new VertexPositionColorTexture[Math.Max(_vertexCount,4096)];
+            var src=builder.Vertices;
+            var noShadow=builder.NoShadow;
+            int shadowCount=0;
+            for(int i=0;i<_vertexCount;i+=3)
+                if(!noShadow[i])shadowCount+=3;
+            int sOut=0,nOut=shadowCount;
+            for(int i=0;i<_vertexCount;i+=3)
+            {
+                if(!noShadow[i]){_partitionScratch[sOut++]=src[i];_partitionScratch[sOut++]=src[i+1];_partitionScratch[sOut++]=src[i+2];}
+                else{_partitionScratch[nOut++]=src[i];_partitionScratch[nOut++]=src[i+1];_partitionScratch[nOut++]=src[i+2];}
+            }
+            if(_batches.Length!=1)_batches=new TextureBatch[1];
+            _batches[0]=new TextureBatch(0,0,_vertexCount);
+            _shadowVertexCount=shadowCount;
+            if(shadowCount==0)_shadowBatches=Array.Empty<TextureBatch>();
+            else
+            {
+                if(_shadowBatches.Length!=1)_shadowBatches=new TextureBatch[1];
+                _shadowBatches[0]=new TextureBatch(0,0,shadowCount);
+            }
+            uploadVertices=_partitionScratch;
         }
         else
         {
-            var prepared=TextureBatches.Prepare(builder.Vertices,_vertexCount,builder.TexturePages);
-            _batches=prepared.Batches;
-            uploadVertices=prepared.Vertices;
+            var shadowPages=new System.Collections.Generic.SortedDictionary<int,System.Collections.Generic.List<VertexPositionColorTexture>>();
+            var nonShadowPages=new System.Collections.Generic.SortedDictionary<int,System.Collections.Generic.List<VertexPositionColorTexture>>();
+            var src=builder.Vertices;
+            var pages=builder.TexturePages;
+            var noShadow=builder.NoShadow;
+            for(int i=0;i<_vertexCount;i+=3)
+            {
+                var target=noShadow[i]?nonShadowPages:shadowPages;
+                int page=pages[i];
+                if(!target.TryGetValue(page,out var list)){list=new();target.Add(page,list);}
+                list.Add(src[i]);list.Add(src[i+1]);list.Add(src[i+2]);
+            }
+            if(_partitionScratch.Length<_vertexCount)_partitionScratch=new VertexPositionColorTexture[Math.Max(_vertexCount,4096)];
+            var allBatches=new System.Collections.Generic.List<TextureBatch>(shadowPages.Count+nonShadowPages.Count);
+            var sBatches=new System.Collections.Generic.List<TextureBatch>(shadowPages.Count);
+            int start=0;
+            foreach(var pair in shadowPages)
+            {
+                pair.Value.CopyTo(_partitionScratch,start);
+                var batch=new TextureBatch(pair.Key,start,pair.Value.Count);
+                sBatches.Add(batch);allBatches.Add(batch);
+                start+=pair.Value.Count;
+            }
+            _shadowVertexCount=start;
+            foreach(var pair in nonShadowPages)
+            {
+                pair.Value.CopyTo(_partitionScratch,start);
+                allBatches.Add(new TextureBatch(pair.Key,start,pair.Value.Count));
+                start+=pair.Value.Count;
+            }
+            _batches=allBatches.ToArray();
+            _shadowBatches=sBatches.ToArray();
+            uploadVertices=_partitionScratch;
         }
         Upload(ref _vertices,uploadVertices,_vertexCount,1024);
         Upload(ref _text,builder.TextVertices,_textCount,96);
@@ -84,17 +144,30 @@ internal sealed class ChunkMesh : IDisposable
     }
 
     internal bool SinglePageZero => _batches.Length == 1 && _batches[0].Page == 0;
+    internal bool ShadowSinglePageZero => _shadowBatches.Length == 1 && _shadowBatches[0].Page == 0;
     internal void DrawSinglePage0()
     {
         if(_vertexCount==0)return;
         _device.SetVertexBuffer(_vertices);
         _device.DrawPrimitives(PrimitiveType.TriangleList,0,_vertexCount/3);
     }
+    internal void DrawShadowSinglePage0()
+    {
+        if(_shadowVertexCount==0)return;
+        _device.SetVertexBuffer(_vertices);
+        _device.DrawPrimitives(PrimitiveType.TriangleList,0,_shadowVertexCount/3);
+    }
     public void Draw(Action<int> bindPage=null)
     {
         if(_vertexCount==0)return;
         _device.SetVertexBuffer(_vertices);
         foreach(var batch in _batches){bindPage?.Invoke(batch.Page);_device.DrawPrimitives(PrimitiveType.TriangleList,batch.Start,batch.Count/3);}
+    }
+    internal void DrawShadow(Action<int> bindPage=null)
+    {
+        if(_shadowVertexCount==0)return;
+        _device.SetVertexBuffer(_vertices);
+        foreach(var batch in _shadowBatches){bindPage?.Invoke(batch.Page);_device.DrawPrimitives(PrimitiveType.TriangleList,batch.Start,batch.Count/3);}
     }
 
     internal void DrawText()
@@ -107,5 +180,5 @@ internal sealed class ChunkMesh : IDisposable
         if(buffer==null)return;
         LiveBufferBytes-=(long)buffer.VertexCount*VertexPositionColorTexture.VertexDeclaration.VertexStride;LiveBuffers--;buffer.Dispose();buffer=null;
     }
-    public void Dispose() { ReleaseBuffer(ref _vertices);ReleaseBuffer(ref _text); _vertexCount = _textCount = 0; _revision = -1; }
+    public void Dispose() { ReleaseBuffer(ref _vertices);ReleaseBuffer(ref _text); _vertexCount = _textCount = _shadowVertexCount = 0; _revision = -1; _batches = Array.Empty<TextureBatch>(); _shadowBatches = Array.Empty<TextureBatch>(); }
 }

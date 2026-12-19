@@ -28,6 +28,10 @@ public sealed class TextureAtlas : IDisposable
     internal Texture2D CreativeTabs {get;}
     internal Effect LightingEffect { get; }
     internal Effect CrackEffect { get; }
+    internal Effect ShadowDepthEffect { get; }
+    internal Effect WaterEffect { get; }
+    internal Effect SkyEffect { get; }
+    internal Effect PostProcessEffect { get; }
     internal InventoryIconAtlas Icons {get;}
     private bool _disposed;
     private readonly Texture2D[] _seasonalTerrain=new Texture2D[4];
@@ -52,6 +56,10 @@ public sealed class TextureAtlas : IDisposable
         if(CreativeTabs.Width!=32||CreativeTabs.Height!=16)throw new ContentLoadException("creative-tabs.png must contain two 16x16 UI icons.");
         LightingEffect=content.Load<Effect>("Effects/BlockLighting");
         CrackEffect=content.Load<Effect>("Effects/MiningCracks");
+        ShadowDepthEffect=content.Load<Effect>("Effects/ShadowDepth");
+        WaterEffect=content.Load<Effect>("Effects/WaterSurface");
+        SkyEffect=content.Load<Effect>("Effects/SkyAtmosphere");
+        PostProcessEffect=content.Load<Effect>("Effects/PostProcess");
 
         if(Text.Width!=AtlasSize || Text.Height!=AtlasSize)throw new ContentLoadException("text.png must be 256x256.");
         if (Water.Width != 16 || Water.Height != 16) throw new ContentLoadException("water.png must be 16x16.");

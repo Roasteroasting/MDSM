@@ -18,6 +18,26 @@
 /processor:EffectProcessor
 /build:Effects/BlockLighting.fx
 
+#begin Effects/ShadowDepth.fx
+/importer:EffectImporter
+/processor:EffectProcessor
+/build:Effects/ShadowDepth.fx
+
+#begin Effects/WaterSurface.fx
+/importer:EffectImporter
+/processor:EffectProcessor
+/build:Effects/WaterSurface.fx
+
+#begin Effects/SkyAtmosphere.fx
+/importer:EffectImporter
+/processor:EffectProcessor
+/build:Effects/SkyAtmosphere.fx
+
+#begin Effects/PostProcess.fx
+/importer:EffectImporter
+/processor:EffectProcessor
+/build:Effects/PostProcess.fx
+
 #begin Blocks/terrain.png
 /importer:TextureImporter
 /processor:TextureProcessor

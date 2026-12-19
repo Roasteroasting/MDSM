@@ -41,6 +41,7 @@ public partial class Game1 : Game
     private GameState _pauseReturnState = GameState.Playing;
     private GameSession _session;
     private TextureAtlas _atlas;
+    private PostProcessPipeline _postProcess;
     private WorldRenderer _renderer;
     private Hud _hud;
     private MenuController _menu;
@@ -96,6 +97,7 @@ public partial class Game1 : Game
         InactiveSleepTime = TimeSpan.Zero; // Unfocused pacing is handled explicitly by FrameLimiter.
         _graphics = new GraphicsDeviceManager(this)
         {
+            GraphicsProfile = GraphicsProfile.HiDef,
             PreferredBackBufferWidth = 1280,
             PreferredBackBufferHeight = 720,
             PreferredDepthStencilFormat = DepthFormat.Depth24,
@@ -126,6 +128,7 @@ public partial class Game1 : Game
         _audio=new AudioManager(Content.RootDirectory,_settings);
         _soundtrack=new WorldSoundtrack(Content.RootDirectory,_settings);
         _atlas = new TextureAtlas(Content);
+        _postProcess = new PostProcessPipeline(GraphicsDevice, _atlas.PostProcessEffect);
         _hud = new Hud(GraphicsDevice, _atlas);
         _menu = new MenuController(GraphicsDevice, _atlas, _settings);
         _inventoryScreen = new InventoryScreen(GraphicsDevice, _atlas);
@@ -1124,44 +1127,60 @@ public partial class Game1 : Game
         {
             _session.Camera.PresentationTransform=State==GameState.Playing&&_settings.ViewBobbing?_session.Bobbing.Transform(_simulationClock.Fraction):Matrix.Identity;
             _session.Camera.PresentationOffset=Camera.PrecisionOffset(_session.World.AbsolutePosition(_session.Camera.Position),_settings.LegacyVisualPrecision);
-            GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, _session.World.Time.Sky, 1f, 0);
             _renderer.Brightness=_settings.Brightness;
             _renderer.SmoothLighting=_settings.SmoothLighting;
             _renderer.FancyGraphics=_settings.FancyGraphics;
-            float progress = State == GameState.Playing ? (IsMultiplayerClient ? RemoteMiningProgress : _session.Mining.Progress) : 0;
-            Point3? miningCell = State == GameState.Playing
-                ? (IsMultiplayerClient ? (_remoteMiningTarget == _selection?.Cell ? _remoteMiningTarget : null) : (_session.Mining.Target == _selection?.Cell ? _session.Mining.Target : null))
-                : null;
-            _renderer.Draw(_session.Camera, State == GameState.Playing && _presentation.HudVisible ? _selection : null, _session.Items, progress, _fallingInterpolation, miningCell);
-            _mobRenderer.Draw(_session.Camera, _session.Mobs,_session.Hostiles,_session.World,_settings.Brightness,
-                _session.Player.Position+new Vector3(0,1.28f,0)+_session.Camera.Right*.22f);
-            if (ActiveRemotePlayers is { Count: > 0 } remotes)
-                _remotePlayers.Draw(_session.Camera, remotes, _session.World, _settings.Brightness, GraphicsDevice.Viewport, _presentation.HudVisible);
-            _projectileRenderer.Draw(_session.Camera,_session.Projectiles,_session.World,_settings.Brightness);
-            _boatRenderer.Draw(_session.Camera,_session.Boats,_session.World,_settings.Brightness);
-            _tntRenderer.Draw(_session.Camera,_session.Tnt,_session.World,_settings.Brightness);
-            _renderer.DrawWater(_session.Camera);
-            _diagnostics.Mobs = _session.Mobs.Entities.Count+_session.Hostiles.Entities.Count; _diagnostics.Items = _session.Items.Entities.Count;
-            _diagnostics.FallingBlocks = _session.World.Gravity.Active.Count;
-            _diagnostics.DynamicBufferBytes = _renderer.DynamicBufferBytes + _mobRenderer.BufferBytes;
-            float bowPower = IsMultiplayerClient ? _remoteBowDraw : _session.Bow.Power;
-            if (_presentation.HudVisible && State==GameState.Playing)
+            _renderer.ShadowsEnabled=_settings.SunShadows;
+            _renderer.EnhancedWater=_settings.EnhancedWater;
+            bool hdrBloom=_settings.PostProcessing && _postProcess.SupportsHdr;
+            _renderer.EmissiveBoost=hdrBloom?0.85f:0f;
+            _renderer.PsxVertexSnap=PostProcessPipeline.PsxVertexSnap(_settings.PsxFilter);
+            _renderer.RenderShadowMap(_session.Camera);
+            bool usingPost=_postProcess.BeginScene(_settings);
+            try
             {
-                float alpha = _simulationClock.Fraction;
-                _firstPerson.Draw(State, _session.Inventory,
-                    BlockLighting.Visibility(_session.World.Lighting.ForRendering(_session.Camera.Position),_settings.Brightness),
-                    walkingBob: _session.Camera.PresentationTransform,
-                    equip: _session.Hand.EquipTransform(alpha),
-                    bowPower: bowPower,
-                    animationTime: (float)gameTime.TotalGameTime.TotalSeconds,
-                    swingProgress: _session.Swing.InterpolatedProgress(alpha),
-                    lookSway: _session.Hand.LookSway(_session.Camera, alpha),
-                    selectionOverride: _session.Hand.DisplayedSelection(State, _session.Inventory));
+                GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, WorldAtmosphere.Evaluate(_session.World.Time).FogColorByte, 1f, 0);
+                float progress = State == GameState.Playing ? (IsMultiplayerClient ? RemoteMiningProgress : _session.Mining.Progress) : 0;
+                Point3? miningCell = State == GameState.Playing
+                    ? (IsMultiplayerClient ? (_remoteMiningTarget == _selection?.Cell ? _remoteMiningTarget : null) : (_session.Mining.Target == _selection?.Cell ? _session.Mining.Target : null))
+                    : null;
+                _renderer.Draw(_session.Camera, State == GameState.Playing && _presentation.HudVisible ? _selection : null, _session.Items, progress, _fallingInterpolation, miningCell);
+                _mobRenderer.Draw(_session.Camera, _session.Mobs,_session.Hostiles,_session.World,_settings.Brightness,
+                    _session.Player.Position+new Vector3(0,1.28f,0)+_session.Camera.Right*.22f);
+                if (ActiveRemotePlayers is { Count: > 0 } remotes)
+                    _remotePlayers.Draw(_session.Camera, remotes, _session.World, _settings.Brightness, GraphicsDevice.Viewport, _presentation.HudVisible);
+                _projectileRenderer.Draw(_session.Camera,_session.Projectiles,_session.World,_settings.Brightness);
+                _boatRenderer.Draw(_session.Camera,_session.Boats,_session.World,_settings.Brightness);
+                _tntRenderer.Draw(_session.Camera,_session.Tnt,_session.World,_settings.Brightness);
+                _renderer.DrawWater(_session.Camera);
+                _diagnostics.Mobs = _session.Mobs.Entities.Count+_session.Hostiles.Entities.Count; _diagnostics.Items = _session.Items.Entities.Count;
+                _diagnostics.FallingBlocks = _session.World.Gravity.Active.Count;
+                _diagnostics.DynamicBufferBytes = _renderer.DynamicBufferBytes + _mobRenderer.BufferBytes;
+                float bowPower = IsMultiplayerClient ? _remoteBowDraw : _session.Bow.Power;
+                if (_presentation.HudVisible && State==GameState.Playing)
+                {
+                    float alpha = _simulationClock.Fraction;
+                    _firstPerson.Draw(State, _session.Inventory,
+                        BlockLighting.Visibility(_session.World.Lighting.ForRendering(_session.Camera.Position),_settings.Brightness),
+                        walkingBob: _session.Camera.PresentationTransform,
+                        equip: _session.Hand.EquipTransform(alpha),
+                        bowPower: bowPower,
+                        animationTime: (float)gameTime.TotalGameTime.TotalSeconds,
+                        swingProgress: _session.Swing.InterpolatedProgress(alpha),
+                        lookSway: _session.Hand.LookSway(_session.Camera, alpha),
+                        selectionOverride: _session.Hand.DisplayedSelection(State, _session.Inventory));
+                }
+                _renderer.DrawUnderwater(_session.Camera);
             }
-            _renderer.DrawUnderwater(_session.Camera);
+            finally
+            {
+                if (usingPost) _postProcess.EndSceneAndResolve();
+            }
+            float hudProgress = State == GameState.Playing ? (IsMultiplayerClient ? RemoteMiningProgress : _session.Mining.Progress) : 0;
+            float hudBowPower = IsMultiplayerClient ? _remoteBowDraw : _session.Bow.Power;
             _hud.Draw(GraphicsDevice.Viewport, _session.Inventory, State == GameState.Playing, _presentation.DebugEnabled,
-                _session.Player.Position, _session.World, gameTime, State == GameState.Playing ? _notice : null, progress,
-                _session.Player.Health, _presentation.HudVisible && State!=GameState.Sleeping, _renderer, _diagnostics, bowPower,
+                _session.Player.Position, _session.World, gameTime, State == GameState.Playing ? _notice : null, hudProgress,
+                _session.Player.Health, _presentation.HudVisible && State!=GameState.Sleeping, _renderer, _diagnostics, hudBowPower,
                 _session.Player.Creative, _session.Player.Breath, _session.Player.AbsolutePosition, _session.Player.BootSprintActive,
                 MultiplayerDebugLine(), _showPlayerList ? BuildPlayerListOverlay() : null,
                 (IsHosting || IsMultiplayerClient) && State is GameState.Playing or GameState.Command ? BuildChatOverlay() : null);
@@ -1224,6 +1243,8 @@ public partial class Game1 : Game
         _framePacer.Dispose();
         _soundtrack?.Dispose();
         _audio?.Dispose();
+        _postProcess?.Dispose();
+        _postProcess = null;
         _atlas?.Dispose();
         // The game's ContentManager owns and disposes the shared terrain texture.
         base.UnloadContent();

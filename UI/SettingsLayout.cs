@@ -9,7 +9,7 @@ namespace MDSM.UI;
 internal static class SettingsLayout
 {
     private const int HubRows = 4;
-    private const int VideoRows = 6;
+    private const int VideoRows = 8;
     private const int SoundRows = 4;
     private const int GameplayRows = 3;
 
@@ -55,8 +55,12 @@ internal static class SettingsLayout
     public static Rectangle SmoothLighting(Viewport viewport) => Row(viewport, VideoRows, 2, 1);
     public static Rectangle Toggle(Viewport viewport) => Row(viewport, VideoRows, 3, 0);
     public static Rectangle VSync(Viewport viewport) => Row(viewport, VideoRows, 3, 1);
-    public static Rectangle Bobbing(Viewport viewport) => Row(viewport, VideoRows, 4);
-    public static Rectangle VideoBack(Viewport viewport) => Row(viewport, VideoRows, 5);
+    public static Rectangle Bobbing(Viewport viewport) => Row(viewport, VideoRows, 4, 0);
+    public static Rectangle SunShadows(Viewport viewport) => Row(viewport, VideoRows, 4, 1);
+    public static Rectangle EnhancedWater(Viewport viewport) => Row(viewport, VideoRows, 5, 0);
+    public static Rectangle PostProcessing(Viewport viewport) => Row(viewport, VideoRows, 5, 1);
+    public static Rectangle PsxFilter(Viewport viewport) => Row(viewport, VideoRows, 6);
+    public static Rectangle VideoBack(Viewport viewport) => Row(viewport, VideoRows, 7);
 
     // Sound settings sub-menu (GameState.SoundSettings)
     public static Rectangle Volume(Viewport viewport, int index) => index switch

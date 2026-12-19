@@ -6,7 +6,11 @@
 #define VS_PROFILE vs_4_0_level_9_1
 #define PS_PROFILE ps_4_0_level_9_1
 #endif
+
 float4x4 ViewProjection;
+float4x4 LightViewProjection;
+float3 ChunkOffset;
+float3 CameraPosition;
 float Daylight;
 float Brightness;
 float3 FogColor;
@@ -14,65 +18,253 @@ float WaterFog;
 float FogStart;
 float FogEnd;
 float AlphaCutoff;
+
+float ShadowStrength;
+float ShadowTexelSize;
+float ShadowPcfMode;
+float3 ShadowSunDirection;
+
+float3 SunDirection;
+float3 HorizonColor;
+float3 ZenithColor;
+float3 SunGlowColor;
+float SunHorizonGlow;
+float AtmosphereFog;
+
+float EmissiveBoost;
+float PsxVertexSnap;
+float AspectRatio;
+
 texture Texture;
 sampler TextureSampler = sampler_state { Texture = <Texture>; MinFilter = Point; MagFilter = Point; MipFilter = Point; AddressU = Clamp; AddressV = Clamp; };
+
+texture ShadowMap;
+sampler ShadowSampler = sampler_state { Texture = <ShadowMap>; MinFilter = Point; MagFilter = Point; MipFilter = Point; AddressU = Clamp; AddressV = Clamp; };
+
 struct VSInput { float4 Position : POSITION0; float4 Color : COLOR0; float2 Uv : TEXCOORD0; };
-struct VSOutput { float4 Position : SV_POSITION; float4 Color : COLOR0; float2 Uv : TEXCOORD0; float Distance : TEXCOORD1; float CornerLight : TEXCOORD2; float4 Tint : TEXCOORD3; };
+struct VSOutput
+{
+    float4 Position : SV_POSITION;
+    float4 Color : COLOR0;
+    float2 Uv : TEXCOORD0;
+    float Distance : TEXCOORD1;
+    float CornerLight : TEXCOORD2;
+    float4 Tint : TEXCOORD3;
+    float3 WorldPos : TEXCOORD4;
+    float2 LightLevels : TEXCOORD5;
+};
+
 VSOutput VSMain(VSInput input)
 {
     VSOutput output;
-    output.Position=mul(input.Position,ViewProjection);
-    // Perspective clip W is positive eye-space depth. Avoid a separately
-    // optimized non-square View uniform on DesktopGL.
-    output.Distance=output.Position.w;
-    output.Color=input.Color;output.Uv=input.Uv;
-    output.Tint=float4(1,1,1,0);
-    if(input.Uv.x>=1)
+    float3 worldPos = input.Position.xyz + ChunkOffset;
+    output.WorldPos = worldPos;
+    output.Position = mul(input.Position, ViewProjection);
+
+    float snapFlag = step(0.5, PsxVertexSnap);
+    float wFlag = step(0.001, output.Position.w);
+    float snapEnabled = snapFlag * wFlag;
+    float safeSnap = lerp(1.0, PsxVertexSnap, snapFlag);
+    float safeW = lerp(1.0, output.Position.w, wFlag);
+    float2 grid = float2(safeSnap * max(AspectRatio, 0.5), safeSnap);
+    float2 ndc = output.Position.xy / safeW;
+    float2 snapped = (floor(ndc * grid + 0.5) / grid) * safeW;
+    output.Position.xy = lerp(output.Position.xy, snapped, snapEnabled);
+
+    // Perspective clip W is positive eye-space depth for legacy mode.
+    // Atmosphere mode uses true radial distance to prevent fog popping when rotating.
+    float3 camDelta = worldPos - CameraPosition;
+    float radialDist = sqrt(dot(camDelta, camDelta) + 0.00001);
+    output.Distance = AtmosphereFog > 0.5 ? radialDist : output.Position.w;
+    output.Color = input.Color;
+    output.Uv = input.Uv;
+    output.Tint = float4(1, 1, 1, 0);
+    if (input.Uv.x >= 1)
     {
         // RGB565 occupies the integer portion, outside the actual atlas UV.
         // packed.y >= 32 selects luminance-based foliage recoloring (e.g. snowy biome leaves).
-        float2 packed=floor(input.Uv);
-        float red=floor((packed.x-1)/64);
-        float recolor=step(32,packed.y);
-        float blue=packed.y-recolor*32;
-        output.Tint=float4(red/31, (packed.x-1-red*64)/63, blue/31, recolor);
-        output.Uv=input.Uv-packed;
+        float2 packed = floor(input.Uv);
+        float red = floor((packed.x - 1) / 64);
+        float recolor = step(32, packed.y);
+        float blue = packed.y - recolor * 32;
+        output.Tint = float4(red / 31, (packed.x - 1 - red * 64) / 63, blue / 31, recolor);
+        output.Uv = input.Uv - packed;
     }
-    output.CornerLight=-1;
+
+    output.CornerLight = -1;
+    float sky = floor(input.Color.g * 255 + 0.5);
+    float block = floor(input.Color.b * 255 + 0.5);
     // Smooth mesh vertices carry quarter light levels, marked by the otherwise
     // unused block-light byte range 64..120. Flat encoding/fragment math stays intact.
-    if(input.Color.b>63.5/255)
+    if (input.Color.b > 63.5 / 255)
     {
-        float blockByte=floor(input.Color.b*255+.5);
-        float sky=floor(input.Color.g*255+.5)*.25,block=(blockByte-64)*.25;
-        float level=max(block,max(0,sky-(14-floor(Daylight+.00001))));
-        float minimum=.025+.12*Brightness;
-        output.CornerLight=input.Color.r*(minimum+(1-minimum)*pow(saturate(level/14),1.7));
+        float blockByte = block;
+        sky = sky * 0.25;
+        block = (blockByte - 64) * 0.25;
+        float level = max(block, max(0, sky - (14 - floor(Daylight + 0.00001))));
+        float minimum = 0.025 + 0.12 * Brightness;
+        output.CornerLight = input.Color.r * (minimum + (1 - minimum) * pow(saturate(level / 14), 1.7));
     }
+    output.LightLevels = float2(sky, block);
     return output;
 }
-float4 PSMain(VSOutput input) : COLOR0
+
+float SampleShadow(float3 worldPos, float3 sunDir)
 {
-    float4 tex=tex2D(TextureSampler,input.Uv);
-    clip(tex.a*input.Color.a-AlphaCutoff);
-    float3 baseTex=tex.rgb;
-    if(input.Tint.a>.5)
+    // Scale world-space derivatives up so lenSq never underflows below float precision / 0.00001 at view distance.
+    float3 crossN = cross(ddx(worldPos) * 1024.0, ddy(worldPos) * 1024.0);
+    float lenSq = dot(crossN, crossN);
+    float3 biasedPos = worldPos;
+    float ndotl = 1.0;
+    float ndotlFade = 1.0;
+    float texScale = ShadowTexelSize * 2048.0;
+    if (lenSq > 0.00001)
     {
-        float value=saturate(.72+max(tex.r,max(tex.g,tex.b))*.42);
-        baseTex=lerp(tex.rgb, input.Tint.rgb*value, .94);
+        float3 nrm = crossN * rsqrt(lenSq + 0.00001);
+        if (dot(nrm, CameraPosition - worldPos) < 0.0) nrm = -nrm;
+        float rawNdotL = dot(nrm, sunDir);
+        ndotlFade = smoothstep(0.06, 0.24, rawNdotL);
+        if (ndotlFade <= 0.001) return 0.0;
+        ndotl = saturate(rawNdotL);
+        float normalBias = (0.045 + 0.075 * (1.0 - ndotl)) * texScale;
+        biasedPos += nrm * normalBias;
     }
-    else baseTex*=input.Tint.rgb;
-    float3 rgb;
-    if(input.CornerLight>=0)rgb=baseTex*input.CornerLight;
+
+    float4 lightClip = mul(float4(biasedPos, 1.0), LightViewProjection);
+    float invW = 1.0 / (abs(lightClip.w) + 1e-5);
+    float2 uv = lightClip.xy * invW * float2(0.5, -0.5) + 0.5;
+    float depth = lightClip.z * invW;
+
+    if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || depth <= 0.0 || depth >= 1.0)
+        return 0.0;
+
+    float2 radial = (uv - 0.5) * 2.0;
+    float radialDist = sqrt(dot(radial, radial) + 0.00001);
+    float edgeFade = 1.0 - smoothstep(0.68, 0.98, radialDist);
+    if (edgeFade <= 0.001) return 0.0;
+
+    float slope = min(sqrt(saturate(1.0 - ndotl * ndotl) + 0.00001) / (ndotl + 0.15), 3.5);
+    float bias = (0.0009 + 0.0012 * slope) * texScale;
+    float occluded = 0.0;
+
+    if (ShadowPcfMode > 0.5)
+    {
+        // Temporally stable 12-tap Poisson disk PCF (~1.85 texel radius) for smooth edges without stair-stepping.
+        float r = ShadowTexelSize * 1.85;
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2(-0.326212, -0.405810) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2(-0.840144, -0.073580) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2(-0.695914,  0.457137) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2(-0.203345,  0.620716) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2( 0.962340, -0.194983) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2( 0.473434, -0.480026) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2( 0.519456,  0.767022) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2( 0.185461, -0.893124) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2( 0.507431,  0.064425) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2( 0.896420,  0.412458) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2(-0.321940, -0.932615) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2(-0.791559, -0.597710) * r, 0.0, 0.0)).r + bias, depth);
+        occluded *= (1.0 / 12.0);
+    }
     else
     {
-        float sky=floor(input.Color.g*255+.5),block=floor(input.Color.b*255+.5);
-        float level=max(block,max(0,sky-(14-floor(Daylight+.00001))));
-        float minimum=.025+.12*Brightness;
-        float light=minimum+(1-minimum)*pow(saturate(level/14),1.7);
-        rgb=baseTex*input.Color.r*light;
+        // Fast 4-tap rotated diamond Poisson disk (~1.25 texel radius).
+        float r = ShadowTexelSize * 1.25;
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2(-0.35, -0.85) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2( 0.85, -0.35) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2( 0.35,  0.85) * r, 0.0, 0.0)).r + bias, depth);
+        occluded += step(tex2Dlod(ShadowSampler, float4(uv + float2(-0.85,  0.35) * r, 0.0, 0.0)).r + bias, depth);
+        occluded *= 0.25;
     }
-    float fog=WaterFog>.5?1-exp(-max(0,input.Distance)*.1):saturate((input.Distance-FogStart)/(FogEnd-FogStart));
-    return float4(lerp(rgb,FogColor,fog),tex.a*input.Color.a);
+
+    return occluded * edgeFade * ndotlFade;
 }
-technique BlockLighting { pass P0 { VertexShader=compile VS_PROFILE VSMain(); PixelShader=compile PS_PROFILE PSMain(); } }
+
+float4 PSMain(VSOutput input) : COLOR0
+{
+    float4 tex = tex2D(TextureSampler, input.Uv);
+    clip(tex.a * input.Color.a - AlphaCutoff);
+    float3 baseTex = tex.rgb;
+    if (input.Tint.a > 0.5)
+    {
+        float value = saturate(0.72 + max(tex.r, max(tex.g, tex.b)) * 0.42);
+        baseTex = lerp(tex.rgb, input.Tint.rgb * value, 0.94);
+    }
+    else
+        baseTex *= input.Tint.rgb;
+
+    float skyLevel;
+    float blockLevel;
+    float3 rgb;
+    if (input.CornerLight >= 0)
+    {
+        skyLevel = input.LightLevels.x;
+        blockLevel = input.LightLevels.y;
+        rgb = baseTex * input.CornerLight;
+    }
+    else
+    {
+        skyLevel = floor(input.Color.g * 255 + 0.5);
+        blockLevel = floor(input.Color.b * 255 + 0.5);
+        float level = max(blockLevel, max(0, skyLevel - (14 - floor(Daylight + 0.00001))));
+        float minimum = 0.025 + 0.12 * Brightness;
+        float light = minimum + (1 - minimum) * pow(saturate(level / 14), 1.7);
+        rgb = baseTex * input.Color.r * light;
+    }
+
+    if (ShadowStrength > 0.001)
+    {
+        float skyLit = max(0.0, skyLevel - (14.0 - floor(Daylight + 0.00001)));
+        // Fade shadow strength on already-darkened voxel light under tree canopies to prevent double-darkening.
+        float sunExposure = smoothstep(8.5, 14.0, skyLit);
+        float blockProtect = 1.0 - saturate(blockLevel / 13.0);
+        float shadowMask = sunExposure * blockProtect * ShadowStrength;
+        if (shadowMask > 0.001)
+        {
+            float shadowFactor = SampleShadow(input.WorldPos, ShadowSunDirection);
+            float shadowAmt = shadowFactor * shadowMask;
+            float3 shadowColor = lerp(float3(1.0, 1.0, 1.0), float3(0.64, 0.70, 0.80), shadowAmt);
+            rgb *= shadowColor;
+        }
+    }
+
+    if (EmissiveBoost > 0.001)
+    {
+        float luma = dot(tex.rgb, float3(0.299, 0.587, 0.114));
+        float strongLight = saturate((blockLevel - 13.2) / 0.8);
+        float warmGlow = saturate((tex.r - tex.b) * 1.8) * saturate((luma - 0.52) * 3.0) * saturate((blockLevel - 8.0) / 5.0);
+        float emissive = max(strongLight * saturate(luma * 1.25), warmGlow);
+        rgb *= (1.0 + emissive * EmissiveBoost);
+    }
+
+    float fog;
+    float3 fogCol = FogColor;
+    if (WaterFog > 0.5)
+    {
+        fog = 1 - exp(-max(0, input.Distance) * 0.1);
+    }
+    else if (AtmosphereFog > 0.5)
+    {
+        float fogT = saturate((input.Distance - FogStart) / (abs(FogEnd - FogStart) + 0.001));
+        fog = fogT * fogT * (3.0 - 2.0 * fogT);
+        float3 toFrag = input.WorldPos - CameraPosition;
+        float distInv = rsqrt(dot(toFrag, toFrag) + 0.00001);
+        float3 dir = toFrag * distInv;
+        float up = saturate(dir.y * 0.8 + 0.15);
+        fogCol = lerp(HorizonColor, ZenithColor, up * up * 0.55);
+        if (SunHorizonGlow > 0.001)
+        {
+            float sunDot = saturate(dot(dir, SunDirection));
+            float s2 = sunDot * sunDot;
+            float scatter = s2 * s2 * sunDot * SunHorizonGlow * 0.55;
+            fogCol += SunGlowColor * scatter;
+        }
+    }
+    else
+    {
+        fog = saturate((input.Distance - FogStart) / (abs(FogEnd - FogStart) + 0.001));
+    }
+
+    return float4(lerp(rgb, fogCol, fog), tex.a * input.Color.a);
+}
+
+technique BlockLighting { pass P0 { VertexShader = compile VS_PROFILE VSMain(); PixelShader = compile PS_PROFILE PSMain(); } }
