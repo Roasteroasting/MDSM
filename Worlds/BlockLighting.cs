@@ -65,8 +65,8 @@ public sealed partial class BlockLighting
         internal byte At(long x,int y,long z)=>y<0?(byte)0:y>=World.Height?(byte)0xe0:Data[checked((int)((y*PageSide+z-Z+1)*PageSide+x-X+1))];
     }
     public BlockLighting(World world)=>_world=world;
-    // Glass and thin open geometry transmit daylight; leaves/water attenuate it.
-    public static int Transmission(BlockType block)=>(uint)block<Costs.Length?Costs[(int)block]:Blocks.IsOpaque(block)?16:0;
+    // Glass and thin open geometry transmit daylight; leaves/water/ice attenuate it.
+    public static int Transmission(BlockType block)=>(uint)block<Costs.Length?Costs[(int)block]:IceContent.IsIce(block)?1:Blocks.IsOpaque(block)?16:0;
     private static byte[] CreateCosts()
     {
         var costs=new byte[242];for(int i=0;i<costs.Length;i++)

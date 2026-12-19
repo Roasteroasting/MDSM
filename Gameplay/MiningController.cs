@@ -95,6 +95,12 @@ public sealed class MiningController
         world.Containers.Detach(hit.Cell);
         bool removed=world.RemoveHarvestedBlock(hit.Cell,items,drops);
         if (!removed) { world.Containers.Reattach(container);Reset(); return false; }
+        if (IceContent.IsIce(block) && hit.Cell.Y > 0)
+        {
+            BlockType below = world.GetBlock(hit.Cell.X, hit.Cell.Y - 1, hit.Cell.Z);
+            if (Blocks.IsSolid(below) || Water.IsWater(below))
+                world.SetBlock(hit.Cell.X, hit.Cell.Y, hit.Cell.Z, BlockType.WaterSource);
+        }
         world.Sounds?.Block(SoundKind.Break,block,world.Center(hit.Cell));
         world.Particles.Burst(block,world.Center(hit.Cell));
         Vector3 center = world.Center(hit.Cell);

@@ -60,6 +60,7 @@ public static class RuntimeContent
         StoneMaterials.Register();
         MeatContent.Register();
         DesertFloraContent.Register();
+        IceContent.Register();
         MDSM.Entities.BoatContent.Register();
         PowderContent.Register();
         PotatoContent.Register();

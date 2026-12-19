@@ -759,10 +759,11 @@ internal static class VisualPolishGraphicsChecks
                 $"Expected drifting snowflakes in SnowyForest storm, got {Renderer.Weather.LastSnowFlakeCount}");
             Require(Renderer.Weather.LastSplashQuadCount == 0,
                 $"Expected zero rain splash quads in SnowyForest biome, got {Renderer.Weather.LastSplashQuadCount}");
-            // Verify upper sky is pale bright overcast winter haze (not dark rain or bright saturated blue).
+            // Verify upper sky is cool icy-blue overcast winter haze (not neutral grey or dark rain).
             Color snowTopSky = snowScene0[20 * w + w / 2];
-            Require(snowTopSky.R > 120 && snowTopSky.G > 130 && snowTopSky.B > 140 && (snowTopSky.B - snowTopSky.R) < 55,
-                $"Expected pale cool overcast winter sky dome, got {snowTopSky}");
+            Require(snowTopSky.R > 105 && snowTopSky.G > 125 && snowTopSky.B > 150
+                && snowTopSky.B > snowTopSky.R + 12 && (snowTopSky.B - snowTopSky.R) < 95,
+                $"Expected cool icy-blue overcast winter sky dome, got {snowTopSky}");
             // Advance motion so wind-drifting snowflakes visibly move.
             snowWorld.Weather.Update(0.5, new Vector3(64.5f, 4.2f, 68.5f));
             var snowScene1 = RenderTargetScene(() => { });
@@ -807,6 +808,80 @@ internal static class VisualPolishGraphicsChecks
             RenderTargetScene(() => { });
             Require(Session.Camera.Underwater && Renderer.Weather.LastSnowFlakeCount == 0 && Renderer.Weather.LastSplashQuadCount == 0,
                 $"Expected underwater camera to suppress snow and splashes: underwater={Session.Camera.Underwater}, snow={Renderer.Weather.LastSnowFlakeCount}, splash={Renderer.Weather.LastSplashQuadCount}");
+
+            // Stylized hard-edged pixel-art rain puddles close-up (grass + stone strip at grazing angle).
+            World puddleCloseWorld = WaterChecks.Floor();
+            for (int z = 50; z <= 80; z++)
+                for (int x = 50; x <= 80; x++)
+                    puddleCloseWorld.SetGeneratedBlock(x, 0, z, x >= 66 ? BlockType.Stone : BlockType.Grass);
+            puddleCloseWorld.Time.Restore(300);
+            puddleCloseWorld.Time.UpdateRainVisual(true, 10.0);
+            puddleCloseWorld.Weather.SetRain(new(64.5, 0, 64.5));
+            puddleCloseWorld.Weather.Update(0.4, new Vector3(64.5f, 2f, 64.5f));
+            BeginFixture(puddleCloseWorld, new Vector3(64.8f, 3.0f, 69.5f), 0f, -0.42f);
+            var puddleClose = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = false;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = false;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            });
+            SaveDump("21-rain-puddles-closeup.png", puddleClose, w, h);
+            // Verify puddles produce real contrast variation on the flat grass strip (not flat uniform tint).
+            double puddleVar = AnalyzeLowerViewport(puddleClose, w, h, puddleClose[10 * w + w / 2]).Variance;
+            Require(puddleVar > 45.0, $"Expected crisp pixel-art puddle contrast on wet grass/stone, got variance={puddleVar:F2}");
+
+            // Translucent Ice lake over deep water + shoreline + torch-melted hole.
+            World iceWorld = WaterChecks.Floor(snowSeed);
+            iceWorld.Climate.VariedGeneration = true;
+            for (int z = 52; z <= 74; z++)
+                for (int x = 54; x <= 74; x++)
+                {
+                    iceWorld.SetGeneratedBlock(x, 0, z, BlockType.Stone);
+                    iceWorld.SetGeneratedBlock(x, 1, z, BlockType.Sand);
+                    iceWorld.SetGeneratedBlock(x, 2, z, BlockType.WaterSource);
+                    iceWorld.SetGeneratedBlock(x, 3, z, BlockType.WaterSource);
+                    bool edge = x <= 55 || x >= 73 || z <= 53 || z >= 73;
+                    if (edge)
+                    {
+                        for (int y = 1; y <= 4; y++) iceWorld.SetGeneratedBlock(x, y, z, BlockType.Stone);
+                        iceWorld.SetGeneratedBlock(x, 5, z, BlockType.Snow);
+                    }
+                    else
+                    {
+                        iceWorld.SetGeneratedBlock(x, 4, z, IceContent.Block);
+                    }
+                }
+            // Carve a torch-melted open-water hole on the right side of the lake.
+            for (int z = 60; z <= 63; z++)
+                for (int x = 66; x <= 69; x++)
+                    iceWorld.SetGeneratedBlock(x, 4, z, BlockType.Air);
+            iceWorld.SetGeneratedBlock(68, 4, 62, BlockType.Stone);
+            Require(iceWorld.PlaceStructure(new(68, 5, 62), BlockType.Torch, 0, new(0, -1, 0), dummyBounds), "Failed to place ice-hole torch.");
+            iceWorld.Time.Restore(300);
+            BeginFixture(iceWorld, new Vector3(64.5f, 8.2f, 70.5f), 0f, -0.46f);
+            var iceLake = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            });
+            SaveDump("22-translucent-ice-lake.png", iceLake, w, h);
+            var meshes = (ChunkMesh[])typeof(WorldRenderer).GetField("_meshes", Private).GetValue(Renderer);
+            bool anyTranslucentMesh = false;
+            foreach (var m in meshes) if (m != null && m.HasTranslucent) { anyTranslucentMesh = true; break; }
+            Require(anyTranslucentMesh, "Expected ChunkMesh.HasTranslucent to be true for the frozen lake.");
+            Require(!WeatherRenderer.TryFindSplashSurface(iceWorld, 62, 62, out _, out _),
+                "Expected zero rain splash surface on Ice.");
 
             var desertWorld = WaterChecks.Floor(desertSeed);
             desertWorld.Climate.VariedGeneration = true;

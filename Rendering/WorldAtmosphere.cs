@@ -26,11 +26,11 @@ internal readonly record struct WorldAtmosphere(
     private static readonly Vector3 SunsetAmber = new Vector3(236f, 130f, 78f) / 255f;
     private static readonly Vector3 NoonSunGlow = new(1f, 0.92f, 0.72f);
     private static readonly Vector3 HorizonSunGlow = new(1f, 0.52f, 0.24f);
-    private static readonly Vector3 DaySnowZenith = new(0.64f, 0.71f, 0.79f);
-    private static readonly Vector3 NightSnowZenith = new(0.055f, 0.070f, 0.105f);
-    private static readonly Vector3 DaySnowHorizon = new(0.79f, 0.85f, 0.91f);
-    private static readonly Vector3 NightSnowHorizon = new(0.095f, 0.115f, 0.155f);
-    private static readonly Vector3 SnowTwilight = new(0.44f, 0.43f, 0.52f);
+    private static readonly Vector3 DaySnowZenith = new(0.54f, 0.68f, 0.85f);
+    private static readonly Vector3 NightSnowZenith = new(0.045f, 0.068f, 0.118f);
+    private static readonly Vector3 DaySnowHorizon = new(0.71f, 0.83f, 0.94f);
+    private static readonly Vector3 NightSnowHorizon = new(0.080f, 0.112f, 0.170f);
+    private static readonly Vector3 SnowTwilight = new(0.38f, 0.44f, 0.58f);
 
     public float PrecipEffect => RainAtmosphere ? RainCover : 0f;
     public float RainEffect => RainAtmosphere ? RainCover * (1f - SnowBiome) : 0f;
@@ -128,7 +128,7 @@ internal readonly record struct WorldAtmosphere(
         {
             float luma = rgb.X * 0.299f + rgb.Y * 0.587f + rgb.Z * 0.114f;
             float desat = MathHelper.Lerp(0.30f, 0.14f, SnowBiome);
-            Vector3 tint = Vector3.Lerp(new Vector3(0.76f, 0.81f, 0.88f), new Vector3(0.88f, 0.94f, 1.03f), SnowBiome);
+            Vector3 tint = Vector3.Lerp(new Vector3(0.76f, 0.81f, 0.88f), new Vector3(0.82f, 0.93f, 1.07f), SnowBiome);
             rgb = Vector3.Lerp(rgb, new Vector3(luma), rainMask * desat);
             rgb *= Vector3.Lerp(Vector3.One, tint, rainMask);
             rgb = Vector3.Clamp(rgb, Vector3.Zero, Vector3.One);

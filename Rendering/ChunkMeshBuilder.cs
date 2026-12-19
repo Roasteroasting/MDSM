@@ -24,6 +24,9 @@ internal sealed partial class ChunkMeshBuilder
     private VertexPositionColorTexture[] _textVertices=new VertexPositionColorTexture[256];
     public VertexPositionColorTexture[] TextVertices=>_textVertices;
     public int TextVertexCount {get;private set;}
+    private VertexPositionColorTexture[] _translucentVertices=new VertexPositionColorTexture[1024];
+    public VertexPositionColorTexture[] TranslucentVertices=>_translucentVertices;
+    public int TranslucentVertexCount {get;private set;}
     internal bool FancyGraphics { get; set; } = true;
     private World _world;
     private BlockLighting.Page _lightPage;
@@ -50,7 +53,7 @@ internal sealed partial class ChunkMeshBuilder
     }
     public void Clear()
     {
-        VertexCount = TextVertexCount = 0;
+        VertexCount = TextVertexCount = TranslucentVertexCount = 0;
         HasMultiPageTextures = false;
         HasNonShadowGeometry = false;
         _world = null;
@@ -189,7 +192,7 @@ internal sealed partial class ChunkMeshBuilder
     {BeginBuild(world,chunk);AdvanceBuild(long.MaxValue);}
     internal void BeginBuild(World world,Chunk chunk)
     {
-        VertexCount = TextVertexCount = 0;
+        VertexCount = TextVertexCount = TranslucentVertexCount = 0;
         HasMultiPageTextures = false;
         HasNonShadowGeometry = false;
         _world=world;_lightPage=world.Lighting.GetPage(chunk.X,chunk.Z);
@@ -420,6 +423,7 @@ internal sealed partial class ChunkMeshBuilder
             bool isGrass=block==BlockType.Grass;
             bool snowyGrass=isGrass && SampleHaloBlock(worldX,y+1,worldZ)==BlockType.Snow;
             bool isGlassCube=Blocks.GlassCube(block);
+            bool isTranslucentIce=IceContent.IsIce(block) && !_singleBlock.HasValue;
             foreach (Face face in Faces)
             {
                 // World queries include adjacent chunks and return air beyond finite edges.
@@ -428,7 +432,7 @@ internal sealed partial class ChunkMeshBuilder
                 // A thin, non-opaque snow layer must never remove the terrain's
                 // supporting top face (including during asynchronous snow edits).
                 bool opaqueNeighbor = Blocks.IsOpaque(neighbor) || (!FancyGraphics && neighbor == BlockType.Leaves);
-                if (opaqueNeighbor&&(!_hasRims||!world.Industry.HiddenRim(new(worldX+face.Offset.X,y+face.Offset.Y,worldZ+face.Offset.Z))) || isGlassCube && Blocks.GlassCube(neighbor))
+                if (opaqueNeighbor&&(!_hasRims||!world.Industry.HiddenRim(new(worldX+face.Offset.X,y+face.Offset.Y,worldZ+face.Offset.Z))) || isGlassCube && Blocks.GlassCube(neighbor) || isTranslucentIce && IceContent.IsIce(neighbor))
                     continue;
 
                 int tile = isGrass && face.Normal.Y==0 && snowyGrass ? Blocks.SnowyGrassTile : Blocks.Tile(block, face.Normal);
@@ -436,14 +440,14 @@ internal sealed partial class ChunkMeshBuilder
                 if(ElectricalNetwork.IsGate(block) && face.Normal.Z>0)tile=111;
                 // Shading changes RGB only: reducing vertex alpha would discard dark leaf faces.
                 if(orientation==0)
-                    AddQuad(position+face.A,position+face.B,position+face.C,position+face.D,tile,new(new Vector3(face.Shade)),false);
+                    AddQuad(position+face.A,position+face.B,position+face.C,position+face.D,tile,new(new Vector3(face.Shade)),false,translucent:isTranslucentIce);
                 else
                 {
                     // Rotate the corners with their UVs so sideways bark and machine tops rotate too.
                     float shade=normal.Y>0 ? Faces[2].Shade : normal.Y<0 ? Faces[3].Shade : normal.X!=0 ? Faces[0].Shade : Faces[4].Shade;
                     Vector3 center=new(.5f);
                     Vector3 Corner(Vector3 p)=>position+center+RotateCube(p-center,block,orientation);
-                    AddQuad(Corner(face.A),Corner(face.B),Corner(face.C),Corner(face.D),tile,new(new Vector3(shade)),false);
+                    AddQuad(Corner(face.A),Corner(face.B),Corner(face.C),Corner(face.D),tile,new(new Vector3(shade)),false,translucent:isTranslucentIce);
                 }
             }
         }
@@ -637,7 +641,7 @@ internal sealed partial class ChunkMeshBuilder
         }
     }
 
-    private void AddQuad(Vector3 aPosition, Vector3 bPosition, Vector3 cPosition, Vector3 dPosition, int tile, Color color, bool twoSided,Rectangle? region=null,bool transpose=false,bool flipU=false,bool text=false)
+    private void AddQuad(Vector3 aPosition, Vector3 bPosition, Vector3 cPosition, Vector3 dPosition, int tile, Color color, bool twoSided,Rectangle? region=null,bool transpose=false,bool flipU=false,bool text=false,bool translucent=false)
     {
         Color ca=color,cb=color,cc=color,cd=color;bool smooth=false;
         if(_world!=null)
@@ -650,8 +654,8 @@ internal sealed partial class ChunkMeshBuilder
             if(!smooth)ca=cb=cc=cd=Lit(color,center+normal*.02f);
         }
         int needed = twoSided ? 12 : 6;
-        ref VertexPositionColorTexture[] vertices=ref (text?ref _textVertices:ref _vertices);
-        int at=text?TextVertexCount:VertexCount;
+        ref VertexPositionColorTexture[] vertices=ref (text?ref _textVertices:ref (translucent?ref _translucentVertices:ref _vertices));
+        int at=text?TextVertexCount:translucent?TranslucentVertexCount:VertexCount;
         if (at + needed > vertices.Length)Array.Resize(ref vertices, vertices.Length * 2);
         // Terrain vertex colors hold lighting data. Keep the tint with the UVs
         // for the lit terrain effect, while inventory/held meshes use vertex RGB.
@@ -686,7 +690,7 @@ internal sealed partial class ChunkMeshBuilder
             vertices[at++] = a; vertices[at++] = b; vertices[at++] = c;
             vertices[at++] = a; vertices[at++] = c; vertices[at++] = d;
         }
-        if(!text)
+        if(!text && !translucent)
         {
             if(_texturePages.Length<at)Array.Resize(ref _texturePages,_vertices.Length);
             if(_noShadow.Length<at)Array.Resize(ref _noShadow,_vertices.Length);
@@ -697,7 +701,7 @@ internal sealed partial class ChunkMeshBuilder
             if(noShadow)HasNonShadowGeometry=true;
             Array.Fill(_noShadow,noShadow,VertexCount,at-VertexCount);
         }
-        if(text)TextVertexCount=at;else VertexCount=at;
+        if(text)TextVertexCount=at;else if(translucent)TranslucentVertexCount=at;else VertexCount=at;
     }
     private Color Lit(Color color,Vector3 position)
     {

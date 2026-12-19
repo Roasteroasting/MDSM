@@ -43,6 +43,7 @@ internal static class TestRunner
         ["--hostile-spawn-test"] = HostileSpawnChecks.Run,
         ["--household-test"] = Wrap(HouseholdChecks.Run),
         ["--household-revision-test"] = Wrap(HouseholdRevisionChecks.Run),
+        ["--ice-test"] = Wrap(IceChecks.Run),
         ["--industrial-test"] = IndustrialChecks.Run,
         ["--industrial-final-test"] = Wrap(IndustrialFinalChecks.Run),
         ["--industrial-repair-test"] = Wrap(IndustrialRepairChecks.Run),

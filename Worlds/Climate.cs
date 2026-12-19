@@ -63,8 +63,21 @@ public sealed class Climate(int seed)
         if(!VariedGeneration)return;
         for(int z=0;z<world.Depth;z++)for(int x=0;x<world.Width;x++)
         {
-            if(At(x,z)!=Biome.SnowyForest)continue;int y=world.SurfaceY(x,z);
-            if(y>=0 && y+1<World.Height && world.GetBlock(x,y+1,z)==BlockType.Air && !Lava.Fluid(world.GetBlock(x,y,z)))world.SetGeneratedBlock(x,y+1,z,BlockType.Snow);
+            if(At(x,z)!=Biome.SnowyForest)continue;
+            int y=world.SurfaceY(x,z);
+            bool frozeWater=false;
+            for(int wy=World.Height-2;wy>y && wy>=1;wy--)
+            {
+                BlockType b=world.GetBlock(x,wy,z);
+                if(b==BlockType.Air)continue;
+                if(b==BlockType.WaterSource){world.SetGeneratedBlock(x,wy,z,IceContent.Block);frozeWater=true;}
+                break;
+            }
+            if(!frozeWater && y>=0 && y+1<World.Height && world.GetBlock(x,y+1,z)==BlockType.Air)
+            {
+                BlockType top=world.GetBlock(x,y,z);
+                if(!Lava.Fluid(top) && !IceContent.IsIce(top))world.SetGeneratedBlock(x,y+1,z,BlockType.Snow);
+            }
         }
     }
 }
@@ -72,9 +85,11 @@ public sealed class Climate(int seed)
 public readonly record struct WeatherState(double UntilNext,double Remaining,float X,float Z,float Radius,uint RandomState,double MotionSeconds=0);
 public sealed class Weather
 {
+    public const int HeatMeltLightThreshold = 11;
     private readonly World _world;
     private uint _random;
-    private double _next,_remaining,_snowTick;
+    private double _next,_remaining,_snowTick,_meltTick,_freezeTick;
+    private int _meltCursor;
     private float _x,_z,_radius;
     private double _absoluteX,_absoluteZ;
     internal MDSM.Worlds.Streaming.WorldPosition Center=>new(_absoluteX,0,_absoluteZ);
@@ -110,9 +125,87 @@ public sealed class Weather
         {
             int x=(int)player.X+(int)(Next()*65)-32,z=(int)player.Z+(int)(Next()*65)-32;
             if(!_world.Contains(x,0,z)||!Precipitation(x,z)||_world.Climate.At(x,z)!=Biome.SnowyForest)continue;
-            int y=_world.SurfaceY(x,z);if(y>=0 && y+1<World.Height && _world.GetBlock(x,y+1,z)==BlockType.Air)_world.SetBlock(x,y+1,z,BlockType.Snow);
+            int y=_world.SurfaceY(x,z);
+            if(y<0 || y+1>=World.Height || _world.GetBlock(x,y+1,z)!=BlockType.Air)continue;
+            BlockType top=_world.GetBlock(x,y,z);
+            if(IceContent.IsIce(top) || Lava.Fluid(top))continue;
+            if((_world.Lighting.Packed(new(x,y+1,z))&15)>=HeatMeltLightThreshold)continue;
+            _world.SetBlock(x,y+1,z,BlockType.Snow);
         }
     }
+    public void TickFreezeMelt(double dt,Vector3 center)
+    {
+        if(!double.IsFinite(dt)||dt<=0||_world.IsRemote)return;
+        _meltTick+=dt;
+        if(_meltTick>=0.25)
+        {
+            _meltTick%=0.25;
+            int cx=(int)MathF.Floor(center.X),cy=(int)MathF.Floor(center.Y),cz=(int)MathF.Floor(center.Z);
+            int yMin=Math.Max(1,cy-4),yMax=Math.Min(World.Height-1,cy+4);
+            for(int i=0;i<25;i++)
+            {
+                int idx=_meltCursor++;
+                if(_meltCursor>=625)_meltCursor=0;
+                int x=cx+(idx%25)-12,z=cz+(idx/25)-12;
+                if(!_world.Contains(x,0,z)||!_world.TryGetChunkAt(_world.OriginX+x,_world.OriginZ+z,out var chunk))continue;
+                int lx=Streaming.Coordinates.Mod(_world.OriginX+x,Chunk.Size);
+                int lz=Streaming.Coordinates.Mod(_world.OriginZ+z,Chunk.Size);
+                int solidY=_world.SurfaceY(x,z);
+                if(solidY>=0)
+                {
+                    TryMeltCell(chunk,lx,solidY,lz,x,z);
+                    if(solidY+1<World.Height)TryMeltCell(chunk,lx,solidY+1,lz,x,z);
+                }
+                for(int y=yMin;y<=yMax;y++)
+                {
+                    if(y==solidY || y==solidY+1)continue;
+                    TryMeltCell(chunk,lx,y,lz,x,z);
+                }
+            }
+        }
+        _freezeTick+=dt;
+        if(_freezeTick>=0.5)
+        {
+            _freezeTick%=0.5;
+            int px=(int)MathF.Floor(center.X),pz=(int)MathF.Floor(center.Z);
+            for(int i=0;i<8;i++)
+            {
+                int x=px+(int)(Next()*65)-32,z=pz+(int)(Next()*65)-32;
+                TryFreezeColumn(x,z,requireShoreOrIce:false);
+            }
+        }
+    }
+    private void TryMeltCell(Chunk chunk,int lx,int y,int lz,int x,int z)
+    {
+        BlockType b=chunk.GetBlock(lx,y,lz);
+        if(b!=BlockType.Snow && !IceContent.IsIce(b))return;
+        if((_world.Lighting.Packed(new(x,y,z))&15)<HeatMeltLightThreshold)return;
+        _world.SetBlock(x,y,z,b==BlockType.Snow?BlockType.Air:BlockType.WaterSource);
+    }
+    internal bool TryFreezeColumn(int x,int z,bool requireShoreOrIce=true)
+    {
+        if(_world.IsRemote || !_world.Contains(x,0,z) || _world.Climate.At(x,z)!=Biome.SnowyForest)return false;
+        if(!_world.TryGetChunkAt(_world.OriginX+x,_world.OriginZ+z,out var chunk) || chunk.WaterCount==0)return false;
+        int lx=Streaming.Coordinates.Mod(_world.OriginX+x,Chunk.Size);
+        int lz=Streaming.Coordinates.Mod(_world.OriginZ+z,Chunk.Size);
+        int solidY=chunk.SurfaceY(lx,lz);
+        for(int y=World.Height-2;y>solidY && y>=1;y--)
+        {
+            BlockType b=chunk.GetBlock(lx,y,lz);
+            if(b==BlockType.Air)continue;
+            if(b!=BlockType.WaterSource || chunk.GetBlock(lx,y+1,lz)!=BlockType.Air)return false;
+            if((_world.Lighting.Packed(new(x,y,z))&15)>=HeatMeltLightThreshold)return false;
+            bool nearAnchor=IsFreezeAnchor(_world.GetBlock(x+1,y,z))
+                || IsFreezeAnchor(_world.GetBlock(x-1,y,z))
+                || IsFreezeAnchor(_world.GetBlock(x,y,z+1))
+                || IsFreezeAnchor(_world.GetBlock(x,y,z-1));
+            if(!nearAnchor && (requireShoreOrIce || Next()>=0.12f))return false;
+            _world.SetBlock(x,y,z,IceContent.Block);
+            return true;
+        }
+        return false;
+    }
+    private static bool IsFreezeAnchor(BlockType b)=>Blocks.IsSolid(b)||IceContent.IsIce(b);
     public void SetClear()
     {
         _remaining=0;

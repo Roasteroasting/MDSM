@@ -167,8 +167,29 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
         }
         var caneTimers=new List<CellTimer>();var caneData=terrain.GenerationVersion>=5?Sugarcane(caneTimers):null;
         if(terrain.GenerationVersion>=5)DesertFlora(ref caneData,caneTimers);
+        FreezeSnowyWater(ref caneData);
         var metadata=new ChunkGameplay{Vegetation=new(_leaves.ToArray(),Array.Empty<CellTimer>(),caneTimers.ToArray()),Containers=_chests.ToArray(),Passive=_animals.ToArray(),Crops=crops};
         return new(address,terrain.GenerationVersion,_blocks,Metadata:StreamingJson.Encode(metadata),StateData:caneData);
+    }
+    private void FreezeSnowyWater(ref PaletteChunk data)
+    {
+        for(int z=0;z<16;z++)for(int x=0;x<16;x++)
+        {
+            long wx=address.BlockX+x,wz=address.BlockZ+z;
+            if(_climate.At(wx,wz)!=Biome.SnowyForest)continue;
+            for(int y=126;y>=1;y--)
+            {
+                int index=Coordinates.Index(x,y,z);
+                BlockType b=data!=null?data.TypeAt(index):(BlockType)_blocks[index];
+                if(b==BlockType.Air)continue;
+                if(b==BlockType.WaterSource)
+                {
+                    data??=PaletteChunk.FromLegacy(_blocks);
+                    data[index]=BlockStates.Default(IceContent.Block);
+                }
+                break;
+            }
+        }
     }
     private PaletteChunk Sugarcane(List<CellTimer> timers)
     {

@@ -10,23 +10,24 @@ internal sealed class ChunkMesh : IDisposable
 {
     private readonly GraphicsDevice _device;
     private readonly Chunk _chunk;
-    private DynamicVertexBuffer _vertices,_text;
+    private DynamicVertexBuffer _vertices,_text,_translucent;
     private int _revision = -1;
-    private int _vertexCount,_textCount,_shadowVertexCount;
+    private int _vertexCount,_textCount,_translucentCount,_shadowVertexCount;
     private TextureBatch[] _batches=Array.Empty<TextureBatch>();
     private TextureBatch[] _shadowBatches=Array.Empty<TextureBatch>();
     private static VertexPositionColorTexture[] _partitionScratch=Array.Empty<VertexPositionColorTexture>();
     public Microsoft.Xna.Framework.BoundingBox Bounds => _chunk.Bounds;
-    public bool HasGeometry => _vertexCount > 0 || _textCount>0;
+    public bool HasGeometry => _vertexCount > 0 || _textCount>0 || _translucentCount>0;
     internal bool HasShadowGeometry => _shadowVertexCount > 0;
     internal bool HasText=>_textCount>0;
+    internal bool HasTranslucent=>_translucentCount>0;
     internal Chunk Chunk => _chunk;
     internal bool NeedsBuild => _revision != _chunk.Revision;
     internal bool SmoothLighting {get;private set;}
     internal bool FancyGraphics {get;private set;} = true;
     internal void Invalidate()=>_revision=-1;
-    internal int VertexCount => _vertexCount+_textCount;
-    internal long BufferBytes => ((long)(_vertices?.VertexCount ?? 0)+(_text?.VertexCount??0)) * VertexPositionColorTexture.VertexDeclaration.VertexStride;
+    internal int VertexCount => _vertexCount+_textCount+_translucentCount;
+    internal long BufferBytes => ((long)(_vertices?.VertexCount ?? 0)+(_text?.VertexCount??0)+(_translucent?.VertexCount??0)) * VertexPositionColorTexture.VertexDeclaration.VertexStride;
     internal static long LiveBufferBytes { get; private set; }
     internal static int LiveBuffers { get; private set; }
 
@@ -122,6 +123,8 @@ internal sealed class ChunkMesh : IDisposable
         }
         Upload(ref _vertices,uploadVertices,_vertexCount,1024);
         Upload(ref _text,builder.TextVertices,_textCount,96);
+        _translucentCount=builder.TranslucentVertexCount;
+        Upload(ref _translucent,builder.TranslucentVertices,_translucentCount,256);
         _revision = revision;
     }
 
@@ -175,10 +178,15 @@ internal sealed class ChunkMesh : IDisposable
         if(_textCount==0)return;
         _device.SetVertexBuffer(_text);_device.DrawPrimitives(PrimitiveType.TriangleList,0,_textCount/3);
     }
+    internal void DrawTranslucent()
+    {
+        if(_translucentCount==0)return;
+        _device.SetVertexBuffer(_translucent);_device.DrawPrimitives(PrimitiveType.TriangleList,0,_translucentCount/3);
+    }
     private static void ReleaseBuffer(ref DynamicVertexBuffer buffer)
     {
         if(buffer==null)return;
         LiveBufferBytes-=(long)buffer.VertexCount*VertexPositionColorTexture.VertexDeclaration.VertexStride;LiveBuffers--;buffer.Dispose();buffer=null;
     }
-    public void Dispose() { ReleaseBuffer(ref _vertices);ReleaseBuffer(ref _text); _vertexCount = _textCount = _shadowVertexCount = 0; _revision = -1; _batches = Array.Empty<TextureBatch>(); _shadowBatches = Array.Empty<TextureBatch>(); }
+    public void Dispose() { ReleaseBuffer(ref _vertices);ReleaseBuffer(ref _text);ReleaseBuffer(ref _translucent); _vertexCount = _textCount = _translucentCount = _shadowVertexCount = 0; _revision = -1; _batches = Array.Empty<TextureBatch>(); _shadowBatches = Array.Empty<TextureBatch>(); }
 }

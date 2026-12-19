@@ -59,6 +59,7 @@ internal sealed class WeatherRenderer : IDisposable
             return false;
 
         BlockType topBlock = world.GetBlock(x, solidY, z);
+        if (IceContent.IsIce(topBlock)) return false;
         BlockShape shape = Blocks.Get(topBlock).Shape;
         if (shape == BlockShape.Cube)
         {

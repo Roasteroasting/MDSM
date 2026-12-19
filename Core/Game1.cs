@@ -600,6 +600,7 @@ public partial class Game1 : Game
             world.Containers.Update(dt);
             world.Electricity.Update(dt);
             world.Vegetation.Update(dt,_session.Items);
+            world.Weather.TickFreezeMelt(dt,player.Position);
             if (IsHosting && _host.PlayerCount > 0)
             {
                 _host.FillRemotePlayers(_hostRemotePlayers);

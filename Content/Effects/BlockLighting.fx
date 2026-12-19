@@ -255,9 +255,10 @@ float4 PSMain(VSOutput input) : COLOR0
             // BlockLighting.Maximum == 14: requiring ~13.65..13.95 guarantees overhangs, canopies, roofs & caves stay dry.
             float openSky = smoothstep(13.65, 13.95, skyLevel);
             float dryNearEmissive = 1.0 - smoothstep(10.0, 13.5, blockLevel);
-            float notSnowLeaves = 1.0 - step(0.5, input.Tint.a);
+            // Exclude snow leaves (Tint.a > 0.5) and translucent Ice pass (AlphaCutoff < 0.25).
+            float notSnowLeavesOrIce = (1.0 - step(0.5, input.Tint.a)) * step(0.25, AlphaCutoff);
             float puddleDistFade = 1.0 - smoothstep(24.0, 48.0, camDist);
-            float puddleMask = isFlatTop * openSky * dryNearEmissive * notSnowLeaves * puddleDistFade * RainCover;
+            float puddleMask = isFlatTop * openSky * dryNearEmissive * notSnowLeavesOrIce * puddleDistFade * RainCover;
             if (puddleMask > 0.001)
             {
                 float2 texelXZ = (floor((input.WorldPos.xz + WorldOriginOffset) * 16.0) + 0.5) * 0.0625;
@@ -265,38 +266,52 @@ float4 PSMain(VSOutput input) : COLOR0
                 float px = texelXZ.x;
                 float pz = texelXZ.y;
                 float4 p1 = float4(
-                    px * 1.178097 + pz * 0.785398 + 0.7 + yPhase,
-                    px * 1.570796 - pz * 1.963495 + 2.1 - yPhase * 0.6,
-                    px * 2.748894 + pz * 2.356194 + 1.3 + yPhase * 0.4,
-                    px * 4.319690 - pz * 3.534292 + 3.4);
-                float4 s1 = sin(p1);
-                float4 p2 = float4(
-                    px * 1.963495 + pz * 3.141593 + 1.970796 - yPhase * 0.5,
-                    px * 5.105088 - pz * 5.497787 + 4.270796,
-                    px * 0.785398 - pz * 0.392699 + 1.1 + yPhase * 0.3,
-                    px * 0.392699 + pz * 0.785398 + 2.070796);
-                float4 s2 = sin(p2);
-                float detail = dot(s1, float4(0.30, 0.28, 0.22, 0.14)) + dot(s2.xy, float2(0.20, 0.12));
-                float macro = 0.5 + 0.5 * s2.z * s2.w;
-                float puddleField = detail * (0.55 + 0.45 * macro);
-                float dampRim = smoothstep(0.35, 0.43, puddleField);
-                float puddleCore = smoothstep(0.42, 0.50, puddleField);
-                // Dark, rich wet surface when viewed from above (no pale/milky tint looking down).
-                rgb *= lerp(1.0, 0.76, dampRim * puddleMask);
-                rgb *= lerp(1.0, 0.88, puddleCore * puddleMask);
-                // Grazing-angle Fresnel sky reflection + subtle 16x16 pixelated animated ripple shimmer in puddle cores.
-                float f1 = 1.0 - saturate(viewDir.y);
-                float f2 = f1 * f1;
-                float fresnel = f2 * f2;
-                float tAnim = TimeSeconds * 3.2;
-                float2 rWaves = sin(float2(
-                    px * 19.634954 + pz * 14.137167 + tAnim,
-                    px * 15.707963 - pz * 21.991149 - tAnim * 1.15 + 1.570796));
-                float ripple = rWaves.x * rWaves.y;
-                float shimmer = smoothstep(0.45, 0.88, ripple);
-                float reflStrength = saturate(fresnel * 0.68 * (0.86 + 0.28 * ripple) + shimmer * (0.045 + 0.12 * f2));
-                float3 puddleSkyCol = lerp(HorizonColor, ZenithColor, 0.22) * (0.42 + 0.58 * saturate(skyLit / 14.0)) * 1.10;
-                rgb = lerp(rgb, puddleSkyCol, puddleCore * puddleMask * reflStrength);
+                    px * 1.137 + pz * 0.743 + 0.7 + yPhase,
+                    px * 1.618 - pz * 1.931 + 2.1 - yPhase * 0.6,
+                    px * 2.671 + pz * 2.287 + 1.3 + yPhase * 0.4,
+                    px * 4.183 - pz * 3.419 + 3.4);
+                float2 pMacro = float2(
+                    px * 0.531 - pz * 0.379 + 1.1 + yPhase * 0.3,
+                    px * 0.293 + pz * 0.617 + 2.071);
+                float detail = dot(sin(p1), float4(0.36, 0.31, 0.21, 0.12));
+                float2 sM = sin(pMacro);
+                float macro = 0.5 + 0.5 * sM.x * sM.y;
+                float puddleField = detail * (0.48 + 0.52 * macro);
+                float isPuddle = step(0.45, puddleField);
+                float isRim = step(0.36, puddleField) * (1.0 - isPuddle);
+                // Crisp ~1-texel darkened damp rim outside the puddle edge.
+                rgb *= lerp(1.0, 0.76, isRim * puddleMask);
+                if (isPuddle > 0.5)
+                {
+                    float baseLuma = dot(rgb, float3(0.299, 0.587, 0.114));
+                    float skyFactor = saturate(skyLit / 14.0);
+                    float3 flatBase = lerp(rgb, float3(baseLuma, baseLuma, baseLuma), 0.42);
+                    flatBase = lerp(float3(0.20, 0.25, 0.31) * (0.38 + 0.62 * skyFactor), flatBase, 0.48);
+                    float3 waterTint = flatBase * float3(0.74, 0.85, 0.98);
+                    // Clean Fresnel sky reflection (subtle from above so never milky, strong at grazing angles).
+                    float f1 = 1.0 - saturate(viewDir.y);
+                    float f2 = f1 * f1;
+                    float fresnel = f2 * f2;
+                    float refl = saturate(0.11 + fresnel * 0.58);
+                    float3 puddleSkyCol = lerp(HorizonColor, ZenithColor, 0.28) * (0.38 + 0.62 * skyFactor) * 1.06;
+                    float3 puddleCol = lerp(waterTint, puddleSkyCol, refl);
+                    // Tiny crisp animated 1-2px expanding square ripple rings snapped to 16x16 texels (Far-Lands-safe hash).
+                    float2 cell = floor(texelXZ);
+                    float2 cellWrap = frac(cell * 0.015625) * 64.0;
+                    float2 hp = frac(cellWrap * float2(0.1031, 0.1030));
+                    hp += dot(hp, hp.yx + 33.33);
+                    float cHash = frac((hp.x + hp.y) * hp.x);
+                    float cHash2 = frac(cHash * 19.37 + 0.31);
+                    float phase = frac(TimeSeconds * 0.75 + cHash);
+                    float2 rCenter = cell + (floor(float2(cHash, cHash2) * 10.0) + 3.5) * 0.0625;
+                    float2 dCell = abs(texelXZ - rCenter);
+                    float cheb = max(dCell.x, dCell.y);
+                    float radius = (1.0 + floor(phase * 3.0)) * 0.0625;
+                    float onRing = step(abs(cheb - radius), 0.032) * step(phase, 0.62);
+                    float ringFade = 1.0 - phase * 1.45;
+                    puddleCol = lerp(puddleCol, puddleSkyCol * 1.24 + float3(0.05, 0.07, 0.09), saturate(onRing * ringFade * 0.65));
+                    rgb = lerp(rgb, puddleCol, puddleMask);
+                }
             }
         }
     }
@@ -308,8 +323,8 @@ float4 PSMain(VSOutput input) : COLOR0
         float outdoorSnowMask = smoothstep(2.0, 13.5, skyLit) * blockProtect * SnowCover;
         float snowLuma = dot(rgb, float3(0.299, 0.587, 0.114));
         rgb = lerp(rgb, float3(snowLuma, snowLuma, snowLuma), outdoorSnowMask * 0.14);
-        rgb *= lerp(float3(1.0, 1.0, 1.0), float3(0.88, 0.94, 1.03), outdoorSnowMask);
-        rgb += float3(0.022, 0.034, 0.050) * outdoorSnowMask * saturate(skyLit / 14.0);
+        rgb *= lerp(float3(1.0, 1.0, 1.0), float3(0.82, 0.93, 1.07), outdoorSnowMask);
+        rgb += float3(0.018, 0.044, 0.076) * outdoorSnowMask * saturate(skyLit / 14.0);
     }
 
     if (EmissiveBoost > 0.001)

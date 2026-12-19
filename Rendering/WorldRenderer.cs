@@ -356,7 +356,65 @@ public sealed partial class WorldRenderer : IDisposable
             DrawSelection(hit, camera, miningProgress);
     }
 
-    public void DrawWater(Camera camera) { _burning.Draw(camera,_world,RainAtmosphere);_water.Brightness=Brightness;_water.EnhancedWater=EnhancedWater;_water.RainAtmosphere=RainAtmosphere;_water.EmissiveBoost=EmissiveBoost;_water.PsxVertexSnap=PsxVertexSnap;_water.Draw(camera);if(!camera.Underwater && !camera.InLava)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics,RainAtmosphere);_particles.Draw(camera,_world,Brightness,RainAtmosphere);if(!camera.Underwater && !camera.InLava)_weather.Draw(camera,_world,RainAtmosphere); }
+    public void DrawWater(Camera camera) { _burning.Draw(camera,_world,RainAtmosphere);_water.Brightness=Brightness;_water.EnhancedWater=EnhancedWater;_water.RainAtmosphere=RainAtmosphere;_water.EmissiveBoost=EmissiveBoost;_water.PsxVertexSnap=PsxVertexSnap;_water.Draw(camera);DrawTranslucentChunks(camera);if(!camera.Underwater && !camera.InLava)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics,RainAtmosphere);_particles.Draw(camera,_world,Brightness,RainAtmosphere);if(!camera.Underwater && !camera.InLava)_weather.Draw(camera,_world,RainAtmosphere); }
+    private void DrawTranslucentChunks(Camera camera)
+    {
+        bool any = false;
+        for (int i = 0; i < VisibleChunks; i++)
+            if (_visible[i].HasTranslucent) { any = true; break; }
+        if (!any) return;
+
+        var season = _world.Seasons.Current;
+        Texture2D terrainTexture = _atlas.Terrain(season, _fancyGraphics);
+        Matrix viewProjection = camera.View * camera.Projection(_device.Viewport.AspectRatio);
+
+        _device.BlendState = BlendState.NonPremultiplied;
+        _device.DepthStencilState = DepthStencilState.Default;
+        _device.RasterizerState = RasterizerState.CullCounterClockwise;
+        _device.SamplerStates[0] = SamplerState.PointClamp;
+        FlatLighting.Apply(_terrainEffect, _device, terrainTexture, _world, camera, Brightness, 0.01f, atmosphere: true, rainAtmosphere: RainAtmosphere);
+        _emissiveBoostParam?.SetValue(EmissiveBoost);
+        _psxVertexSnapParam?.SetValue(PsxVertexSnap);
+        bool useShadows = ShadowsEnabled && _shadows.ShadowStrength > 0.001f && _shadows.ShadowMap != null && !camera.Underwater && !camera.InLava;
+        if (useShadows)
+        {
+            _lightVpParam?.SetValue(_shadows.LightViewProjection);
+            _shadowStrengthParam?.SetValue(_shadows.ShadowStrength);
+            _shadowTexelSizeParam?.SetValue(_shadows.TexelSize);
+            _shadowPcfModeParam?.SetValue(_fancyGraphics ? 1f : 0f);
+            _shadowSunDirParam?.SetValue(_shadows.ShadowSunDirection);
+            _shadowMapParam?.SetValue(_shadows.ShadowMap);
+            _device.SamplerStates[1] = SamplerState.PointClamp;
+            _device.Textures[1] = null;
+            _device.Textures[1] = _shadows.ShadowMap;
+        }
+        else
+        {
+            _shadowStrengthParam?.SetValue(0f);
+        }
+        foreach (EffectPass pass in _terrainEffect.CurrentTechnique.Passes)
+        {
+            pass.Apply();
+            for (int i = 0; i < VisibleChunks; i++)
+            {
+                ChunkMesh mesh = _visible[i];
+                if (!mesh.HasTranslucent) continue;
+                if (_world.IsInfinite) ApplyChunkTransform(mesh, in viewProjection, pass);
+                mesh.DrawTranslucent();
+            }
+        }
+        _chunkOffsetParam?.SetValue(Vector3.Zero);
+        if (useShadows)
+        {
+            _shadowMapParam?.SetValue((Texture2D)null);
+            _device.Textures[1] = null;
+        }
+        _shadowStrengthParam?.SetValue(0f);
+        _emissiveBoostParam?.SetValue(0f);
+        _psxVertexSnapParam?.SetValue(0f);
+        _device.Textures[0] = null;
+        _device.Textures[0] = terrainTexture;
+    }
     internal void DrawUnderwater(Camera camera)=>_underwater.Draw(camera);
 
     private void DrawSelection(BlockHit hit, Camera camera, float miningProgress)

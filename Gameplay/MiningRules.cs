@@ -45,7 +45,7 @@ public static class MiningRules
     public static ItemId? Drop(BlockType block,ItemStack held,Random random)
     {
         if(GlassConstruction.Fragile(block))return Items.Get(held.Item).Tool==ToolKind.GlassCutter&&Items.TryFromBlock(block,out var glassItem)?glassItem:null;
-        if(!Harvests(block,held) || Blocks.GlassCube(block) || Blocks.GlassPane(block) || block is BlockType.TallGrass or BlockType.Leaves || Blocks.Crop(block))return null;
+        if(!Harvests(block,held) || Blocks.GlassCube(block) || Blocks.GlassPane(block) || IceContent.IsIce(block) || block is BlockType.TallGrass or BlockType.Leaves || Blocks.Crop(block))return null;
         return block switch
         {
             BlockType.Stone=>Items.FromBlock(BlockType.Cobblestone),BlockType.CoalOre=>Items.Coal,BlockType.DiamondOre=>Items.Diamond,BlockType.Clay=>Items.ClayBall,

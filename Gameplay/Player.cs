@@ -285,15 +285,16 @@ public sealed class Player
             _verticalSpeed = nextVertical;
 
             bool sprinting = BootSprintActive && !touchingWater && !Crouching;
+            bool onIce = Grounded && OnIce(world, Position);
             float speed = sprinting ? MoveSpeed * SprintMultiplier : MoveSpeed;
             float surfaceCap = touchingWater && !Grounded ? 2.0f : speed;
             Vector3 target = movement * surfaceCap * (Crouching ? 0.35f : 1f);
-            if (sprinting && jumping && movement != Vector3.Zero) _horizontalSpeed = target;
-            else if (movement.LengthSquared() == 0) _horizontalSpeed *= MathF.Exp(-(Grounded ? 24f : touchingWater ? 4.46f : 2f) * dt);
+            if (sprinting && jumping && movement != Vector3.Zero && !onIce) _horizontalSpeed = target;
+            else if (movement.LengthSquared() == 0) _horizontalSpeed *= MathF.Exp(-(Grounded ? (onIce ? 2.2f : 24f) : touchingWater ? 4.46f : 2f) * dt);
             else
             {
                 Vector3 change = target - _horizontalSpeed;
-                float acceleration = (Grounded ? 60f : touchingWater ? 8.9f : 12f) * dt;
+                float acceleration = (Grounded ? (onIce ? 11.5f : 60f) : touchingWater ? 8.9f : 12f) * dt;
                 _horizontalSpeed += change.LengthSquared() <= acceleration * acceleration ? change : Vector3.Normalize(change) * acceleration;
             }
             displacement = new Vector3(_horizontalSpeed.X * dt, vertDisp, _horizontalSpeed.Z * dt);
@@ -510,6 +511,18 @@ public sealed class Player
             spawn.Y++;
         Position = spawn;
         StopMovement();
+    }
+
+    private static bool OnIce(World world, Vector3 position)
+    {
+        int y = (int)MathF.Floor(position.Y - 0.08f);
+        if (y < 0 || y >= World.Height) return false;
+        const float eps = HalfWidth - 0.001f;
+        return IceContent.IsIce(world.GetBlock((int)MathF.Floor(position.X), y, (int)MathF.Floor(position.Z)))
+            || IceContent.IsIce(world.GetBlock((int)MathF.Floor(position.X - eps), y, (int)MathF.Floor(position.Z - eps)))
+            || IceContent.IsIce(world.GetBlock((int)MathF.Floor(position.X + eps), y, (int)MathF.Floor(position.Z - eps)))
+            || IceContent.IsIce(world.GetBlock((int)MathF.Floor(position.X - eps), y, (int)MathF.Floor(position.Z + eps)))
+            || IceContent.IsIce(world.GetBlock((int)MathF.Floor(position.X + eps), y, (int)MathF.Floor(position.Z + eps)));
     }
 
     private static BoundingBox BoundsAt(Vector3 feet) => new(
