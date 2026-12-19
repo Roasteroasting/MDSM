@@ -809,7 +809,7 @@ internal sealed partial class MenuController : IDisposable
             Choice(SettingsLayout.EnhancedWater(viewport), "WATER SHADER", 10, _settings.EnhancedWater);
             Choice(SettingsLayout.PostProcessing(viewport), "BLOOM / TONEMAP", 11, _settings.PostProcessing);
             Choice(SettingsLayout.PsxFilter(viewport), $"PSX FILTER: {_settings.PsxFilter.ToString().ToUpperInvariant()}", 12);
-            Choice(SettingsLayout.RainAtmosphere(viewport), "RAIN ATMOSPHERE", 13, _settings.RainAtmosphere);
+            Choice(SettingsLayout.RainAtmosphere(viewport), "WEATHER ATMOSPHERE", 13, _settings.RainAtmosphere);
         }
         else if (_screen == GameState.SoundSettings)
         {

@@ -20,6 +20,7 @@ float3 SunDirection;
 float3 SunGlowColor;
 float SunHorizonGlow;
 float RainCover;
+float SnowCover;
 float WaterFog;
 float AtmosphereFog;
 float FogStart;
@@ -90,7 +91,7 @@ float4 PSMain(VSOutput input) : COLOR0
         float3 toFrag = input.WorldPos - CameraPosition;
         float3 dir = toFrag * rsqrt(dot(toFrag, toFrag) + 0.00001);
         float up = saturate(dir.y * 0.8 + 0.15);
-        fogCol = lerp(HorizonColor, ZenithColor, up * up * lerp(0.55, 0.20, RainCover));
+        fogCol = lerp(HorizonColor, ZenithColor, up * up * lerp(0.55, 0.14, saturate(RainCover + SnowCover)));
         if (SunHorizonGlow > 0.001)
         {
             float sunDot = saturate(dot(dir, SunDirection));
@@ -115,6 +116,15 @@ float4 PSMain(VSOutput input) : COLOR0
             float waterLuma = dot(lit, float3(0.299, 0.587, 0.114));
             lit = lerp(lit, float3(waterLuma, waterLuma, waterLuma), rainMask * 0.45);
             lit *= lerp(float3(1.0, 1.0, 1.0), float3(0.68, 0.74, 0.82), rainMask);
+        }
+        if (SnowCover > 0.001)
+        {
+            float skyLit = max(0.0, sky - (14.0 - floor(Daylight + 0.00001)));
+            float blockProtect = 1.0 - smoothstep(4.0, 12.0, block);
+            float snowMask = smoothstep(2.0, 13.5, skyLit) * blockProtect * SnowCover;
+            float waterLuma = dot(lit, float3(0.299, 0.587, 0.114));
+            lit = lerp(lit, float3(waterLuma, waterLuma, waterLuma), snowMask * 0.32);
+            lit *= lerp(float3(1.0, 1.0, 1.0), float3(0.76, 0.86, 0.96), snowMask);
         }
         return float4(lerp(lit, fogCol, fog), baseTex.a * input.Color.a);
     }
@@ -145,10 +155,12 @@ float4 PSMain(VSOutput input) : COLOR0
     float4 tex = tex2D(TextureSampler, animUv);
     float depthT = saturate((depthBlocks - 1.0) / 10.0);
     float3 shallowTint = lerp(float3(0.45, 0.80, 0.98), float3(0.34, 0.44, 0.52), RainCover);
+    shallowTint = lerp(shallowTint, float3(0.46, 0.62, 0.74), SnowCover);
     float3 deepTint = lerp(float3(0.10, 0.24, 0.48), float3(0.14, 0.20, 0.27), RainCover);
+    deepTint = lerp(deepTint, float3(0.16, 0.27, 0.38), SnowCover);
     float3 tint = lerp(shallowTint, deepTint, depthT);
 
-    float3 rgb = tex.rgb * tint * input.Color.r * light * 1.15 * lerp(1.0, 0.88, RainCover);
+    float3 rgb = tex.rgb * tint * input.Color.r * light * 1.15 * lerp(1.0, 0.88, RainCover) * lerp(1.0, 0.96, SnowCover);
 
     float fresnel = 0.0;
     float alpha = 0.54 + depthT * 0.22;

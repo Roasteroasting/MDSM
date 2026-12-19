@@ -194,6 +194,7 @@ internal sealed class WaterRenderer : IDisposable
             _effect.Parameters["FogStart"].SetValue(camera.InLava ? 0f : atmo.FogStart(camera));
             _effect.Parameters["FogEnd"].SetValue(camera.InLava ? 2.5f : atmo.FogEnd(camera));
             _effect.Parameters["RainCover"]?.SetValue(useAtmo ? atmo.RainEffect : 0f);
+            _effect.Parameters["SnowCover"]?.SetValue(useAtmo ? atmo.SnowEffect : 0f);
             _effect.Parameters["EnhancedWater"].SetValue(EnhancedWater ? 1f : 0f);
             _effect.Parameters["EmissiveBoost"].SetValue(EmissiveBoost);
             _effect.Parameters["PsxVertexSnap"].SetValue(PsxVertexSnap);

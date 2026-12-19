@@ -86,8 +86,11 @@ public sealed class Weather
     public Weather(World world){_world=world;_random=unchecked((uint)world.Seed^0x57454154);if(_random==0)_random=1;_next=90+Next()*150;}
     private float Next(){_random^=_random<<13;_random^=_random>>17;_random^=_random<<5;return(_random&0xffffff)/16777216f;}
     public bool Precipitation(int x,int z)=>Active && _world.Climate.At(x,z)!=Biome.Desert && (x-_x)*(x-_x)+(z-_z)*(z-_z)<_radius*_radius;
+    internal bool Precipitation(Vector3 position)=>Precipitation((int)MathF.Floor(position.X),(int)MathF.Floor(position.Z));
     public bool RainAt(int x,int z)=>Precipitation(x,z) && _world.Climate.At(x,z)!=Biome.SnowyForest;
     internal bool RainAt(Vector3 position)=>RainAt((int)MathF.Floor(position.X),(int)MathF.Floor(position.Z));
+    public bool SnowAt(int x,int z)=>Precipitation(x,z) && _world.Climate.At(x,z)==Biome.SnowyForest;
+    internal bool SnowAt(Vector3 position)=>SnowAt((int)MathF.Floor(position.X),(int)MathF.Floor(position.Z));
     public bool ExposedRain(Vector3 p)
     {int x=(int)MathF.Floor(p.X),z=(int)MathF.Floor(p.Z);return RainAt(x,z) && _world.SurfaceY(x,z)<p.Y;}
     public void Update(double dt,Vector3 player)

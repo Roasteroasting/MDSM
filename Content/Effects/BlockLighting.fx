@@ -31,6 +31,8 @@ float3 SunGlowColor;
 float SunHorizonGlow;
 float AtmosphereFog;
 float RainCover;
+float SnowCover;
+float TimeSeconds;
 float2 WorldOriginOffset;
 
 float EmissiveBoost;
@@ -263,25 +265,51 @@ float4 PSMain(VSOutput input) : COLOR0
                 float px = texelXZ.x;
                 float pz = texelXZ.y;
                 float4 p1 = float4(
-                    px * 0.785398 + pz * 0.392699 + 0.7 + yPhase,
-                    px * 1.963495 + pz * 1.178097 + 2.4 - yPhase * 0.5,
-                    px * 4.319690 + pz * 3.534292 + 3.1,
-                    px * 0.392699 - pz * 1.178097 + 1.9 - yPhase);
+                    px * 1.178097 + pz * 0.785398 + 0.7 + yPhase,
+                    px * 1.570796 - pz * 1.963495 + 2.1 - yPhase * 0.6,
+                    px * 2.748894 + pz * 2.356194 + 1.3 + yPhase * 0.4,
+                    px * 4.319690 - pz * 3.534292 + 3.4);
                 float4 s1 = sin(p1);
-                float2 p2 = float2(
-                    px * 1.570796 - pz * 2.748894 + 0.4 + yPhase * 0.7,
-                    px * 5.105088 - pz * 4.319690 + 1.2);
-                float2 c2 = cos(p2);
-                float puddleField = dot(s1, float4(0.35, 0.22, 0.10, 0.32)) + dot(c2, float2(0.16, 0.08));
-                float dampRim = smoothstep(0.28, 0.38, puddleField);
-                float puddleCore = smoothstep(0.34, 0.44, puddleField);
-                rgb *= lerp(1.0, 0.85, dampRim * puddleMask);
+                float4 p2 = float4(
+                    px * 1.963495 + pz * 3.141593 + 1.970796 - yPhase * 0.5,
+                    px * 5.105088 - pz * 5.497787 + 4.270796,
+                    px * 0.785398 - pz * 0.392699 + 1.1 + yPhase * 0.3,
+                    px * 0.392699 + pz * 0.785398 + 2.070796);
+                float4 s2 = sin(p2);
+                float detail = dot(s1, float4(0.30, 0.28, 0.22, 0.14)) + dot(s2.xy, float2(0.20, 0.12));
+                float macro = 0.5 + 0.5 * s2.z * s2.w;
+                float puddleField = detail * (0.55 + 0.45 * macro);
+                float dampRim = smoothstep(0.35, 0.43, puddleField);
+                float puddleCore = smoothstep(0.42, 0.50, puddleField);
+                // Dark, rich wet surface when viewed from above (no pale/milky tint looking down).
+                rgb *= lerp(1.0, 0.76, dampRim * puddleMask);
+                rgb *= lerp(1.0, 0.88, puddleCore * puddleMask);
+                // Grazing-angle Fresnel sky reflection + subtle 16x16 pixelated animated ripple shimmer in puddle cores.
                 float f1 = 1.0 - saturate(viewDir.y);
-                float reflStrength = lerp(0.26, 0.56, f1 * f1);
-                float3 puddleSkyCol = lerp(HorizonColor, ZenithColor, 0.22) * (0.42 + 0.58 * saturate(skyLit / 14.0)) * 1.12;
+                float f2 = f1 * f1;
+                float fresnel = f2 * f2;
+                float tAnim = TimeSeconds * 3.2;
+                float2 rWaves = sin(float2(
+                    px * 19.634954 + pz * 14.137167 + tAnim,
+                    px * 15.707963 - pz * 21.991149 - tAnim * 1.15 + 1.570796));
+                float ripple = rWaves.x * rWaves.y;
+                float shimmer = smoothstep(0.45, 0.88, ripple);
+                float reflStrength = saturate(fresnel * 0.68 * (0.86 + 0.28 * ripple) + shimmer * (0.045 + 0.12 * f2));
+                float3 puddleSkyCol = lerp(HorizonColor, ZenithColor, 0.22) * (0.42 + 0.58 * saturate(skyLit / 14.0)) * 1.10;
                 rgb = lerp(rgb, puddleSkyCol, puddleCore * puddleMask * reflStrength);
             }
         }
+    }
+
+    if (SnowCover > 0.001)
+    {
+        float skyLit = max(0.0, skyLevel - (14.0 - floor(Daylight + 0.00001)));
+        float blockProtect = 1.0 - smoothstep(4.0, 12.0, blockLevel);
+        float outdoorSnowMask = smoothstep(2.0, 13.5, skyLit) * blockProtect * SnowCover;
+        float snowLuma = dot(rgb, float3(0.299, 0.587, 0.114));
+        rgb = lerp(rgb, float3(snowLuma, snowLuma, snowLuma), outdoorSnowMask * 0.14);
+        rgb *= lerp(float3(1.0, 1.0, 1.0), float3(0.88, 0.94, 1.03), outdoorSnowMask);
+        rgb += float3(0.022, 0.034, 0.050) * outdoorSnowMask * saturate(skyLit / 14.0);
     }
 
     if (EmissiveBoost > 0.001)
@@ -307,7 +335,7 @@ float4 PSMain(VSOutput input) : COLOR0
         float distInv = rsqrt(dot(toFrag, toFrag) + 0.00001);
         float3 dir = toFrag * distInv;
         float up = saturate(dir.y * 0.8 + 0.15);
-        fogCol = lerp(HorizonColor, ZenithColor, up * up * lerp(0.55, 0.20, RainCover));
+        fogCol = lerp(HorizonColor, ZenithColor, up * up * lerp(0.55, 0.14, saturate(RainCover + SnowCover)));
         if (SunHorizonGlow > 0.001)
         {
             float sunDot = saturate(dot(dir, SunDirection));

@@ -15,6 +15,7 @@ float3 SunDirection;
 float3 SunGlowColor;
 float SunHorizonGlow;
 float StarVisibility;
+float SnowCover;
 
 struct VSInput { float4 Position : POSITION0; };
 struct VSOutput { float4 Position : SV_POSITION; float3 Direction : TEXCOORD0; };
@@ -45,13 +46,22 @@ float4 PSMain(VSOutput input) : COLOR0
     float3 col;
     if (d.y >= 0.0)
     {
-        float t = pow(max(up, 0.00001), 0.55);
+        float skyPow = lerp(0.55, 0.95, SnowCover);
+        float t = pow(max(up, 0.00001), skyPow);
         col = lerp(HorizonColor, ZenithColor, t);
     }
     else
     {
         float t = saturate(down * 2.4);
         col = lerp(HorizonColor, GroundColor, t);
+    }
+
+    if (SnowCover > 0.001 && SunDirection.y > 0.04)
+    {
+        float sDot = saturate(dot(d, SunDirection));
+        float s2 = sDot * sDot;
+        float diffusedSun = s2 * s2 * 0.07 * SnowCover * saturate(SunDirection.y * 2.5);
+        col += float3(0.92, 0.96, 1.0) * diffusedSun;
     }
 
     if (SunHorizonGlow > 0.001)

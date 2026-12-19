@@ -159,7 +159,9 @@ public partial class Game1 : Game
         double elapsed = gameTime.ElapsedGameTime.TotalSeconds;
         bool playing = State is GameState.Playing or GameState.Inventory or GameState.Command or GameState.SignEditing;
         bool raining = _session != null && _session.World.Weather.RainAt(_session.Player.Position);
-        if (playing && IsActive) _session?.World.Time.UpdateRainVisual(raining, elapsed);
+        bool precipitating = _session != null && _session.World.Weather.Precipitation(_session.Player.Position);
+        bool snowyBiome = _session != null && _session.World.Climate.At((int)MathF.Floor(_session.Player.Position.X), (int)MathF.Floor(_session.Player.Position.Z)) == Biome.SnowyForest;
+        if (playing && IsActive) _session?.World.Time.UpdateWeatherVisual(precipitating, snowyBiome, elapsed);
         _soundtrack.Update(elapsed, _session != null, playing, raining, IsActive);
         _audio.Update(elapsed,_uiSounds,_session?.Sounds,
             _session?.Camera.Position??Vector3.Zero,_session?.Camera.Right??Vector3.Right,playing,IsActive);
@@ -837,6 +839,7 @@ public partial class Game1 : Game
         _settings.Difficulty = save.World.SavedDifficulty;
         var session = new GameSession(id, save);
         session.ApplySettings(_settings);
+        session.World.Time.InitializeSnowBiome(session.World.Climate.At((int)MathF.Floor(session.Player.Position.X), (int)MathF.Floor(session.Player.Position.Z)) == Biome.SnowyForest);
         var renderer = _preparingRenderer ?? new WorldRenderer(GraphicsDevice, _atlas, session.World);
         renderer.SmoothLighting=_settings.SmoothLighting;
         renderer.FancyGraphics=_settings.FancyGraphics;

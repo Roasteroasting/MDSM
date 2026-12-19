@@ -9,12 +9,22 @@ public sealed class WorldTime
     public const double DaySeconds = 1200, Morning = 60;
     public double Seconds { get; private set; } = Morning;
     private float _rainTransition;
+    private float _snowTransition;
     internal float RainCover => MathHelper.SmoothStep(0,1,_rainTransition);
+    internal float SnowBiomeFactor => MathHelper.SmoothStep(0,1,_snowTransition);
+    internal void InitializeSnowBiome(bool snowy) => _snowTransition = snowy ? 1f : 0f;
     internal void UpdateRainVisual(bool raining,double elapsed)
     {
         if(!double.IsFinite(elapsed)||elapsed<=0)return;
         float step=(float)(elapsed/5);
         _rainTransition=Math.Clamp(_rainTransition+(raining?step:-step),0,1);
+    }
+    internal void UpdateWeatherVisual(bool precipitating,bool snowyBiome,double elapsed)
+    {
+        UpdateRainVisual(precipitating,elapsed);
+        if(!double.IsFinite(elapsed)||elapsed<=0)return;
+        float snowStep=(float)(elapsed/3.5);
+        _snowTransition=Math.Clamp(_snowTransition+(snowyBiome?snowStep:-snowStep),0,1);
     }
     public double Phase => Seconds / DaySeconds;
     public bool IsNight => Phase >= .55 && Phase < .95;

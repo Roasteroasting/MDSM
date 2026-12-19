@@ -108,6 +108,7 @@ internal sealed class SkyRenderer : IDisposable
             _skyEffect.Parameters["SunGlowColor"].SetValue(atmosphere.SunGlowColor);
             _skyEffect.Parameters["SunHorizonGlow"].SetValue(atmosphere.SunHorizonGlow);
             _skyEffect.Parameters["StarVisibility"].SetValue(atmosphere.StarVisibility);
+            _skyEffect.Parameters["SnowCover"]?.SetValue(atmosphere.SnowEffect);
             foreach (var pass in _skyEffect.CurrentTechnique.Passes)
             {
                 pass.Apply();
@@ -122,7 +123,7 @@ internal sealed class SkyRenderer : IDisposable
         _effect.FogEnabled = false;
         _effect.TextureEnabled = false;
 
-        float cloudCover = time.RainCover;
+        float cloudCover = atmosphere.RainCover;
         Color sky = atmosphere.FogColorByte;
         float skyDistance = MathF.Min(120f, camera.ViewFarPlane * 0.75f);
         float skyScale = skyDistance / 120f;
@@ -185,16 +186,22 @@ internal sealed class SkyRenderer : IDisposable
         float r = day * 0.9f + 0.1f;
         float g = day * 0.9f + 0.1f;
         float b = day * 0.85f + 0.15f;
-        float rain = Math.Clamp(time.RainCover, 0f, 1f);
+        var atmo = WorldAtmosphere.Evaluate(time, rainAtmosphere);
+        float rain = Math.Clamp(atmo.RainCover, 0f, 1f);
         if (rain > 0f)
         {
             float gray = (r * 0.30f + g * 0.59f + b * 0.11f) * 0.6f;
-            r += (gray - r) * rain;
-            g += (gray - g) * rain;
-            b += (gray - b) * rain;
+            float snowTintR = 0.86f * (0.14f + 0.86f * day);
+            float snowTintG = 0.90f * (0.14f + 0.86f * day);
+            float snowTintB = 0.95f * (0.14f + 0.86f * day);
+            float snowMix = rainAtmosphere ? atmo.SnowBiome : 0f;
+            float targetR = MathHelper.Lerp(gray, snowTintR, snowMix);
+            float targetG = MathHelper.Lerp(gray, snowTintG, snowMix);
+            float targetB = MathHelper.Lerp(gray, snowTintB, snowMix);
+            r += (targetR - r) * rain;
+            g += (targetG - g) * rain;
+            b += (targetB - b) * rain;
         }
-
-        var atmo = WorldAtmosphere.Evaluate(time, rainAtmosphere);
         float fogEnd = MathF.Max(40f, atmo.FogEnd(camera) - 4f);
         float fogStart = MathF.Max(20f, fogEnd * (72f / 140f));
 

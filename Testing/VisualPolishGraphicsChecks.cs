@@ -590,6 +590,10 @@ internal static class VisualPolishGraphicsChecks
                 Renderer.EmissiveBoost = 0.85f;
             });
             SaveDump("17-rain-puddles-splashes.png", puddleScene, w, h);
+            puddleWorld.Weather.Update(0.5, new Vector3(64.5f, 2f, 64.5f));
+            var puddleSceneNext = RenderTargetScene(() => { });
+            Require(MeanAbsDiff(puddleScene, puddleSceneNext) > 0.02,
+                "Expected animated rain puddle shimmer / splashes to update when MotionSeconds advances.");
             Require(Renderer.Weather.LastSplashQuadCount > 0,
                 $"Expected active rain splashes on open-sky ground/water, got {Renderer.Weather.LastSplashQuadCount}");
             Require(WeatherRenderer.TryFindSplashSurface(puddleWorld, 60, 60, out float grassSy, out bool grassWater) && !grassWater && grassSy > 1.0f && grassSy < 1.05f,
@@ -684,15 +688,125 @@ internal static class VisualPolishGraphicsChecks
             Require(snowSeed >= 0 && desertSeed >= 0, "Failed to find compact SnowyForest and Desert climate seeds.");
             var snowWorld = WaterChecks.Floor(snowSeed);
             snowWorld.Climate.VariedGeneration = true;
+            for (int z = 50; z <= 80; z++)
+                for (int x = 50; x <= 80; x++)
+                {
+                    snowWorld.SetGeneratedBlock(x, 0, z, BlockType.Grass);
+                    snowWorld.SetGeneratedBlock(x, 1, z, BlockType.Snow);
+                }
+            // Add a small glacial water pool (no raindrop splash ripples!) and a couple snowy trees + torch shelter.
+            for (int z = 56; z <= 61; z++)
+                for (int x = 67; x <= 71; x++)
+                {
+                    snowWorld.SetGeneratedBlock(x, 1, z, BlockType.Air);
+                    snowWorld.SetGeneratedBlock(x, 0, z, BlockType.WaterSource);
+                }
+            for (int y = 1; y <= 4; y++) snowWorld.SetGeneratedBlock(58, y, 57, BlockType.WoodLog);
+            for (int dz = -2; dz <= 2; dz++)
+                for (int dx = -2; dx <= 2; dx++)
+                {
+                    if (Math.Abs(dx) == 2 && Math.Abs(dz) == 2) continue;
+                    snowWorld.SetBlock(58 + dx, 5, 57 + dz, BlockType.Leaves);
+                    snowWorld.SetGeneratedBlock(58 + dx, 6, 57 + dz, BlockType.Snow);
+                }
+            for (int y = 1; y <= 3; y++)
+                for (int x = 62; x <= 64; x++)
+                    snowWorld.SetGeneratedBlock(x, y, 56, BlockType.WoodenPlanks);
+            snowWorld.SetGeneratedBlock(63, 1, 57, BlockType.Air);
+            Require(snowWorld.PlaceStructure(new(63, 1, 57), BlockType.Torch, 0, new(0, -1, 0), dummyBounds), "Failed to place winter torch.");
             snowWorld.Time.Restore(300);
-            snowWorld.Time.UpdateRainVisual(true, 10.0);
+
+            // Smooth Temperate rain -> SnowyForest snow transition verification.
+            snowWorld.Time.UpdateWeatherVisual(true, false, 10.0);
+            var tempRainAtmo = WorldAtmosphere.Evaluate(snowWorld.Time, true);
+            snowWorld.Time.UpdateWeatherVisual(true, true, 1.75);
+            var midAtmo = WorldAtmosphere.Evaluate(snowWorld.Time, true);
+            snowWorld.Time.UpdateWeatherVisual(true, true, 10.0);
+            var snowAtmo = WorldAtmosphere.Evaluate(snowWorld.Time, true);
+            Require(midAtmo.SnowBiome > 0.2f && midAtmo.SnowBiome < 0.8f
+                && midAtmo.RainEffect > 0.1f && midAtmo.SnowEffect > 0.1f,
+                $"Expected smooth intermediate rain->snow transition, got snowBiome={midAtmo.SnowBiome:F2}, rain={midAtmo.RainEffect:F2}, snow={midAtmo.SnowEffect:F2}");
+            Require(snowAtmo.SnowEffect > 0.99f && snowAtmo.RainEffect < 0.01f,
+                $"Expected full snowstorm atmosphere: snow={snowAtmo.SnowEffect:F2}, rain={snowAtmo.RainEffect:F2}");
+            Require(snowAtmo.HorizonColor.Y > tempRainAtmo.HorizonColor.Y + 0.25f,
+                $"Expected bright pale whiteout winter horizon vs dark rain: snowY={snowAtmo.HorizonColor.Y:F2}, rainY={tempRainAtmo.HorizonColor.Y:F2}");
+            Require(midAtmo.HorizonColor.Y > tempRainAtmo.HorizonColor.Y && midAtmo.HorizonColor.Y < snowAtmo.HorizonColor.Y,
+                "Expected mid-transition horizon brightness strictly between temperate rain and snowstorm.");
+
             snowWorld.Weather.SetRain(new(64.5, 0, 64.5));
+            snowWorld.Weather.Update(0.5, new Vector3(64.5f, 3f, 64.5f));
             Require(!WeatherRenderer.TryFindSplashSurface(snowWorld, 64, 64, out _, out _),
                 "Expected zero rain splash surface in SnowyForest biome.");
-            BeginFixture(snowWorld, new Vector3(64.5f, 3.0f, 64.5f), 0f, -0.3f);
-            RenderTargetScene(() => { Settings.RainAtmosphere = true; Renderer.RainAtmosphere = true; });
+
+            // Wide whiteout landscape view with trees, drifting snowflakes, and pale overcast winter sky.
+            BeginFixture(snowWorld, new Vector3(64.5f, 4.2f, 68.5f), 0.12f, -0.14f);
+            Require(snowAtmo.FogStart(Session.Camera) < Session.Camera.FogStart
+                && snowAtmo.FogEnd(Session.Camera) < Session.Camera.FogEnd,
+                "Expected tighter winter whiteout fog distances during snowstorm.");
+            var snowScene0 = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            });
+            SaveDump("19-snowstorm-whiteout.png", snowScene0, w, h);
+            Require(Renderer.Weather.LastSnowFlakeCount > 0,
+                $"Expected drifting snowflakes in SnowyForest storm, got {Renderer.Weather.LastSnowFlakeCount}");
             Require(Renderer.Weather.LastSplashQuadCount == 0,
-                $"Expected zero splash quads in SnowyForest biome, got {Renderer.Weather.LastSplashQuadCount}");
+                $"Expected zero rain splash quads in SnowyForest biome, got {Renderer.Weather.LastSplashQuadCount}");
+            // Verify upper sky is pale bright overcast winter haze (not dark rain or bright saturated blue).
+            Color snowTopSky = snowScene0[20 * w + w / 2];
+            Require(snowTopSky.R > 120 && snowTopSky.G > 130 && snowTopSky.B > 140 && (snowTopSky.B - snowTopSky.R) < 55,
+                $"Expected pale cool overcast winter sky dome, got {snowTopSky}");
+            // Advance motion so wind-drifting snowflakes visibly move.
+            snowWorld.Weather.Update(0.5, new Vector3(64.5f, 4.2f, 68.5f));
+            var snowScene1 = RenderTargetScene(() => { });
+            Require(MeanAbsDiff(snowScene0, snowScene1) > 0.05,
+                "Expected drifting snowflakes to animate when MotionSeconds advances.");
+
+            // Closer torch + glacial water pool winter shot.
+            BeginFixture(snowWorld, new Vector3(65.5f, 3.4f, 64.5f), -0.10f, -0.36f);
+            var snowTorchWater = RenderTargetScene(() => { });
+            SaveDump("20-snowstorm-torch-water.png", snowTorchWater, w, h);
+            int snowWarmCount = 0;
+            for (int y = h / 4; y < 3 * h / 4; y++)
+                for (int x = w / 6; x < 2 * w / 3; x++)
+                {
+                    Color c = snowTorchWater[y * w + x];
+                    if (c.R > 165 && c.R > c.B + 55) snowWarmCount++;
+                }
+            Require(snowWarmCount > 20, $"Expected warm torch light to contrast against icy snowstorm, got {snowWarmCount}");
+
+            // RainAtmosphere = false in snowstorm reverts fog distances and SnowEffect to classic clear values.
+            var snowOffAtmo = WorldAtmosphere.Evaluate(snowWorld.Time, false);
+            Require(snowOffAtmo.SnowEffect == 0f
+                && snowOffAtmo.FogStart(Session.Camera) == Session.Camera.FogStart
+                && snowOffAtmo.FogEnd(Session.Camera) == Session.Camera.FogEnd,
+                "Expected RainAtmosphere=false to revert snowstorm fog and SnowEffect.");
+
+            // Strict snow suppression under a solid stone roof (>7 blocks above camera so all snow heights stay beneath roof).
+            for (int z = 52; z <= 78; z++)
+                for (int x = 52; x <= 78; x++)
+                    snowWorld.SetGeneratedBlock(x, 14, z, BlockType.Stone);
+            BeginFixture(snowWorld, new Vector3(64.5f, 3.0f, 64.5f), 0f, -0.1f);
+            RenderTargetScene(() => { Settings.RainAtmosphere = true; Renderer.RainAtmosphere = true; });
+            Require(Renderer.Weather.LastSnowFlakeCount == 0 && Renderer.Weather.LastSplashQuadCount == 0,
+                $"Expected zero snow/splashes under solid stone roof: snow={Renderer.Weather.LastSnowFlakeCount}, splash={Renderer.Weather.LastSplashQuadCount}");
+
+            // Strict snow suppression underwater.
+            for (int z = 56; z <= 61; z++)
+                for (int x = 67; x <= 71; x++)
+                    for (int y = 0; y <= 2; y++)
+                        snowWorld.SetGeneratedBlock(x, y, z, BlockType.WaterSource);
+            BeginFixture(snowWorld, new Vector3(69.5f, 0.4f, 58.5f), 0f, -0.2f);
+            RenderTargetScene(() => { });
+            Require(Session.Camera.Underwater && Renderer.Weather.LastSnowFlakeCount == 0 && Renderer.Weather.LastSplashQuadCount == 0,
+                $"Expected underwater camera to suppress snow and splashes: underwater={Session.Camera.Underwater}, snow={Renderer.Weather.LastSnowFlakeCount}, splash={Renderer.Weather.LastSplashQuadCount}");
 
             var desertWorld = WaterChecks.Floor(desertSeed);
             desertWorld.Climate.VariedGeneration = true;
