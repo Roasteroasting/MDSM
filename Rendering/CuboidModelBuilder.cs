@@ -34,8 +34,8 @@ internal sealed class CuboidModelBuilder(int textureWidth, int textureHeight)
         {
             int columns = Math.Max(1,textureWidth / 16);
             Rectangle source = region ?? new Rectangle(faceTile % columns * 16, faceTile / columns * 16, Math.Min(16,textureWidth), Math.Min(16,textureHeight));
-            Vector2 Uv(float u, float v) => new((source.X + 0.5f + u * (source.Width - 1)) / textureWidth,
-                (source.Y + 0.5f + v * (source.Height - 1)) / textureHeight);
+            Vector2 Uv(float u, float v) => new((source.X + TextureAtlas.EdgeInset + u * (source.Width - 2f * TextureAtlas.EdgeInset)) / textureWidth,
+                (source.Y + TextureAtlas.EdgeInset + v * (source.Height - 2f * TextureAtlas.EdgeInset)) / textureHeight);
             Color color = new(tint.ToVector3() * shade);
             var va = new VertexPositionColorTexture(Vector3.Transform(a, transform), color, Uv(0, 1));
             var vb = new VertexPositionColorTexture(Vector3.Transform(b, transform), color, Uv(1, 1));

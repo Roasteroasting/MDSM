@@ -84,7 +84,7 @@ internal static class SeasonLeadChecks
             var climate=new Climate(seed){VariedGeneration=true,NoiseBiomes=true,OriginX=offset,OriginZ=-offset};
             var twin=new Climate(seed){VariedGeneration=true,NoiseBiomes=true};
             int[] total=new int[3];int nearby=0;
-            for(int z=-2400;z<2400;z+=59)for(int x=-2400;x<2400;x+=67)
+            for(int z=-6000;z<6000;z+=149)for(int x=-6000;x<6000;x+=167)
             {
                 Biome b=climate.At(x,z);total[(int)b]++;
                 Require(b==twin.At(offset+x,-offset+z),"Relative and absolute climate coordinates disagreed.");

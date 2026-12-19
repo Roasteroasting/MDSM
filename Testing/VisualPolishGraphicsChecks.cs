@@ -883,6 +883,115 @@ internal static class VisualPolishGraphicsChecks
             Require(!WeatherRenderer.TryFindSplashSurface(iceWorld, 62, 62, out _, out _),
                 "Expected zero rain splash surface on Ice.");
 
+            // Snowy coastline with organic ice shelves & drifting ice floes driven by Climate.ShouldFreezeWater (no yellow sand ring).
+            var floeClimate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
+            long floeBaseX = 0, floeBaseZ = 0;
+            bool foundFloeZone = false;
+            for (long gz = -4000; gz <= 4000 && !foundFloeZone; gz += 32)
+            for (long gx = -4000; gx <= 4000 && !foundFloeZone; gx += 32)
+            {
+                double t = floeClimate.SampleTemperature(gx, gz);
+                if (t < -0.27 && t > -0.35)
+                {
+                    int iceHits = 0, openHits = 0;
+                    for (int dz = 0; dz < 28; dz += 2)
+                    for (int dx = 0; dx < 28; dx += 2)
+                    {
+                        float sd = Math.Max(1f, dz * 0.6f);
+                        if (floeClimate.ShouldFreezeWater(gx + dx, gz + dz, sd)) iceHits++;
+                        else openHits++;
+                    }
+                    if (iceHits > 35 && openHits > 35) { floeBaseX = gx; floeBaseZ = gz; foundFloeZone = true; }
+                }
+            }
+            Require(foundFloeZone, "Failed to find mixed organic ice-floe zone in SnowyForest.");
+            World coastSnow = WaterChecks.Floor(snowSeed);
+            coastSnow.Climate.VariedGeneration = true;
+            for (int z = 44; z <= 84; z++)
+                for (int x = 44; x <= 84; x++)
+                {
+                    int dx = x - 44, dz = z - 44;
+                    coastSnow.SetGeneratedBlock(x, 0, z, BlockType.Stone);
+                    if (z >= 70)
+                    {
+                        bool gravelBank = z <= 72 && ((x + z) % 3 != 0);
+                        coastSnow.SetGeneratedBlock(x, 1, z, gravelBank ? BlockType.Gravel : BlockType.Grass);
+                        coastSnow.SetGeneratedBlock(x, 2, z, gravelBank ? BlockType.Gravel : BlockType.Grass);
+                        if (!gravelBank) coastSnow.SetGeneratedBlock(x, 3, z, BlockType.Snow);
+                    }
+                    else
+                    {
+                        coastSnow.SetGeneratedBlock(x, 1, z, BlockType.Gravel);
+                        coastSnow.SetGeneratedBlock(x, 2, z, BlockType.WaterSource);
+                        float shoreDist = 70 - z;
+                        if (floeClimate.ShouldFreezeWater(floeBaseX + dx, floeBaseZ + dz, shoreDist))
+                            coastSnow.SetGeneratedBlock(x, 2, z, IceContent.Block);
+                    }
+                }
+            coastSnow.Time.Restore(300);
+            BeginFixture(coastSnow, new Vector3(64.5f, 11.5f, 80.5f), 0f, -0.45f);
+            var snowyCoastImg = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            });
+            SaveDump("23-snowy-coast-ice-floes.png", snowyCoastImg, w, h);
+
+            // Temperate varied coastline (sandy cove + grassy bank + gravel shore + carrot/potato patch) + crisp 16x16 edge-to-edge showcase blocks.
+            World coastTemp = WaterChecks.Floor(173);
+            for (int z = 44; z <= 84; z++)
+                for (int x = 44; x <= 84; x++)
+                {
+                    coastTemp.SetGeneratedBlock(x, 0, z, BlockType.Stone);
+                    int shoreZ = 62 + (int)Math.Round(Math.Sin((x - 44) * 0.22) * 3.0);
+                    if (z <= shoreZ)
+                    {
+                        coastTemp.SetGeneratedBlock(x, 1, z, x < 58 ? BlockType.Sand : BlockType.Gravel);
+                        coastTemp.SetGeneratedBlock(x, 2, z, BlockType.WaterSource);
+                    }
+                    else
+                    {
+                        BlockType bank = x < 58 ? (z <= shoreZ + 4 ? BlockType.Sand : BlockType.Grass)
+                            : x < 68 ? BlockType.Grass
+                            : (z <= shoreZ + 2 ? BlockType.Gravel : BlockType.Grass);
+                        coastTemp.SetGeneratedBlock(x, 1, z, bank == BlockType.Sand ? BlockType.Sand : BlockType.Dirt);
+                        coastTemp.SetGeneratedBlock(x, 2, z, bank);
+                    }
+                }
+            // Plant a visible coastal carrot/potato patch on the grassy bank near water.
+            for (int x = 60; x <= 63; x++)
+            {
+                coastTemp.SetGeneratedBlock(x, 2, 65, BlockType.FarmlandWet);
+                coastTemp.SetGeneratedBlock(x, 3, 65, x < 62 ? BlockType.Carrot3 : BlockType.Potato3);
+            }
+            // Place full 16x16 framed cubes close up to inspect edge-to-edge UV rendering (zero border clipping / bleed).
+            coastTemp.SetGeneratedBlock(61, 3, 69, BlockType.CraftingTable);
+            coastTemp.SetGeneratedBlock(63, 3, 69, BlockType.WoodenPlanks);
+            coastTemp.SetGeneratedBlock(65, 3, 69, IceContent.Block);
+            coastTemp.SetGeneratedBlock(67, 3, 69, BlockType.BrickBlock);
+            coastTemp.Time.Restore(300);
+            BeginFixture(coastTemp, new Vector3(64.5f, 6.2f, 75.5f), 0f, -0.32f);
+            var tempCoastImg = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            });
+            SaveDump("24-temperate-varied-coast.png", tempCoastImg, w, h);
+            double coastVar = AnalyzeLowerViewport(tempCoastImg, w, h, tempCoastImg[10 * w + w / 2]).Variance;
+            Require(coastVar > 100.0, $"Expected rich varied temperate coastline & framed blocks, got variance={coastVar:F2}");
+
             var desertWorld = WaterChecks.Floor(desertSeed);
             desertWorld.Climate.VariedGeneration = true;
             desertWorld.Time.Restore(300);

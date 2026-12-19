@@ -52,7 +52,7 @@ internal static class ContentRegistrationChecks
         }
         var atlas=new AtlasLayout();int p=atlas.AddPage(1024,512),q=atlas.AddPage(64,64);
         atlas.Add(new("mdsm:test"),p,new(1008,496,16,16));atlas.Add(new("mdsm:alias"),p,new(1008,496,16,16));atlas.Add(new("mdsm:other"),q,new(0,0,16,16));
-        var region=atlas.Resolve(new("mdsm:test"));C(region==atlas.Resolve(new("mdsm:alias"))&&region.Uv(1,1)==new Microsoft.Xna.Framework.Vector2(1023.5f/1024,511.5f/512)&&atlas.Resolve(new("mdsm:other")).Page==q,"Paged atlas coordinates/alias.");
+        var region=atlas.Resolve(new("mdsm:test"));C(region==atlas.Resolve(new("mdsm:alias"))&&Microsoft.Xna.Framework.Vector2.Distance(region.Uv(1,1),new Microsoft.Xna.Framework.Vector2((1024f-TextureRegion.EdgeInset)/1024,(512f-TextureRegion.EdgeInset)/512))<1e-6f&&atlas.Resolve(new("mdsm:other")).Page==q,"Paged atlas coordinates/alias.");
         Bad(()=>atlas.Add(new("mdsm:bad"),p,new(1020,0,16,16)));
         var bytes=new byte[PaletteChunk.CellCount];for(int i=0;i<bytes.Length;i++)bytes[i]=(byte)(i/256<50?3:i/256<64?2:0);
         var chunk=PaletteChunk.FromLegacy(bytes);C(chunk.ToLegacy().AsSpan().SequenceEqual(bytes),"Legacy palette conversion changed cells.");

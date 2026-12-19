@@ -153,7 +153,7 @@ internal static class OvernightGameplayChecks
         int snowOnLeaves=0;
         MDSM.Worlds.Streaming.ChunkAddress snowyAddress=default;
         MDSM.Worlds.Streaming.ChunkSnapshot snowyGen=null;
-        for(int cz=-40;cz<=40 && snowOnLeaves==0;cz+=4)for(int cx=-40;cx<=40 && snowOnLeaves==0;cx+=4)
+        for(int cz=-120;cz<=120 && snowOnLeaves==0;cz+=8)for(int cx=-120;cx<=120 && snowOnLeaves==0;cx+=8)
         {
             if(climate.At(cx*16L+8,cz*16L+8)!=Biome.SnowyForest)continue;
             var gen=generator.GenerateComplete(new(cx,cz));

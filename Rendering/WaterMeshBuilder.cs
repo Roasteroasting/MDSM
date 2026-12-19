@@ -15,8 +15,8 @@ internal readonly record struct WaterFace(Vector3 A, Vector3 B, Vector3 C, Vecto
         byte g = (byte)((Math.Clamp((int)Depth, 1, 15) << 4) | ((Light >> 4) & 15));
         byte b = (byte)(Light & 15);
         var color = new Color(shadeByte, g, b, (byte)148);
-        // Standalone tile: stay inside texel centers just like the terrain atlas.
-        const float lo = 0.5f / 16, hi = 15.5f / 16;
+        // Standalone tile: map full 16x16 edge-to-edge with minimal inset inside texel bounds.
+        const float lo = TextureAtlas.EdgeInset / 16f, hi = (16f - TextureAtlas.EdgeInset) / 16f;
         var a = new VertexPositionColorTexture(A, color, new Vector2(lo, hi));
         var bVert = new VertexPositionColorTexture(B, color, new Vector2(hi, hi));
         var c = new VertexPositionColorTexture(C, color, new Vector2(hi, Side ? MathHelper.Lerp(hi, lo, C.Y - B.Y) : lo));

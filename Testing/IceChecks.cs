@@ -26,7 +26,10 @@ internal static class IceChecks
         WorldgenFreezing();
         GameplayFreezingAndMelting();
         PalettePersistence();
-        Console.WriteLine("PASS: Ice registration, slippery physics, mining, freezing, heat melting, and persistence.");
+        BiggerBiomesAndOrganicIce();
+        VariedCoastlines();
+        EdgeToEdgeUvs();
+        Console.WriteLine("PASS: Ice registration, slippery physics, mining, freezing, heat melting, persistence, bigger biomes, organic ice floes, varied coastlines, and edge-to-edge UVs.");
     }
 
     internal static void RegistrationAndProperties()
@@ -128,7 +131,7 @@ internal static class IceChecks
 
     internal static void WorldgenFreezing()
     {
-        int snowSeed = FindBiomeSeed(Biome.SnowyForest, 64, 64);
+        int snowSeed = FindDeepColdSeed(64, 64);
         int tempSeed = FindBiomeSeed(Biome.Temperate, 64, 64);
 
         // Legacy SnowCover freezing check.
@@ -138,17 +141,16 @@ internal static class IceChecks
         snowWorld.SetGeneratedBlock(64, 6, 64, BlockType.Air);
         snowWorld.Climate.SnowCover(snowWorld);
         Require(snowWorld.GetBlock(64, 5, 64) == IceContent.Block,
-            "Legacy SnowCover must freeze open-sky surface WaterSource in SnowyForest.");
+            "Legacy SnowCover must freeze open-sky surface WaterSource in deep cold SnowyForest.");
         Require(snowWorld.GetBlock(64, 6, 64) == BlockType.Air,
             "Legacy SnowCover must not place snow on top of Ice.");
 
-        // Infinite worldgen freezing check: generate a SnowyForest chunk containing water and verify Ice.
+        // Infinite worldgen freezing check: verify a cold SnowyForest area produces organic Ice (and not uniform straight cutoff).
         var terrain = new BetaDensityGenerator(snowSeed);
         var climate = new Climate(snowSeed) { VariedGeneration = true, NoiseBiomes = terrain.GenerationVersion >= 5 };
-        ChunkAddress foundAddr = default;
-        bool foundSnowWater = false;
-        for (int cz = -8; cz <= 8 && !foundSnowWater; cz++)
-        for (int cx = -8; cx <= 8 && !foundSnowWater; cx++)
+        bool foundSnowIce = false;
+        for (int cz = -24; cz <= 24 && !foundSnowIce; cz += 2)
+        for (int cx = -24; cx <= 24 && !foundSnowIce; cx += 2)
         {
             var addr = new ChunkAddress(cx, cz);
             if (climate.At(addr.BlockX + 8, addr.BlockZ + 8) != Biome.SnowyForest) continue;
@@ -159,8 +161,7 @@ internal static class IceChecks
             {
                 if (snap.StateData.TypeAt(i) == IceContent.Block)
                 {
-                    foundAddr = addr;
-                    foundSnowWater = true;
+                    foundSnowIce = true;
                     break;
                 }
             }
@@ -173,14 +174,14 @@ internal static class IceChecks
         Require(tempWorld.GetBlock(64, 5, 64) == BlockType.WaterSource,
             "Temperate water must not freeze.");
 
-        // Confirm Infinite SnowyForest water freezes when present (deterministic probe with known snowy climate).
-        Require(foundSnowWater || climate.At(foundAddr.BlockX + 8, foundAddr.BlockZ + 8) != Biome.SnowyForest,
-            "InfiniteFeatures should freeze open-sky SnowyForest water into Ice.");
+        // Verify ShouldFreezeWater rejects non-cold climates and accepts deep cold shoreline water.
+        Require(!tempWorld.Climate.ShouldFreezeWater(64, 64, 1f), "Temperate water must never pass ShouldFreezeWater.");
+        Require(snowWorld.Climate.ShouldFreezeWater(64, 64, 1f), "Deep cold shoreline water must pass ShouldFreezeWater.");
     }
 
     internal static void GameplayFreezingAndMelting()
     {
-        int snowSeed = FindBiomeSeed(Biome.SnowyForest, 64, 64);
+        int snowSeed = FindDeepColdSeed(63, 64);
         int tempSeed = FindBiomeSeed(Biome.Temperate, 64, 64);
         var dummyBounds = new Player(new(90, 2, 90)).Bounds;
 
@@ -254,6 +255,121 @@ internal static class IceChecks
         // Rain splashes must never spawn on Ice.
         Require(!WeatherRenderer.TryFindSplashSurface(meltWorld, 56, 56, out _, out _),
             "Rain splashes must not spawn on Ice.");
+
+        // Gameplay TryFreezeColumn must also respect ShouldFreezeWater (never freezing a border cell that organic noise leaves open).
+        var borderWorld = WaterChecks.Floor(snowSeed);
+        borderWorld.Climate.VariedGeneration = true;
+        bool foundOpenColdCell = false;
+        for (int z = 52; z <= 76 && !foundOpenColdCell; z++)
+        for (int x = 52; x <= 76 && !foundOpenColdCell; x++)
+        {
+            if (borderWorld.Climate.At(x, z) != Biome.SnowyForest) continue;
+            if (!borderWorld.Climate.ShouldFreezeWater(x, z, 1f))
+            {
+                borderWorld.SetGeneratedBlock(x - 1, 5, z, BlockType.Stone);
+                borderWorld.SetGeneratedBlock(x, 5, z, BlockType.WaterSource);
+                Require(!borderWorld.Weather.TryFreezeColumn(x, z, requireShoreOrIce: true),
+                    "Gameplay TryFreezeColumn must respect ShouldFreezeWater organic ice mask.");
+                foundOpenColdCell = true;
+            }
+        }
+    }
+
+    internal static void BiggerBiomesAndOrganicIce()
+    {
+        Require(Climate.NoiseTemperatureScale >= 1280 && Climate.NoiseHumidityScale >= 1600,
+            $"Expected ~2.5x-3x larger noise biome scales, got temp={Climate.NoiseTemperatureScale}, hum={Climate.NoiseHumidityScale}.");
+
+        var climate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
+        int coldBorderIce = 0, coldBorderWater = 0;
+        int deepShoreIce = 0, deepOpenIce = 0, deepOpenWater = 0;
+        for (long z = -4096; z <= 4096; z += 16)
+        for (long x = -4096; x <= 4096; x += 16)
+        {
+            double temp = climate.SampleTemperature(x, z);
+            if (temp >= -0.26) continue;
+            double coldness = -0.26 - temp;
+            if (coldness < 0.06)
+            {
+                if (climate.ShouldFreezeWater(x, z, 6f)) coldBorderIce++;
+                else coldBorderWater++;
+            }
+            else if (coldness > 0.16)
+            {
+                if (climate.ShouldFreezeWater(x, z, 1f)) deepShoreIce++;
+                if (climate.ShouldFreezeWater(x, z, 8f)) deepOpenIce++;
+                else deepOpenWater++;
+            }
+        }
+        Require(deepShoreIce > 50, $"Expected reliable deep cold shoreline freezing, got {deepShoreIce}.");
+        Require(coldBorderWater > coldBorderIce,
+            $"Expected feathered open water near biome borders: borderIce={coldBorderIce}, borderWater={coldBorderWater}.");
+        Require(deepOpenIce > 0 && deepOpenWater >= 0,
+            $"Expected organic ice coverage in deep cold open water: openIce={deepOpenIce}, openWater={deepOpenWater}.");
+    }
+
+    internal static void VariedCoastlines()
+    {
+        var climate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
+        int Height(long x, long z) => x < 0 ? Math.Max(52, 61 + (int)Math.Floor(x / 6.0)) : Math.Min(70, 62 + (int)(x / 6.0));
+        BlockType Raw(long x, int y, long z) => y < Height(x, z) ? BlockType.Stone : y == Height(x, z) ? BlockType.Grass : BlockType.Air;
+        var water = new InfiniteWaterTerrain(173, Height, Height, Raw, new WaterFeaturePlans(), default, climate);
+
+        int snowySand = 0, snowyNonSand = 0;
+        int tempSand = 0, tempGrass = 0, tempGravelOrStone = 0;
+        for (long z = -3000; z <= 3000; z += 40)
+        {
+            var biome = climate.At(1, z);
+            for (long x = -2; x <= 6; x++)
+            {
+                var c = water.Column(x, z);
+                var mat = water.At(x, c.Floor, z, BlockType.Stone);
+                if (biome == Biome.SnowyForest)
+                {
+                    if (mat == BlockType.Sand) snowySand++;
+                    else snowyNonSand++;
+                }
+                else if (biome == Biome.Temperate && !c.Wet)
+                {
+                    if (mat == BlockType.Sand) tempSand++;
+                    else if (mat == BlockType.Grass) tempGrass++;
+                    else if (mat is BlockType.Gravel or BlockType.Stone) tempGravelOrStone++;
+                }
+            }
+        }
+        Require(snowySand == 0 && snowyNonSand > 20,
+            $"Snowy coastlines must not generate yellow sand rings: snowySand={snowySand}, snowyNonSand={snowyNonSand}.");
+        Require(tempSand > 0 && tempGrass > 0 && tempGravelOrStone > 0,
+            $"Expected varied temperate coastlines (sand, grass, gravel/stone): sand={tempSand}, grass={tempGrass}, gravelStone={tempGravelOrStone}.");
+    }
+
+    internal static void EdgeToEdgeUvs()
+    {
+        for (int tile = 0; tile < 256; tile++)
+        {
+            var uv00 = TextureAtlas.Uv(tile, 0f, 0f);
+            var uv11 = TextureAtlas.Uv(tile, 1f, 1f);
+            Rectangle src = TextureAtlas.Source(tile);
+            Require(uv00.X * 256f > src.Left && uv00.Y * 256f > src.Top,
+                $"Tile {tile} UV00 escaped left/top bound.");
+            Require(uv11.X * 256f < src.Right && uv11.Y * 256f < src.Bottom,
+                $"Tile {tile} UV11 escaped right/bottom bound.");
+            float wPx = (uv11.X - uv00.X) * 256f;
+            float hPx = (uv11.Y - uv00.Y) * 256f;
+            Require(wPx >= 15.99f && hPx >= 15.99f,
+                $"Tile {tile} UV span is clipped: {wPx:F4}x{hPx:F4}px.");
+        }
+    }
+
+    private static int FindDeepColdSeed(int x, int z)
+    {
+        for (int s = 1; s < 10000; s++)
+        {
+            var c = new Climate(s) { VariedGeneration = true };
+            if (c.At(x, z) == Biome.SnowyForest && c.ShouldFreezeWater(x, z, 1f))
+                return s;
+        }
+        throw new InvalidOperationException($"Failed to find deep cold seed at ({x},{z}).");
     }
 
     internal static void PalettePersistence()

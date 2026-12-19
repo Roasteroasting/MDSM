@@ -81,16 +81,18 @@ public sealed class TextureAtlas : IDisposable
         return TextureRegistries.Terrain.Region(tile).Pixels;
     }
 
+    public const float EdgeInset = TextureRegion.EdgeInset;
+
     public static Vector2 Uv(int tile, float u, float v)
     {
-        if((uint)tile<256)return new Vector2((tile%16*16+.5f+u*15)/TerrainWidth,(tile/16*16+.5f+v*15)/TerrainHeight);
+        if((uint)tile<256)return new Vector2((tile%16*16+EdgeInset+u*(16f-2f*EdgeInset))/TerrainWidth,(tile/16*16+EdgeInset+v*(16f-2f*EdgeInset))/TerrainHeight);
         return TextureRegistries.Terrain.Uv(tile,u,v);
     }
     internal static Vector2 CroppedUv(int tile,Rectangle crop,float u,float v,bool text=false)
     {
         var source=Source(tile);int width=text?256:TerrainWidth,height=text?256:TerrainHeight;
         if(!text&&tile>=256){var region=TextureRegistries.Terrain.Region(tile);width=region.Width;height=region.Height;}
-        return new((source.X+crop.X+.5f+u*(crop.Width-1))/width,(source.Y+crop.Y+.5f+v*(crop.Height-1))/height);
+        return new((source.X+crop.X+EdgeInset+u*(crop.Width-2f*EdgeInset))/width,(source.Y+crop.Y+EdgeInset+v*(crop.Height-2f*EdgeInset))/height);
     }
     internal static Vector2 ItemUv(int tile,float u,float v)=>TextureRegistries.Items.Uv(tile,u,v);
 }

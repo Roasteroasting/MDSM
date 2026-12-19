@@ -17,7 +17,7 @@ internal static class ShoreCropPatch
             long x=center.X+dx,z=center.Z+dz;
             int y=surface(x,z);
             if(y is <1 or >=World.Height-1 || Math.Abs(y-center.Y)>1 || biome(x,z)!=Biome.Temperate || read(x,y+1,z)!=BlockType.Air)continue;
-            if(read(x,y,z) is not (BlockType.Grass or BlockType.Sand))continue;
+            if(read(x,y,z) is not (BlockType.Grass or BlockType.Dirt or BlockType.Sand))continue;
             var soil=new Point3(x,y,z);
             if(nearPond(soil))plants[count++]=soil;
         }

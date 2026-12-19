@@ -83,7 +83,10 @@ internal static class InfiniteWaterChecks
                 if(!c.Wet&&c.Floor>65)C(material is BlockType.Grass or BlockType.Sand,$"Exposed low-gradient land was left bare: seed {seed}, x={x}, {material}.");
                 C(coast.At(x,20,500,BlockType.Stone)==BlockType.Stone,"Water opened deep rock.");
             }
-            C(maxJump<=3&&sand>=3&&patchChanges<=3,$"Shore/beds are abrupt or random patchwork: seed {seed}, step={maxJump} at x={maxAt}, {coast.Column(maxAt-1,500)} to {coast.Column(maxAt,500)}, sand={sand}, changes={patchChanges}.");
+            bool expectSand = new Climate(seed) { VariedGeneration = true, NoiseBiomes = true }.At(0, 500) == Biome.Desert
+                || (new Climate(seed) { VariedGeneration = true, NoiseBiomes = true }.At(0, 500) == Biome.Temperate
+                    && InfiniteFeatures.Noise(seed ^ 0x434f4153, 0, 0, 500 / 110.0) > 0.05);
+            C(maxJump<=3&&(!expectSand||sand>=3)&&patchChanges<=3,$"Shore/beds are abrupt or random patchwork: seed {seed}, step={maxJump} at x={maxAt}, {coast.Column(maxAt-1,500)} to {coast.Column(maxAt,500)}, sand={sand}, changes={patchChanges}.");
             var flat=Fixture(seed,(_,_)=>64);int lake=0,pond=0,river=0,maxDepth=0,maxRiverCut=0,unsupported=0;
             long riverX=0,riverZ=0;
             // Actual column geometry, not just configured radii. Continuous

@@ -87,7 +87,7 @@ internal static class PlacementUpdateChecks
                 float width=extent.X<.00001f?extent.Z:extent.X,height=extent.Y<.00001f?extent.Z:extent.Y;
                 float u=(quad.Max(v=>v.TextureCoordinate.X)-quad.Min(v=>v.TextureCoordinate.X))*256;
                 float vspan=(quad.Max(v=>v.TextureCoordinate.Y)-quad.Min(v=>v.TextureCoordinate.Y))*256;
-                Check(u==Math.Max(1,MathF.Round(width*16))-1&&vspan==Math.Max(1,MathF.Round(height*16))-1,"Fence/Gate face stretches a full tile over narrow geometry.");
+                Check(MathF.Abs(u-(Math.Max(1,MathF.Round(width*16))-2f*TextureAtlas.EdgeInset))<.01f&&MathF.Abs(vspan-(Math.Max(1,MathF.Round(height*16))-2f*TextureAtlas.EdgeInset))<.01f,"Fence/Gate face stretches a full tile over narrow geometry.");
             }
         }
     }
@@ -136,7 +136,7 @@ internal static class PlacementUpdateChecks
                 var face=vertices.Skip(i).Take(6).ToArray();float height=face.Max(v=>v.Position.Y)-face.Min(v=>v.Position.Y);
                 float width=Math.Max(face.Max(v=>v.Position.X)-face.Min(v=>v.Position.X),face.Max(v=>v.Position.Z)-face.Min(v=>v.Position.Z));
                 float u=(face.Max(v=>v.TextureCoordinate.X)-face.Min(v=>v.TextureCoordinate.X))*256,v=(face.Max(v=>v.TextureCoordinate.Y)-face.Min(v=>v.TextureCoordinate.Y))*256;
-                Check(u==MathF.Round(width*16)-1 && v==(height==0?1:15),"Pane edges stretch the full Glass tile.");
+                Check(MathF.Abs(u-(MathF.Round(width*16)-2f*TextureAtlas.EdgeInset))<.01f && MathF.Abs(v-((height==0?2:16)-2f*TextureAtlas.EdgeInset))<.01f,"Pane edges stretch the full Glass tile.");
             }
             Check(!world.IntersectsSolid(new(new(15.1f,5.2f,15.1f),new(15.2f,5.8f,15.2f))),"Pane fills empty corner space.");
             if(mask==0)Check(BlockRaycaster.Cast(world,new(15.2f,5.5f,14),Vector3.Backward)?.Cell!=cell,"Isolated Pane targets empty corner space.");
@@ -195,14 +195,15 @@ internal static class PlacementUpdateChecks
                 {
                     var quad=vertices.Skip(face*6).Take(6).ToArray();float u=(quad.Max(v=>v.TextureCoordinate.X)-quad.Min(v=>v.TextureCoordinate.X))*256,v=(quad.Max(v=>v.TextureCoordinate.Y)-quad.Min(v=>v.TextureCoordinate.Y))*256;
                     bool broad=thinX?face<2:face>=4;
-                    Check(broad?u==15 && v==15:face is 2 or 3?u==15 && v==2:u==2 && v==15,"Door broad/edge UV region has incorrect proportions.");
+                    float e=2f*TextureAtlas.EdgeInset;
+                    Check(broad?MathF.Abs(u-(16-e))<.01f && MathF.Abs(v-(16-e))<.01f:face is 2 or 3?MathF.Abs(u-(16-e))<.01f && MathF.Abs(v-(3-e))<.01f:MathF.Abs(u-(3-e))<.01f && MathF.Abs(v-(16-e))<.01f,"Door broad/edge UV region has incorrect proportions.");
                     if(broad)Check(quad[0].TextureCoordinate==TextureAtlas.Uv(tileIndex,0,1) && quad[1].TextureCoordinate==TextureAtlas.Uv(tileIndex,1,0)
                         && quad[2].TextureCoordinate==TextureAtlas.Uv(tileIndex,1,1),"Door main front/back texture orientation changed.");
                     else if(face is not (2 or 3))
                     {
                         Vector3 center=quad.Aggregate(Vector3.Zero,(sum,p)=>sum+p.Position)/6;center.Y=0;
                         float column=quad.Min(p=>p.TextureCoordinate.X)*256-tile.X;
-                        Check(column==(Vector3.Distance(center,anchor)<.2f?13.5f:.5f),"Door hinge/handle strip swapped when turning or opening.");
+                        Check(MathF.Abs(column-((Vector3.Distance(center,anchor)<.2f?13f:0f)+TextureAtlas.EdgeInset))<.001f,"Door hinge/handle strip swapped when turning or opening.");
                     }
                 }
             }

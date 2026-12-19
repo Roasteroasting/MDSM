@@ -43,8 +43,8 @@ internal static class TorchChecks
             var quad=vertices.Skip(face*6).Take(6).ToArray();
             float minU=quad.Min(v=>v.TextureCoordinate.X)*256-tile.X,maxU=quad.Max(v=>v.TextureCoordinate.X)*256-tile.X;
             float minV=quad.Min(v=>v.TextureCoordinate.Y)*256-tile.Y,maxV=quad.Max(v=>v.TextureCoordinate.Y)*256-tile.Y;
-            Check(minU==7.5f && maxU==8.5f,"Torch side/top maps the full icon instead of its narrow central strip.");
-            Check(minV==(face==3?14.5f:6.5f) && maxV==(face==2?7.5f:15.5f),"Torch cap/side UV rows do not match the intended atlas region.");
+            Check(Math.Abs(minU - (7f + TextureAtlas.EdgeInset)) < 0.0005f && Math.Abs(maxU - (9f - TextureAtlas.EdgeInset)) < 0.0005f,"Torch side/top maps the full icon instead of its narrow central strip.");
+            Check(Math.Abs(minV - ((face==3?14f:6f) + TextureAtlas.EdgeInset)) < 0.0005f && Math.Abs(maxV - ((face==2?8f:16f) - TextureAtlas.EdgeInset)) < 0.0005f,"Torch cap/side UV rows do not match the intended atlas region.");
             Check(quad.All(v=>v.Color.A==255),"Torch face alpha was reduced by shading.");
         }
         var builder=new ChunkMeshBuilder();builder.AppendItem(BlockType.Torch,Vector3.Zero);

@@ -42,7 +42,7 @@ internal static class GenerationBalanceChecks
                 patches+=areas;roomsBefore+=oldChests;roomsAfter+=newChests;
             }
             Check(roomsBefore>8 && roomsAfter<=roomsBefore*.5 && roomsAfter>0,"Dungeon density did not drop.");
-            Check(patches<14,"Pond crop patches are too common in the sample.");
+            Check(patches >= 6 && patches <= 56, $"Expected coastal crop patches to be more common without spam (got {patches} across 512 chunks).");
             return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
@@ -61,20 +61,20 @@ internal static class GenerationBalanceChecks
                 bool detected=false;
                 // Test real pond neighborhoods. A window near spawn can
                 // contain an ocean or a desert instead of suitable ponds.
-                for(int z=-5;z<=5 && !detected;z++)for(int x=-5;x<=5 && !detected;x++)
+                for(int z=-12;z<=12 && !detected;z++)for(int x=-12;x<=12 && !detected;x++)
                 {
                     ulong h=InfiniteFeatures.Hash(seed^0x504f4e44,x,0,z);
                     if(h%100>=65)continue;
                     long px=x*128+32+(long)((h>>8)%64),pz=z*128+32+(long)((h>>20)%64);
                     if(climate.At(px,pz)!=Biome.Temperate)continue;
                     var profile=new InfiniteFeatures(generator,seed,ChunkAddress.At(px,pz),default).WaterProfile(px,pz);
-                    if(!profile.Wet||profile.Kind!=NaturalWater.Pond)continue;
+                    if(!profile.Wet||profile.Kind==NaturalWater.None)continue;
                     for(long cz=Coordinates.FloorDiv(pz-17,16);cz<=Coordinates.FloorDiv(pz+17,16)&&!detected;cz++)
                     for(long cx=Coordinates.FloorDiv(px-17,16);cx<=Coordinates.FloorDiv(px+17,16)&&!detected;cx++)
                     {
                         var address=new ChunkAddress(cx,cz);
                         // Exercise shores admitted by the increase, outside the original one-in-eight group.
-                        if(InfiniteFeatures.Hash(seed^0x43524f50,cx,0,cz)%24!=4 || !tested.Add(address))continue;
+                        if(InfiniteFeatures.Hash(seed^0x43524f50,cx,0,cz)%24 is not (2 or 4 or 6 or 10 or 12 or 14 or 18 or 21) || !tested.Add(address))continue;
                         var snapshot=generator.GenerateComplete(address);
                         var crops=StreamingJson.Decode<ChunkGameplay>(snapshot.Metadata).Crops;
                         if(crops.Length==0)continue;
@@ -105,13 +105,13 @@ internal static class GenerationBalanceChecks
             Point3 p=crop.Cell;
             Check(Blocks.Crop(At(p)) && (At(p)>=BlockType.Potato1)==potato && At(p+new Point3(0,-1,0))==BlockType.FarmlandWet
                 && climate.At(p.X,p.Z)==Biome.Temperate && crop.Remaining is >=100 and <=400,"Inconsistent, dry or non-forest generated patch.");
-            bool nearPond=false;
+            bool nearCoast=false;
             for(int dz=-2;dz<=2;dz++)for(int dx=-2;dx<=2;dx++)
             {
                 var column=shape.WaterProfile(p.X+dx,p.Z+dz);
-                nearPond|=column.Wet && column.Kind==NaturalWater.Pond && Math.Abs(column.Level-(p.Y-1))<=1;
+                nearCoast|=column.Wet && column.Kind!=NaturalWater.None && Math.Abs(column.Level-(p.Y-1))<=1;
             }
-            Check(nearPond,"Natural crop not on a pond coast.");
+            Check(nearCoast,"Natural crop not on a temperate coast.");
         }
         Check(snapshot.Blocks.Count(b=>b==(byte)BlockType.FarmlandWet)==crops.Length,"Generated unplanted soil.");
 

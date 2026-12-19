@@ -184,8 +184,12 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
                 if(b==BlockType.Air)continue;
                 if(b==BlockType.WaterSource)
                 {
-                    data??=PaletteChunk.FromLegacy(_blocks);
-                    data[index]=BlockStates.Default(IceContent.Block);
+                    float shoreDist=Climate.EstimateShoreDistance(At,wx,y,wz);
+                    if(_climate.ShouldFreezeWater(wx,wz,shoreDist))
+                    {
+                        data??=PaletteChunk.FromLegacy(_blocks);
+                        data[index]=BlockStates.Default(IceContent.Block);
+                    }
                 }
                 break;
             }
@@ -245,8 +249,9 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
     private CropState[] ShoreCrops()
     {
         ulong hash=Hash(seed^0x43524f50,address.X,0,address.Z);
-        // Keep the original candidates and add one in 24, for a total of one in six.
-        if(hash%8!=0 && hash%24!=4)return Array.Empty<CropState>();
+        // Keep the original candidates (hash%8==0 and hash%24==4) and raise
+        // spawn probability to 11/24 (~45.8%, ~2.75x previous 4/24).
+        if(hash%24 is not (0 or 2 or 4 or 6 or 8 or 10 or 12 or 14 or 16 or 18 or 21))return Array.Empty<CropState>();
         var random=new Random(unchecked((int)hash));
         int first=random.Next(144);
         for(int i=0;i<144;i++)
@@ -255,14 +260,14 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             long x=address.BlockX+2+index%12,z=address.BlockZ+2+index/12;
             if(Math.Abs(x)<10 && Math.Abs(z)<10 || _climate.At(x,z)!=Biome.Temperate)continue;
             int y=LandSurface(x,z);
-            if(At(x,y,z) is not (BlockType.Sand or BlockType.Grass) || At(x,y+1,z)!=BlockType.Air || !NearPond(new(x,y,z)))continue;
+            if(At(x,y,z) is not (BlockType.Sand or BlockType.Grass or BlockType.Dirt) || At(x,y+1,z)!=BlockType.Air || !NearCoast(new(x,y,z)))continue;
             var crops=new List<CropState>(5);
-            if(ShoreCropPatch.TryPlant(new(x,y,z),random,_climate.At,LandSurface,At,Write,NearPond,crops))return crops.ToArray();
+            if(ShoreCropPatch.TryPlant(new(x,y,z),random,_climate.At,LandSurface,At,Write,NearCoast,crops))return crops.ToArray();
         }
         return Array.Empty<CropState>();
 
         int LandSurface(long x,long z)=>WaterTerrain.Column(x,z).Floor;
-        bool NearPond(Point3 cell)
+        bool NearCoast(Point3 cell)
         {
             for(int dz=-2;dz<=2;dz++)for(int dx=-2;dx<=2;dx++)
             {
@@ -270,7 +275,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
                 if(!Water.IsWater(At(x,cell.Y,z)) && !Water.IsWater(At(x,cell.Y+1,z)) &&
                     !Water.IsWater(At(x,cell.Y-1,z)))continue;
                 var column=WaterTerrain.Column(x,z);
-                if(column.Kind==NaturalWater.Pond && column.Wet && Math.Abs(column.Level-cell.Y)<=1 &&
+                if(column.Wet && column.Kind!=NaturalWater.None && Math.Abs(column.Level-cell.Y)<=1 &&
                     Water.IsWater(At(x,column.Level,z)))return true;
             }
             return false;

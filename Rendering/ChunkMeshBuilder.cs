@@ -482,8 +482,8 @@ internal sealed partial class ChunkMeshBuilder
         {
             int firstRow = face.Normal.Y < 0 ? 14 : 6;
             int rows = face.Normal.Y == 0 ? 10 : 2;
-            float left = (tile.X+7.5f)/TextureAtlas.TerrainWidth, right = (tile.X+8.5f)/TextureAtlas.TerrainWidth;
-            float top = (tile.Y+firstRow+.5f)/TextureAtlas.TerrainHeight, bottom = (tile.Y+firstRow+rows-.5f)/TextureAtlas.TerrainHeight;
+            float left = (tile.X+7f+TextureAtlas.EdgeInset)/TextureAtlas.TerrainWidth, right = (tile.X+9f-TextureAtlas.EdgeInset)/TextureAtlas.TerrainWidth;
+            float top = (tile.Y+firstRow+TextureAtlas.EdgeInset)/TextureAtlas.TerrainHeight, bottom = (tile.Y+firstRow+rows-TextureAtlas.EdgeInset)/TextureAtlas.TerrainHeight;
             Color color = Lit(new Color(new Vector3(face.Shade)),new(cell.X+.5f,cell.Y+.5f,cell.Z+.5f));
             Vector3 At(Vector3 corner) => Vector3.Transform(min+corner*size,transform);
             var a = new VertexPositionColorTexture(At(face.A),color,new(left,bottom));

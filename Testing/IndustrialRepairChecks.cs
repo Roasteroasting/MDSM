@@ -60,7 +60,7 @@ internal static class IndustrialRepairChecks
         void Check(ChunkMeshBuilder mesh){
             for(int i=0;i<mesh.VertexCount;i+=6){var a=mesh.Vertices[i];var c=mesh.Vertices[i+1];var b=mesh.Vertices[i+2];var d=mesh.Vertices[i+4];
                 float width=Vector3.Distance(a.Position,b.Position),height=Vector3.Distance(a.Position,d.Position);
-                float u=MathF.Abs(a.TextureCoordinate.X-b.TextureCoordinate.X)*256+1,v=MathF.Abs(a.TextureCoordinate.Y-d.TextureCoordinate.Y)*256+1;
+                float u=MathF.Abs(a.TextureCoordinate.X-b.TextureCoordinate.X)*256+2f*TextureAtlas.EdgeInset,v=MathF.Abs(a.TextureCoordinate.Y-d.TextureCoordinate.Y)*256+2f*TextureAtlas.EdgeInset;
                 C(width<=1.0001f&&height<=1.0001f,"Long material face was not subdivided");C(Math.Abs(width*16-u)<.01f&&Math.Abs(height*16-v)<.01f,$"Stretched material face: {width}/{u}, {height}/{v}");
             }
         }

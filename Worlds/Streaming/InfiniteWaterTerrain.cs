@@ -325,31 +325,78 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
     }
     private BlockType Material(long x,long z,WaterColumn c)
     {
-        int slope=0,nearLevel=-1;
+        int slope=0,nearWater3=-1;
         for(int i=0;i<4;i++)
         {
             int dx=i==0?1:i==1?-1:0,dz=i==2?1:i==3?-1:0;
             var n=Column(x+dx*3,z+dz*3);slope=Math.Max(slope,Math.Abs(n.Floor-c.Floor));
-            if(n.Wet)nearLevel=Math.Max(nearLevel,n.Level);
+            if(n.Wet)nearWater3=Math.Max(nearWater3,n.Level);
         }
-        bool desert=(surfaceClimate??_climate).At(x,z)==Biome.Desert;
-        if(!c.Wet && c.Kind==NaturalWater.None && nearLevel<0)
+        int nearWater6=-1,nearWater9=-1;
+        if(!c.Wet && (c.Floor<=Sea+4 || c.Kind!=NaturalWater.None))
+        {
+            for(int i=0;i<4;i++)
+            {
+                int dx=i==0?1:i==1?-1:0,dz=i==2?1:i==3?-1:0;
+                var n6=Column(x+dx*6,z+dz*6);if(n6.Wet)nearWater6=Math.Max(nearWater6,n6.Level);
+                var n9=Column(x+dx*9,z+dz*9);if(n9.Wet)nearWater9=Math.Max(nearWater9,n9.Level);
+            }
+        }
+        Biome biome=(surfaceClimate??_climate).At(x,z);
+        bool desert=biome==Biome.Desert,snowy=biome==Biome.SnowyForest;
+        if(!c.Wet && c.Kind==NaturalWater.None && nearWater3<0 && nearWater6<0 && nearWater9<0)
         {
             if(desert)return BlockType.Sand;
             BlockType surfaceBlock=raw(x,c.Floor,z);
             return surfaceBlock==BlockType.Dirt?BlockType.Grass:surfaceBlock;
         }
-        if(slope>=6)return BlockType.Stone;
+        if(slope>=5)return BlockType.Stone;
         double sediment=Noise(seed^0x53454449,x/36.0,z/36.0);
+        double coastType=Noise(seed^0x434f4153,x/110.0,z/110.0);
+        double beachDetail=Noise(seed^0x42454143,x/28.0,z/28.0);
         if(c.Wet)
         {
             int depth=c.Level-c.Floor;
-            if(depth<=4 && slope<=3 && (c.Kind!=NaturalWater.River||sediment>.25))return BlockType.Sand;
+            if(snowy)return sediment>-0.15?BlockType.Gravel:BlockType.Dirt;
+            if(desert)return depth<=4 && slope<=3?BlockType.Sand:sediment>.05?BlockType.Gravel:BlockType.Dirt;
+            if(depth<=4 && slope<=3 && (c.Kind!=NaturalWater.River||sediment>.25) && (coastType>-0.25 || (depth<=2 && sediment>-0.20)))
+                return BlockType.Sand;
             return sediment>.05?BlockType.Gravel:BlockType.Dirt;
         }
         if(desert)return BlockType.Sand;
-        double beach=Noise(seed^0x42454143,x/40.0,z/40.0);
-        if(nearLevel>=0 && c.Floor>=nearLevel && c.Floor<=nearLevel+1+(beach>0?1:0) && slope<=3)return BlockType.Sand;
+        if(snowy)
+        {
+            if(slope>=4)return BlockType.Stone;
+            if(nearWater3>=0 && c.Floor<=nearWater3+1 && coastType<0.15)
+                return sediment>-0.10?BlockType.Gravel:BlockType.Stone;
+            return BlockType.Grass;
+        }
+        // Temperate varied coastlines: steep banks drop naturally into dirt/grass,
+        // riverbanks stay mostly grassy with gravel bars, and open shores alternate
+        // between wide organic sandy beaches/coves, grassy banks, and gravel/stone shores.
+        if(slope>=4)return sediment>0.15?BlockType.Dirt:BlockType.Grass;
+        if(c.Kind==NaturalWater.River)
+        {
+            if(nearWater3>=0 && c.Floor<=nearWater3+1)
+            {
+                if(coastType<-0.20)return BlockType.Gravel;
+                if(slope<=2 && coastType>0.35 && beachDetail>0.15)return BlockType.Sand;
+            }
+            return BlockType.Grass;
+        }
+        if(coastType>0.05)
+        {
+            if(slope<=2)
+            {
+                if(nearWater3>=0 && c.Floor<=nearWater3+2)return BlockType.Sand;
+                if(nearWater6>=0 && c.Floor<=nearWater6+2 && coastType+beachDetail*0.35>0.18)return BlockType.Sand;
+                if(nearWater9>=0 && c.Floor<=nearWater9+1 && coastType+beachDetail*0.35>0.42)return BlockType.Sand;
+            }
+            else if(slope==3 && nearWater3>=0 && c.Floor<=nearWater3+1 && beachDetail>0.05)return BlockType.Sand;
+            return BlockType.Grass;
+        }
+        if(coastType<-0.25 && nearWater3>=0 && c.Floor<=nearWater3+1 && slope<=3)
+            return sediment>0.10?BlockType.Stone:BlockType.Gravel;
         return BlockType.Grass;
     }
 }

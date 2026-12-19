@@ -288,9 +288,9 @@ internal static class PlaytestFixesChecks
                     float wLen = edges[e].WorldLen;
                     float tLen = edges[e].TexelLen;
                     if (wLen < 0.01f) continue;
-                    // CroppedUv insets by 0.25 texels on each edge (total -0.5 texel), so expected texel span is (round(wLen*16) - 0.5) for single-texel+ crops.
+                    // CroppedUv maps edge-to-edge with a minimal sub-texel EdgeInset (0.002 px per side), so span matches ~round(wLen*16).
                     float expectedPx = Math.Clamp(MathF.Round(wLen * 16f), 1f, 16f);
-                    float expectedSpan = MathF.Max(0f, expectedPx - 0.5f);
+                    float expectedSpan = expectedPx;
                     Require(MathF.Abs(tLen - expectedSpan) <= 0.75f,
                         $"{label}: stretched UV on edge len={wLen:0.###} blocks -> {tLen:0.##} texels (expected ~{expectedSpan:0.##} for {expectedPx}px).");
                 }

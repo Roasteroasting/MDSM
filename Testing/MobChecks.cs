@@ -175,7 +175,7 @@ internal static class MobChecks
         var mesh = new ChunkMeshBuilder(); mesh.Build(woolWorld, woolWorld.GetChunk(0, 0));
         // Separately build a held cube to check every face uses the wool tile rather than other terrain.
         mesh.Clear(); mesh.AppendItem(BlockType.WhiteWool, Vector3.Zero);
-        Require(mesh.VertexCount == 36 && mesh.Vertices.Take(36).All(v => v.TextureCoordinate.X >= 240.5f / 256 && v.TextureCoordinate.Y <= 15.5f / 256), "Wool cube mapping is incorrect.");
+        Require(mesh.VertexCount == 36 && mesh.Vertices.Take(36).All(v => v.TextureCoordinate.X >= 240f / 256 && v.TextureCoordinate.X <= 256f / 256 && v.TextureCoordinate.Y >= 0 && v.TextureCoordinate.Y <= 16f / 256), "Wool cube mapping is incorrect.");
         var mine = new MiningController(); var woolDrops = new DroppedItems(woolWorld); var hit = new BlockHit(new Point3(15, 1, 15), new Point3(0, 1, 0), 1);
         mine.Update(woolWorld, woolDrops, hit, true, 0.5f); Require(woolWorld.GetBlock(15, 1, 15) == BlockType.WhiteWool && mine.Progress > 0, "Wool mining is not timed.");
         mine.Update(woolWorld, woolDrops, hit, true, 0.8f);

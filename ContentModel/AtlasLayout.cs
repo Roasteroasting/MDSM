@@ -6,7 +6,8 @@ namespace MDSM.ContentModel;
 
 public readonly record struct TextureRegion(int Page,Rectangle Pixels,int Width,int Height)
 {
-    public Vector2 Uv(float u,float v)=>new((Pixels.X+.5f+u*(Pixels.Width-1))/Width,(Pixels.Y+.5f+v*(Pixels.Height-1))/Height);
+    public const float EdgeInset = 0.002f;
+    public Vector2 Uv(float u,float v)=>new((Pixels.X+EdgeInset+u*(Pixels.Width-2f*EdgeInset))/Width,(Pixels.Y+EdgeInset+v*(Pixels.Height-2f*EdgeInset))/Height);
 }
 
 /// <summary>Named references to original PNG pixels. Aliases never copy or generate artwork.</summary>

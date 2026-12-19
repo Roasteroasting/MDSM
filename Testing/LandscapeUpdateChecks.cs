@@ -159,8 +159,8 @@ internal static class LandscapeUpdateChecks
         var gen=new MDSM.Worlds.Streaming.BetaDensityGenerator(173);
         var climate=new Climate(173){VariedGeneration=true,NoiseBiomes=true};
         int brittle=0,marigold=0,pearBare=0,pearFruit=0;
-        for(int cz=-48;cz<=48 && (brittle==0||marigold==0||pearBare==0||pearFruit==0);cz+=3)
-        for(int cx=-48;cx<=48 && (brittle==0||marigold==0||pearBare==0||pearFruit==0);cx+=3)
+        for(int cz=-140;cz<=140 && (brittle==0||marigold==0||pearBare==0||pearFruit==0);cz+=6)
+        for(int cx=-140;cx<=140 && (brittle==0||marigold==0||pearBare==0||pearFruit==0);cx+=6)
         {
             if(climate.At(cx*16L+8,cz*16L+8)!=Biome.Desert)continue;
             var snap=gen.GenerateComplete(new(cx,cz));

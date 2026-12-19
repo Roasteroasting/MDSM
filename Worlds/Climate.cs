@@ -6,22 +6,78 @@ namespace MDSM.Worlds;
 public enum Biome { Temperate, Desert, SnowyForest }
 public sealed class Climate(int seed)
 {
+    internal const int NoiseTemperatureScale = 1408;
+    internal const int NoiseHumidityScale = 1760;
     // Older saves keep their original landscape and temperate weather identity.
     public bool VariedGeneration {get;internal set;}
     internal bool NoiseBiomes { get; set; }
     internal long OriginX,OriginZ;
     public Biome At(int x,int z)=>At(OriginX+x,OriginZ+z);
+    internal double SampleTemperature(long x,long z)
+    {
+        if (!VariedGeneration) return 0.0;
+        if (NoiseBiomes) return Field(seed ^ 0x54454d50,x,z,NoiseTemperatureScale);
+        return x>=int.MinValue && x<=int.MaxValue && z>=int.MinValue && z<=int.MaxValue?Temperature(seed,(int)x,(int)z):WideTemperature(seed,x,z);
+    }
     public Biome At(long x,long z)
     {
         if (!VariedGeneration) return Biome.Temperate;
         if (NoiseBiomes)
         {
-            double temperature = Field(seed ^ 0x54454d50,x,z,512);
+            double temperature = SampleTemperature(x,z);
             if (temperature < -.26) return Biome.SnowyForest;
-            return temperature > .19 && Field(seed ^ 0x48554d49,x,z,640) < .07 ? Biome.Desert : Biome.Temperate;
+            return temperature > .19 && Field(seed ^ 0x48554d49,x,z,NoiseHumidityScale) < .07 ? Biome.Desert : Biome.Temperate;
         }
-        return (x>=int.MinValue && x<=int.MaxValue && z>=int.MinValue && z<=int.MaxValue?Temperature(seed,(int)x,(int)z):WideTemperature(seed,x,z))
-            switch { > .32f => Biome.Desert, < -.30f => Biome.SnowyForest, _ => Biome.Temperate };
+        return SampleTemperature(x,z)
+            switch { > .32 => Biome.Desert, < -.30 => Biome.SnowyForest, _ => Biome.Temperate };
+    }
+    internal bool ShouldFreezeWater(long wx,long wz,float shoreDistance)
+    {
+        if (!VariedGeneration) return false;
+        double coldEdge = NoiseBiomes ? -0.26 : -0.30;
+        double coldness = coldEdge - SampleTemperature(wx,wz);
+        if (coldness <= 0.0) return false;
+        double coldFactor = Math.Clamp(coldness / 0.14, 0.0, 1.0);
+        double shelfBonus = Math.Clamp(1.0 - shoreDistance / 6.5, 0.0, 1.0);
+        double sheet = Streaming.InfiniteFeatures.Noise(seed ^ 0x49434553, wx / 26.0, 0, wz / 26.0);
+        double detail = Streaming.InfiniteFeatures.Noise(seed ^ 0x49434546, wx / 9.5, 0, wz / 9.5);
+        double edge = Streaming.InfiniteFeatures.Noise(seed ^ 0x49434545, wx / 4.2, 0, wz / 4.2);
+        double organic = sheet * 0.56 + detail * 0.32 + edge * 0.12;
+        double score = coldFactor * 0.72 + shelfBonus * 0.42 + organic * 0.45;
+        if (score >= 0.52) return true;
+        if (coldFactor > 0.18 && shoreDistance >= 3.0f)
+        {
+            double floe = Streaming.InfiniteFeatures.Noise(seed ^ 0x464c4f45, wx / 7.5, 0, wz / 7.5) * 0.72 + edge * 0.28;
+            double floeGate = Streaming.InfiniteFeatures.Noise(seed ^ 0x464c4f47, wx / 34.0, 0, wz / 34.0);
+            if (floeGate > -0.10 && floe > 0.56 - coldFactor * 0.16) return true;
+        }
+        return false;
+    }
+    internal static float EstimateShoreDistance(Func<long,int,long,BlockType> readBlock,long x,int y,long z)
+    {
+        foreach (int r in ShoreProbeRadii)
+        {
+            int d = Math.Max(1, (int)Math.Round(r * 0.707106781));
+            if (IsLandAt(readBlock, x + r, y, z) || IsLandAt(readBlock, x - r, y, z)
+                || IsLandAt(readBlock, x, y, z + r) || IsLandAt(readBlock, x, y, z - r))
+                return r;
+            if (IsLandAt(readBlock, x + d, y, z + d) || IsLandAt(readBlock, x - d, y, z + d)
+                || IsLandAt(readBlock, x + d, y, z - d) || IsLandAt(readBlock, x - d, y, z - d))
+                return MathF.Sqrt(d * d + d * d);
+        }
+        return 8f;
+    }
+    private static readonly int[] ShoreProbeRadii = { 1, 2, 3, 5, 7 };
+    private static bool IsLandAt(Func<long,int,long,BlockType> readBlock,long x,int y,long z)
+    {
+        BlockType b = readBlock(x, y, z);
+        if (Blocks.IsSolid(b) && !IceContent.IsIce(b)) return true;
+        if (y + 1 < World.Height)
+        {
+            BlockType above = readBlock(x, y + 1, z);
+            if (Blocks.IsSolid(above) && !IceContent.IsIce(above)) return true;
+        }
+        return false;
     }
 
     private static double Field(int seed,long x,long z,int scale)
@@ -70,7 +126,12 @@ public sealed class Climate(int seed)
             {
                 BlockType b=world.GetBlock(x,wy,z);
                 if(b==BlockType.Air)continue;
-                if(b==BlockType.WaterSource){world.SetGeneratedBlock(x,wy,z,IceContent.Block);frozeWater=true;}
+                if(b==BlockType.WaterSource)
+                {
+                    float shoreDist=EstimateShoreDistance((px,py,pz)=>world.GetBlock(px,py,pz),x,wy,z);
+                    if(ShouldFreezeWater(OriginX+x,OriginZ+z,shoreDist))
+                    {world.SetGeneratedBlock(x,wy,z,IceContent.Block);frozeWater=true;}
+                }
                 break;
             }
             if(!frozeWater && y>=0 && y+1<World.Height && world.GetBlock(x,y+1,z)==BlockType.Air)
@@ -195,6 +256,8 @@ public sealed class Weather
             if(b==BlockType.Air)continue;
             if(b!=BlockType.WaterSource || chunk.GetBlock(lx,y+1,lz)!=BlockType.Air)return false;
             if((_world.Lighting.Packed(new(x,y,z))&15)>=HeatMeltLightThreshold)return false;
+            float shoreDist=Climate.EstimateShoreDistance((px,py,pz)=>_world.GetBlock(px,py,pz),x,y,z);
+            if(!_world.Climate.ShouldFreezeWater(_world.OriginX+x,_world.OriginZ+z,shoreDist))return false;
             bool nearAnchor=IsFreezeAnchor(_world.GetBlock(x+1,y,z))
                 || IsFreezeAnchor(_world.GetBlock(x-1,y,z))
                 || IsFreezeAnchor(_world.GetBlock(x,y,z+1))

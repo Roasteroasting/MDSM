@@ -142,7 +142,7 @@ internal static class ElectricalChecks
             foreach(int corner in new[]{i+2,i+4})
             {
                 var vertex=mesh.Vertices[corner];double length=Vector3.Distance(a.Position,vertex.Position);
-                double expected=(Math.Max(1,Math.Round(length*16))-1)/256;
+                double expected=(Math.Max(1,Math.Round(length*16))-2f*TextureAtlas.EdgeInset)/256;
                 Near(Vector2.Distance(a.TextureCoordinate,vertex.TextureCoordinate),expected,"Cable texture density");
             }
         }

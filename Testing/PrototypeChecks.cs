@@ -340,10 +340,12 @@ internal static class PrototypeChecks
         Require(TextureAtlas.Source(17) == new Rectangle(16, 16, 16, 16), "Second row column is incorrect.");
         Require(TextureAtlas.Source(255) == new Rectangle(240, 240, 16, 16), "Last tile is incorrect.");
 
-        Require(Vector2.Distance(TextureAtlas.Uv(0, 0, 0), new Vector2(0.5f / 256, 0.5f / 256)) < 0.000001f, "First texel center is incorrect.");
-        Require(Vector2.Distance(TextureAtlas.Uv(17, 1, 0), new Vector2(31.5f / 256, 16.5f / 256)) < 0.000001f, "Local upper-right UV orientation changed.");
-        Require(Vector2.Distance(TextureAtlas.Uv(17, 0, 1), new Vector2(16.5f / 256, 31.5f / 256)) < 0.000001f, "Local lower-left UV orientation changed.");
-        Require(Vector2.Distance(TextureAtlas.Uv(255, 1, 1), new Vector2(255.5f / 256)) < 0.000001f, "Last texel center is incorrect.");
+        Require(Vector2.Distance(TextureAtlas.Uv(0, 0, 0), new Vector2(TextureAtlas.EdgeInset / 256f, TextureAtlas.EdgeInset / 256f)) < 0.000001f, "First tile corner UV is incorrect.");
+        Require(Vector2.Distance(TextureAtlas.Uv(17, 1, 0), new Vector2((32f - TextureAtlas.EdgeInset) / 256f, (16f + TextureAtlas.EdgeInset) / 256f)) < 0.000001f, "Local upper-right UV orientation changed.");
+        Require(Vector2.Distance(TextureAtlas.Uv(17, 0, 1), new Vector2((16f + TextureAtlas.EdgeInset) / 256f, (32f - TextureAtlas.EdgeInset) / 256f)) < 0.000001f, "Local lower-left UV orientation changed.");
+        Require(Vector2.Distance(TextureAtlas.Uv(255, 1, 1), new Vector2((256f - TextureAtlas.EdgeInset) / 256f)) < 0.000001f, "Last tile corner UV is incorrect.");
+        float tileSpanPx = (TextureAtlas.Uv(17, 1, 1).X - TextureAtlas.Uv(17, 0, 0).X) * 256f;
+        Require(tileSpanPx >= 15.99f && tileSpanPx < 16f, $"Expected full edge-to-edge 16x16 UV span inside tile bounds, got {tileSpanPx:F4}px.");
 
         foreach (int invalid in new[] { -1, 256 })
         {
@@ -371,8 +373,8 @@ internal static class PrototypeChecks
             for (int j = i; j < i + 3; j++)
             {
                 Vector2 pixel = vertices[j].TextureCoordinate * TextureAtlas.AtlasSize;
-                Require(pixel.X >= source.Left + 0.5f && pixel.X <= source.Right - 0.5f
-                    && pixel.Y >= source.Top + 0.5f && pixel.Y <= source.Bottom - 0.5f, "Face uses the wrong atlas tile.");
+                Require(pixel.X >= source.Left + TextureAtlas.EdgeInset * 0.5f && pixel.X <= source.Right - TextureAtlas.EdgeInset * 0.5f
+                    && pixel.Y >= source.Top + TextureAtlas.EdgeInset * 0.5f && pixel.Y <= source.Bottom - TextureAtlas.EdgeInset * 0.5f, "Face uses the wrong atlas tile.");
             }
         }
 
