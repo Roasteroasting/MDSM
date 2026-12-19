@@ -36,6 +36,16 @@ internal static class SeasonalArtwork
                 pixels[index]=Tint(pixel,season,tile==6);
             }
         }
+        if(opaqueLeaves)
+        {
+            Color cherryBacking=new(92,42,62,255);
+            Rectangle cherryRegion=TextureAtlas.Source(CherryContent.Tile);
+            for(int y=cherryRegion.Top;y<cherryRegion.Bottom;y++)for(int x=cherryRegion.Left;x<cherryRegion.Right;x++)
+            {
+                int index=y*source.Width+x;
+                if(pixels[index].A<128)pixels[index]=cherryBacking;
+            }
+        }
         var texture=new Texture2D(source.GraphicsDevice,source.Width,source.Height);
         texture.SetData(pixels);
         return texture;

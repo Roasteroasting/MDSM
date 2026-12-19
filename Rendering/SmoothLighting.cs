@@ -11,7 +11,7 @@ internal readonly record struct CornerLight(float Sky,float Block,float Ambient)
 {
     internal Color Encode(Color shade)=>new((byte)Math.Clamp((int)MathF.Round(shade.R*Ambient),0,255),
         (byte)Math.Clamp((int)MathF.Round(Sky*4),0,56),(byte)(64+Math.Clamp((int)MathF.Round(Block*4),0,56)),shade.A);
-    internal static float Occlusion(BlockType block)=>Blocks.IsOpaque(block)&&Blocks.Get(block).Shape==BlockShape.Cube?1:block==BlockType.Leaves?.35f:0;
+    internal static float Occlusion(BlockType block)=>Blocks.IsOpaque(block)&&Blocks.Get(block).Shape==BlockShape.Cube?1:CherryContent.IsAnyLeaves(block)?.35f:0;
     internal static float Weight(Color encoded)=>encoded.R*Math.Max(encoded.G,encoded.B-64);
 }
 

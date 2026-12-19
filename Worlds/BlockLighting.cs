@@ -66,7 +66,7 @@ public sealed partial class BlockLighting
     }
     public BlockLighting(World world)=>_world=world;
     // Glass and thin open geometry transmit daylight; leaves/water/ice attenuate it.
-    public static int Transmission(BlockType block)=>(uint)block<Costs.Length?Costs[(int)block]:IceContent.IsIce(block)?1:Blocks.IsOpaque(block)?16:0;
+    public static int Transmission(BlockType block)=>(uint)block<Costs.Length?Costs[(int)block]:IceContent.IsIce(block)||CherryContent.IsLeaves(block)?1:Blocks.IsOpaque(block)?16:0;
     private static byte[] CreateCosts()
     {
         var costs=new byte[242];for(int i=0;i<costs.Length;i++)

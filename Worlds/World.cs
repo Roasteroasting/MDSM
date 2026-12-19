@@ -276,7 +276,7 @@ public sealed partial class World
             chunk.SetBlock(Streaming.Coordinates.Mod(x,16),y,Streaming.Coordinates.Mod(z,16),block);MarkStreamedDirty(chunk.X,chunk.Z);
         }
         else _chunks[checked((int)((z / Chunk.Size) * ChunksX + x / Chunk.Size))].SetBlock((int)(x % Chunk.Size), y, (int)(z % Chunk.Size), block);
-        if(block==BlockType.Leaves)Vegetation.MarkNatural(new Point3(x,y,z));
+        if(CherryContent.IsAnyLeaves(block))Vegetation.MarkNatural(new Point3(x,y,z));
     }
 
     internal void MarkDirty(long x, long z)

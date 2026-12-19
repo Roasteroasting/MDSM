@@ -10,7 +10,7 @@ Coordinates below are inclusive pixel bounds; tile numbers are zero-based.
 | (none) | — | Available: 0 reclaimed tiles |
 
 Total: **0 reclaimed tiles** (all reclaimed tiles 117–134 are now allocated). Next fresh
-terrain allocation starts at tile 148 (`64,144`). Their pixels are transparent and current glass
+terrain allocation starts at tile 149 (`80,144`). Their pixels are transparent and current glass
 and wool rendering uses shared glass tile 18 and wool tile 15 with dye tinting.
 These positions are not reserved for procedurally drawn artwork.
 
@@ -59,3 +59,5 @@ Bowl, mashed potatoes, potato knish, and cooked mashed potatoes use item atlas s
 135–138. Terrain allocations are unchanged. Sources/importer: potato-dishes-art.md.
 
 Ice (`mdsm:ice`) uses terrain tile 147 (`48,144`). Sources/importer: ice-art.md.
+
+Cherry Blossom Leaves (`mdsm:cherry_leaves`) uses terrain tile 148 (`64,144`). Sources/importer: cherry-blossom-art.md.

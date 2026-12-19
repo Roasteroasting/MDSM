@@ -1106,21 +1106,50 @@ internal static class VisualPolishGraphicsChecks
                 }
                 if (addTreesAndWater)
                 {
-                    // Spread trees across a wide crescent so camera view stays unobstructed toward water & warm lights.
-                    int[] tx = { 10, 16, 22, 34, 40, 46, 19, 37, 26, 31 };
-                    int[] tz = { 26, 26, 25, 25, 26, 26, 32, 32, 23, 23 };
-                    for (int i = 0; i < tx.Length; i++)
+                    if (overrideSeason == Season.Winter)
                     {
-                        int x = tx[i], z = tz[i];
-                        for (int y = 3; y <= 6; y++) world.SetGeneratedBlock(x, y, z, BlockType.WoodLog);
-                        for (int dz = -2; dz <= 2; dz++)
-                        for (int dx = -2; dx <= 2; dx++)
-                        for (int dy = 6; dy <= 8; dy++)
+                        // Showcase wild, gnarled, asymmetric WinterTree hardwoods with flared roots & snow caps.
+                        int[] wx = { 16, 23, 30, 38, 44 };
+                        int[] wz = { 26, 24, 28, 25, 29 };
+                        ulong[] wShapes = { 0x1122334455667788UL, 0x99aabbccddeeff01UL, 0x2468ace013579bdfUL, 0xfedcba9876543210UL, 0x55aa55aa12349876UL };
+                        for (int i = 0; i < wx.Length; i++)
+                            WinterTree.TryPlace(new Point3(wx[i], 2, wz[i]), wShapes[i], world.GetBlock, world.SetGeneratedBlock);
+                    }
+                    else if (overrideSeason == Season.Spring)
+                    {
+                        // Landmark branching Cherry Blossom tree flanked by regular green Spring trees.
+                        CherryTree.TryPlace(new Point3(28, 2, 26), 0x45ab12cd34ef5678UL, world.GetBlock, world.SetGeneratedBlock);
+                        int[] tx = { 15, 20, 37, 42 };
+                        int[] tz = { 26, 29, 28, 25 };
+                        for (int i = 0; i < tx.Length; i++)
                         {
-                            if (Math.Abs(dx) + Math.Abs(dz) <= (dy == 8 ? 1 : 3))
-                            {
-                                if (world.GetBlock(x + dx, dy, z + dz) == BlockType.Air)
+                            int x = tx[i], z = tz[i];
+                            for (int y = 3; y <= 6; y++) world.SetGeneratedBlock(x, y, z, BlockType.WoodLog);
+                            for (int dz = -2; dz <= 2; dz++)
+                            for (int dx = -2; dx <= 2; dx++)
+                            for (int dy = 6; dy <= 8; dy++)
+                                if (Math.Abs(dx) + Math.Abs(dz) <= (dy == 8 ? 1 : 3) && world.GetBlock(x + dx, dy, z + dz) == BlockType.Air)
                                     world.SetGeneratedBlock(x + dx, dy, z + dz, BlockType.Leaves);
+                        }
+                    }
+                    else
+                    {
+                        // Spread trees across a wide crescent so camera view stays unobstructed toward water & warm lights.
+                        int[] tx = { 10, 16, 22, 34, 40, 46, 19, 37, 26, 31 };
+                        int[] tz = { 26, 26, 25, 25, 26, 26, 32, 32, 23, 23 };
+                        for (int i = 0; i < tx.Length; i++)
+                        {
+                            int x = tx[i], z = tz[i];
+                            for (int y = 3; y <= 6; y++) world.SetGeneratedBlock(x, y, z, BlockType.WoodLog);
+                            for (int dz = -2; dz <= 2; dz++)
+                            for (int dx = -2; dx <= 2; dx++)
+                            for (int dy = 6; dy <= 8; dy++)
+                            {
+                                if (Math.Abs(dx) + Math.Abs(dz) <= (dy == 8 ? 1 : 3))
+                                {
+                                    if (world.GetBlock(x + dx, dy, z + dz) == BlockType.Air)
+                                        world.SetGeneratedBlock(x + dx, dy, z + dz, BlockType.Leaves);
+                                }
                             }
                         }
                     }
@@ -1128,15 +1157,15 @@ internal static class VisualPolishGraphicsChecks
                     BlockType[] flowers = { BlockType.RedFlower, BlockType.YellowFlower, BlockType.Cornflower, BlockType.Peony };
                     for (int i = 0; i < flowers.Length; i++)
                     {
-                        int fx = 25 + i * 2, fz = 31;
+                        int fx = 25 + i * 2, fz = 32;
                         if (world.GetBlock(fx, 3, fz) == BlockType.Air)
                             world.SetGeneratedBlock(fx, 3, fz, flowers[i]);
                     }
                     if (overrideSeason == Season.Winter)
                     {
                         // Visible foreground snow patch for crisp icy-blue Winter lighting, sparkles, and spindrift.
-                        for (int sz = 29; sz <= 35; sz++)
-                        for (int sx = 22; sx <= 35; sx++)
+                        for (int sz = 29; sz <= 36; sz++)
+                        for (int sx = 20; sx <= 36; sx++)
                             if (world.GetBlock(sx, 3, sz) == BlockType.Air)
                                 world.SetGeneratedBlock(sx, 3, sz, BlockType.Snow);
                     }
@@ -1164,21 +1193,21 @@ internal static class VisualPolishGraphicsChecks
             Require(Renderer.Weather.LastAmbientParticleCount == 0,
                 $"Expected 0 ambient particles in Summer, got {Renderer.Weather.LastAmbientParticleCount}");
 
-            // 2. Spring morning (sunrise dewy mist + spring sky + petals/pollen).
+            // 2. Spring morning (sunrise dewy mist + landmark branching Cherry Blossom tree + falling pink petals).
             var springWorld = BuildSeasonScene(SeasonsMode.On, Season.Spring, 0.045 * WorldTime.DaySeconds, true, false);
-            BeginFixture(springWorld, new Vector3(28.5f, 6.2f, 41.5f), 0f, -0.06f);
+            BeginFixture(springWorld, new Vector3(28.5f, 6.2f, 37.5f), 0f, 0.04f);
             var springImg = RenderTargetScene(EnableLive);
             SaveDump("26-season-spring-morning.png", springImg, w, h);
-            Require(Renderer.Weather.LastAmbientParticleCount > 0,
-                "Expected ambient pollen/petal particles in Spring.");
+            Require(Renderer.Weather.LastAmbientParticleCount > 0 && Renderer.Weather.LastCherryPetalCount > 0,
+                $"Expected ambient pollen and cherry petals in Spring: ambient={Renderer.Weather.LastAmbientParticleCount}, cherry={Renderer.Weather.LastCherryPetalCount}");
 
-            // 3. Autumn forest (multi-tone crimson/orange/gold canopies + low golden sun shadows + falling leaves + deeper water).
+            // 3. Autumn forest (multi-tone crimson/orange/gold canopies + low golden sun shadows + dense falling leaves).
             var autumnWorld = BuildSeasonScene(SeasonsMode.On, Season.Autumn, 240, true, false);
-            BeginFixture(autumnWorld, new Vector3(28.5f, 8.4f, 40.0f), 0f, -0.22f);
+            BeginFixture(autumnWorld, new Vector3(28.5f, 7.6f, 37.5f), 0f, -0.16f);
             var autumnImg = RenderTargetScene(EnableLive);
             SaveDump("27-season-autumn-forest.png", autumnImg, w, h);
-            Require(Renderer.Weather.LastAmbientParticleCount > 0,
-                "Expected falling autumn leaf particles near trees.");
+            Require(Renderer.Weather.LastAmbientParticleCount >= 18,
+                $"Expected denser falling autumn leaves near grove (>=18), got {Renderer.Weather.LastAmbientParticleCount}.");
             // 165 FPS shadow stability check under lower Autumn sun arc.
             autumnWorld.Time.Advance(1.0 / 165.0);
             var autumnImg2 = RenderTargetScene(EnableLive);
@@ -1187,9 +1216,9 @@ internal static class VisualPolishGraphicsChecks
             double autDiff = MeanAbsDiff(autumnImg, autumnImg2);
             Require(autDiff < 0.35, $"Expected near-zero frame diff across 1/165s Autumn tick (got {autDiff:F3}).");
 
-            // 4. Clear Winter (pale chilly steel-blue sky + long shadows + crisp clear mist + cold slate water + frost dust).
+            // 4. Clear Winter (wild asymmetric WinterTree hardwoods + pale steel-blue sky + long shadows + snow sparkle + spindrift).
             var winterWorld = BuildSeasonScene(SeasonsMode.On, Season.Winter, 300, true, false);
-            BeginFixture(winterWorld, new Vector3(28.5f, 7.2f, 42.5f), 0f, -0.14f);
+            BeginFixture(winterWorld, new Vector3(28.5f, 6.8f, 40.5f), 0f, 0.04f);
             var winterImg = RenderTargetScene(EnableLive);
             SaveDump("28-season-winter-clear.png", winterImg, w, h);
             Require(Renderer.Weather.LastAmbientParticleCount > 0,
@@ -1233,8 +1262,8 @@ internal static class VisualPolishGraphicsChecks
             winterWorld.SetBlock(28, 2, 16, BlockType.WaterSource);
             winterWorld.SetBlock(28, 3, 16, BlockType.WaterSource);
             RenderTargetScene(EnableLive);
-            Require(Session.Camera.Underwater && Renderer.Weather.LastAmbientParticleCount == 0,
-                $"Expected 0 ambient particles underwater: underwater={Session.Camera.Underwater}, count={Renderer.Weather.LastAmbientParticleCount}");
+            Require(Session.Camera.Underwater && Renderer.Weather.LastAmbientParticleCount == 0 && Renderer.Weather.LastCherryPetalCount == 0,
+                $"Expected 0 ambient/cherry particles underwater: underwater={Session.Camera.Underwater}, count={Renderer.Weather.LastAmbientParticleCount}, cherry={Renderer.Weather.LastCherryPetalCount}");
         }
 
         private static double RegionColorDiff(Color[] pixels, int w, int h, int ax0, int ax1, int y0, int y1, int bx0, int bx1)

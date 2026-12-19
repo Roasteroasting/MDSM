@@ -81,7 +81,7 @@ public sealed class MiningController
         if (float.IsFinite(elapsed) && elapsed > 0) _elapsed += elapsed;
         Progress = seconds == 0 ? 1 : Math.Clamp(_elapsed / seconds, 0, 1);
         if (Progress < 1) return false;
-        if(block==BlockType.Leaves && !items.CanSpawn(3))return false;
+        if(CherryContent.IsAnyLeaves(block) && !items.CanSpawn(3))return false;
         Span<ItemId> loot=stackalloc ItemId[5];
         int lootCount=MiningRules.Drops(block,tool,_random,loot,Blocks.Crop(block) && world.WinterCrop(hit.Cell));
         if(GlassConstruction.Shape(block)&&Items.Get(tool.Item).Tool==ToolKind.GlassCutter){loot[0]=GlassConstruction.Item(block,GlassConstruction.Color(world,hit.Cell));lootCount=1;}
@@ -106,7 +106,7 @@ public sealed class MiningController
         Vector3 center = world.Center(hit.Cell);
         for(int i=0;i<lootCount;i++)items.Spawn(loot[i],1,center);
         if(container!=null)for(int i=0;i<container.SlotCount;i++)if(!container[i].IsEmpty)items.TrySpawn(container[i],center,.35f);
-        if(inventory!=null && (MiningRules.Wears(tool) || GlassConstruction.Fragile(block)&&Items.Get(tool.Item).Tool==ToolKind.GlassCutter || block is BlockType.Leaves or BlockType.DeadBush && tool.Item==Items.Shears))inventory.WearSelected();
+        if(inventory!=null && (MiningRules.Wears(tool) || GlassConstruction.Fragile(block)&&Items.Get(tool.Item).Tool==ToolKind.GlassCutter || (CherryContent.IsAnyLeaves(block) || block==BlockType.DeadBush) && tool.Item==Items.Shears))inventory.WearSelected();
         Reset();
         CooldownRemaining=BreakCooldownSeconds;
         return true;

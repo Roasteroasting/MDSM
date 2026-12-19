@@ -13,7 +13,7 @@ namespace MDSM.Worlds
             =>entries.Count==0?Array.Empty<CellTimer>():entries.Where(p=>ChunkGameplay.Owns(a,p.Key)).Select(p=>new CellTimer(p.Key,Math.Max(0,p.Value-_time))).ToArray();
         internal void RestoreChunk(ChunkVegetation state)
         {
-            foreach(var p in state.Leaves)if(world.GetBlock(p.X,p.Y,p.Z)==BlockType.Leaves)_natural.Add(p);
+            foreach(var p in state.Leaves)if(CherryContent.IsAnyLeaves(world.GetBlock(p.X,p.Y,p.Z)))_natural.Add(p);
             foreach(var t in state.Decay){if(!double.IsFinite(t.Remaining)||t.Remaining<0||t.Remaining>MaximumDecay)throw new System.IO.InvalidDataException("Invalid decay timer.");Schedule(_decay,_leafQueue,t.Cell,t.Remaining);}
             foreach(var t in state.Saplings){if(!double.IsFinite(t.Remaining)||t.Remaining<0||t.Remaining>MaximumGrowth)throw new System.IO.InvalidDataException("Invalid growth timer.");Schedule(_saplings,_growthQueue,t.Cell,t.Remaining);}
         }

@@ -167,9 +167,42 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
         }
         var caneTimers=new List<CellTimer>();var caneData=terrain.GenerationVersion>=5?Sugarcane(caneTimers):null;
         if(terrain.GenerationVersion>=5)DesertFlora(ref caneData,caneTimers);
+        CherryBlossoms(ref caneData);
         FreezeSnowyWater(ref caneData);
         var metadata=new ChunkGameplay{Vegetation=new(_leaves.ToArray(),Array.Empty<CellTimer>(),caneTimers.ToArray()),Containers=_chests.ToArray(),Passive=_animals.ToArray(),Crops=crops};
         return new(address,terrain.GenerationVersion,_blocks,Metadata:StreamingJson.Encode(metadata),StateData:caneData);
+    }
+    private void CherryBlossoms(ref PaletteChunk data)
+    {
+        if(season!=Season.Spring)return;
+        ulong ch=Hash(seed^0x43484552,address.X,0,address.Z);
+        if(ch%30!=0)return;
+        long cx=address.BlockX+CherryTree.Radius+(long)((ch>>8)%(16-CherryTree.Radius*2));
+        long cz=address.BlockZ+CherryTree.Radius+(long)((ch>>16)%(16-CherryTree.Radius*2));
+        if((Math.Abs(cx)<7&&Math.Abs(cz)<7)||_climate.At(cx,cz)!=Biome.Temperate)return;
+
+        PaletteChunk localData=data;
+        BlockType ReadState(long wx,int wy,long wz)
+        {
+            if(wy<0||wy>=128)return BlockType.Air;
+            if(!ChunkGameplay.Owns(address,new Point3(wx,wy,wz)))return At(wx,wy,wz);
+            int idx=Coordinates.Index(Coordinates.Mod(wx,16),wy,Coordinates.Mod(wz,16));
+            return localData!=null?localData.TypeAt(idx):(BlockType)_blocks[idx];
+        }
+        void WriteState(long wx,int wy,long wz,BlockType block)
+        {
+            if(wy<0||wy>=128||!ChunkGameplay.Owns(address,new Point3(wx,wy,wz)))return;
+            int idx=Coordinates.Index(Coordinates.Mod(wx,16),wy,Coordinates.Mod(wz,16));
+            localData??=PaletteChunk.FromLegacy(_blocks);
+            localData[idx]=BlockStates.Default(block);
+            if(CherryContent.IsAnyLeaves(block))_leaves.Add(new(wx,wy,wz));
+        }
+
+        int cGround=-1;
+        for(int y=126;y>0;y--)if(Blocks.IsSolid(ReadState(cx,y,cz))){cGround=y;break;}
+        if(cGround<=0||cGround+14>=128||ReadState(cx,cGround,cz)!=BlockType.Grass)return;
+        CherryTree.TryPlace(new(cx,cGround,cz),ch,ReadState,WriteState);
+        data=localData;
     }
     private void FreezeSnowyWater(ref PaletteChunk data)
     {
@@ -376,9 +409,10 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             if(season.HasValue)
             {
                 int localX=Coordinates.Mod(x,16),localZ=Coordinates.Mod(z,16);
+                int margin = season == Season.Winter ? WinterTree.Radius : 2;
                 if(!ChunkGameplay.Owns(address,new Point3(x,0,z))
-                    || localX<WinterTree.Radius || localX>=16-WinterTree.Radius
-                    || localZ<WinterTree.Radius || localZ>=16-WinterTree.Radius)continue;
+                    || localX<margin || localX>=16-margin
+                    || localZ<margin || localZ>=16-margin)continue;
             }
             int ground=Surface(x,z),height=4+(int)((h>>24)%3),top=ground+height;if(top+1>=128||TerrainAt(x,ground,z)!=BlockType.Grass)continue;
             if(season==Season.Winter)
@@ -386,7 +420,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
                 WinterTree.TryPlace(new(x,ground,z),h,At,(px,py,pz,block)=>
                 {
                     Write(px,py,pz,block);
-                    if(block==BlockType.Leaves)_leaves.Add(new(px,py,pz));
+                    if(CherryContent.IsAnyLeaves(block))_leaves.Add(new(px,py,pz));
                 });
                 continue;
             }
@@ -405,7 +439,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
                 else if(h%160==0)Write(wx,ground+1,wz,BlockType.DeadBush);continue;
             }
             BlockType top=At(wx,ground,wz);
-            if(biome==Biome.SnowyForest && top is BlockType.Grass or BlockType.Leaves or BlockType.WoodLog)
+            if(biome==Biome.SnowyForest && (top is BlockType.Grass or BlockType.WoodLog || CherryContent.IsAnyLeaves(top)))
             {
                 Write(wx,ground+1,wz,BlockType.Snow);
                 continue;

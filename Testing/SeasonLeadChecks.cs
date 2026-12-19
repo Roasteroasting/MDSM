@@ -27,6 +27,7 @@ internal static class SeasonLeadChecks
             ("Snow-responsive mesh tiles and original flowers",SnowAndFlowers),
             ("Spring generation and immutable streamed season metadata",StreamedSeasons),
             ("Seasonal sun arcs, atmosphere palettes, and multi-tone autumn foliage",SeasonalAtmosphereAndFoliage),
+            ("Wild Winter trees, Cherry Blossom trees, content, and petals",CherryBlossomAndWinterTrees),
             ("Lead crafting, movement, attachment, breakage, death and persistence",Leashes)
     };
 
@@ -487,6 +488,145 @@ internal static class SeasonLeadChecks
             if (Directory.Exists(infDir) && Path.GetDirectoryName(infDir) == Path.TrimEndingDirectorySeparator(infParent))
                 Directory.Delete(infDir, true);
         }
+    }
+
+    private static void CherryBlossomAndWinterTrees()
+    {
+        // WinterTree: taller varied heights (8..12), flared grounded roots, leaning trunks, forked boughs, sparse leaves <= 4.
+        var heights = new System.Collections.Generic.HashSet<int>();
+        bool sawSnowCap = false;
+        for (int i = 0; i < 10; i++)
+        {
+            var w = Flat(SeasonsMode.On);
+            for (int z = 14; z <= 34; z++) for (int x = 14; x <= 34; x++) w.SetGeneratedBlock(x, 1, z, BlockType.Grass);
+            var root = new Point3(24, 1, 24);
+            ulong shape = unchecked((ulong)(i + 1) * 0x9e3779b97f4a7c15UL ^ 0x12345678UL);
+            Require(WinterTree.TryPlace(root, shape, w.GetBlock, w.SetGeneratedBlock), $"WinterTree failed on open ground for shape {i}.");
+            int logs = 0, leaves = 0, maxY = 0, baseLogs = 0;
+            bool farBranch = false;
+            for (int z = 19; z <= 29; z++) for (int x = 19; x <= 29; x++) for (int y = 2; y <= 20; y++)
+            {
+                BlockType b = w.GetBlock(x, y, z);
+                if (b == BlockType.WoodLog)
+                {
+                    logs++;
+                    if (y > maxY) maxY = y;
+                    if (y == 2) baseLogs++;
+                    if (Math.Abs(x - 24) >= 2 || Math.Abs(z - 24) >= 2) farBranch = true;
+                }
+                else if (b == BlockType.Leaves) leaves++;
+                else if (b == BlockType.Snow && y >= 5 && w.GetBlock(x, y - 1, z) == BlockType.WoodLog) sawSnowCap = true;
+            }
+            heights.Add(maxY);
+            Require(logs >= 15 && maxY >= 9 && baseLogs >= 2 && farBranch && leaves <= 4,
+                $"WinterTree shape {i} unexpected: logs={logs}, maxY={maxY}, baseLogs={baseLogs}, farBranch={farBranch}, leaves={leaves}");
+        }
+        Require(heights.Count >= 2 && sawSnowCap, $"Expected varied WinterTree heights and snow-capped boughs: heights={heights.Count}, sawSnowCap={sawSnowCap}");
+
+        // CherryLeaves content integration.
+        Require(MDSM.ContentModel.RuntimeContent.TryBlock(new("mdsm:cherry_leaves"), out var cherryBlock) && cherryBlock == CherryContent.Leaves
+            && CherryContent.IsLeaves(cherryBlock) && CherryContent.IsAnyLeaves(cherryBlock) && CherryContent.IsAnyLeaves(BlockType.Leaves),
+            "CherryLeaves content registration or predicates failed.");
+        Require(BlockLighting.Transmission(cherryBlock) == 1 && FireSimulation.Flammable(cherryBlock),
+            "CherryLeaves must transmit sky light like leaves (cost 1) and be flammable.");
+        Require(MathF.Abs(MiningRules.Seconds(cherryBlock, new(Items.Shears, 1)) - 0.10f) < 0.001f,
+            "Shears must harvest CherryLeaves in 0.10s.");
+        Span<ItemId> drops = stackalloc ItemId[5];
+        Require(MiningRules.Drops(cherryBlock, new(Items.Shears, 1), new(173), drops) == 1 && drops[0] == CherryContent.LeavesItem,
+            "Shears must drop CherryLeavesItem.");
+        Require(MiningRules.Drop(cherryBlock, default, new(173)) == null,
+            "Hand-breaking CherryLeaves must not drop raw block item.");
+
+        // CherryTree: large asymmetric landmark tree with flared roots, visible spreading branches, lush draping canopy.
+        var cw = Flat(SeasonsMode.On);
+        for (int z = 14; z <= 34; z++) for (int x = 14; x <= 34; x++) cw.SetGeneratedBlock(x, 1, z, BlockType.Grass);
+        Require(CherryTree.TryPlace(new(24, 1, 24), 0x45ab12cd34ef5678UL, cw.GetBlock, cw.SetGeneratedBlock),
+            "CherryTree failed on open ground.");
+        int cLogs = 0, cLeaves = 0, cRootLogs = 0;
+        bool cWideBranch = false;
+        for (int z = 18; z <= 30; z++) for (int x = 18; x <= 30; x++) for (int y = 1; y <= 22; y++)
+        {
+            BlockType b = cw.GetBlock(x, y, z);
+            if (b == BlockType.WoodLog)
+            {
+                cLogs++;
+                if (y == 2) cRootLogs++;
+                if (Math.Abs(x - 24) >= 2 || Math.Abs(z - 24) >= 2) cWideBranch = true;
+            }
+            else if (CherryContent.IsLeaves(b)) cLeaves++;
+        }
+        Require(cLogs >= 18 && cLeaves >= 50 && cRootLogs >= 3 && cWideBranch,
+            $"CherryTree geometry too small: logs={cLogs}, leaves={cLeaves}, roots={cRootLogs}, wideBranch={cWideBranch}");
+
+        // Natural CherryLeaves decay when trunk/branch logs are removed.
+        var decayWorld = Flat(SeasonsMode.On);
+        decayWorld.SetBlock(24, 2, 24, CherryContent.Leaves);
+        decayWorld.Vegetation.MarkNatural(new(24, 2, 24));
+        Require(!decayWorld.Vegetation.Supported(new(24, 2, 24)), "Isolated CherryLeaves must be unsupported.");
+        decayWorld.SetBlock(25, 2, 24, BlockType.WoodLog);
+        Require(decayWorld.Vegetation.Supported(new(24, 2, 24)), "Adjacent WoodLog must support CherryLeaves.");
+
+        // Obstructed CherryTree rejects cleanly with zero writes.
+        var obsWorld = Flat(SeasonsMode.On);
+        for (int z = 14; z <= 34; z++) for (int x = 14; x <= 34; x++) obsWorld.SetGeneratedBlock(x, 1, z, BlockType.Grass);
+        obsWorld.SetGeneratedBlock(24, 3, 24, BlockType.Stone);
+        Require(!CherryTree.TryPlace(new(24, 1, 24), 123456UL, obsWorld.GetBlock, obsWorld.SetGeneratedBlock)
+            && obsWorld.GetBlock(24, 2, 24) == BlockType.Air,
+            "Obstructed CherryTree must reject without partial writes.");
+
+        // Spring Infinite generation produces CherryLeaves landmark trees alongside normal Leaves; Summer produces 0 CherryLeaves.
+        int tempSeed = 173;
+        var tempClimate = new Climate(tempSeed) { VariedGeneration = true, NoiseBiomes = true };
+        var gen = new BetaDensityGenerator(tempSeed);
+        int springCherry = 0, springNormal = 0, summerCherry = 0, landChunks = 0;
+        for (int gz = -16; gz <= 16 && landChunks < 120 && (springCherry == 0 || springNormal == 0 || landChunks < 40); gz++)
+        for (int gx = -16; gx <= 16 && landChunks < 120 && (springCherry == 0 || springNormal == 0 || landChunks < 40); gx++)
+        {
+            if (tempClimate.At(gx * 16 + 8, gz * 16 + 8) != Biome.Temperate) continue;
+            var addr = new ChunkAddress(gx, gz);
+            var sp = gen.GenerateComplete(addr, season: Season.Spring);
+            if (sp.StateData == null) continue;
+            int chunkCherry = 0, chunkNormal = 0;
+            for (int i = 0; i < Chunk.BlockCount; i++)
+            {
+                BlockType bt = sp.StateData.TypeAt(i);
+                if (CherryContent.IsLeaves(bt)) chunkCherry++;
+                else if (bt == BlockType.Leaves) chunkNormal++;
+            }
+            if (chunkCherry == 0 && chunkNormal == 0) continue;
+            landChunks++;
+            springCherry += chunkCherry;
+            springNormal += chunkNormal;
+            if (chunkCherry > 0)
+            {
+                var su = gen.GenerateComplete(addr, season: Season.Summer);
+                if (su.StateData != null)
+                    for (int i = 0; i < Chunk.BlockCount; i++)
+                        if (CherryContent.IsLeaves(su.StateData.TypeAt(i))) summerCherry++;
+            }
+        }
+        Require(springCherry > 0 && springNormal > 0 && summerCherry == 0,
+            $"Expected rare Spring cherry trees alongside normal trees and zero in Summer: springCherry={springCherry}, springNormal={springNormal}, summerCherry={summerCherry}, landChunks={landChunks}");
+
+        // ChunkMeshBuilder: subtle per-leaf sakura variation in Spring, withered ash-rose recolor in NuclearWinter.
+        var pinkSet = new System.Collections.Generic.HashSet<Color>();
+        for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++)
+            pinkSet.Add(ChunkMeshBuilder.CherryLeafColor(173, 10 + dx, 70, 10 + dz));
+        Require(pinkSet.Count >= 4, $"Expected subtle per-leaf variation on CherryLeaves, got {pinkSet.Count} unique colors.");
+
+        var builder = new ChunkMeshBuilder();
+        var cherryMeshWorld = Flat(SeasonsMode.On);
+        cherryMeshWorld.SetGeneratedBlock(20, 5, 20, CherryContent.Leaves);
+        cherryMeshWorld.Seasons.TryOverride(Season.Spring);
+        builder.Build(cherryMeshWorld, cherryMeshWorld.GetChunk(1, 1));
+        Require(builder.VertexCount > 0 && builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.X >= 1f && v.TextureCoordinate.Y < 32f),
+            "Spring CherryLeaves should emit multiplicative sakura tint UVs.");
+
+        var nwCherry = Flat(SeasonsMode.NuclearWinter);
+        nwCherry.SetGeneratedBlock(20, 5, 20, CherryContent.Leaves);
+        builder.Build(nwCherry, nwCherry.GetChunk(1, 1));
+        Require(builder.VertexCount > 0 && builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.Y >= 32f),
+            "NuclearWinter CherryLeaves should emit withered recolor UVs.");
     }
 
     private static void Leashes()

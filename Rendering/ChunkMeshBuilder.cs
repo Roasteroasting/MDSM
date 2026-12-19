@@ -316,7 +316,20 @@ internal sealed partial class ChunkMeshBuilder
             SeasonProfile activeProfile = world.Seasons?.Profile ?? FoliageProfile;
             _seasonalTint = default;
             _seasonalRecolor = false;
-            if (activeProfile == SeasonProfile.Autumn && block == BlockType.Leaves && !_snowyLeaves)
+            if (CherryContent.IsLeaves(block))
+            {
+                if (activeProfile == SeasonProfile.NuclearWinter)
+                {
+                    _seasonalTint = new Color(138, 126, 128);
+                    _seasonalRecolor = true;
+                }
+                else
+                {
+                    _seasonalTint = CherryLeafColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                    _seasonalRecolor = false;
+                }
+            }
+            else if (activeProfile == SeasonProfile.Autumn && block == BlockType.Leaves && !_snowyLeaves)
             {
                 _seasonalTint = AutumnLeafColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
                 _seasonalRecolor = true;
@@ -465,7 +478,7 @@ internal sealed partial class ChunkMeshBuilder
                 BlockType neighbor=SampleHaloBlock(worldX+(int)normal.X,y+(int)normal.Y,worldZ+(int)normal.Z);
                 // A thin, non-opaque snow layer must never remove the terrain's
                 // supporting top face (including during asynchronous snow edits).
-                bool opaqueNeighbor = Blocks.IsOpaque(neighbor) || (!FancyGraphics && neighbor == BlockType.Leaves);
+                bool opaqueNeighbor = Blocks.IsOpaque(neighbor) || (!FancyGraphics && CherryContent.IsAnyLeaves(neighbor));
                 if (opaqueNeighbor&&(!_hasRims||!world.Industry.HiddenRim(new(worldX+face.Offset.X,y+face.Offset.Y,worldZ+face.Offset.Z))) || isGlassCube && Blocks.GlassCube(neighbor) || isTranslucentIce && IceContent.IsIce(neighbor))
                     continue;
 
@@ -783,6 +796,15 @@ internal sealed partial class ChunkMeshBuilder
                 2=>new(-point.X,point.Y,-point.Z),
                 _=>new(point.Z,point.Y,-point.X)
             };
+
+    internal static Color CherryLeafColor(int seed, long wx, int wy, long wz)
+    {
+        ulong h = MDSM.Worlds.Streaming.InfiniteFeatures.Hash(seed ^ 0x43485259, wx, wy, wz);
+        double t = (h & 255UL) / 255.0;
+        if (t < 0.5)
+            return Color.Lerp(new Color(255, 218, 232), new Color(255, 236, 244), (float)(t * 2.0));
+        return Color.Lerp(new Color(255, 236, 244), new Color(255, 252, 255), (float)((t - 0.5) * 2.0));
+    }
 
     internal static Color AutumnLeafColor(int seed, long wx, int wy, long wz)
     {

@@ -23,6 +23,7 @@ internal sealed class WeatherRenderer : IDisposable
     internal int LastSplashQuadCount { get; private set; }
     internal int LastSnowFlakeCount { get; private set; }
     internal int LastAmbientParticleCount { get; private set; }
+    internal int LastCherryPetalCount { get; private set; }
 
     public WeatherRenderer(GraphicsDevice device)
     {
@@ -113,8 +114,9 @@ internal sealed class WeatherRenderer : IDisposable
         LastSplashQuadCount = 0;
         LastSnowFlakeCount = 0;
         LastAmbientParticleCount = 0;
+        LastCherryPetalCount = 0;
         SeasonProfile season = world.Time.ActiveSeason;
-        if (!world.Weather.Active && season == SeasonProfile.Summer) return;
+        if (!world.Weather.Active && (camera.Underwater || camera.InLava)) return;
 
         int count = 0;
         int cx = (int)MathF.Floor(camera.Position.X);
@@ -291,7 +293,7 @@ internal sealed class WeatherRenderer : IDisposable
         }
         }
 
-        if (season != SeasonProfile.Summer && !camera.Underwater && !camera.InLava)
+        if (!camera.Underwater && !camera.InLava)
             EmitAmbientSeasonal(ref count, camera, world, season, in atmo, cx, cz, time);
 
         if (count == 0) return;
@@ -346,6 +348,58 @@ internal sealed class WeatherRenderer : IDisposable
             h = (h ^ (h >> 13)) * 1274126177u;
             h ^= h >> 16;
 
+            if (season != SeasonProfile.NuclearWinter)
+            {
+                int canopyY = world.SurfaceY(x, z);
+                if (canopyY >= 1 && canopyY < World.Height && CherryContent.IsLeaves(world.GetBlock(x, canopyY, z)))
+                {
+                    uint ch = unchecked((uint)(gx * 668265263L + gz * 2246822519L + 0x43485259u));
+                    ch = (ch ^ (ch >> 13)) * 1274126177u;
+                    ch ^= ch >> 16;
+                    for (int layer = 0; layer < 2; layer++)
+                    {
+                        uint lh = unchecked(ch ^ (uint)(layer * 1442695041u));
+                        if (layer == 0 ? (lh % 5 == 0) : ((lh & 1) != 0)) continue;
+                        float fallSpeed = 0.38f + ((lh >> 4) & 31) / 31f * 0.34f;
+                        float dropSpan = 7.5f;
+                        float yOff = ((lh >> 9) & 1023) / 1024f * dropSpan;
+                        float drop = (time * fallSpeed + yOff) % dropSpan;
+                        float fy = canopyY + 0.05f - drop;
+                        if (MathF.Abs(fy - camY) > 12f) continue;
+                        float swayP = ((lh >> 19) & 63) / 63f * MathHelper.TwoPi;
+                        float fx = x + 0.5f + MathF.Sin(time * 1.15f + swayP) * 0.58f + drop * 0.18f;
+                        float fz = z + 0.5f + MathF.Cos(time * 0.92f + swayP * 1.4f) * 0.48f + drop * 0.08f;
+                        float dx = fx - camX, dy = fy - camY, dz = fz - camZ;
+                        float distSq = dx * dx + dz * dz;
+                        if (distSq > AmbientMaxDistSq) continue;
+                        int px = (int)MathF.Floor(fx), py = (int)MathF.Floor(fy), pz = (int)MathF.Floor(fz);
+                        if (!IsCanopyLeafAir(world, px, py, pz, fy)) continue;
+                        float dist3 = MathF.Sqrt(distSq + dy * dy);
+                        float nearFade = Math.Clamp((dist3 - 1.5f) / 1.8f, 0f, 1f);
+                        float fade = (1f - Math.Clamp((MathF.Sqrt(distSq) - 7.5f) / 4.0f, 0f, 1f)) * nearFade;
+                        byte pa = (byte)Math.Clamp((int)(218 * fade), 0, 255);
+                        if (pa < 12) continue;
+                        Color petalBase = ((lh >> 25) % 3) switch
+                        {
+                            0 => new Color(252, 184, 212),
+                            1 => new Color(255, 214, 232),
+                            _ => new Color(255, 244, 248)
+                        };
+                        Color col = new(
+                            (byte)Math.Clamp((int)(petalBase.R * lightScale), 0, 255),
+                            (byte)Math.Clamp((int)(petalBase.G * lightScale), 0, 255),
+                            (byte)Math.Clamp((int)(petalBase.B * lightScale), 0, 255), pa);
+                        Vector3 center = new(fx, fy, fz);
+                        float tilt = MathF.Sin(time * 2.1f + swayP) * 0.40f;
+                        Vector3 rx = right * 0.048f + up * (0.016f * tilt);
+                        Vector3 ry = up * 0.030f - right * (0.010f * tilt);
+                        AddQuad(ref count, center - rx - ry, center + rx - ry, center + rx + ry, center - rx + ry, col);
+                        LastAmbientParticleCount++;
+                        LastCherryPetalCount++;
+                    }
+                }
+            }
+
             if (season == SeasonProfile.Spring)
             {
                 if ((h & 7) > 2) continue;
@@ -393,44 +447,50 @@ internal sealed class WeatherRenderer : IDisposable
             }
             else if (season == SeasonProfile.Autumn)
             {
-                if ((h & 3) != 0) continue;
                 int canopyY = world.SurfaceY(x, z);
                 if (canopyY < 1 || canopyY >= World.Height || world.GetBlock(x, canopyY, z) != BlockType.Leaves) continue;
-                float fallSpeed = 0.58f + ((h >> 4) & 31) / 31f * 0.34f;
-                float dropSpan = 7.5f;
-                float yOff = ((h >> 9) & 1023) / 1024f * dropSpan;
-                float drop = (time * fallSpeed + yOff) % dropSpan;
-                float fy = canopyY + 0.15f - drop;
-                if (MathF.Abs(fy - camY) > 12f) continue;
-                float swayP = ((h >> 19) & 63) / 63f * MathHelper.TwoPi;
-                float fx = x + 0.5f + MathF.Sin(time * 1.45f + swayP) * 0.52f + drop * 0.22f;
-                float fz = z + 0.5f + MathF.Cos(time * 1.15f + swayP * 1.3f) * 0.44f + drop * 0.10f;
-                float dx = fx - camX, dy = fy - camY, dz = fz - camZ;
-                float distSq = dx * dx + dz * dz;
-                if (distSq > AmbientMaxDistSq) continue;
-                int px = (int)MathF.Floor(fx), py = (int)MathF.Floor(fy), pz = (int)MathF.Floor(fz);
-                if (!IsAutumnLeafAir(world, px, py, pz, fy)) continue;
-                float dist3 = MathF.Sqrt(distSq + dy * dy);
-                float nearFade = Math.Clamp((dist3 - 1.5f) / 1.8f, 0f, 1f);
-                float fade = (1f - Math.Clamp((MathF.Sqrt(distSq) - 7.5f) / 4.0f, 0f, 1f)) * nearFade;
-                byte pa = (byte)Math.Clamp((int)(215 * fade), 0, 255);
-                if (pa < 12) continue;
-                Color leafBase = ((h >> 25) % 3) switch
+                // Two staggered falling layers (~0.92 leaves/canopy column, ~3.5x denser) with gentle sway.
+                for (int layer = 0; layer < 2; layer++)
                 {
-                    0 => new Color(204, 48, 38),
-                    1 => new Color(232, 118, 36),
-                    _ => new Color(242, 196, 58)
-                };
-                Color col = new(
-                    (byte)Math.Clamp((int)(leafBase.R * lightScale), 0, 255),
-                    (byte)Math.Clamp((int)(leafBase.G * lightScale), 0, 255),
-                    (byte)Math.Clamp((int)(leafBase.B * lightScale), 0, 255), pa);
-                Vector3 center = new(fx, fy, fz);
-                float tilt = MathF.Sin(time * 2.4f + swayP) * 0.35f;
-                Vector3 rx = right * 0.052f + up * (0.018f * tilt);
-                Vector3 ry = up * 0.034f - right * (0.012f * tilt);
-                AddQuad(ref count, center - rx - ry, center + rx - ry, center + rx + ry, center - rx + ry, col);
-                LastAmbientParticleCount++;
+                    uint lh = unchecked(h ^ (uint)(layer * 2246822519u));
+                    if (layer == 0 ? (lh % 3 == 0) : ((lh & 3) != 0)) continue;
+                    float fallSpeed = 0.42f + ((lh >> 4) & 31) / 31f * 0.46f;
+                    float dropSpan = 7.5f;
+                    float yOff = ((lh >> 9) & 1023) / 1024f * dropSpan;
+                    float drop = (time * fallSpeed + yOff) % dropSpan;
+                    float fy = canopyY + 0.15f - drop;
+                    if (MathF.Abs(fy - camY) > 12f) continue;
+                    float swayP = ((lh >> 19) & 63) / 63f * MathHelper.TwoPi;
+                    float fx = x + 0.5f + MathF.Sin(time * 1.45f + swayP) * 0.56f + drop * 0.22f;
+                    float fz = z + 0.5f + MathF.Cos(time * 1.15f + swayP * 1.3f) * 0.46f + drop * 0.10f;
+                    float dx = fx - camX, dy = fy - camY, dz = fz - camZ;
+                    float distSq = dx * dx + dz * dz;
+                    if (distSq > AmbientMaxDistSq) continue;
+                    int px = (int)MathF.Floor(fx), py = (int)MathF.Floor(fy), pz = (int)MathF.Floor(fz);
+                    if (!IsCanopyLeafAir(world, px, py, pz, fy)) continue;
+                    float dist3 = MathF.Sqrt(distSq + dy * dy);
+                    float nearFade = Math.Clamp((dist3 - 1.5f) / 1.8f, 0f, 1f);
+                    float fade = (1f - Math.Clamp((MathF.Sqrt(distSq) - 7.5f) / 4.0f, 0f, 1f)) * nearFade;
+                    byte pa = (byte)Math.Clamp((int)(238 * fade), 0, 255);
+                    if (pa < 12) continue;
+                    Color leafBase = ((lh >> 25) & 3) switch
+                    {
+                        0 => new Color(204, 48, 38),
+                        1 => new Color(232, 118, 36),
+                        2 => new Color(242, 196, 58),
+                        _ => new Color(178, 56, 32)
+                    };
+                    Color col = new(
+                        (byte)Math.Clamp((int)(leafBase.R * lightScale), 0, 255),
+                        (byte)Math.Clamp((int)(leafBase.G * lightScale), 0, 255),
+                        (byte)Math.Clamp((int)(leafBase.B * lightScale), 0, 255), pa);
+                    Vector3 center = new(fx, fy, fz);
+                    float tilt = MathF.Sin(time * 2.4f + swayP) * 0.42f;
+                    Vector3 rx = right * 0.060f + up * (0.020f * tilt);
+                    Vector3 ry = up * 0.040f - right * (0.014f * tilt);
+                    AddQuad(ref count, center - rx - ry, center + rx - ry, center + rx + ry, center - rx + ry, col);
+                    LastAmbientParticleCount++;
+                }
             }
             else if (season == SeasonProfile.Winter)
             {
@@ -594,19 +654,19 @@ internal sealed class WeatherRenderer : IDisposable
         return !Blocks.IsSolid(at) && !Water.IsWater(at) && !Lava.IsLava(at);
     }
 
-    private static bool IsAutumnLeafAir(World world, int px, int py, int pz, float fy)
+    private static bool IsCanopyLeafAir(World world, int px, int py, int pz, float fy)
     {
         if (!world.Contains(px, py, pz)) return false;
         BlockType at = world.GetBlock(px, py, pz);
         if (Blocks.IsSolid(at) || Water.IsWater(at) || Lava.IsLava(at)) return false;
         int solidTop = world.SurfaceY(px, pz);
         if (fy > solidTop + 0.15f) return true;
-        if (world.GetBlock(px, solidTop, pz) != BlockType.Leaves) return false;
+        if (!CherryContent.IsAnyLeaves(world.GetBlock(px, solidTop, pz))) return false;
         if ((world.Lighting.PackedForRendering(new Vector3(px + 0.5f, fy, pz + 0.5f)) >> 4) < 12) return false;
         for (int checkY = py + 1; checkY <= solidTop; checkY++)
         {
             BlockType above = world.GetBlock(px, checkY, pz);
-            if (Blocks.IsSolid(above) && above != BlockType.Leaves) return false;
+            if (Blocks.IsSolid(above) && !CherryContent.IsAnyLeaves(above)) return false;
         }
         return true;
     }

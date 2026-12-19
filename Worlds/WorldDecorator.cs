@@ -40,9 +40,14 @@ public sealed class WorldDecorator
             uint shape = Hash(x, z, 2);
             int trunkHeight = 4 + (int)(shape % 3);
             int radius = 2;
-            bool grew=season==Season.Winter
-                ?WinterTree.TryPlace(new(x,ground,z),Hash(x,z,4)|((ulong)shape<<32),world.GetBlock,world.SetGeneratedBlock)
-                :TryTree(world,x,ground,z,trunkHeight,radius,shape);
+            bool grew = season == Season.Winter
+                ? WinterTree.TryPlace(new(x, ground, z), Hash(x, z, 4) | ((ulong)shape << 32), world.GetBlock, world.SetGeneratedBlock)
+                : season == Season.Spring && world.Climate.At(x, z) == Biome.Temperate && ((shape >> 8) % 5 == 0)
+                    && x >= CherryTree.Radius && x < world.Width - CherryTree.Radius
+                    && z >= CherryTree.Radius && z < world.Depth - CherryTree.Radius
+                    && CherryTree.TryPlace(new(x, ground, z), Hash(x, z, 4) | ((ulong)shape << 32), world.GetBlock, world.SetGeneratedBlock)
+                    ? true
+                    : TryTree(world, x, ground, z, trunkHeight, radius, shape);
             if (grew)
                 roots[z * world.Width + x] = true;
         }

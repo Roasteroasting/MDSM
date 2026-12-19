@@ -36,7 +36,7 @@ public sealed partial class VegetationSimulation(World world)
         if(previous==CoastalContent.Sugarcane||next==CoastalContent.Sugarcane)CaneChanged(p);
         if(next==DesertFloraContent.PricklyPear)PricklyPearChanged(p);
         if(next==BlockType.Sapling)Schedule(_saplings,_growthQueue,key,MinimumGrowth+_random.NextDouble()*(MaximumGrowth-MinimumGrowth));
-        if(previous is not (BlockType.WoodLog or BlockType.Leaves))return;
+        if(previous!=BlockType.WoodLog && !CherryContent.IsAnyLeaves(previous))return;
         for(int dy=-4;dy<=4;dy++)for(int dz=-4;dz<=4;dz++)for(int dx=-4;dx<=4;dx++)
         {
             if(Math.Abs(dx)+Math.Abs(dy)+Math.Abs(dz)>4)continue;
@@ -58,7 +58,7 @@ public sealed partial class VegetationSimulation(World world)
             {
                 Point3 next=cells[i]+offset;BlockType block=world.GetBlock(next.X,next.Y,next.Z);
                 if(block==BlockType.WoodLog)return true;
-                if(block==BlockType.Leaves && !cells[..count].Contains(next))
+                if(CherryContent.IsAnyLeaves(block) && !cells[..count].Contains(next))
                 {cells[count]=next;distances[count++]=(byte)(distances[i]+1);}
             }
         }
@@ -101,7 +101,7 @@ public sealed partial class VegetationSimulation(World world)
     public VegetationState Capture()
     {
         // Bulk chunk restoration is used by loaders/fixtures; never serialize stale ownership.
-        _natural.RemoveWhere(key=>{Point3 p=key;return world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Leaves;});
+        _natural.RemoveWhere(key=>{Point3 p=key;return !CherryContent.IsAnyLeaves(world.GetBlock(p.X,p.Y,p.Z));});
         foreach(Point3 key in new List<Point3>(_decay.Keys))if(!_natural.Contains(key))_decay.Remove(key);
         foreach(Point3 key in new List<Point3>(_saplings.Keys)){Point3 p=key;if(world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Sapling&&world.GetBlock(p.X,p.Y,p.Z)!=CoastalContent.Sugarcane&&world.GetBlock(p.X,p.Y,p.Z)!=DesertFloraContent.PricklyPear)_saplings.Remove(key);}
         int[] leaves=new int[_natural.Count];int leafIndex=0;foreach(var cell in _natural)leaves[leafIndex++]=Key(cell);Array.Sort(leaves);
@@ -112,7 +112,7 @@ public sealed partial class VegetationSimulation(World world)
     public void Restore(VegetationState state)
     {
         foreach(int key in state.NaturalLeaves)
-        {Point3 p=Cell(key);if(key<0 || key>=world.BlockCount || world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Leaves || !_natural.Add(p))throw new InvalidDataException("Invalid natural leaf provenance.");}
+        {Point3 p=Cell(key);if(key<0 || key>=world.BlockCount || !CherryContent.IsAnyLeaves(world.GetBlock(p.X,p.Y,p.Z)) || !_natural.Add(p))throw new InvalidDataException("Invalid natural leaf provenance.");}
         RestoreTimers(state.Decay,_decay,_leafQueue,false);RestoreTimers(state.Saplings,_saplings,_growthQueue,true);
         void RestoreTimers(VegetationTimer[] timers,Dictionary<Point3,double> deadlines,PriorityQueue<Point3,double> queue,bool growth)
         {

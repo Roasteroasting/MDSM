@@ -34,7 +34,7 @@ public static class MiningRules
     {
         if(Blocks.Get(block).MiningSeconds<0)return -1;
         MiningProfile profile=Profile(block);ItemDefinition tool=Items.Get(held.Item);
-        if(block==BlockType.Leaves && tool.Tool==ToolKind.Shears)return .10f;
+        if(CherryContent.IsAnyLeaves(block) && tool.Tool==ToolKind.Shears)return .10f;
         float efficiency=Suitable(profile,tool)?tool.Efficiency:1;
         float penalty=!Harvests(block,held) && profile.Category==MiningCategory.Mineral?4:1;
         // Preserve tier ratios and hand hardness; appropriate tools now take 1.6x longer.
@@ -45,7 +45,7 @@ public static class MiningRules
     public static ItemId? Drop(BlockType block,ItemStack held,Random random)
     {
         if(GlassConstruction.Fragile(block))return Items.Get(held.Item).Tool==ToolKind.GlassCutter&&Items.TryFromBlock(block,out var glassItem)?glassItem:null;
-        if(!Harvests(block,held) || Blocks.GlassCube(block) || Blocks.GlassPane(block) || IceContent.IsIce(block) || block is BlockType.TallGrass or BlockType.Leaves || Blocks.Crop(block))return null;
+        if(!Harvests(block,held) || Blocks.GlassCube(block) || Blocks.GlassPane(block) || IceContent.IsIce(block) || block==BlockType.TallGrass || CherryContent.IsAnyLeaves(block) || Blocks.Crop(block))return null;
         return block switch
         {
             BlockType.Stone=>Items.FromBlock(BlockType.Cobblestone),BlockType.CoalOre=>Items.Coal,BlockType.DiamondOre=>Items.Diamond,BlockType.Clay=>Items.ClayBall,
@@ -82,9 +82,9 @@ public static class MiningRules
             if(winterCrop)seeds=SeasonManager.WinterYield(seeds);
             for(int i=0;i<seeds;i++)output[count++]=Items.WheatSeeds;return count;
         }
-        if(block==BlockType.Leaves)
+        if(CherryContent.IsAnyLeaves(block))
         {
-            if(held.Item==Items.Shears){output[0]=Items.FromBlock(block);return 1;}
+            if(held.Item==Items.Shears){output[0]=CherryContent.IsLeaves(block)?CherryContent.LeavesItem:Items.FromBlock(block);return 1;}
             return LeafLoot.Roll(random,output);
         }
         ItemId? drop=Drop(block,held,random);if(!drop.HasValue)return 0;output[0]=drop.Value;return 1;
