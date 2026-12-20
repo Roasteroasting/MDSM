@@ -16,7 +16,7 @@ public static class CherryContent
     public static ItemId LeavesItem { get; private set; }
 
     public static bool IsLeaves(BlockType block) => Leaves != BlockType.Air && block == Leaves;
-    public static bool IsAnyLeaves(BlockType block) => block == BlockType.Leaves || IsLeaves(block);
+    public static bool IsAnyLeaves(BlockType block) => WoodContent.IsLeaves(block);
 
     internal static void Register()
     {

@@ -52,7 +52,12 @@ internal static class SandstoneChecks
   // Exercise real biome classification without depending on origin biome.
   C(sandColumns>100,"Too few desert columns were tested.");
   var gen=new BetaDensityGenerator(173);foreach(var a in new[]{new ChunkAddress(-1,0),new(0,0),new(784426,0)})
-  {var snapshot=gen.GenerateComplete(a);C(ChunkSnapshot.Decode(a,snapshot.Encode()).Blocks.SequenceEqual(snapshot.Blocks),"Sandstone snapshot lost data.");}
+  {
+   var snapshot=gen.GenerateComplete(a);
+   var orig=snapshot.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(snapshot.Blocks);
+   var dec=ChunkSnapshot.Decode(a,snapshot.Encode()).StateData;
+   C(dec!=null && Enumerable.Range(0,32768).All(i=>dec[i]==orig[i]),"Sandstone snapshot lost data.");
+  }
   Console.WriteLine($"Sandstone thickness samples: {string.Join(',',counts)}; desert columns tested={sandColumns}.");
  }
 }

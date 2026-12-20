@@ -87,7 +87,7 @@ public static class SurvivalInteractions
         if(held.Item==Items.WheatSeeds || (held.Item==Items.Carrot || held.Item==Items.Potato) && Blocks.Soil(world.GetBlock(block.Cell.X,block.Cell.Y,block.Cell.Z)))
         {if(world.Farming.Plant(block.Cell,session.Inventory,session.Player.Creative))session.Swing.Trigger();return true;}
         if(Items.Get(held.Item).Tool==ToolKind.Hoe){if(world.Farming.Till(block.Cell,session.Inventory,session.Player.Creative))session.Swing.Trigger();return true;}
-        if(Items.TryGetBlock(held.Item,out BlockType type) && type is BlockType.Door or BlockType.FenceGate or BlockType.Torch)
+        if(Items.TryGetBlock(held.Item,out BlockType type) && (WoodContent.IsDoorLower(type)||WoodContent.IsFenceGate(type)||type==BlockType.Torch))
         {
             if(block.HasPlacementFace && world.PlaceStructure(block.PlacementCell,type,(byte)(((int)MathF.Round(session.Camera.Yaw/MathHelper.PiOver2)+4)%4),new(-block.Normal.X,-block.Normal.Y,-block.Normal.Z),session.Player.Bounds))
             {if(!session.Player.Creative)session.Inventory.ConsumeSelected();session.Swing.Trigger();}

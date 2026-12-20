@@ -40,14 +40,29 @@ public sealed class WorldDecorator
             uint shape = Hash(x, z, 2);
             int trunkHeight = 4 + (int)(shape % 3);
             int radius = 2;
-            bool grew = season == Season.Winter
-                ? WinterTree.TryPlace(new(x, ground, z), Hash(x, z, 4) | ((ulong)shape << 32), world.GetBlock, world.SetGeneratedBlock)
-                : season == Season.Spring && world.Climate.At(x, z) == Biome.Temperate && ((shape >> 8) % 5 == 0)
-                    && x >= CherryTree.Radius && x < world.Width - CherryTree.Radius
-                    && z >= CherryTree.Radius && z < world.Depth - CherryTree.Radius
-                    && CherryTree.TryPlace(new(x, ground, z), Hash(x, z, 4) | ((ulong)shape << 32), world.GetBlock, world.SetGeneratedBlock)
-                    ? true
-                    : TryTree(world, x, ground, z, trunkHeight, radius, shape);
+            ulong treeShape = Hash(x, z, 4) | ((ulong)shape << 32);
+            Biome biome = world.Climate.At(x, z);
+            bool grew;
+            if (season == Season.Winter)
+            {
+                WoodFamily wf = WoodContent.Family(TreeGenerator.ChooseWinterSpecies(biome, treeShape));
+                grew = WinterTree.TryPlace(new(x, ground, z), treeShape, world.GetBlock, world.SetGeneratedBlock, wf.Log, wf.Leaves);
+            }
+            else if (season == Season.Spring && biome == Biome.Temperate && ((shape >> 8) % 5 == 0)
+                && x >= CherryTree.Radius && x < world.Width - CherryTree.Radius
+                && z >= CherryTree.Radius && z < world.Depth - CherryTree.Radius)
+            {
+                grew = CherryTree.TryPlace(new(x, ground, z), treeShape, world.GetBlock, world.SetGeneratedBlock);
+            }
+            else
+            {
+                WoodSpecies species = TreeGenerator.ChooseSpecies(biome, season, nearWater: false, treeShape);
+                int maxR = TreeGenerator.MaxRadius(species);
+                if (x >= maxR && x < world.Width - maxR && z >= maxR && z < world.Depth - maxR)
+                    grew = TreeGenerator.TryPlace(species, new(x, ground, z), treeShape, world.GetBlock, world.SetGeneratedBlock);
+                else
+                    grew = TryTree(world, x, ground, z, trunkHeight, radius, shape);
+            }
             if (grew)
                 roots[z * world.Width + x] = true;
         }

@@ -36,7 +36,7 @@ internal sealed class ShelterCache(World world)
     private static int Boundary(BlockType block)
     {
         if(Blocks.GlassCube(block))return 2;
-        if(block is BlockType.Door or BlockType.DoorUpper||block==GlassConstruction.Door)return 3;
+        if(WoodContent.IsDoor(block)||block==GlassConstruction.Door)return 3;
         if(WoodenTrapdoors.Is(block))return 6;
         if(block==GlassConstruction.Trapdoor)return 5;
         if(Blocks.GlassPane(block))return 4;

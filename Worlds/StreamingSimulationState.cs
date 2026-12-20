@@ -54,7 +54,7 @@ namespace MDSM.Worlds
                 : section.ContainsTypeRange((int)BlockType.WaterSource,(int)BlockType.WaterFalling) || section.ContainsTypeRange((int)BlockType.WaterFalling1,(int)BlockType.WaterFalling7);
         private static bool CanDisplaceBlock(BlockType block)
             =>block==BlockType.Air || (!Blocks.IsSolid(block) && !Water.IsWater(block) && !Lava.IsLava(block)
-                && block is not (BlockType.Sign or BlockType.Door or BlockType.DoorUpper or BlockType.FenceGate)
+                && !WoodContent.IsSign(block) && !WoodContent.IsDoor(block) && !WoodContent.IsFenceGate(block)
                 && block!=GlassConstruction.Door && block!=GlassConstruction.Trapdoor
                 && !WoodenTrapdoors.Is(block) && block!=CoastalContent.Sugarcane);
         internal void InitializeChunk(Chunk chunk)

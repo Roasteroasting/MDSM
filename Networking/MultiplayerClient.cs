@@ -697,10 +697,10 @@ public sealed class MultiplayerClient : IDisposable
             else if (before == BlockType.Air && Blocks.IsRenderable(after))
                 localWorld.Sounds?.Block(SoundKind.Place, after, center);
         }
-        else if (after is BlockType.Door or BlockType.FenceGate || WoodenTrapdoors.Is(after) || after == GlassConstruction.Door || after == GlassConstruction.Trapdoor)
+        else if (WoodContent.IsDoor(after) || WoodContent.IsFenceGate(after) || WoodenTrapdoors.Is(after) || after == GlassConstruction.Door || after == GlassConstruction.Trapdoor)
         {
             bool open = localWorld.Structure(delta.Cell).Open;
-            SoundKind kind = after == BlockType.FenceGate ? (open ? SoundKind.GateOpen : SoundKind.GateClose) : (open ? SoundKind.DoorOpen : SoundKind.DoorClose);
+            SoundKind kind = WoodContent.IsFenceGate(after) ? (open ? SoundKind.GateOpen : SoundKind.GateClose) : (open ? SoundKind.DoorOpen : SoundKind.DoorClose);
             localWorld.Sounds?.At(kind, center);
         }
     }

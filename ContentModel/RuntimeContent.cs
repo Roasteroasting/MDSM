@@ -62,6 +62,7 @@ public static class RuntimeContent
         DesertFloraContent.Register();
         IceContent.Register();
         CherryContent.Register();
+        WoodContent.Register();
         MDSM.Entities.BoatContent.Register();
         PowderContent.Register();
         PotatoContent.Register();

@@ -17,10 +17,12 @@ internal static class ExplorationTools
     {
         if(!creative || hit is not BlockHit target)return false;
         BlockType block=world.GetBlock(target.Cell.X,target.Cell.Y,target.Cell.Z);
+        if(WoodContent.IsDoorUpper(block))block=WoodContent.DoorLower(block);
+        else if(WoodContent.IsDoubleSlab(block))block=WoodContent.SingleSlab(block);
         block=block switch
         {
-            BlockType.DoorUpper=>BlockType.Door,BlockType.BedHead=>BlockType.Bed,
-            BlockType.DoubleWoodenSlab=>BlockType.WoodenSlab,BlockType.DoubleCobblestoneSlab=>BlockType.CobblestoneSlab,
+            BlockType.BedHead=>BlockType.Bed,
+            BlockType.DoubleCobblestoneSlab=>BlockType.CobblestoneSlab,
             BlockType.DoubleTallGrassUpper=>BlockType.DoubleTallGrassLower,
             BlockType.FarmlandDry or BlockType.FarmlandWet=>BlockType.Dirt,_=>block
         };

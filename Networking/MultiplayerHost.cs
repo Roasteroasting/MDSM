@@ -1007,13 +1007,13 @@ public sealed partial class MultiplayerHost : IDisposable
                 }
                 return;
             }
-            if (special is BlockType.Door or BlockType.FenceGate or BlockType.Torch)
+            if (WoodContent.IsDoorLower(special) || WoodContent.IsFenceGate(special) || special == BlockType.Torch)
             {
                 Point3 upperDoor = hit.PlacementCell + new Point3(0, 1, 0);
                 if (world.IsLoaded(hit.PlacementCell)
                     && (special == BlockType.Torch
                         || (!AnyPlayerOverlaps(session, hit.PlacementCell, world.LocalBounds(hit.PlacementCell))
-                            && (special != BlockType.Door || !AnyPlayerOverlaps(session, upperDoor, world.LocalBounds(upperDoor)))))
+                            && (!WoodContent.IsDoorLower(special) || !AnyPlayerOverlaps(session, upperDoor, world.LocalBounds(upperDoor)))))
                     && world.PlaceStructure(hit.PlacementCell, special, facing, support, peer.Player.Bounds))
                 {
                     if (!creative) peer.Inventory.ConsumeSelected();
@@ -1076,7 +1076,7 @@ public sealed partial class MultiplayerHost : IDisposable
         World world = session.World;
         if (!WithinReach(world, peer, req.Cell)) return;
         using var _ = world.TemporaryOrigin(peer.Player.AbsolutePosition);
-        if (world.GetBlock(req.Cell.X, req.Cell.Y, req.Cell.Z) == BlockType.Fence
+        if (WoodContent.IsFence(world.GetBlock(req.Cell.X, req.Cell.Y, req.Cell.Z))
             && session.Mobs.InteractFence(req.Cell, peer.Inventory, session.Items, peer.ConnectionId))
         { peer.InventoryDirty = true; return; }
         if (world.UseVase(req.Cell, peer.Inventory, peer.Player.Settings.GameMode == GameMode.Creative))

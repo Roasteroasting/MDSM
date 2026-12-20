@@ -39,8 +39,8 @@ public sealed partial class FireSimulation(World world)
     internal bool CanAdd=>Count<Maximum;
     public int LastProcessed {get;private set;}
     private static readonly Point3[] Adjacent={new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)};
-    public static bool Flammable(BlockType b)=>CherryContent.IsLeaves(b) || b is BlockType.WoodLog or BlockType.Leaves or BlockType.WhiteWool or BlockType.Carpet or BlockType.WoodenPlanks or BlockType.CraftingTable
-        or BlockType.Fence or BlockType.FenceGate or BlockType.Door or BlockType.DoorUpper or BlockType.Sign or BlockType.WoodenSlab or BlockType.DoubleWoodenSlab or BlockType.WoodenStairs or BlockType.Sapling or BlockType.TallGrass or BlockType.DeadBush or BlockType.Bed or BlockType.BedHead;
+    public static bool Flammable(BlockType b)=>WoodContent.IsFlammable(b) || b is BlockType.WhiteWool or BlockType.Carpet or BlockType.CraftingTable
+        or BlockType.TallGrass or BlockType.DeadBush or BlockType.Bed or BlockType.BedHead;
     public bool Ignite(Point3 cell,Point3? support=null)
     {
         if(!CanAdd || world.GetBlock(cell.X,cell.Y,cell.Z)!=BlockType.Air || !world.Contains(cell.X,cell.Y,cell.Z))return false;

@@ -24,7 +24,7 @@ public sealed partial class Chunk
     public int StructureCount { get; private set; }
     public int CropCount { get; private set; }
     public int DoubleGrassCount { get; private set; }
-    private static bool Special(BlockType block)=>block is BlockType.FenceGate or BlockType.Door or BlockType.DoorUpper or BlockType.Torch or BlockType.Bed or BlockType.BedHead || World.OrientedBuilding(block);
+    private static bool Special(BlockType block)=>WoodContent.IsFenceGate(block)||WoodContent.IsDoor(block)||block is BlockType.Torch or BlockType.Bed or BlockType.BedHead || World.OrientedBuilding(block);
     public BoundingBox Bounds { get; }
     // Legacy serialization/testing adapter; simulation uses GetLinear without allocation.
     internal System.ReadOnlySpan<byte> Blocks => LegacyBlockView();

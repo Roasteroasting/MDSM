@@ -116,6 +116,8 @@ internal readonly record struct WorldAtmosphere(
         float waterBright = 1f;
         Vector3 cloudTint = Vector3.One;
         Vector3 shadowTint = new(0.64f, 0.70f, 0.80f);
+        float sunOut = Math.Clamp((sunDir.Y - 0.08f) / 0.25f, 0f, 1f);
+        float clearSun = sunOut * (1f - skyPrecip) * day;
         float snowSparkle = 0f;
 
         switch (season)
@@ -144,6 +146,7 @@ internal readonly record struct WorldAtmosphere(
                 waterDeep = new(0.11f, 0.27f, 0.50f);
                 waterBright = 1.02f;
                 cloudTint = new(1.02f, 1.02f, 1.00f);
+                snowSparkle = clearSun * snowBiome * 0.85f;
                 break;
             }
             case SeasonProfile.Autumn:
@@ -167,6 +170,7 @@ internal readonly record struct WorldAtmosphere(
                 waterDeep = new(0.09f, 0.20f, 0.38f);
                 waterBright = 0.93f;
                 cloudTint = new(1.02f, 0.97f, 0.90f);
+                snowSparkle = clearSun * snowBiome * 0.85f;
                 break;
             }
             case SeasonProfile.Winter:
@@ -190,8 +194,7 @@ internal readonly record struct WorldAtmosphere(
                 baseTint = new(0.84f, 0.93f, 1.08f);
                 baseLift = new(0.012f, 0.028f, 0.052f);
                 shadowTint = new(0.50f, 0.64f, 0.86f);
-                float sunOut = Math.Clamp((sunDir.Y - 0.08f) / 0.25f, 0f, 1f);
-                snowSparkle = sunOut * (1f - skyPrecip) * day * 0.90f;
+                snowSparkle = clearSun * 0.90f;
                 waterShallow = new(0.42f, 0.60f, 0.74f);
                 waterDeep = new(0.13f, 0.23f, 0.36f);
                 waterBright = 0.92f;
@@ -231,6 +234,7 @@ internal readonly record struct WorldAtmosphere(
                 clearZenith = Vector3.Lerp(clearZenith, TwilightZenith, rawHorizon * 0.45f);
                 clearHorizon = Vector3.Lerp(NightHorizon, DayHorizon, day);
                 clearHorizon = Vector3.Lerp(clearHorizon, SunsetAmber, rawHorizon * 0.72f);
+                snowSparkle = clearSun * snowBiome * 0.85f;
                 break;
             }
         }

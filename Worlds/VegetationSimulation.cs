@@ -20,6 +20,10 @@ public sealed partial class VegetationSimulation(World world)
     private readonly Dictionary<Point3,double> _decay=new(),_saplings=new();
     private readonly PriorityQueue<Point3,double> _leafQueue=new(),_growthQueue=new();
     private readonly Random _random=new(unchecked(world.Seed^0x4c454146));
+    private readonly Func<long,int,long,BlockType> _readBlock=world.GetBlock;
+    private Action<long,int,long,BlockType> _writeGrownTree;
+    private void WriteGrownTree(long px,int py,long pz,BlockType b)
+    {if(world.SetBlock(px,py,pz,b)&&WoodContent.IsLeaves(b))world.Vegetation.MarkNatural(new Point3(px,py,pz));}
     private double _time;
     public int NaturalCount=>_natural.Count;
     public int PendingDecay=>_decay.Count;
@@ -35,8 +39,8 @@ public sealed partial class VegetationSimulation(World world)
         Point3 key=p;_natural.Remove(key);_saplings.Remove(key);_decay.Remove(key);
         if(previous==CoastalContent.Sugarcane||next==CoastalContent.Sugarcane)CaneChanged(p);
         if(next==DesertFloraContent.PricklyPear)PricklyPearChanged(p);
-        if(next==BlockType.Sapling)Schedule(_saplings,_growthQueue,key,MinimumGrowth+_random.NextDouble()*(MaximumGrowth-MinimumGrowth));
-        if(previous!=BlockType.WoodLog && !CherryContent.IsAnyLeaves(previous))return;
+        if(WoodContent.IsSapling(next))Schedule(_saplings,_growthQueue,key,MinimumGrowth+_random.NextDouble()*(MaximumGrowth-MinimumGrowth));
+        if(!WoodContent.IsLog(previous) && !WoodContent.IsLeaves(previous))return;
         for(int dy=-4;dy<=4;dy++)for(int dz=-4;dz<=4;dz++)for(int dx=-4;dx<=4;dx++)
         {
             if(Math.Abs(dx)+Math.Abs(dy)+Math.Abs(dz)>4)continue;
@@ -57,8 +61,8 @@ public sealed partial class VegetationSimulation(World world)
             foreach(Point3 offset in Neighbors)
             {
                 Point3 next=cells[i]+offset;BlockType block=world.GetBlock(next.X,next.Y,next.Z);
-                if(block==BlockType.WoodLog)return true;
-                if(CherryContent.IsAnyLeaves(block) && !cells[..count].Contains(next))
+                if(WoodContent.IsLog(block))return true;
+                if(WoodContent.IsLeaves(block) && !cells[..count].Contains(next))
                 {cells[count]=next;distances[count++]=(byte)(distances[i]+1);}
             }
         }
@@ -81,16 +85,17 @@ public sealed partial class VegetationSimulation(World world)
                 {
                     if(world.GetBlock(p.X,p.Y,p.Z)==CoastalContent.Sugarcane){GrowCane(p);continue;}
                     if(world.GetBlock(p.X,p.Y,p.Z)==DesertFloraContent.PricklyPear){if(!DesertFloraContent.IsFruiting(world,p))DesertFloraContent.SetFruiting(world,p,true);continue;}
-                    if(world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Sapling)continue;
-                    uint shape=(uint)_random.Next();
-                    if(!WorldDecorator.TryTree(world,p.X,p.Y-1,p.Z,4+(int)(shape%3),2,shape,true))
+                    BlockType sapBlock=world.GetBlock(p.X,p.Y,p.Z);
+                    if(!WoodContent.IsSapling(sapBlock))continue;
+                    ulong shape=(ulong)(uint)_random.Next() | ((ulong)(uint)_random.Next()<<32);
+                    if(!TreeGenerator.TryPlace(WoodContent.SpeciesForSapling(sapBlock),new(p.X,p.Y-1,p.Z),shape,_readBlock,_writeGrownTree??=WriteGrownTree,growing:true))
                         Schedule(_saplings,_growthQueue,key,GrowthRetry+_random.NextDouble()*30);
                 }
                 else if(IsNatural(p) && !Supported(p))
                 {
                     // Reserve worst-case three independent drops before changing the block.
                     if(items==null || !items.CanSpawn(3)){Schedule(_decay,_leafQueue,key,5);continue;}
-                    int count=LeafLoot.Roll(_random,loot);
+                    int count=LeafLoot.Roll(_random,loot,world.GetBlock(p.X,p.Y,p.Z));
                     if(world.RemoveHarvestedBlock(p,items,count))
                     {for(int i=0;i<count;i++)items.Spawn(loot[i],1,world.Center(p));}
                     else Schedule(_decay,_leafQueue,key,5);
@@ -101,9 +106,9 @@ public sealed partial class VegetationSimulation(World world)
     public VegetationState Capture()
     {
         // Bulk chunk restoration is used by loaders/fixtures; never serialize stale ownership.
-        _natural.RemoveWhere(key=>{Point3 p=key;return !CherryContent.IsAnyLeaves(world.GetBlock(p.X,p.Y,p.Z));});
+        _natural.RemoveWhere(key=>{Point3 p=key;return !WoodContent.IsLeaves(world.GetBlock(p.X,p.Y,p.Z));});
         foreach(Point3 key in new List<Point3>(_decay.Keys))if(!_natural.Contains(key))_decay.Remove(key);
-        foreach(Point3 key in new List<Point3>(_saplings.Keys)){Point3 p=key;if(world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Sapling&&world.GetBlock(p.X,p.Y,p.Z)!=CoastalContent.Sugarcane&&world.GetBlock(p.X,p.Y,p.Z)!=DesertFloraContent.PricklyPear)_saplings.Remove(key);}
+        foreach(Point3 key in new List<Point3>(_saplings.Keys)){Point3 p=key;if(!WoodContent.IsSapling(world.GetBlock(p.X,p.Y,p.Z))&&world.GetBlock(p.X,p.Y,p.Z)!=CoastalContent.Sugarcane&&world.GetBlock(p.X,p.Y,p.Z)!=DesertFloraContent.PricklyPear)_saplings.Remove(key);}
         int[] leaves=new int[_natural.Count];int leafIndex=0;foreach(var cell in _natural)leaves[leafIndex++]=Key(cell);Array.Sort(leaves);
         VegetationTimer[] Timers(Dictionary<Point3,double> entries)
         {var result=new VegetationTimer[entries.Count];int i=0;foreach(var pair in entries)result[i++]=new(Key(pair.Key),Math.Max(0,pair.Value-_time));Array.Sort(result,(a,b)=>a.Cell.CompareTo(b.Cell));return result;}
@@ -112,7 +117,7 @@ public sealed partial class VegetationSimulation(World world)
     public void Restore(VegetationState state)
     {
         foreach(int key in state.NaturalLeaves)
-        {Point3 p=Cell(key);if(key<0 || key>=world.BlockCount || !CherryContent.IsAnyLeaves(world.GetBlock(p.X,p.Y,p.Z)) || !_natural.Add(p))throw new InvalidDataException("Invalid natural leaf provenance.");}
+        {Point3 p=Cell(key);if(key<0 || key>=world.BlockCount || !WoodContent.IsLeaves(world.GetBlock(p.X,p.Y,p.Z)) || !_natural.Add(p))throw new InvalidDataException("Invalid natural leaf provenance.");}
         RestoreTimers(state.Decay,_decay,_leafQueue,false);RestoreTimers(state.Saplings,_saplings,_growthQueue,true);
         void RestoreTimers(VegetationTimer[] timers,Dictionary<Point3,double> deadlines,PriorityQueue<Point3,double> queue,bool growth)
         {
@@ -120,7 +125,7 @@ public sealed partial class VegetationSimulation(World world)
             {
                 Point3 p=Cell(timer.Cell);
                 if(timer.Cell<0 || timer.Cell>=world.BlockCount || !double.IsFinite(timer.Remaining) || timer.Remaining<0 || timer.Remaining>(growth?MaximumGrowth:MaximumDecay)
-                    || (growth?world.GetBlock(p.X,p.Y,p.Z)!=BlockType.Sapling&&world.GetBlock(p.X,p.Y,p.Z)!=CoastalContent.Sugarcane&&world.GetBlock(p.X,p.Y,p.Z)!=DesertFloraContent.PricklyPear:!_natural.Contains(p)) || deadlines.ContainsKey(p))throw new InvalidDataException("Invalid vegetation timer.");
+                    || (growth?!WoodContent.IsSapling(world.GetBlock(p.X,p.Y,p.Z))&&world.GetBlock(p.X,p.Y,p.Z)!=CoastalContent.Sugarcane&&world.GetBlock(p.X,p.Y,p.Z)!=DesertFloraContent.PricklyPear:!_natural.Contains(p)) || deadlines.ContainsKey(p))throw new InvalidDataException("Invalid vegetation timer.");
                 Schedule(deadlines,queue,p,timer.Remaining);
             }
         }
@@ -134,9 +139,9 @@ public sealed partial class VegetationSimulation(World world)
 
 public static class LeafLoot
 {
-    public static int Roll(Random random,Span<ItemId> output)
+    public static int Roll(Random random,Span<ItemId> output,BlockType leaves=BlockType.Leaves)
     {
-        int count=0;if(random.NextDouble()<.05)output[count++]=Items.Sapling;
+        int count=0;if(random.NextDouble()<.05)output[count++]=WoodContent.SaplingForLeaves(leaves);
         if(random.NextDouble()<.02)output[count++]=Items.Stick;
         if(random.NextDouble()<.005)output[count++]=Items.Apple;
         return count;

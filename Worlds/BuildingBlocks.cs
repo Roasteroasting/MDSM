@@ -29,19 +29,19 @@ public sealed partial class World
         if(Blocks.Get(block).Shape==BlockShape.Slab && GetBlock(cell.X,cell.Y,cell.Z)==block
             && ((Structure(cell).Facing&4)!=0)!=upper)
         {
-            BlockType full=StoneMaterials.Double(block)!=default?StoneMaterials.Double(block):GlassProcessing.IsGlass(block)?GlassProcessing.Double(block):block==BlockType.WoodenSlab?BlockType.DoubleWoodenSlab:BlockType.DoubleCobblestoneSlab;
+            BlockType full=StoneMaterials.Double(block)!=default?StoneMaterials.Double(block):GlassProcessing.IsGlass(block)?GlassProcessing.Double(block):WoodContent.DoubleSlab(block)!=default?WoodContent.DoubleSlab(block):BlockType.DoubleCobblestoneSlab;
             if(PlacementOverlaps(cell,full,player)||PlacementBlockedByMobs(cell,full,null))return false;
             return SetBlock(cell.X,cell.Y,cell.Z,full);
         }
-        var state=new StructureState(cell,block==BlockType.Sign?(byte)(facing&11):(byte)((facing&3)|(upper?4:0)),false,support);
-        if(block==BlockType.Sign && (support.Y>0 || !IsSolid(cell.X+support.X,cell.Y+support.Y,cell.Z+support.Z)))return false;
-        if(block==BlockType.Sign && (support.Y<0?!SupportsVoxelTop(cell+support):Blocks.Get(GetBlock(cell.X+support.X,cell.Y,cell.Z+support.Z)).Shape is BlockShape.Slab or BlockShape.Stairs))return false;
+        var state=new StructureState(cell,WoodContent.IsSign(block)?(byte)(facing&11):(byte)((facing&3)|(upper?4:0)),false,support);
+        if(WoodContent.IsSign(block) && (support.Y>0 || !IsSolid(cell.X+support.X,cell.Y+support.Y,cell.Z+support.Z)))return false;
+        if(WoodContent.IsSign(block) && (support.Y<0?!SupportsVoxelTop(cell+support):Blocks.Get(GetBlock(cell.X+support.X,cell.Y,cell.Z+support.Z)).Shape is BlockShape.Slab or BlockShape.Stairs))return false;
         if(!TryPlaceBlock(cell,block,player,support,state))return false;
-        Structures[cell]=state;if(block==BlockType.Sign)Signs[cell]="";DirtyDetail(cell);return true;
+        Structures[cell]=state;if(WoodContent.IsSign(block))Signs[cell]="";DirtyDetail(cell);return true;
     }
     public bool EditSign(Point3 cell,string text)
     {
-        if(GetBlock(cell.X,cell.Y,cell.Z)!=BlockType.Sign || !ValidSignText(text))return false;
+        if(!WoodContent.IsSign(GetBlock(cell.X,cell.Y,cell.Z)) || !ValidSignText(text))return false;
         if(!Signs.TryGetValue(cell,out var prior)||prior!=text){Signs[cell]=text;MarkDirty(Streaming.Coordinates.FloorDiv(cell.X,16),Streaming.Coordinates.FloorDiv(cell.Z,16));if(IsInfinite)MarkStreamedDirty(Streaming.Coordinates.FloorDiv(cell.X,16),Streaming.Coordinates.FloorDiv(cell.Z,16));Revision++;SignChanged?.Invoke(cell,text);}return true;
     }
     public static bool ValidSignText(string text)
@@ -54,7 +54,7 @@ public sealed partial class World
     private int BuildingBoxes(Point3 cell,BlockType block,Span<BoundingBox> boxes,StructureState? proposed,Point3? changedNeighbor=null,BlockType replacement=BlockType.Air,StructureState? neighborState=null)
     {
         Vector3 o=LocalPosition(cell);var state=proposed??Structure(cell);bool upper=(state.Facing&4)!=0;
-        if(block==BlockType.Sign)
+        if(WoodContent.IsSign(block))
         {
             Point3 support=state.Support;bool wall=support.Y==0;
             Vector3 min=new(-.5f,wall?.25f:.5f,-.0625f),max=new(.5f,wall?.75f:1,.0625f);

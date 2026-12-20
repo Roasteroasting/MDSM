@@ -471,7 +471,7 @@ public partial class Game1 : Game
             return;
         }
         if(!_awaitMouseRelease && mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released
-            && !placeOnFunctional && _selection is BlockHit sign && world.GetBlock(sign.Cell.X,sign.Cell.Y,sign.Cell.Z)==BlockType.Sign)
+            && !placeOnFunctional && _selection is BlockHit sign && WoodContent.IsSign(world.GetBlock(sign.Cell.X,sign.Cell.Y,sign.Cell.Z)))
         {_signEditor.Open(world,sign.Cell);SetState(GameState.SignEditing);return;}
         if(!_awaitMouseRelease && mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released && SurvivalInteractions.BeforeBlocks(_session))return;
         if(!_awaitMouseRelease && mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released
@@ -512,7 +512,7 @@ public partial class Game1 : Game
                 if(BlockPlacement.TryPlace(world, _session.Inventory, hit, player.Bounds,player.Creative,camera.Yaw))
                 {
                     _session.Swing.Trigger();
-                    if(world.GetBlock(placedCell.X,placedCell.Y,placedCell.Z)==BlockType.Sign)
+                    if(WoodContent.IsSign(world.GetBlock(placedCell.X,placedCell.Y,placedCell.Z)))
                     {_signEditor.Open(world,placedCell);SetState(GameState.SignEditing);return;}
                 }
             }

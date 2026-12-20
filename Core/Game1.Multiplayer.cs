@@ -432,7 +432,7 @@ public partial class Game1
             PushChatLine(sender, text);
 
         if (_pendingSignEditCell is Point3 signCell && State == GameState.Playing
-            && _session.World.GetBlock(signCell.X, signCell.Y, signCell.Z) == BlockType.Sign)
+            && WoodContent.IsSign(_session.World.GetBlock(signCell.X, signCell.Y, signCell.Z)))
         {
             _pendingSignEditCell = null;
             _signEditor.Open(_session.World, signCell, (c, t) => _client.SendSignEdit(c, t));
@@ -649,7 +649,7 @@ public partial class Game1
         }
 
         // 3b. Sign editing when right-clicking an existing Sign.
-        if (!placeOnFunctional && _selection is BlockHit signHit && world.GetBlock(signHit.Cell.X, signHit.Cell.Y, signHit.Cell.Z) == BlockType.Sign)
+        if (!placeOnFunctional && _selection is BlockHit signHit && WoodContent.IsSign(world.GetBlock(signHit.Cell.X, signHit.Cell.Y, signHit.Cell.Z)))
         {
             _signEditor.Open(world, signHit.Cell, (c, t) => _client.SendSignEdit(c, t));
             SetState(GameState.SignEditing);
@@ -710,8 +710,8 @@ public partial class Game1
         if (!placeOnFunctional && _selection is BlockHit useHit)
         {
             BlockType useBlock = world.GetBlock(useHit.Cell.X, useHit.Cell.Y, useHit.Cell.Z);
-            bool fenceLeash = useBlock == BlockType.Fence && (selected.IsEmpty || selected.Item == Items.Lead);
-            if (useBlock is BlockType.Door or BlockType.DoorUpper or BlockType.FenceGate or BlockType.PowerSwitch || fenceLeash
+            bool fenceLeash = WoodContent.IsFence(useBlock) && (selected.IsEmpty || selected.Item == Items.Lead);
+            if (WoodContent.IsDoor(useBlock) || WoodContent.IsFenceGate(useBlock) || useBlock == BlockType.PowerSwitch || fenceLeash
                 || WoodenTrapdoors.Is(useBlock) || useBlock == GlassConstruction.Door || useBlock == GlassConstruction.Trapdoor || useBlock == HouseholdElectrical.LightSwitch
                 || GlassProcessing.IsVase(useBlock) || DesertFloraContent.IsFruiting(world, useHit.Cell))
             {
@@ -755,7 +755,7 @@ public partial class Game1
         // 9. Block placement / tools (torch, door, bed, hoe, seeds, bucket pour, flint & steel, sign, full blocks).
         if (!held && _selection is BlockHit placeHit && placeHit.HasPlacementFace && !selected.IsEmpty)
         {
-            if (selected.Item == Items.FromBlock(BlockType.Sign))
+            if (Items.TryGetBlock(selected.Item, out BlockType placeBlock) && WoodContent.IsSign(placeBlock))
                 _pendingSignEditCell = BlockPlacement.PlacementCell(world, placeHit);
             bool upperHalf = placeHit.Position is Vector3 hp && hp.Y - MathF.Floor(hp.Y) > 0.5f;
             _client.SendBlockPlace(placeHit.Cell, placeHit.Normal, camera.Yaw, slot, selected.Item, upperHalf);

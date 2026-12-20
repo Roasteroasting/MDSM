@@ -8,7 +8,7 @@ public static class WoodenTrapdoors
 {
     static WoodenTrapdoors(){System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(RuntimeContent).TypeHandle);}
     public static BlockType Block {get;private set;}
-    public static bool Is(BlockType block)=>block==Block;
+    public static bool Is(BlockType block)=>WoodContent.IsTrapdoor(block);
     internal static void Register()
     {
         TextureRegistries.Terrain.Alias(new("mdsm:block/wooden_trapdoor/side"),145);

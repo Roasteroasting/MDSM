@@ -58,7 +58,7 @@ internal sealed partial class ChunkMeshBuilder
 
     private void AppendConstructionItem(BlockType block, Vector3 origin, float size)
     {
-        int tile = WoodenTrapdoors.Is(block) ? 145 : 18;
+        int tile = WoodenTrapdoors.Is(block) ? WoodContent.TrapdoorTile(block) : 18;
         if (block == GlassConstruction.Door)
         {
             // Subdivide the 2-block-tall door into two 1-block panels so UVs stay at 16 texels/block.
@@ -81,7 +81,7 @@ internal sealed partial class ChunkMeshBuilder
         var tint = _singleBlock.HasValue ? _constructionTint : Color.White;
         if (block == GlassConstruction.Railing)
             ConstructionBox(new(.4375f, 0, .4375f), new(.5625f, .125f, .5625f), GeometryOrigin(cell), 1f, Color.White, 116, centered: true);
-        int tile = WoodenTrapdoors.Is(block) ? 145 : 18;
+        int tile = WoodenTrapdoors.Is(block) ? WoodContent.TrapdoorTile(block) : 18;
         for (int i = 0; i < count; i++) foreach (var face in Faces)
         {
             var b = boxes[i]; var center = b.Min + (b.Max - b.Min) * (face.A + face.B + face.C + face.D) * .25f + face.Normal * .001f;

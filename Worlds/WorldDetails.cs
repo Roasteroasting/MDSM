@@ -52,11 +52,11 @@ public sealed partial class World
     }
     public StructureState Structure(Point3 cell)
     {
-        if(GetBlock(cell.X,cell.Y,cell.Z)==BlockType.DoorUpper)cell+=new Point3(0,-1,0);
+        if(WoodContent.IsDoorUpper(GetBlock(cell.X,cell.Y,cell.Z)))cell+=new Point3(0,-1,0);
         var state=StructureGeometry(cell);return new(cell,state.Facing,state.Open,state.Support);
     }
     internal static bool ValidPlacementOrientation(BlockType block,StructureState state)
-        => (!state.Open || block==BlockType.PowerSwitch) && state.Support==new Point3(0,-1,0) && state.Facing<=(WoolMaterials.Block(block)?15:block==BlockType.WoodLog?2:3);
+        => (!state.Open || block==BlockType.PowerSwitch) && state.Support==new Point3(0,-1,0) && state.Facing<=(WoolMaterials.Block(block)?15:WoodContent.IsLog(block)?2:3);
     public bool Toggle(Point3 cell)
     {
         BlockType block=GetBlock(cell.X,cell.Y,cell.Z);
@@ -67,11 +67,11 @@ public sealed partial class World
             var power=Structure(cell);if(!Structures.ContainsKey(cell)&&Structures.Count>=65536)return false;
             Structures[cell]=power with{Open=!power.Open};Electricity.Invalidate();DirtyDetail(cell);return true;
         }
-        if(block is not (BlockType.FenceGate or BlockType.Door or BlockType.DoorUpper))return false;
+        if(!WoodContent.IsFenceGate(block)&&!WoodContent.IsDoor(block))return false;
         var state=Structure(cell);Structures[state.Cell]=state with {Open=!state.Open};
-        if(block!=BlockType.FenceGate && Seasons.Mode!=SeasonsMode.Off)
+        if(!WoodContent.IsFenceGate(block) && Seasons.Mode!=SeasonsMode.Off)
             Shelters.Invalidate(Streaming.ChunkAddress.At(state.Cell.X,state.Cell.Z));
-        Sounds?.At(block==BlockType.FenceGate?(state.Open?SoundKind.GateClose:SoundKind.GateOpen):(state.Open?SoundKind.DoorClose:SoundKind.DoorOpen),Center(state.Cell));
+        Sounds?.At(WoodContent.IsFenceGate(block)?(state.Open?SoundKind.GateClose:SoundKind.GateOpen):(state.Open?SoundKind.DoorClose:SoundKind.DoorOpen),Center(state.Cell));
         DirtyDetail(state.Cell);return true;
     }
     internal void DirtyDetail(Point3 cell)
@@ -85,16 +85,17 @@ public sealed partial class World
         if (support.Y>0 && Blocks.RejectsUnderside(block)) return false;
         if(Structures.Count>=65536)return false;
         byte orientation=(byte)(facing%4);
-        if(block==BlockType.Door)
+        if(WoodContent.IsDoorLower(block))
         {Vector3 center=(player.Min+player.Max)*.5f;if((orientation%2==0?center.X-(cell.X-OriginX):center.Z-(cell.Z-OriginZ))<.5f)orientation|=4;}
         var proposed = new StructureState(cell,orientation,false,support);
-        if(block==BlockType.Door)
+        if(WoodContent.IsDoorLower(block))
         {
+            BlockType upperBlock=WoodContent.DoorUpper(block);
             if(!Contains(cell.X,cell.Y+1,cell.Z) || !Blocks.ReplaceableBySolid(GetBlock(cell.X,cell.Y,cell.Z)) || !Blocks.ReplaceableBySolid(GetBlock(cell.X,cell.Y+1,cell.Z))
                 || !SupportsVoxelTop(new(cell.X,cell.Y-1,cell.Z)) || Overlaps(new(LocalPosition(cell),LocalPosition(cell)+new Vector3(1,2,1)),player)
                 || PlacementBlockedByMobs(cell,block,proposed)
-                || PlacementBlockedByMobs(cell+new Point3(0,1,0),BlockType.DoorUpper,proposed))return false;
-            _structureEdit=true;SetBlock(cell.X,cell.Y,cell.Z,block);SetBlock(cell.X,cell.Y+1,cell.Z,BlockType.DoorUpper);_structureEdit=false;
+                || PlacementBlockedByMobs(cell+new Point3(0,1,0),upperBlock,proposed))return false;
+            _structureEdit=true;SetBlock(cell.X,cell.Y,cell.Z,block);SetBlock(cell.X,cell.Y+1,cell.Z,upperBlock);_structureEdit=false;
         }
         else
         {
@@ -103,13 +104,13 @@ public sealed partial class World
             if(!TryPlaceBlock(cell,block,player,support,proposed))return false;
         }
         Structures[cell]=proposed;if(block==BlockType.Torch)Torches.Add(cell);DirtyDetail(cell);
-        if(block==BlockType.Door)Sounds?.Block(SoundKind.Place,block,Center(cell));return true;
+        if(WoodContent.IsDoorLower(block))Sounds?.Block(SoundKind.Place,block,Center(cell));return true;
     }
     private bool CanDetailChange(Point3 cell,BlockType previous,BlockType next)
     {
         if(Blocks.Bed(next) && !_bedEdit)return false;
         if(Blocks.Crop(next) && !Blocks.Crop(previous) && !Farming.CanPlant)return false;
-        if((next is BlockType.Torch or BlockType.Door or BlockType.FenceGate || OrientedBuilding(next)) && !Structures.ContainsKey(cell) && Structures.Count>=65536)return false;
+        if((next==BlockType.Torch || WoodContent.IsDoorLower(next) || WoodContent.IsFenceGate(next) || OrientedBuilding(next)) && !Structures.ContainsKey(cell) && Structures.Count>=65536)return false;
         return true; // The outer block-change context reserves the complete cascade's loot.
     }
     private void DetailChanged(Point3 cell,BlockType previous,BlockType next)
@@ -119,18 +120,18 @@ public sealed partial class World
         Farming.Changed(cell,previous,next);
         if(previous==BlockType.Torch)Torches.Remove(cell);
         if(next==BlockType.Torch){Torches.Add(cell);Structures.TryAdd(cell,new(cell,0,false,new(0,-1,0)));}
-        if(next is BlockType.FenceGate or BlockType.Door)Structures.TryAdd(cell,new(cell,0,false,new(0,-1,0)));
+        if(WoodContent.IsFenceGate(next)||WoodContent.IsDoorLower(next))Structures.TryAdd(cell,new(cell,0,false,new(0,-1,0)));
         if(OrientedBuilding(next))Structures.TryAdd(cell,new(cell,0,false,new(0,-1,0)));
-        if(previous==BlockType.Sign && next!=previous)Signs.Remove(cell);
-        if(next==BlockType.Sign)Signs.TryAdd(cell,"");
-        if(previous!=next && next is not (BlockType.Torch or BlockType.FenceGate or BlockType.Door) && !Blocks.Bed(next) && !OrientedBuilding(next))Structures.Remove(cell);
-        if(!_structureEdit && _doorPartnerEdit!=cell && previous is BlockType.Door or BlockType.DoorUpper)
+        if(WoodContent.IsSign(previous) && next!=previous)Signs.Remove(cell);
+        if(WoodContent.IsSign(next))Signs.TryAdd(cell,"");
+        if(previous!=next && next!=BlockType.Torch && !WoodContent.IsFenceGate(next) && !WoodContent.IsDoorLower(next) && !Blocks.Bed(next) && !OrientedBuilding(next))Structures.Remove(cell);
+        if(!_structureEdit && _doorPartnerEdit!=cell && WoodContent.IsDoor(previous))
         {
-            Point3 other=cell+new Point3(0,previous==BlockType.Door?1:-1,0);
+            Point3 other=cell+new Point3(0,WoodContent.IsDoorLower(previous)?1:-1,0);
             Point3? prior=_doorPartnerEdit;_doorPartnerEdit=other;
             try
             {
-                if(GetBlock(other.X,other.Y,other.Z) is BlockType.Door or BlockType.DoorUpper)SetBlock(other.X,other.Y,other.Z,BlockType.Air);
+                if(WoodContent.IsDoor(GetBlock(other.X,other.Y,other.Z)))SetBlock(other.X,other.Y,other.Z,BlockType.Air);
                 Structures.Remove(other);
             }
             finally { _doorPartnerEdit=prior; }
@@ -141,9 +142,9 @@ public sealed partial class World
         {
             Point3 p=cell+direction;BlockType b=GetBlock(p.X,p.Y,p.Z);
             if(HouseholdElectrical.IsBlock(b)&&p+HouseholdElectrical.Mount(this,p)==cell&&!HouseholdElectrical.Supports(next))SetBlock(p.X,p.Y,p.Z,BlockType.Air);
-            if(b is BlockType.Torch or BlockType.Sign && !IsSolid(cell.X,cell.Y,cell.Z) && p+Structure(p).Support==cell)
+            if((b==BlockType.Torch||WoodContent.IsSign(b)) && !IsSolid(cell.X,cell.Y,cell.Z) && p+Structure(p).Support==cell)
                 SetBlock(p.X,p.Y,p.Z,BlockType.Air);
-            if(direction.Y==1 && b==BlockType.Door && !IsSolid(cell.X,cell.Y,cell.Z))
+            if(direction.Y==1 && WoodContent.IsDoorLower(b) && !IsSolid(cell.X,cell.Y,cell.Z))
                 SetBlock(p.X,p.Y,p.Z,BlockType.Air);
             if(direction.Y==1 && b==BlockType.Snow && !IsSolid(cell.X,cell.Y,cell.Z))
                 SetBlock(p.X,p.Y,p.Z,BlockType.Air);
@@ -220,7 +221,7 @@ public sealed partial class World
             for(int axis=0;axis<4;axis++)
             {
                 int dx=axis<2?axis==0?-1:1:0,dz=axis>=2?axis==2?-1:1:0;
-                BlockType neighbor=PlacementNeighbor(new(cell.X+dx,cell.Y,cell.Z+dz),changedNeighbor,replacement);if(neighbor is not (BlockType.Fence or BlockType.FenceGate) && !Blocks.IsOpaque(neighbor))continue;
+                BlockType neighbor=PlacementNeighbor(new(cell.X+dx,cell.Y,cell.Z+dz),changedNeighbor,replacement);if(!WoodContent.IsFence(neighbor)&&!WoodContent.IsFenceGate(neighbor) && !Blocks.IsOpaque(neighbor))continue;
                 for(int rail=0;rail<(collision?1:2);rail++)
                 {
                     float low=collision?0:rail==0?.3f:.7f,high=collision?1.5f:low+.15f;

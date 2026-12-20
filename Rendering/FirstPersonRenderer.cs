@@ -22,7 +22,7 @@ internal readonly record struct ViewModelSelection(ViewModelKind Kind, ItemId It
     {
         if (state != GameState.Playing) return new(ViewModelKind.Hidden, default);
         if (empty) return new(ViewModelKind.Arm, default);
-        if (Items.IsSprite(item) && (!Items.TryGetBlock(item, out var spriteBlock) || spriteBlock != BlockType.Sapling))
+        if (Items.IsSprite(item) && (!Items.TryGetBlock(item, out var spriteBlock) || !WoodContent.IsSapling(spriteBlock)))
             return new(ViewModelKind.Sprite, item);
         if (!Items.TryGetBlock(item, out BlockType block)) return new(ViewModelKind.Hidden, default);
         return new(Blocks.Get(block).Shape is BlockShape.Cross or BlockShape.Torch ? ViewModelKind.Plant : ViewModelKind.Cube, item);

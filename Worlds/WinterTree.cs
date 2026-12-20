@@ -12,7 +12,7 @@ internal static class WinterTree
         (-1, 0), (-1, -1), (0, -1), (1, -1)
     };
 
-    internal static bool TryPlace(Point3 root, ulong shape, Func<long, int, long, BlockType> read, Action<long, int, long, BlockType> write)
+    internal static bool TryPlace(Point3 root, ulong shape, Func<long, int, long, BlockType> read, Action<long, int, long, BlockType> write, BlockType logBlock = BlockType.WoodLog, BlockType leafBlock = BlockType.Leaves)
     {
         int height = 8 + (int)(shape % 5); // 8..12 blocks tall
         int top = root.Y + height;
@@ -221,14 +221,14 @@ internal static class WinterTree
 
         // Commit validated logs.
         for (int i = 0; i < logs; i++)
-            write(wood[i].X, wood[i].Y, wood[i].Z, BlockType.WoodLog);
+            write(wood[i].X, wood[i].Y, wood[i].Z, logBlock);
 
         // Commit sparse leaves.
         for (int i = 0; i < foliage; i++)
         {
             var lp = leaves[i];
             if (InBounds(lp) && read(lp.X, lp.Y, lp.Z) == BlockType.Air)
-                write(lp.X, lp.Y, lp.Z, BlockType.Leaves);
+                write(lp.X, lp.Y, lp.Z, leafBlock);
         }
 
         // Snow caps on ~65% of exposed horizontal upper bough logs.

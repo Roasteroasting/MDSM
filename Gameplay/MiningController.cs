@@ -134,8 +134,8 @@ public static class BlockPlacement
             {cell=hit.Cell;upper=(world.Structure(cell).Facing&4)==0;}
             byte facing=(byte)(((int)MathF.Round(yaw/MathHelper.PiOver2)+4)%4);
             Point3 support=attachment;
-            if(block==BlockType.Sign && support.Y==0)facing=(byte)(support.X<0?1:support.X>0?3:support.Z<0?2:0);
-            else if(block==BlockType.Sign)
+            if(WoodContent.IsSign(block) && support.Y==0)facing=(byte)(support.X<0?1:support.X>0?3:support.Z<0?2:0);
+            else if(WoodContent.IsSign(block))
             {int octant=((int)MathF.Round(yaw/MathHelper.PiOver4)%8+8)%8;facing=(byte)(octant/2+((octant&1)<<3));}
             if(!world.PlaceBuilding(cell,block,facing,upper,playerBounds,support))return false;
             if(!creative)inventory.ConsumeSelected();return true;
@@ -143,14 +143,14 @@ public static class BlockPlacement
         // Camera yaw points from the player toward the block, so the front faces back.
         byte front=(byte)(((int)MathF.Round(yaw/MathHelper.PiOver2)+2)&3);
         if((block==GlassConstruction.Trapdoor||WoodenTrapdoors.Is(block))&&!replacing&&hit.Normal.Y==0&&hit.Position is Vector3 trapHit&&trapHit.Y-MathF.Floor(trapHit.Y)>.5f)front|=4;
-        if(block==BlockType.WoodLog)attachment=new(-hit.Normal.X,-hit.Normal.Y,-hit.Normal.Z);
+        if(WoodContent.IsLog(block))attachment=new(-hit.Normal.X,-hit.Normal.Y,-hit.Normal.Z);
         return TryPlace(world,inventory,destination,playerBounds,creative,attachment,front);
     }
     public static bool TryPlace(World world, Inventory inventory, Point3 cell, BoundingBox playerBounds,bool creative=false,Point3? support=null,byte frontFacing=0)
     {
         ItemStack stack = inventory.Selected;
         if (stack.IsEmpty || !Items.TryGetBlock(stack.Item, out BlockType block)
-            || !(block==StoneMaterials.Concrete?StoneMaterials.Place(world,cell,stack.Item,playerBounds,support):HouseholdElectrical.IsBlock(block)?HouseholdElectrical.Place(world,cell,block,support??new(0,1,0),playerBounds):(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block))?world.PlaceGlass(cell,block,GlassConstruction.Product(stack.Item,out _,out int glassColor)?glassColor:0,frontFacing&3,playerBounds,support,upper:(frontFacing&4)!=0):block==BlockType.Bed?world.PlaceBed(cell,0,playerBounds):block is BlockType.Door or BlockType.FenceGate or BlockType.Torch?world.PlaceStructure(cell,block,0,support??new(0,-1,0),playerBounds):world.TryPlace(cell, block, playerBounds,support,WoolMaterials.Item(stack.Item)?(byte)WoolMaterials.Color(stack.Item):frontFacing))) return false;
+            || !(block==StoneMaterials.Concrete?StoneMaterials.Place(world,cell,stack.Item,playerBounds,support):HouseholdElectrical.IsBlock(block)?HouseholdElectrical.Place(world,cell,block,support??new(0,1,0),playerBounds):(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block))?world.PlaceGlass(cell,block,GlassConstruction.Product(stack.Item,out _,out int glassColor)?glassColor:0,frontFacing&3,playerBounds,support,upper:(frontFacing&4)!=0):block==BlockType.Bed?world.PlaceBed(cell,0,playerBounds):(WoodContent.IsDoorLower(block)||WoodContent.IsFenceGate(block)||block==BlockType.Torch)?world.PlaceStructure(cell,block,0,support??new(0,-1,0),playerBounds):world.TryPlace(cell, block, playerBounds,support,WoolMaterials.Item(stack.Item)?(byte)WoolMaterials.Color(stack.Item):frontFacing))) return false;
         if (!creative) inventory.ConsumeSelected();
         return true;
     }

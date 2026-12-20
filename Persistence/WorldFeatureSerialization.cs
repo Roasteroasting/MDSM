@@ -11,11 +11,11 @@ public static partial class WorldSerializer
     private static byte[] WriteFeatures(WorldSave save)
     {
         using var data=new MemoryStream();using var writer=new BinaryWriter(data,Utf8,true);
-        int expectedSigns=0;foreach(var pair in save.World.Structures)if(save.World.GetBlock(pair.Key.X,pair.Key.Y,pair.Key.Z)==BlockType.Sign)expectedSigns++;
+        int expectedSigns=0;foreach(var pair in save.World.Structures)if(WoodContent.IsSign(save.World.GetBlock(pair.Key.X,pair.Key.Y,pair.Key.Z)))expectedSigns++;
         if(expectedSigns!=save.World.Signs.Count)throw new InvalidDataException("Missing sign text.");
         writer.Write(3);writer.Write(save.World.Signs.Count);
         foreach(var pair in save.World.Signs)
-        {if(save.World.GetBlock(pair.Key.X,pair.Key.Y,pair.Key.Z)!=BlockType.Sign||!World.ValidSignText(pair.Value))throw new InvalidDataException("Invalid sign text.");WritePoint(writer,pair.Key);writer.Write(pair.Value);}
+        {if(!WoodContent.IsSign(save.World.GetBlock(pair.Key.X,pair.Key.Y,pair.Key.Z))||!World.ValidSignText(pair.Value))throw new InvalidDataException("Invalid sign text.");WritePoint(writer,pair.Key);writer.Write(pair.Value);}
         var mobs=save.Mobs??Array.Empty<MDSM.Entities.MobState>();writer.Write(mobs.Length);
         foreach(var mob in mobs){writer.Write(mob.EggSeconds);WriteBurn(writer,mob.Burning);}
         writer.Write(save.World.Climate.VariedGeneration);
@@ -46,7 +46,7 @@ public static partial class WorldSerializer
         int count=reader.ReadInt32();if(count<0||count>65536)throw new InvalidDataException("Invalid sign count.");
         for(int i=0;i<count;i++)
         {Point3 cell=ReadPoint(reader);string text=reader.ReadString();if(save.World.Signs.ContainsKey(cell)||!save.World.EditSign(cell,text))throw new InvalidDataException("Invalid/duplicate sign.");}
-        int expected=0;foreach(var pair in save.World.Structures)if(save.World.GetBlock(pair.Key.X,pair.Key.Y,pair.Key.Z)==BlockType.Sign)expected++;
+        int expected=0;foreach(var pair in save.World.Structures)if(WoodContent.IsSign(save.World.GetBlock(pair.Key.X,pair.Key.Y,pair.Key.Z)))expected++;
         if(expected!=count)throw new InvalidDataException("Missing sign text.");
         var mobs=save.Mobs??Array.Empty<MDSM.Entities.MobState>();if(reader.ReadInt32()!=mobs.Length)throw new InvalidDataException("Mob feature count mismatch.");
         for(int i=0;i<mobs.Length;i++)

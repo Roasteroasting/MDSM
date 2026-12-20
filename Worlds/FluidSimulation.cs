@@ -146,7 +146,7 @@ public sealed partial class FluidSimulation
         if (!_world.Contains(cell.X,cell.Y,cell.Z)) return true;
         BlockType block=At(cell);
         return Blocks.IsSolid(block)
-            || block is BlockType.Sign or BlockType.Door or BlockType.DoorUpper or BlockType.FenceGate
+            || WoodContent.IsSign(block) || WoodContent.IsDoor(block) || WoodContent.IsFenceGate(block)
             || block == GlassConstruction.Door || block == GlassConstruction.Trapdoor
             || WoodenTrapdoors.Is(block) || block == CoastalContent.Sugarcane;
     }

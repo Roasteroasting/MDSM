@@ -198,7 +198,7 @@ public sealed partial class World
         if (!Contains(x, y, z) || IsInfinite && !TryGetChunkAt(x,z,out _) || !Blocks.IsDefined(block)
             || !_plantEdit && block==BlockType.DoubleTallGrassLower && (!Contains(x,y+1,z) || GetBlock(x,y+1,z)!=BlockType.Air || GetBlock(x,y-1,z)!=BlockType.Grass)
             || !_plantEdit && block==BlockType.DoubleTallGrassUpper && GetBlock(x,y-1,z)!=BlockType.DoubleTallGrassLower
-            || block==BlockType.Sapling && !Vegetation.CanPlant
+            || WoodContent.IsSapling(block) && !Vegetation.CanPlant
             || block==BlockType.Fire && !Fire.CanAdd
             || block==BlockType.Cactus && !CanCactus(new(x,y,z))
             || !CanDetailChange(new(x,y,z),GetBlock(x,y,z),block)
@@ -212,7 +212,7 @@ public sealed partial class World
         Point3? glassPartner=previous==GlassConstruction.Door?GlassConstruction.Partner(this,new(x,y,z)):null;
         using var oldGeometry=PreserveGeometry(new(x,y,z));
         chunk.SetBlock(localX, y, localZ, block);
-        if(previous==BlockType.Fence)LiveMobs?.FenceRemoved(new(x,y,z));
+        if(WoodContent.IsFence(previous))LiveMobs?.FenceRemoved(new(x,y,z));
         if(Seasons.Mode!=SeasonsMode.Off && ShelterCache.AffectsEnclosure(previous,block))Shelters.Invalidate(new(chunkX,chunkZ));
         if(IsInfinite)MarkStreamedDirty(chunkX,chunkZ);
         Lighting.Changed(new(x,y,z),previous,block);
@@ -289,7 +289,7 @@ public sealed partial class World
     public bool TryPlace(Point3 cell, BlockType block, BoundingBox playerBounds,Point3? support=null,byte frontFacing=0)
     {
         if(WoolMaterials.Block(block)&&frontFacing>15)return false;
-        int facing=WoolMaterials.Block(block)?frontFacing: block==BlockType.WoodLog
+        int facing=WoolMaterials.Block(block)?frontFacing: WoodContent.IsLog(block)
             ? support is {X:not 0} ? 1 : support is {Z:not 0} ? 2 : 0
             : Blocks.HasPlacementOrientation(block) ? frontFacing&3 : 0;
         if(facing!=0 && Structures.Count>=65536 && !Structures.ContainsKey(cell))return false;

@@ -547,7 +547,7 @@ internal static class SeasonLeadChecks
         for (int z = 18; z <= 30; z++) for (int x = 18; x <= 30; x++) for (int y = 1; y <= 22; y++)
         {
             BlockType b = cw.GetBlock(x, y, z);
-            if (b == BlockType.WoodLog)
+            if (b == WoodContent.Family(WoodSpecies.Cherry).Log)
             {
                 cLogs++;
                 if (y == 2) cRootLogs++;

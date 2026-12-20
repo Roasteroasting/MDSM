@@ -42,7 +42,7 @@ public sealed partial class PassiveMobPopulation
 
     internal bool InteractFence(Point3 fence,Inventory inventory,DroppedItems drops,uint ownerPeerId=0)
     {
-        if(!_world.IsLoaded(fence) || _world.GetBlock(fence.X,fence.Y,fence.Z)!=BlockType.Fence)return false;
+        if(!_world.IsLoaded(fence) || !WoodContent.IsFence(_world.GetBlock(fence.X,fence.Y,fence.Z)))return false;
         bool handled=false;
         Vector3 anchor=FenceTip(_world,fence);
         foreach(var mob in _mobs)
@@ -105,7 +105,7 @@ public sealed partial class PassiveMobPopulation
             if(Vector3.DistanceSquared(target,mob.Position)<=LeashBreakDistance*LeashBreakDistance)
             {
                 if(!_world.IsLoaded(leash.Fence))return Vector3.Zero;
-                if(_world.GetBlock(leash.Fence.X,leash.Fence.Y,leash.Fence.Z)!=BlockType.Fence)
+                if(!WoodContent.IsFence(_world.GetBlock(leash.Fence.X,leash.Fence.Y,leash.Fence.Z)))
                 {BreakLeash(mob,drops);return null;}
             }
         }

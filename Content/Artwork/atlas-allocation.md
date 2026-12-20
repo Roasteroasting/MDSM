@@ -207,7 +207,15 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 | 146 | 2,9 | `32,144`–`47,159` | Opaque | TNT bottom | `mdsm:tnt` bottom & `TntRenderer`. |
 | 147 | 3,9 | `48,144`–`63,159` | Semi | Ice | `mdsm:ice` all faces. Renders in the dedicated translucent chunk pass (drawn after water). |
 | 148 | 4,9 | `64,144`–`79,159` | Cutout | Cherry Blossom Leaves | `mdsm:cherry_leaves` all faces. Per-leaf blush/pink/white vertex tint; `NuclearWinter` ash-rose tint; opaque backing `#5C2A3E` in Fast mode (`SeasonalArtwork`). |
-| 149–255 | 5,9–15,15 | `80,144`–`255,255` | Vacant | *(unused / transparent)* | **107 available fresh tiles.** `149–174` are guarded transparent by `Testing/OvernightChecks.cs`. |
+| 149–156 | 5,9–12,9 | `80,144`–`207,159` | Mixed | Maple wood family | `149` Log Side, `150` Log Top, `151` Planks (warm honey), `152` Leaves (cutout; Fast backing `#244416`), `153` Door Lower, `154` Door Upper (cutout), `155` Trapdoor (cutout), `156` Sapling (cutout). |
+| 157–164 | 13,9–4,10 | `208,144`–`79,175` | Mixed | Sycamore wood family | `157` Log Side (mottled peeling bark), `158` Log Top, `159` Planks (pale creamy), `160` Leaves (cutout; Fast backing `#365026`), `161` Door Lower, `162` Door Upper (cutout), `163` Trapdoor (cutout), `164` Sapling (cutout). |
+| 165–172 | 5,10–12,10 | `80,160`–`207,175` | Mixed | Willow wood family | `165` Log Side (gnarled olive), `166` Log Top, `167` Planks (soft olive-tan), `168` Leaves (drooping strands, cutout; Fast backing `#264222`), `169` Door Lower, `170` Door Upper (cutout), `171` Trapdoor (cutout), `172` Sapling (cutout). |
+| 173–179 | 13,10–3,11 | `208,160`–`63,191` | Mixed | Cherry wood family | `173` Log Side (mahogany + lenticels), `174` Log Top, `175` Planks (rosy pink-blush), `176` Door Lower, `177` Door Upper (cutout), `178` Trapdoor (cutout), `179` Sapling (cutout). Reuses `148` for leaves. |
+| 180–187 | 4,11–11,11 | `64,176`–`191,191` | Mixed | Spruce wood family | `180` Log Side (flaky bark), `181` Log Top, `182` Planks (pale cool-tan), `183` Needles (cutout; Fast backing `#16302E`), `184` Door Lower, `185` Door Upper (cutout), `186` Trapdoor (cutout), `187` Sapling (cutout). |
+| 188–195 | 12,11–3,12 | `192,176`–`63,207` | Mixed | Fir wood family | `188` Log Side (fissured bark), `189` Log Top, `190` Planks (warm golden-tan), `191` Needles (cutout; Fast backing `#162C1A`), `192` Door Lower, `193` Door Upper (cutout), `194` Trapdoor (cutout), `195` Sapling (cutout). |
+| 196–203 | 4,12–11,12 | `64,192`–`191,207` | Mixed | Pine wood family | `196` Log Side (puzzle bark), `197` Log Top, `198` Planks (warm amber), `199` Needles (tufted, cutout; Fast backing `#2A3C18`), `200` Door Lower, `201` Door Upper (cutout), `202` Trapdoor (cutout), `203` Sapling (cutout). |
+| 204–211 | 12,12–3,13 | `192,192`–`63,223` | Mixed | Larch wood family | `204` Log Side (furrowed reddish bark), `205` Log Top, `206` Planks (reddish-brown), `207` Needles (cutout; Fast backing `#30561C`, golden in Autumn), `208` Door Lower, `209` Door Upper (cutout), `210` Trapdoor (cutout), `211` Sapling (cutout). |
+| 212–255 | 4,13–15,15 | `64,208`–`255,255` | Vacant | *(unused / transparent)* | **44 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
 
 ---
 
@@ -472,7 +480,15 @@ Keep important pixel detail inside the cropped regions listed below when redesig
 | 136 | 8,8 | `137,137`–`152,152` | Cutout | Mashed Potatoes | `mdsm:mashed_potatoes` (raw dish) |
 | 137 | 9,8 | `154,137`–`169,152` | Cutout | Potato Knish | `mdsm:potato_knish` (7 HP, stack 1) |
 | 138 | 10,8 | `171,137`–`186,152` | Cutout | Cooked Mashed Potatoes | `mdsm:cooked_mashed_potatoes` (6 HP, stack 1, returns Bowl) |
-| 139–255 | 11,8–15,15 | `188,137`–`271,271` | Vacant | *(unused / transparent)* | **117 available fresh item slots.** |
+| 139–142 | 11,8–14,8 | `188,137`–`254,152` | Cutout | Maple items | `139` Door, `140` Trapdoor, `141` Sign, `142` Sapling |
+| 143–146 | 15,8–2,9 | `256,137`–`50,169` | Cutout | Sycamore items | `143` Door, `144` Trapdoor, `145` Sign, `146` Sapling |
+| 147–150 | 3,9–6,9 | `52,154`–`118,169` | Cutout | Willow items | `147` Door, `148` Trapdoor, `149` Sign, `150` Sapling |
+| 151–154 | 7,9–10,9 | `120,154`–`186,169` | Cutout | Cherry items | `151` Door, `152` Trapdoor, `153` Sign, `154` Sapling |
+| 155–158 | 11,9–14,9 | `188,154`–`254,169` | Cutout | Spruce items | `155` Door, `156` Trapdoor, `157` Sign, `158` Sapling |
+| 159–162 | 15,9–2,10 | `256,154`–`50,186` | Cutout | Fir items | `159` Door, `160` Trapdoor, `161` Sign, `162` Sapling |
+| 163–166 | 3,10–6,10 | `52,171`–`118,186` | Cutout | Pine items | `163` Door, `164` Trapdoor, `165` Sign, `166` Sapling |
+| 167–170 | 7,10–10,10 | `120,171`–`186,186` | Cutout | Larch items | `167` Door, `168` Trapdoor, `169` Sign, `170` Sapling |
+| 171–255 | 11,10–15,15 | `188,171`–`271,271` | Vacant | *(unused / transparent)* | **85 available fresh item slots.** |
 
 ---
 
@@ -512,3 +528,4 @@ Keep important pixel detail inside the cropped regions listed below when redesig
 - **Ice & Cherry Blossom Leaves:** Terrain `147` (`mdsm:ice`), `148` (`mdsm:cherry_leaves`).
 - **Terrain overhaul:** Redrew existing slots `3`, `32–38`, `99`, `100–126`, `131–132`, and `135–141` in place via `generate_terrain_overhaul.py` without changing any tile indices.
 - **Unified terrain & items pass:** Refreshed 98 `terrain.png` tiles (`0–2, 4–14, 16–17, 19–31, 39–49, 50–62, 63–76, 77–98, 129–130, 133–134, 142–146`, building ores `19/20/21/87` directly onto Stone `3`, fixing Bed `55–58` to opaque & Peony/Violet `85–86` to binary cutout) via `generate_terrain_unified.py` + `Tools/ImportAtlasTiles.ps1`. Reverted `items.png` pixel-for-pixel to pre-overhaul `HEAD` artwork and converted it to a visually gridded `273×273` atlas (`margin = 1`, `stride = 17`, `#4A4A52` `1px` borders; `terrain.png` remains `256×256` packed).
+- **8 new wood families:** Allocated `terrain.png` tiles `149–211` (Maple `149–156`, Sycamore `157–164`, Willow `165–172`, Cherry `173–179` reusing `148` leaves, Spruce `180–187`, Fir `188–195`, Pine `196–203`, Larch `204–211`) and `items.png` sprites `139–170` (Door/Trapdoor/Sign/Sapling per wood) via `generate_wood_textures.py` (all prior tiles and `#4A4A52` grid lines preserved byte-for-byte; `OvernightChecks.cs` guard moved to `212–255`).

@@ -57,23 +57,23 @@ public static class BuiltInContent
                 int color=(int)legacy-(int)(pane?BlockType.StainedPaneWhite:BlockType.StainedGlassWhite);
                 values.Add(new("color",DyePalette.Name((DyeColor)color).ToLowerInvariant().Replace(' ','_')));
             }
-            if(legacy==BlockType.WoodLog)values.Add(new("axis",metadata.Facing switch{0=>"y",1=>"x",_=>"z"}));
-            else if(Worlds.Blocks.HasPlacementOrientation(legacy)||World.OrientedBuilding(legacy)||legacy is BlockType.Door or BlockType.DoorUpper or BlockType.FenceGate or BlockType.Torch or BlockType.Bed or BlockType.BedHead)
+            if(WoodContent.IsLog(legacy))values.Add(new("axis",metadata.Facing switch{0=>"y",1=>"x",_=>"z"}));
+            else if(Worlds.Blocks.HasPlacementOrientation(legacy)||World.OrientedBuilding(legacy)||WoodContent.IsDoor(legacy)||WoodContent.IsFenceGate(legacy)||legacy is BlockType.Torch or BlockType.Bed or BlockType.BedHead)
             {
                 values.Add(new("facing",(metadata.Facing&3) switch{0=>"north",1=>"east",2=>"south",_=>"west"}));
                 var shape=Worlds.Blocks.Get(legacy).Shape;
                 if(shape is BlockShape.Stairs or BlockShape.Slab)values.Add(new("half",(metadata.Facing&4)==0?"bottom":"top"));
-                if(legacy is BlockType.Door or BlockType.DoorUpper or BlockType.FenceGate)values.Add(new("hinge",(metadata.Facing&4)==0?"left":"right"));
-                if(legacy is BlockType.Sign or BlockType.Torch)
+                if(WoodContent.IsDoor(legacy)||WoodContent.IsFenceGate(legacy))values.Add(new("hinge",(metadata.Facing&4)==0?"left":"right"));
+                if(WoodContent.IsSign(legacy)||legacy==BlockType.Torch)
                 {
                     values.Add(new("support_x",metadata.Support.X.ToString(System.Globalization.CultureInfo.InvariantCulture)));
                     values.Add(new("support_y",metadata.Support.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)));
                     values.Add(new("support_z",metadata.Support.Z.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-                    if(legacy==BlockType.Sign)values.Add(new("rotation_extra",(metadata.Facing&8)==0?"false":"true"));
+                    if(WoodContent.IsSign(legacy))values.Add(new("rotation_extra",(metadata.Facing&8)==0?"false":"true"));
                 }
             }
         }
-        if(legacy is BlockType.PowerSwitch or BlockType.FenceGate or BlockType.Door or BlockType.DoorUpper)values.Add(new("open",metadata.Open?"true":"false"));
+        if(legacy==BlockType.PowerSwitch||WoodContent.IsFenceGate(legacy)||WoodContent.IsDoor(legacy))values.Add(new("open",metadata.Open?"true":"false"));
         return new(key,values);
     }
 }

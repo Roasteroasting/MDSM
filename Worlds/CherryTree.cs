@@ -12,11 +12,11 @@ internal static class CherryTree
         (-1, 0), (-1, -1), (0, -1), (1, -1)
     };
 
-    internal static bool TryPlace(Point3 root, ulong shape, Func<long, int, long, BlockType> read, Action<long, int, long, BlockType> write)
+    internal static bool TryPlace(Point3 root, ulong shape, Func<long, int, long, BlockType> read, Action<long, int, long, BlockType> write, bool growing = false)
     {
         int height = 7 + (int)(shape % 3); // 7..9 blocks to main crown split
         int top = root.Y + height;
-        if (root.Y < 0 || top + 5 >= World.Height || !Blocks.SupportsPlant(read(root.X, root.Y, root.Z)))
+        if (root.Y < 0 || top + 5 >= World.Height || !Blocks.SupportsPlant(read(root.X, root.Y, root.Z), growing ? BlockType.Sapling : BlockType.TallGrass))
             return false;
 
         ulong rng = shape == 0 ? 0x517cc1b727220a95UL : shape ^ 0x434845525259UL;
@@ -44,7 +44,7 @@ internal static class CherryTree
                 if (buf[i] == p) return true;
             if (logs >= buf.Length) return false;
             BlockType existing = read(p.X, p.Y, p.Z);
-            if (existing != BlockType.Air && existing != BlockType.Snow && !CherryContent.IsAnyLeaves(existing))
+            if (existing != BlockType.Air && existing != BlockType.Snow && !CherryContent.IsAnyLeaves(existing) && !(growing && WoodContent.IsSapling(existing)))
                 return false;
             buf[logs++] = p;
             return true;
@@ -158,9 +158,10 @@ internal static class CherryTree
             }
         }
 
-        // Commit validated trunk & branches.
+        // Commit validated trunk & branches using Cherry Wood logs.
+        BlockType cherryLog = WoodContent.Family(WoodSpecies.Cherry).Log;
         for (int i = 0; i < logs; i++)
-            write(wood[i].X, wood[i].Y, wood[i].Z, BlockType.WoodLog);
+            write(wood[i].X, wood[i].Y, wood[i].Z, cherryLog);
 
         // Write lush overlapping rounded blossom clusters with gentle draping outer fringes.
         int minLeafY = root.Y + 5;

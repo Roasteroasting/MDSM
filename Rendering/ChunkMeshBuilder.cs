@@ -80,7 +80,7 @@ internal sealed partial class ChunkMeshBuilder
         if(definition.Shape is BlockShape.Fence or BlockShape.Gate)
         {
             int first=VertexCount;
-            AppendFenceItem(definition.Shape);
+            AppendFenceItem(definition.Shape,WoodContent.PlankTile(block));
             for(int i=first;i<VertexCount;i++)Vertices[i].Position=origin+Vertices[i].Position*size;
             return;
         }
@@ -101,12 +101,12 @@ internal sealed partial class ChunkMeshBuilder
             AppendGlassMask(definition.Shape==BlockShape.Slab?15:63,origin,block,size);
         else if(definition.Shape is BlockShape.Slab or BlockShape.Stairs or BlockShape.Sign)
         {
-            if(definition.Shape==BlockShape.Sign){Box(new(0,.5f,.4375f),new(1,1,.5625f),7,true);Box(new(.4375f,0,.4375f),new(.5625f,.5f,.5625f),7,true);}
+            if(definition.Shape==BlockShape.Sign){Box(new(0,.5f,.4375f),new(1,1,.5625f),definition.SideTile,true);Box(new(.4375f,0,.4375f),new(.5625f,.5f,.5625f),definition.SideTile,true);}
             else {Box(Vector3.Zero,new(1,.5f,1),definition.SideTile,true);if(definition.Shape==BlockShape.Stairs)Box(new(0,.5f,0),new(1,1,.5f),definition.SideTile,true);}
         }
         else if(definition.Shape==BlockShape.Door)
         {
-            DoorBox(origin,origin+new Vector3(1,1,.1875f)*size,definition.SideTile,Vector3.Right);DoorBox(origin+Vector3.Up*size,origin+new Vector3(1,2,.1875f)*size,42,Vector3.Right);
+            DoorBox(origin,origin+new Vector3(1,1,.1875f)*size,definition.SideTile,Vector3.Right);DoorBox(origin+Vector3.Up*size,origin+new Vector3(1,2,.1875f)*size,WoodContent.DoorUpperTile(block),Vector3.Right);
         }
         else if(definition.Shape==BlockShape.Pane)
         {
@@ -149,13 +149,13 @@ internal sealed partial class ChunkMeshBuilder
         Clear();var shape=Blocks.Get(block).Shape;
         if(shape==BlockShape.Torch){AppendTorch(null,new(0,0,0));return;}
         if(shape==BlockShape.Bed){AppendBed(new(0,0,0),0,false);AppendBed(new(0,0,-1),0,true);return;}
-        if(shape is BlockShape.Fence or BlockShape.Gate){AppendFenceItem(shape);return;}
+        if(shape is BlockShape.Fence or BlockShape.Gate){AppendFenceItem(shape,WoodContent.PlankTile(block));return;}
         AppendItem(block,Vector3.Zero);
         for(int i=0;i<VertexCount;i++)Vertices[i].Position=Vertices[i].Position/(DroppedItem.Radius*2);
         if(shape==BlockShape.Stairs)for(int i=0;i<VertexCount;i++)Vertices[i].Position=Vector3.Transform(Vertices[i].Position,Matrix.CreateRotationY(MathHelper.Pi));
     }
 
-    private void AppendFenceItem(BlockShape shape)
+    private void AppendFenceItem(BlockShape shape,int plankTile=7)
     {
         Span<BoundingBox> parts=stackalloc BoundingBox[5];
         if(shape==BlockShape.Fence)
@@ -165,7 +165,7 @@ internal sealed partial class ChunkMeshBuilder
             parts[3]=new(new(0,.7f,.4375f),new(.375f,.85f,.5625f));parts[4]=new(new(.625f,.7f,.4375f),new(1,.85f,.5625f));
         }
         else GateParts(parts,new(0,0,.4375f),new(1,1,.125f),false);
-        AppendWoodModel(parts,Vector3.Zero);
+        AppendWoodModel(parts,Vector3.Zero,plankTile);
     }
     private static void GateParts(Span<BoundingBox> parts,Vector3 origin,Vector3 extent,bool thinX)
     {
@@ -312,8 +312,10 @@ internal sealed partial class ChunkMeshBuilder
                 continue;
 
             long worldX = chunk.OriginX + x, worldZ = chunk.OriginZ + z;
-            _snowyLeaves = block == BlockType.Leaves && IsSnowyColumn(x, z, worldX, worldZ);
-            SeasonProfile activeProfile = world.Seasons?.Profile ?? FoliageProfile;
+            WoodFamily leafFamily = WoodContent.IsLeaves(block) ? WoodContent.TryFamily(block) : null;
+            bool isConifer = leafFamily is { Species: WoodSpecies.Spruce or WoodSpecies.Fir or WoodSpecies.Pine or WoodSpecies.Larch };
+            _snowyLeaves = leafFamily != null && !CherryContent.IsLeaves(block) && !isConifer && IsSnowyColumn(x, z, worldX, worldZ);
+            SeasonProfile activeProfile = FoliageProfile != SeasonProfile.Summer ? FoliageProfile : (world.Seasons?.Profile ?? SeasonProfile.Summer);
             _seasonalTint = default;
             _seasonalRecolor = false;
             if (CherryContent.IsLeaves(block))
@@ -329,10 +331,34 @@ internal sealed partial class ChunkMeshBuilder
                     _seasonalRecolor = false;
                 }
             }
-            else if (activeProfile == SeasonProfile.Autumn && block == BlockType.Leaves && !_snowyLeaves)
+            else if (activeProfile == SeasonProfile.Autumn && leafFamily != null && !_snowyLeaves)
             {
-                _seasonalTint = AutumnLeafColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
-                _seasonalRecolor = true;
+                if (leafFamily.Species == WoodSpecies.Maple)
+                {
+                    _seasonalTint = MapleAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                    _seasonalRecolor = true;
+                }
+                else if (leafFamily.Species == WoodSpecies.Sycamore)
+                {
+                    _seasonalTint = SycamoreAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                    _seasonalRecolor = true;
+                }
+                else if (leafFamily.Species == WoodSpecies.Willow)
+                {
+                    _seasonalTint = WillowAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                    _seasonalRecolor = true;
+                }
+                else if (leafFamily.Species == WoodSpecies.Larch)
+                {
+                    _seasonalTint = LarchAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                    _seasonalRecolor = true;
+                }
+                else if (leafFamily.Species == WoodSpecies.Oak)
+                {
+                    _seasonalTint = AutumnLeafColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                    _seasonalRecolor = true;
+                }
+                // Spruce, Fir, Pine stay evergreen in Autumn!
             }
             else if (activeProfile == SeasonProfile.Winter && Blocks.Flower(block))
             {
@@ -341,7 +367,7 @@ internal sealed partial class ChunkMeshBuilder
             }
             else if (activeProfile == SeasonProfile.NuclearWinter)
             {
-                if (block == BlockType.Leaves)
+                if (leafFamily != null)
                 {
                     _seasonalTint = _snowyLeaves ? new Color(142, 144, 140) : new Color(116, 112, 104);
                     _seasonalRecolor = true;
@@ -351,7 +377,7 @@ internal sealed partial class ChunkMeshBuilder
                     _seasonalTint = new Color(124, 120, 112);
                     _seasonalRecolor = true;
                 }
-                else if (block is BlockType.TallGrass or BlockType.DoubleTallGrassLower or BlockType.DoubleTallGrassUpper or BlockType.Sapling)
+                else if (block is BlockType.TallGrass or BlockType.DoubleTallGrassLower or BlockType.DoubleTallGrassUpper || WoodContent.IsSapling(block))
                 {
                     _seasonalTint = new Color(110, 110, 100);
                     _seasonalRecolor = true;
@@ -411,7 +437,7 @@ internal sealed partial class ChunkMeshBuilder
                 if(definition.Shape==BlockShape.Gate)
                 {
                     var bounds=boxes[0];Vector3 extent=bounds.Max-bounds.Min;bool thinX=extent.X<extent.Z;
-                    GateParts(gateParts,bounds.Min,extent,thinX);AppendWoodModel(gateParts,position);
+                    GateParts(gateParts,bounds.Min,extent,thinX);AppendWoodModel(gateParts,position,WoodContent.PlankTile(block));
                     continue;
                 }
                 if(definition.Shape==BlockShape.Fence)
@@ -423,7 +449,7 @@ internal sealed partial class ChunkMeshBuilder
                         else {if(rail.Min.Z<boxes[0].Min.Z)rail.Max.Z=boxes[0].Min.Z;else rail.Min.Z=boxes[0].Max.Z;}
                         boxes[i]=rail;
                     }
-                    AppendWoodModel(boxes[..count],position);continue;
+                    AppendWoodModel(boxes[..count],position,WoodContent.PlankTile(block));continue;
                 }
                 for(int i=0;i<count;i++)foreach(Face face in Faces)
                 {
@@ -563,7 +589,7 @@ internal sealed partial class ChunkMeshBuilder
     private void AppendBuilding(World world,Point3 cell,BlockType block,Span<BoundingBox> boxes)
     {
         Vector3 origin=GeometryOrigin(cell);int tile=Blocks.Get(block).SideTile;
-        if(block==BlockType.Sign)
+        if(WoodContent.IsSign(block))
         {
             var state=world.Structure(cell);var renderCell=_singleBlock.HasValue?new Point3(cell.X-world.OriginX,cell.Y,cell.Z-world.OriginZ):cell;Matrix transform=World.SignTransform(renderCell,state);bool wall=state.Support.Y==0;
             SignBox(new(-.5f,wall?.25f:.5f,-.0625f),new(.5f,wall?.75f:1,.0625f));
@@ -618,7 +644,7 @@ internal sealed partial class ChunkMeshBuilder
         }
     }
 
-    private void AppendWoodFace(Vector3 min,Vector3 max,Vector3 origin,Face face)
+    private void AppendWoodFace(Vector3 min,Vector3 max,Vector3 origin,Face face,int plankTile=7)
     {
         Vector3 size=max-min,localMin=min-origin,localMax=max-origin;
             float u=face.Normal.X>0?1-localMax.Z:face.Normal.X<0?localMin.Z:face.Normal.Z<0?1-localMax.X:localMin.X;
@@ -626,7 +652,7 @@ internal sealed partial class ChunkMeshBuilder
             int width=Math.Max(1,(int)MathF.Round((face.Normal.X==0?size.X:size.Z)*16));
             int height=Math.Max(1,(int)MathF.Round((face.Normal.Y==0?size.Y:size.Z)*16));
             var region=new Rectangle(Math.Clamp((int)MathF.Round(u*16),0,16-width),Math.Clamp((int)MathF.Round(v*16),0,16-height),width,height);
-            AddQuad(min+face.A*size,min+face.B*size,min+face.C*size,min+face.D*size,7,new Color(new Vector3(face.Shade)),false,region);
+            AddQuad(min+face.A*size,min+face.B*size,min+face.C*size,min+face.D*size,plankTile,new Color(new Vector3(face.Shade)),false,region);
     }
     private void DoorBox(Vector3 min,Vector3 max,int tile,Vector3 hinge)
     {
@@ -714,7 +740,7 @@ internal sealed partial class ChunkMeshBuilder
         {
             if(_seasonalTint.A>0)
                 tintOffset=new(1+(_seasonalTint.R>>3)*64+(_seasonalTint.G>>2),(_seasonalRecolor?32:0)+(_seasonalTint.B>>3));
-            else if(_surfaceBlock==BlockType.Leaves && _snowyLeaves)
+            else if(WoodContent.IsLeaves(_surfaceBlock) && !CherryContent.IsLeaves(_surfaceBlock) && _snowyLeaves)
                 tintOffset=new(1+(SnowyLeafTint.R>>3)*64+(SnowyLeafTint.G>>2),32+(SnowyLeafTint.B>>3));
             else if(tile==DyePalette.GlassTile||WoolMaterials.Block(_surfaceBlock)&&tile==15||_surfaceBlock==StoneMaterials.Concrete&&tile==127)
             {
@@ -791,7 +817,7 @@ internal sealed partial class ChunkMeshBuilder
         =>at+new Vector3(point.X,point.Y==0?0:Lava.CornerHeight(world,(int)(at.X+point.X),(int)at.Y,(int)(at.Z+point.Z)),point.Z);
 
     private static Vector3 RotateCube(Vector3 point,BlockType block,int orientation)
-        => block==BlockType.WoodLog
+        => WoodContent.IsLog(block)
             ? orientation==1 ? new(point.Y,-point.X,point.Z) : new(point.X,-point.Z,point.Y)
             : orientation switch
             {
@@ -827,6 +853,51 @@ internal sealed partial class ChunkMeshBuilder
             Math.Clamp((int)MathF.Round(c.G * bScale), 0, 255),
             Math.Clamp((int)MathF.Round(c.B * bScale), 0, 255),
             255);
+    }
+
+    private static Color VaryColor(Color c, int seed, long wx, int wy, long wz, float amt = 0.11f)
+    {
+        ulong h = MDSM.Worlds.Streaming.InfiniteFeatures.Hash(seed ^ 0x56415259, wx, wy, wz);
+        float bScale = 1.0f + (((h & 255UL) / 127.5f) - 1.0f) * amt;
+        return new Color(
+            Math.Clamp((int)MathF.Round(c.R * bScale), 0, 255),
+            Math.Clamp((int)MathF.Round(c.G * bScale), 0, 255),
+            Math.Clamp((int)MathF.Round(c.B * bScale), 0, 255),
+            255);
+    }
+
+    internal static Color MapleAutumnColor(int seed, long wx, int wy, long wz)
+    {
+        double macro = MDSM.Worlds.Streaming.InfiniteFeatures.Noise(seed ^ 0x4d41504c, wx / 20.0, wy / 26.0, wz / 20.0);
+        float t = Math.Clamp((float)(0.5 + macro * 0.85), 0f, 1f);
+        Color c = t < 0.5f
+            ? Color.Lerp(new Color(188, 28, 26), new Color(228, 68, 24), t * 2f)
+            : Color.Lerp(new Color(228, 68, 24), new Color(245, 132, 26), (t - 0.5f) * 2f);
+        return VaryColor(c, seed, wx, wy, wz, 0.12f);
+    }
+
+    internal static Color SycamoreAutumnColor(int seed, long wx, int wy, long wz)
+    {
+        double macro = MDSM.Worlds.Streaming.InfiniteFeatures.Noise(seed ^ 0x53594341, wx / 22.0, wy / 26.0, wz / 22.0);
+        float t = Math.Clamp((float)(0.5 + macro * 0.8), 0f, 1f);
+        Color c = Color.Lerp(new Color(176, 108, 42), new Color(216, 168, 58), t);
+        return VaryColor(c, seed, wx, wy, wz, 0.10f);
+    }
+
+    internal static Color WillowAutumnColor(int seed, long wx, int wy, long wz)
+    {
+        double macro = MDSM.Worlds.Streaming.InfiniteFeatures.Noise(seed ^ 0x57494c4c, wx / 22.0, wy / 26.0, wz / 22.0);
+        float t = Math.Clamp((float)(0.5 + macro * 0.7), 0f, 1f);
+        Color c = Color.Lerp(new Color(188, 178, 62), new Color(224, 198, 72), t);
+        return VaryColor(c, seed, wx, wy, wz, 0.09f);
+    }
+
+    internal static Color LarchAutumnColor(int seed, long wx, int wy, long wz)
+    {
+        double macro = MDSM.Worlds.Streaming.InfiniteFeatures.Noise(seed ^ 0x4c415243, wx / 18.0, wy / 22.0, wz / 18.0);
+        float t = Math.Clamp((float)(0.5 + macro * 0.8), 0f, 1f);
+        Color c = Color.Lerp(new Color(218, 176, 38), new Color(248, 222, 68), t);
+        return VaryColor(c, seed, wx, wy, wz, 0.11f);
     }
 
     private readonly record struct Face(Point3 Offset, Vector3 Normal, float Shade, Vector3 A, Vector3 B, Vector3 C, Vector3 D);

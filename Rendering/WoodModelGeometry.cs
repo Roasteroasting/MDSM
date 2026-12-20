@@ -6,7 +6,7 @@ internal sealed partial class ChunkMeshBuilder
 {
     // Emit only the boundary of a small union of touching wooden components.
     // Rails terminate at posts; joint caps and covered post patches are omitted.
-    private void AppendWoodModel(ReadOnlySpan<BoundingBox> boxes,Vector3 origin)
+    private void AppendWoodModel(ReadOnlySpan<BoundingBox> boxes,Vector3 origin,int plankTile=7)
     {
         Span<Vector4> a=stackalloc Vector4[128],b=stackalloc Vector4[128];
         Span<BoundingBox> adjacent=stackalloc BoundingBox[9];
@@ -63,7 +63,7 @@ internal sealed partial class ChunkMeshBuilder
             {
                 var r=a[n];Vector3 min=axis==0?new(plane,r.Y,r.X):axis==1?new(r.X,plane,r.Y):new(r.X,r.Y,plane);
                 Vector3 max=axis==0?new(plane,r.W,r.Z):axis==1?new(r.Z,plane,r.W):new(r.Z,r.W,plane);
-                AppendWoodFace(min,max,origin,face);
+                AppendWoodFace(min,max,origin,face,plankTile);
             }
         }
     }

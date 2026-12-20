@@ -29,7 +29,7 @@ internal sealed class LeashRenderer(GraphicsDevice device) : IDisposable
             if(mob.Leash.Anchor==LeashAnchor.Fence)
             {
                 Point3 fence=mob.Leash.Fence;
-                if(!world.IsLoaded(fence) || world.GetBlock(fence.X,fence.Y,fence.Z)!=BlockType.Fence)continue;
+                if(!world.IsLoaded(fence) || !WoodContent.IsFence(world.GetBlock(fence.X,fence.Y,fence.Z)))continue;
                 anchor=PassiveMobPopulation.FenceTip(world,fence);
                 if(Vector3.DistanceSquared(mob.Position,anchor)>121)continue;
                 if(_knots.Add(fence))DrawKnot(anchor,camera,atmo.ApplyEntityLight(Knot,1f,atmo.OutdoorRainMask(world,anchor)),atmo.ApplyEntityLight(Rope,1f,atmo.OutdoorRainMask(world,anchor)));

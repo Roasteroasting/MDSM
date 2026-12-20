@@ -45,11 +45,12 @@ public static class MiningRules
     public static ItemId? Drop(BlockType block,ItemStack held,Random random)
     {
         if(GlassConstruction.Fragile(block))return Items.Get(held.Item).Tool==ToolKind.GlassCutter&&Items.TryFromBlock(block,out var glassItem)?glassItem:null;
-        if(!Harvests(block,held) || Blocks.GlassCube(block) || Blocks.GlassPane(block) || IceContent.IsIce(block) || block==BlockType.TallGrass || CherryContent.IsAnyLeaves(block) || Blocks.Crop(block))return null;
+        if(!Harvests(block,held) || Blocks.GlassCube(block) || Blocks.GlassPane(block) || IceContent.IsIce(block) || block==BlockType.TallGrass || WoodContent.IsLeaves(block) || Blocks.Crop(block))return null;
+        if(WoodContent.IsDoorUpper(block))return Items.FromBlock(WoodContent.DoorLower(block));
         return block switch
         {
             BlockType.Stone=>Items.FromBlock(BlockType.Cobblestone),BlockType.CoalOre=>Items.Coal,BlockType.DiamondOre=>Items.Diamond,BlockType.Clay=>Items.ClayBall,
-            BlockType.FarmlandDry or BlockType.FarmlandWet=>Items.FromBlock(BlockType.Dirt),BlockType.DoorUpper=>Items.FromBlock(BlockType.Door),BlockType.BedHead=>Items.FromBlock(BlockType.Bed),
+            BlockType.FarmlandDry or BlockType.FarmlandWet=>Items.FromBlock(BlockType.Dirt),BlockType.BedHead=>Items.FromBlock(BlockType.Bed),
             BlockType.Gravel when random.Next(10)==0=>Items.Flint,_=>Items.TryFromBlock(block,out var registered)?registered:null
         };
     }
@@ -63,8 +64,8 @@ public static class MiningRules
         if(block==BlockType.DeadBush)
         {if(held.Item==Items.Shears){output[0]=Items.FromBlock(block);return 1;}int sticks=random.Next(3);for(int i=0;i<sticks;i++)output[i]=Items.Stick;return sticks;}
         if(block==BlockType.Snow){if(Items.Get(held.Item).Tool!=ToolKind.Shovel)return 0;output[0]=Items.Snowball;return 1;}
-        if(block is BlockType.DoubleWoodenSlab or BlockType.DoubleCobblestoneSlab)
-        {if(!Harvests(block,held))return 0;output[0]=output[1]=Items.FromBlock(block==BlockType.DoubleWoodenSlab?BlockType.WoodenSlab:BlockType.CobblestoneSlab);return 2;}
+        if(WoodContent.IsDoubleSlab(block)||block==BlockType.DoubleCobblestoneSlab)
+        {if(!Harvests(block,held))return 0;output[0]=output[1]=Items.FromBlock(WoodContent.IsDoubleSlab(block)?WoodContent.SingleSlab(block):BlockType.CobblestoneSlab);return 2;}
         if(block==BlockType.TallGrass || Blocks.DoubleGrass(block)){if(random.NextDouble()>=(Blocks.DoubleGrass(block)?.2:.1))return 0;output[0]=Items.WheatSeeds;return 1;}
         if(Blocks.Crop(block))
         {
@@ -82,10 +83,10 @@ public static class MiningRules
             if(winterCrop)seeds=SeasonManager.WinterYield(seeds);
             for(int i=0;i<seeds;i++)output[count++]=Items.WheatSeeds;return count;
         }
-        if(CherryContent.IsAnyLeaves(block))
+        if(WoodContent.IsLeaves(block))
         {
-            if(held.Item==Items.Shears){output[0]=CherryContent.IsLeaves(block)?CherryContent.LeavesItem:Items.FromBlock(block);return 1;}
-            return LeafLoot.Roll(random,output);
+            if(held.Item==Items.Shears){output[0]=Items.FromBlock(block);return 1;}
+            return LeafLoot.Roll(random,output,block);
         }
         ItemId? drop=Drop(block,held,random);if(!drop.HasValue)return 0;output[0]=drop.Value;return 1;
     }

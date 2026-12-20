@@ -40,7 +40,7 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
     internal void AttachIndex(Point3 cell)=>_cells.Add(cell);
     internal void IndexCell(Point3 cell,BlockStates.Entry entry)
     {
-        var type=entry.Type;bool required=type is BlockType.Torch or BlockType.Door or BlockType.FenceGate or BlockType.Bed or BlockType.BedHead||World.OrientedBuilding(type);
+        var type=entry.Type;bool required=WoodContent.IsFenceGate(type)||WoodContent.IsDoorLower(type)||type is BlockType.Torch or BlockType.Bed or BlockType.BedHead||World.OrientedBuilding(type);
         if(required||entry.Facing!=0||entry.Open||WoolMaterials.Block(entry.Type)&&entry.Color!=0)_cells.Add(cell);else _cells.Remove(cell);
     }
     internal void IndexChunk(Chunk chunk)
@@ -55,7 +55,7 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
             for(int n=0;n<pCount;n++)
             {
                 var entry=BlockStates.Get(section.StatePalette[n]);var type=entry.Type;
-                bool match=type is BlockType.Torch or BlockType.Door or BlockType.FenceGate or BlockType.Bed or BlockType.BedHead||World.OrientedBuilding(type)||entry.Facing!=0||entry.Open||WoolMaterials.Block(entry.Type)&&entry.Color!=0;
+                bool match=WoodContent.IsFenceGate(type)||WoodContent.IsDoorLower(type)||type is BlockType.Torch or BlockType.Bed or BlockType.BedHead||World.OrientedBuilding(type)||entry.Facing!=0||entry.Open||WoolMaterials.Block(entry.Type)&&entry.Color!=0;
                 matches[n]=match;any|=match;
             }
             if(!any)continue;

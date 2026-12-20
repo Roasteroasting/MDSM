@@ -157,10 +157,11 @@ internal static class OvernightGameplayChecks
         {
             if(climate.At(cx*16L+8,cz*16L+8)!=Biome.SnowyForest)continue;
             var gen=generator.GenerateComplete(new(cx,cz));
+            var data=gen.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(gen.Blocks);
             for(int lz=0;lz<16;lz++)for(int lx=0;lx<16;lx++)for(int ly=2;ly<World.Height-1;ly++)
             {
-                if((BlockType)gen.Blocks[MDSM.Worlds.Streaming.Coordinates.Index(lx,ly,lz)]==BlockType.Leaves
-                    && (BlockType)gen.Blocks[MDSM.Worlds.Streaming.Coordinates.Index(lx,ly+1,lz)]==BlockType.Snow)
+                if(WoodContent.IsLeaves(data.TypeAt(MDSM.Worlds.Streaming.Coordinates.Index(lx,ly,lz)))
+                    && data.TypeAt(MDSM.Worlds.Streaming.Coordinates.Index(lx,ly+1,lz))==BlockType.Snow)
                     snowOnLeaves++;
             }
             if(snowOnLeaves>0){snowyAddress=new(cx,cz);snowyGen=gen;}
@@ -168,7 +169,9 @@ internal static class OvernightGameplayChecks
         C(snowOnLeaves>0,"Infinite SnowyForest trees did not receive snow on their leaves.");
         // Verify Infinite worker MeshSnapshot preserves climate flags and chunk origin for snowy leaf recoloring.
         var infiniteWorld=World.OpenRemote(173,render:2);
-        infiniteWorld.ApplyRemoteChunk(snowyAddress,MDSM.ContentModel.PaletteChunk.FromLegacy(snowyGen.Blocks));
+        var snowyPalette=snowyGen.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(snowyGen.Blocks);
+        snowyPalette[MDSM.Worlds.Streaming.Coordinates.Index(8,90,8)]=MDSM.ContentModel.BlockStates.Default(BlockType.Leaves);
+        infiniteWorld.ApplyRemoteChunk(snowyAddress,snowyPalette);
         var infiniteChunk=infiniteWorld.GetChunk(snowyAddress.X,snowyAddress.Z);
         var snapshot=infiniteWorld.MeshSnapshot(infiniteChunk,false);
         var snapCenter=snapshot.GetChunk(0L,0L);snapCenter.RebuildCaches();

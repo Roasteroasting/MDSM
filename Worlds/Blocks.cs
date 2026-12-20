@@ -221,13 +221,13 @@ public static class Blocks
     public static bool IsRenderable(BlockType block) => Get(block).Renderable;
     public static bool IsPlaceable(BlockType block) => Get(block).Placeable;
     public static int Tile(BlockType block, Vector3 normal) => normal.Z>0&&IndustrialContent.Storage(block)?block==IndustrialContent.Battery?123:126:Get(block).Tile(normal);
-    internal static bool HasPlacementOrientation(BlockType block) => WoolMaterials.Block(block)||block==BlockType.WoodLog || Get(block).FrontTile>=0;
+    internal static bool HasPlacementOrientation(BlockType block) => WoolMaterials.Block(block)||WoodContent.IsLog(block) || Get(block).FrontTile>=0;
     public static bool SupportsPlant(BlockType block) => block == BlockType.Grass;
     public static bool SupportsPlant(BlockType ground,BlockType plant) => plant==BlockType.DoubleTallGrassUpper?ground==BlockType.DoubleTallGrassLower
         :plant==CoastalContent.Sugarcane?ground==CoastalContent.Sugarcane||ground is BlockType.Grass or BlockType.Sand
         :DesertFloraContent.IsPlant(plant)?ground==BlockType.Sand
         :plant==BlockType.DeadBush?ground is BlockType.Sand or BlockType.Dirt
-        :Crop(plant)?Soil(ground):SupportsPlant(ground) || plant==BlockType.Sapling && ground==BlockType.Dirt;
+        :Crop(plant)?Soil(ground):SupportsPlant(ground) || WoodContent.IsSapling(plant) && ground==BlockType.Dirt;
     public static bool Soil(BlockType block)=>block is BlockType.FarmlandDry or BlockType.FarmlandWet;
     public static bool Crop(BlockType block)=>block is >=BlockType.Wheat1 and <=BlockType.Wheat7 or >=BlockType.Carrot1 and <=BlockType.Potato7;
     public static bool MatureCrop(BlockType block)=>block is BlockType.Wheat7 or BlockType.Carrot7 or BlockType.Potato7;
@@ -251,7 +251,7 @@ public static class Blocks
         return stage switch { 0 or 1 => 0.1875f, 2 or 3 => 0.15625f, _ => 0.125f };
     }
     public static float PlantHeight(BlockType block)=>block==CoastalContent.Sugarcane?1:Crop(block)?CropVisualPixels(block)/16f
-        :block==DesertFloraContent.PricklyPear?.85f:DesertFloraContent.IsPlant(block)?.75f:block==BlockType.Sapling?.8f:Flower(block) || block==BlockType.DeadBush?.7f:.9f;
+        :block==DesertFloraContent.PricklyPear?.85f:DesertFloraContent.IsPlant(block)?.75f:WoodContent.IsSapling(block)?.8f:Flower(block) || block==BlockType.DeadBush?.7f:.9f;
     public static bool Falls(BlockType block) => block is BlockType.Sand or BlockType.Gravel;
     public static bool Bed(BlockType block)=>block is BlockType.Bed or BlockType.BedHead;
     internal static bool Flower(BlockType block)=>block is BlockType.RedFlower or BlockType.YellowFlower or BlockType.Peony or BlockType.Violet

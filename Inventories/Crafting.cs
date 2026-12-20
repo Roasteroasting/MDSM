@@ -169,6 +169,44 @@ public static class CraftingRecipes
         }
         IndustrialRecipes.AddTo(recipes);
         for(int color=0;color<16;color++)recipes.Add(new(2,1,new[]{new CraftingIngredient(WoolMaterials.Wool(color)),new CraftingIngredient(WoolMaterials.Wool(color))},new(WoolMaterials.Rug(color),3)));
+        // Parameterized recipes for all 8 new wood families (Oak uses its existing built-in recipes above).
+        for(int wi=1;wi<WoodContent.Families.Length;wi++)
+        {
+            WoodFamily wf=WoodContent.Families[wi];
+            ItemId wp=wf.PlanksItem,wl=wf.LogItem;
+            // Wood family building set
+            Add(1,1,wp,4,wl);
+            Add(1,2,S,4,wp,wp);
+            Add(3,1,wf.SlabItem,6,wp,wp,wp);
+            Add(2,2,wf.StairsItem,4,wp,default,wp,wp);
+            Add(2,2,wf.StairsItem,4,default,wp,wp,wp);
+            Add(3,2,wf.FenceItem,3,wp,S,wp,wp,S,wp);
+            Add(3,2,wf.FenceGateItem,1,S,wp,S,S,wp,S);
+            Add(2,3,wf.DoorItem,3,wp,wp,wp,wp,wp,wp);
+            Add(3,2,wf.TrapdoorItem,2,wp,wp,wp,wp,wp,wp);
+            Add(3,3,wf.SignItem,3,wp,wp,wp,wp,wp,wp,default,S,default);
+            // Shared utility recipes so any biome's wood supports full progression
+            Add(2,2,Items.FromBlock(BlockType.CraftingTable),1,wp,wp,wp,wp);
+            Add(3,3,Items.FromBlock(BlockType.Chest),1,wp,wp,wp,wp,default,wp,wp,wp,wp);
+            Add(3,2,Items.FromBlock(BlockType.Bed),1,wool,wool,wool,wp,wp,wp);
+            Add(3,2,MDSM.Entities.BoatContent.WoodenBoat,1,wp,default,wp,wp,wp,wp);
+            Add(3,2,PotatoContent.Bowl,3,wp,default,wp,default,wp,default);
+            Add(3,3,Items.FromBlock(BlockType.Smoker),1,default,wl,default,wl,F,wl,default,wl,default);
+            Add(3,2,Items.FromBlock(BlockType.MetalworkingBench),1,I,Items.FromBlock(BlockType.CraftingTable),I,wp,wp,wp);
+            Add(3,3,Items.FromBlock(IndustrialContent.Axle),1,wp,I,wp,wp,Items.CopperWire,wp,wp,I,wp);
+            // Wooden tools & wooden armor
+            Add(3,3,Items.Tool(ToolTier.Wood,ToolKind.Pickaxe),1,wp,wp,wp,default,S,default,default,S,default);
+            Add(2,3,Items.Tool(ToolTier.Wood,ToolKind.Axe),1,wp,wp,wp,S,default,S);
+            Add(2,3,Items.Tool(ToolTier.Wood,ToolKind.Axe),1,wp,wp,S,wp,S,default);
+            Add(1,3,Items.Tool(ToolTier.Wood,ToolKind.Sword),1,wp,wp,S);
+            Add(1,3,Items.Tool(ToolTier.Wood,ToolKind.Shovel),1,wp,S,S);
+            MaterialRecipe(2,3,Items.Tool(ToolTier.Wood,ToolKind.Hoe),wp,"MM.S.S".ToCharArray());
+            MaterialRecipe(2,3,Items.Tool(ToolTier.Wood,ToolKind.Hoe),wp,"MMS.S.".ToCharArray());
+            MaterialRecipe(3,2,Items.Armor(ArmorMaterial.Wood,ArmorSlot.Helmet),wp,"MMMM.M".ToCharArray());
+            MaterialRecipe(3,3,Items.Armor(ArmorMaterial.Wood,ArmorSlot.Chestplate),wp,"M.MMMMMMM".ToCharArray());
+            MaterialRecipe(3,3,Items.Armor(ArmorMaterial.Wood,ArmorSlot.Leggings),wp,"MMMM.MM.M".ToCharArray());
+            MaterialRecipe(3,2,Items.Armor(ArmorMaterial.Wood,ArmorSlot.Boots),wp,"M.MM.M".ToCharArray());
+        }
         return recipes.ToArray();
     }
     public static ReadOnlySpan<ShapedRecipe> All => Definitions;

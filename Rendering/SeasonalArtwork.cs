@@ -38,12 +38,16 @@ internal static class SeasonalArtwork
         }
         if(opaqueLeaves)
         {
-            Color cherryBacking=new(92,42,62,255);
-            Rectangle cherryRegion=TextureAtlas.Source(CherryContent.Tile);
-            for(int y=cherryRegion.Top;y<cherryRegion.Bottom;y++)for(int x=cherryRegion.Left;x<cherryRegion.Right;x++)
+            for(int i=1;i<WoodContent.Families.Length;i++)
             {
-                int index=y*source.Width+x;
-                if(pixels[index].A<128)pixels[index]=cherryBacking;
+                WoodFamily family=WoodContent.Families[i];
+                Color backing=family.FastLeafBackingColor;
+                Rectangle region=TextureAtlas.Source(family.LeavesTile);
+                for(int y=region.Top;y<region.Bottom;y++)for(int x=region.Left;x<region.Right;x++)
+                {
+                    int index=y*source.Width+x;
+                    if(pixels[index].A<128)pixels[index]=backing;
+                }
             }
         }
         var texture=new Texture2D(source.GraphicsDevice,source.Width,source.Height);

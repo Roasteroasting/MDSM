@@ -222,6 +222,7 @@ internal static class VisualPolishGraphicsChecks
                 VerifyMobOverhaul();
                 VerifyVisualOverhaul();
                 VerifyThirdPersonPlayer();
+                VerifyWoodAndForests();
                 DumpVideoSettings();
 
                 Verified = true;
@@ -1890,6 +1891,168 @@ internal static class VisualPolishGraphicsChecks
                 Session.Camera.Mode = CameraMode.FirstPerson;
                 Session.Camera.UpdateThirdPerson(world);
                 GraphicsDevice.SetRenderTargets(prev);
+            }
+        }
+
+        private void VerifyWoodAndForests()
+        {
+            int w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height;
+            void EnableLive()
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Settings.PsxFilter = PsxFilterMode.Off;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+                Renderer.PsxVertexSnap = 0f;
+            }
+
+            World FlatGrassWorld(SeasonsMode mode, Season? overrideSeason, bool snowyGround, double timeSeconds)
+            {
+                var world = new World(173, WorldSize.Small, false, mode);
+                world.Climate.VariedGeneration = false;
+                if (overrideSeason is Season s)
+                    world.Seasons.TryOverride(s);
+                world.Time.Restore(timeSeconds);
+                world.Time.ActiveSeason = mode switch
+                {
+                    SeasonsMode.NuclearWinter => SeasonProfile.NuclearWinter,
+                    SeasonsMode.On when overrideSeason == Season.Spring => SeasonProfile.Spring,
+                    SeasonsMode.On when overrideSeason == Season.Autumn => SeasonProfile.Autumn,
+                    SeasonsMode.On when overrideSeason == Season.Winter => SeasonProfile.Winter,
+                    _ => SeasonProfile.Summer
+                };
+                world.Time.InitializeSnowBiome(snowyGround);
+                for (int z = 0; z < world.Depth; z++)
+                for (int x = 0; x < world.Width; x++)
+                {
+                    world.SetGeneratedBlock(x, 0, z, BlockType.Bedrock);
+                    world.SetGeneratedBlock(x, 1, z, BlockType.Dirt);
+                    world.SetGeneratedBlock(x, 2, z, BlockType.Grass);
+                    if (snowyGround)
+                        world.SetGeneratedBlock(x, 3, z, BlockType.Snow);
+                }
+                return world;
+            }
+
+            // 1. 44-temperate-forest.png: Oak, Maple, Sycamore, Weeping Willow in sunny Summer
+            {
+                World world = FlatGrassWorld(SeasonsMode.On, Season.Summer, false, 200);
+                // Small pond in front of Willow
+                for (int z = 28; z <= 35; z++)
+                for (int x = 44; x <= 53; x++)
+                {
+                    world.SetGeneratedBlock(x, 1, z, BlockType.Sand);
+                    world.SetGeneratedBlock(x, 2, z, BlockType.WaterSource);
+                }
+                Require(TreeGenerator.TryPlace(WoodSpecies.Oak, new Point3(18, 2, 26), 0x11aabbcc22ddeeffUL, world.GetBlock, world.SetGeneratedBlock), "Oak failed");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Maple, new Point3(28, 2, 24), 0x22bbccdd33eeff11UL, world.GetBlock, world.SetGeneratedBlock), "Maple failed");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Sycamore, new Point3(38, 2, 25), 0x33ccddee44ff1122UL, world.GetBlock, world.SetGeneratedBlock), "Sycamore failed");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Willow, new Point3(48, 2, 26), 0x44ddeeff55112233UL, world.GetBlock, world.SetGeneratedBlock), "Willow failed");
+                BeginFixture(world, new Vector3(33.5f, 9.5f, 51.5f), 0f, -0.14f);
+                var px = RenderTargetScene(EnableLive);
+                Require(MeanLuma(px) > 15.0, "Temperate forest shot too dark.");
+                SaveDump("44-temperate-forest.png", px, w, h);
+            }
+
+            // 2. 44b-autumn-maple-larch.png: Oak, Maple, Sycamore, Willow, Larch in Autumn
+            {
+                World world = FlatGrassWorld(SeasonsMode.On, Season.Autumn, false, 210);
+                Require(TreeGenerator.TryPlace(WoodSpecies.Oak, new Point3(15, 2, 26), 0x11aabbcc22ddeeffUL, world.GetBlock, world.SetGeneratedBlock), "Autumn Oak failed");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Maple, new Point3(24, 2, 24), 0x22bbccdd33eeff11UL, world.GetBlock, world.SetGeneratedBlock), "Autumn Maple failed");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Sycamore, new Point3(34, 2, 25), 0x33ccddee44ff1122UL, world.GetBlock, world.SetGeneratedBlock), "Autumn Sycamore failed");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Willow, new Point3(44, 2, 26), 0x44ddeeff55112233UL, world.GetBlock, world.SetGeneratedBlock), "Autumn Willow failed");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Larch, new Point3(52, 2, 26), 0x55eeff1166223344UL, world.GetBlock, world.SetGeneratedBlock), "Autumn Larch failed");
+                BeginFixture(world, new Vector3(33.5f, 10.0f, 52.5f), 0f, -0.15f);
+                var px = RenderTargetScene(EnableLive);
+                Require(MeanLuma(px) > 15.0, "Autumn forest shot too dark.");
+                SaveDump("44b-autumn-maple-larch.png", px, w, h);
+            }
+
+            // 3. 45-snowy-conifers-sparkles.png: Spruce, Fir, Pine, Larch in sunny Summer SnowyForest (year-round sparkle!)
+            {
+                World world = FlatGrassWorld(SeasonsMode.On, Season.Summer, true, 260);
+                Require(TreeGenerator.TryPlace(WoodSpecies.Spruce, new Point3(18, 2, 26), 0x6611223344556677UL, world.GetBlock, world.SetGeneratedBlock), "Spruce failed");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Fir, new Point3(28, 2, 25), 0x7722334455667788UL, world.GetBlock, world.SetGeneratedBlock), "Fir failed");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Pine, new Point3(38, 2, 26), 0x8833445566778899UL, world.GetBlock, world.SetGeneratedBlock), "Pine failed");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Larch, new Point3(48, 2, 26), 0x99445566778899aaUL, world.GetBlock, world.SetGeneratedBlock), "Larch failed");
+                BeginFixture(world, new Vector3(33.5f, 9.0f, 48.0f), 0f, -0.14f);
+                Session.World.Time.InitializeSnowBiome(true);
+                var atmo = WorldAtmosphere.Evaluate(Session.World.Time, true);
+                Require(atmo.SnowSparkle > 0.3f, $"Expected sunny Summer SnowyForest SnowSparkle > 0.3, got {atmo.SnowSparkle}.");
+                var px = RenderTargetScene(EnableLive);
+                Require(MeanLuma(px) > 15.0, "Snowy conifers shot too dark.");
+                SaveDump("45-snowy-conifers-sparkles.png", px, w, h);
+            }
+
+            // 4. 46-spring-cherry-wood.png: Spring Cherry blossom tree showing Cherry Wood logs + CherryLeaves
+            {
+                World world = FlatGrassWorld(SeasonsMode.On, Season.Spring, false, 200);
+                Require(TreeGenerator.TryPlace(WoodSpecies.Cherry, new Point3(32, 2, 28), 0x45ab12cd34ef5678UL, world.GetBlock, world.SetGeneratedBlock), "Cherry failed");
+                Require(world.GetBlock(32, 3, 28) == WoodContent.Family(WoodSpecies.Cherry).Log, "Cherry trunk must use Cherry log.");
+                BeginFixture(world, new Vector3(32.5f, 6.2f, 39.5f), 0f, -0.02f);
+                var px = RenderTargetScene(EnableLive);
+                Require(MeanLuma(px) > 15.0, "Spring cherry shot too dark.");
+                SaveDump("46-spring-cherry-wood.png", px, w, h);
+            }
+
+            // 5. 47-winter-varied-logs.png: Winter bare trees with varied biome logs (Oak, Maple, Sycamore, Willow, Cherry)
+            {
+                World world = FlatGrassWorld(SeasonsMode.On, Season.Winter, true, 220);
+                WoodSpecies[] sp = { WoodSpecies.Oak, WoodSpecies.Maple, WoodSpecies.Sycamore, WoodSpecies.Willow, WoodSpecies.Cherry };
+                int[] wx = { 16, 24, 32, 40, 48 };
+                ulong[] shapes = { 0x1122334455667788UL, 0x99aabbccddeeff01UL, 0x2468ace013579bdfUL, 0xfedcba9876543210UL, 0x55aa55aa12349876UL };
+                for (int i = 0; i < sp.Length; i++)
+                {
+                    WoodFamily fam = WoodContent.Family(sp[i]);
+                    // WinterTree checks read(root) == Grass; clear snow at root cell so all 5 place cleanly.
+                    world.SetGeneratedBlock(wx[i], 3, 26, BlockType.Air);
+                    Require(WinterTree.TryPlace(new Point3(wx[i], 2, 26), shapes[i], world.GetBlock, world.SetGeneratedBlock, fam.Log, fam.Leaves),
+                        $"Winter {sp[i]} failed.");
+                }
+                BeginFixture(world, new Vector3(32.5f, 8.2f, 50.5f), 0f, -0.09f);
+                Session.World.Time.InitializeSnowBiome(true);
+                var px = RenderTargetScene(EnableLive);
+                Require(MeanLuma(px) > 15.0, "Winter varied logs shot too dark.");
+                SaveDump("47-winter-varied-logs.png", px, w, h);
+            }
+
+            // 6. 48-wood-palette-showcase.png: All 9 wood sets side-by-side (Log, Planks, Stairs, Slab, Fence, Gate, Door, Trapdoor, Sign, Leaves, Sapling)
+            {
+                World world = FlatGrassWorld(SeasonsMode.On, Season.Summer, false, 240);
+                var dummyBounds = new Player(new(80, 1, 80)).Bounds;
+                // Place a light-grey stone backdrop behind the 9 rows for clear readability.
+                for (int z = 14; z <= 36; z++)
+                for (int x = 14; x <= 48; x++)
+                    world.SetGeneratedBlock(x, 2, z, BlockType.Stone);
+
+                for (int row = 0; row < WoodContent.Families.Length; row++)
+                {
+                    WoodFamily f = WoodContent.Families[row];
+                    int z = 16 + row * 2;
+                    int x0 = 18;
+                    world.SetGeneratedBlock(x0 + 0, 3, z, f.Log);
+                    world.SetGeneratedBlock(x0 + 2, 3, z, f.Planks);
+                    world.PlaceBuilding(new Point3(x0 + 4, 3, z), f.Stairs, 2, false, dummyBounds, new(0, -1, 0));
+                    world.PlaceBuilding(new Point3(x0 + 6, 3, z), f.Slab, 0, false, dummyBounds, new(0, -1, 0));
+                    world.SetGeneratedBlock(x0 + 8, 3, z, f.Fence);
+                    world.PlaceStructure(new Point3(x0 + 10, 3, z), f.FenceGate, 0, new(0, -1, 0), dummyBounds);
+                    world.PlaceStructure(new Point3(x0 + 12, 3, z), f.Door, 0, new(0, -1, 0), dummyBounds);
+                    world.PlaceGlass(new Point3(x0 + 14, 3, z), f.Trapdoor, 0, 0, dummyBounds, upper: false);
+                    if (world.PlaceBuilding(new Point3(x0 + 16, 3, z), f.Sign, 0, false, dummyBounds, new(0, -1, 0)))
+                        world.EditSign(new Point3(x0 + 16, 3, z), f.DisplayName.ToUpperInvariant());
+                    world.SetGeneratedBlock(x0 + 18, 3, z, f.Leaves);
+                    world.SetGeneratedBlock(x0 + 20, 2, z, BlockType.Grass);
+                    world.SetGeneratedBlock(x0 + 20, 3, z, f.Sapling);
+                }
+                BeginFixture(world, new Vector3(28.5f, 15.5f, 41.5f), 0f, -0.62f);
+                var px = RenderTargetScene(EnableLive);
+                Require(MeanLuma(px) > 15.0, "Wood palette showcase shot too dark.");
+                SaveDump("48-wood-palette-showcase.png", px, w, h);
             }
         }
 

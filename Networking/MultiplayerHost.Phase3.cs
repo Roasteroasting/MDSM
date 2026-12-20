@@ -599,7 +599,7 @@ public sealed partial class MultiplayerHost
     private void HandleSignEdit(GameSession session, RemotePlayerSession peer, SignEditRequestPacket req)
     {
         if (peer.Player == null || peer.Player.IsDead || !WithinReach(session.World, peer, req.Cell)) return;
-        if (session.World.GetBlock(req.Cell.X, req.Cell.Y, req.Cell.Z) != BlockType.Sign) return;
+        if (!WoodContent.IsSign(session.World.GetBlock(req.Cell.X, req.Cell.Y, req.Cell.Z))) return;
         if (!World.ValidSignText(req.Text)) return;
         session.World.EditSign(req.Cell, req.Text);
     }
