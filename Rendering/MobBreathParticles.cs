@@ -12,7 +12,7 @@ internal sealed class MobBreathParticles : IDisposable
 {
     private const int MaxPuffs = 256;
     private const float MaxDistanceSq = 28f * 28f;
-    private const float ExhaleInterval = 3.1f;
+    private const float ExhaleInterval = 3.4f;
 
     private struct Puff
     {
@@ -134,24 +134,24 @@ internal sealed class MobBreathParticles : IDisposable
         if (!PassiveMobModels.TryGetSnoutWorldPosition(mob, out Vector3 snout, out Vector3 forward))
             return;
 
-        int burst = mob.Species == MobSpecies.Chicken ? 2 : 4;
-        float sizeScale = mob.Baby ? 0.65f : (mob.Species == MobSpecies.Cow ? 1.3f : mob.Species == MobSpecies.Chicken ? 0.7f : 1.05f);
+        int burst = mob.Species == MobSpecies.Chicken ? 1 : 2;
+        float sizeScale = mob.Baby ? 0.55f : (mob.Species == MobSpecies.Cow ? 0.90f : mob.Species == MobSpecies.Chicken ? 0.50f : 0.75f);
 
         for (int i = 0; i < burst && _count < MaxPuffs; i++)
         {
-            float jitterX = (_rng.NextSingle() - 0.5f) * 0.08f;
-            float jitterY = (_rng.NextSingle() - 0.5f) * 0.06f;
-            float jitterZ = (_rng.NextSingle() - 0.5f) * 0.08f;
-            float speed = (0.32f + i * 0.16f) * (0.85f + _rng.NextSingle() * 0.3f);
+            float jitterX = (_rng.NextSingle() - 0.5f) * 0.05f;
+            float jitterY = (_rng.NextSingle() - 0.5f) * 0.04f;
+            float jitterZ = (_rng.NextSingle() - 0.5f) * 0.05f;
+            float speed = (0.24f + i * 0.12f) * (0.85f + _rng.NextSingle() * 0.25f);
 
             _puffs[_count++] = new Puff
             {
-                Position = snout + forward * (0.05f + i * 0.06f) + new Vector3(jitterX, jitterY, jitterZ),
-                Velocity = forward * speed + new Vector3(jitterX * 1.4f, 0.28f + _rng.NextSingle() * 0.18f, jitterZ * 1.4f),
+                Position = snout + forward * (0.04f + i * 0.05f) + new Vector3(jitterX, jitterY, jitterZ),
+                Velocity = forward * speed + new Vector3(jitterX * 1.2f, 0.22f + _rng.NextSingle() * 0.14f, jitterZ * 1.2f),
                 Age = 0f,
-                Lifetime = 1.05f + _rng.NextSingle() * 0.45f,
-                Size = (0.085f + i * 0.028f) * sizeScale,
-                PeakAlpha = 0.76f - i * 0.08f,
+                Lifetime = 0.85f + _rng.NextSingle() * 0.35f,
+                Size = (0.040f + i * 0.012f) * sizeScale,
+                PeakAlpha = 0.34f - i * 0.05f,
             };
         }
     }
@@ -171,12 +171,12 @@ internal sealed class MobBreathParticles : IDisposable
             float alpha = p.PeakAlpha * MathF.Sin(u * MathF.PI) * (1f - u * 0.3f);
             if (alpha <= 0.01f) continue;
 
-            float half = p.Size * (0.75f + u * 1.35f);
+            float half = p.Size * (0.70f + u * 0.90f);
             Vector3 rx = right * half;
             Vector3 uy = up * half;
 
-            // Soft cool-white winter vapor tint with subtle icy silhouette readability.
-            var color = new Color((byte)216, (byte)234, (byte)248, (byte)Math.Clamp(alpha * 255f, 0f, 255f));
+            // Delicate wispy winter vapor tint.
+            var color = new Color((byte)228, (byte)240, (byte)252, (byte)Math.Clamp(alpha * 255f, 0f, 255f));
             Vector3 bl = p.Position - rx - uy;
             Vector3 br = p.Position + rx - uy;
             Vector3 tr = p.Position + rx + uy;

@@ -318,7 +318,7 @@ public sealed class PassiveMob
         if (Position.Y < -16) { Position = new Vector3(Position.X, -16, Position.Z); _velocity.Y = 0; }
         float distance = new Vector2(Position.X - before.X, Position.Z - before.Z).Length();
         Walking = distance > 0.00001f;
-        if (Walking) WalkPhase = (WalkPhase + distance * 7) % MathHelper.TwoPi;
+        if (Walking) WalkPhase = (WalkPhase + distance * 4.8f) % MathHelper.TwoPi;
         WalkBlend += ((Walking ? 1f : 0f) - WalkBlend) * (1f - MathF.Exp(-10f * dt));
         if(Grounded && Walking && world.Sounds?.Nearby(Position,16)==true)
         {

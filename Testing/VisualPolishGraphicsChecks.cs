@@ -1472,6 +1472,12 @@ internal static class VisualPolishGraphicsChecks
             for (int x = 20; x <= 36; x++)
             for (int y = 3; y <= 6; y++)
                 winterWorld.SetGeneratedBlock(x, y, z, BlockType.WoodLog);
+            // Place a 2-block-tall white/snow-capped mound in the foreground to verify zero vertical sparkle streaks on side faces.
+            winterWorld.SetGeneratedBlock(22, 3, 21, BlockType.WhiteWool);
+            winterWorld.SetGeneratedBlock(22, 4, 21, BlockType.WhiteWool);
+            winterWorld.SetGeneratedBlock(22, 5, 21, BlockType.Snow);
+            winterWorld.SetGeneratedBlock(23, 3, 21, BlockType.Grass);
+            winterWorld.SetGeneratedBlock(23, 4, 21, BlockType.Snow);
             var winterCamPos = new Vector3(21.2f, 4.8f, 19.4f);
             var winterCam = LookAtCam(winterCamPos, new Vector3(28.0f, 3.9f, 24.2f));
             for (int t = 0; t < 60; t++)
@@ -1479,9 +1485,9 @@ internal static class VisualPolishGraphicsChecks
             Require(mobRenderer.LastBreathParticleCount == 0,
                 $"Expected 0 breath particles from undead Zombie in Winter, got {mobRenderer.LastBreathParticleCount}.");
 
-            // Now tick living animals until multiple breath puffs are visibly billowing from their snouts.
+            // Now tick living animals until delicate breath puffs are active from their snouts.
             mobRenderer.ClearBreath();
-            for (int t = 0; t < 200 && mobRenderer.LastBreathParticleCount < 6; t++)
+            for (int t = 0; t < 200 && mobRenderer.LastBreathParticleCount < 3; t++)
                 mobRenderer.TickBreath(0.05f, winterWorld, winterCam, winterPassives, winterHostiles);
             // Advance a few more frames so puffs drift slightly outward & rise clearly from the snouts.
             for (int t = 0; t < 6; t++)

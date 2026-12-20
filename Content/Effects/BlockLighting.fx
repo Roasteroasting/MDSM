@@ -251,15 +251,21 @@ float4 PSMain(VSOutput input) : COLOR0
 
     if (SnowSparkle > 0.001)
     {
-        float maxC = max(baseTex.r, max(baseTex.g, baseTex.b));
-        float minC = min(baseTex.r, min(baseTex.g, baseTex.b));
-        float isSnowSurf = step(0.76, maxC) * step(maxC - minC, 0.16) * step(13.5, skyLevel) * (1.0 - step(0.5, input.Tint.a)) * step(0.25, AlphaCutoff);
+        float3 spCross = cross(ddx(input.WorldPos) * 1024.0, ddy(input.WorldPos) * 1024.0);
+        float spLenSq = dot(spCross, spCross);
+        float3 spNrm = spCross * rsqrt(spLenSq + 0.00001);
         float3 toCamS = CameraPosition - input.WorldPos;
         float camDistS = sqrt(dot(toCamS, toCamS) + 0.00001);
+        float3 vDirS = toCamS / camDistS;
+        if (dot(spNrm, vDirS) < 0.0) spNrm = -spNrm;
+        float isTopFace = step(0.5, spNrm.y) * step(0.00001, spLenSq);
+
+        float maxC = max(baseTex.r, max(baseTex.g, baseTex.b));
+        float minC = min(baseTex.r, min(baseTex.g, baseTex.b));
+        float isSnowSurf = isTopFace * step(0.76, maxC) * step(maxC - minC, 0.16) * step(13.5, skyLevel) * (1.0 - step(0.5, input.Tint.a)) * step(0.25, AlphaCutoff);
         float spFade = (1.0 - smoothstep(10.0, 26.0, camDistS)) * isSnowSurf * SnowSparkle;
         if (spFade > 0.001)
         {
-            float3 vDirS = toCamS / camDistS;
             float2 tCell = floor((input.WorldPos.xz + WorldOriginOffset) * 16.0);
             float2 tWrap = frac(tCell * 0.015625) * 64.0 + floor(input.WorldPos.y + 0.5) * 0.37;
             float2 spH = frac(tWrap * float2(0.1031, 0.1030));
