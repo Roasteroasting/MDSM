@@ -32,6 +32,12 @@ public sealed class PassiveMob
     public bool Grounded { get; private set; }
     public bool Walking { get; private set; }
     public float WalkPhase { get; private set; }
+    public float AnimTime { get; private set; }
+    public float HeadYawOffset { get; private set; }
+    public float HeadPitch { get; private set; }
+    public float WalkBlend { get; private set; }
+    public float VelocityY => _velocity.Y;
+    public uint AnimSeed => _soundSeed;
     public float HurtSeconds { get; private set; }
     public bool Sheared { get; private set; }
     public double WoolSeconds { get; private set; }
@@ -49,8 +55,9 @@ public sealed class PassiveMob
     {
         get
         {
-            float radius=Baby?Species==MobSpecies.Cow?.65f:Species==MobSpecies.Chicken?.4f:.6f:Species switch{MobSpecies.Cow=>1f,MobSpecies.Pig=>.85f,MobSpecies.Sheep=>.8f,MobSpecies.Chicken=>.6f,_=>1f};
-            return new(Position+new Vector3(-radius,0,-radius),Position+new Vector3(radius,Height,radius));
+            float radius=Baby?Species==MobSpecies.Cow?.75f:Species==MobSpecies.Chicken?.5f:.7f:Species switch{MobSpecies.Cow=>1.2f,MobSpecies.Pig=>1.05f,MobSpecies.Sheep=>1.0f,MobSpecies.Chicken=>.75f,MobSpecies.Spider=>1.25f,_=>1.05f};
+            float height=Baby?Height+.15f:Species switch{MobSpecies.Chicken=>1.12f,MobSpecies.Cow=>1.88f,MobSpecies.Zombie or MobSpecies.Skeleton=>1.95f,_=>Height+.18f};
+            return new(Position+new Vector3(-radius,0,-radius),Position+new Vector3(radius,height,radius));
         }
     }
     private readonly Random _random;
@@ -172,7 +179,11 @@ public sealed class PassiveMob
     {
         if (!_remoteHasTarget || !float.IsFinite(elapsed) || elapsed <= 0) return;
         HurtSeconds = Math.Max(0, HurtSeconds - elapsed);
-        double t = 1.0 - Math.Exp(-16.0 * Math.Min(elapsed, 0.25f));
+        float dt = Math.Min(elapsed, 0.25f);
+        AnimTime += dt;
+        float blendRate = 1f - MathF.Exp(-10f * dt);
+        WalkBlend += ((Walking ? 1f : 0f) - WalkBlend) * blendRate;
+        double t = 1.0 - Math.Exp(-16.0 * dt);
         var cur = _pose.Absolute;
         _pose.SetAbsolute(new(
             cur.X + (_remoteTarget.X - cur.X) * t,
@@ -182,10 +193,55 @@ public sealed class PassiveMob
         Yaw = MathHelper.WrapAngle(Yaw + dyaw * (float)t);
     }
 
+    internal void SetAnimationState(float animTime, float headYawOffset = 0f, float headPitch = 0f, float walkBlend = -1f)
+    {
+        AnimTime = Math.Max(0f, animTime);
+        HeadYawOffset = Math.Clamp(headYawOffset, -1.05f, 1.05f);
+        HeadPitch = Math.Clamp(headPitch, -0.55f, 0.55f);
+        if (walkBlend >= 0f) WalkBlend = Math.Clamp(walkBlend, 0f, 1f);
+    }
+
+    internal void UpdateHeadTracking(float elapsed, Vector3? targetEye)
+    {
+        if (!float.IsFinite(elapsed) || elapsed <= 0f) return;
+        float dt = Math.Min(elapsed, 0.1f);
+        float desiredYaw = 0f, desiredPitch = 0f;
+        if (targetEye.HasValue)
+        {
+            Vector3 eye = Position + Vector3.Up * (Height * 0.78f);
+            Vector3 delta = targetEye.Value - eye;
+            float distSq = delta.LengthSquared();
+            if (distSq > 0.04f && distSq <= 8.5f * 8.5f)
+            {
+                float worldYaw = MathF.Atan2(-delta.X, -delta.Z);
+                float relYaw = MathHelper.WrapAngle(worldYaw - Yaw);
+                if (MathF.Abs(relYaw) <= 1.25f)
+                {
+                    float horiz = MathF.Sqrt(delta.X * delta.X + delta.Z * delta.Z);
+                    // Positive X rotation tips forward (-Z) upward/downward? Check: (0,0,-1) * Rx(a) has y' = +sin(a).
+                    // So looking UP (+delta.Y) needs positive X rotation.
+                    desiredYaw = Math.Clamp(relYaw, -1.05f, 1.05f);
+                    desiredPitch = Math.Clamp(MathF.Atan2(delta.Y, Math.Max(0.25f, horiz)), -0.55f, 0.55f);
+                }
+            }
+        }
+        else if (AnimTime > 0.01f)
+        {
+            float seed = (_soundSeed & 0xFFFF) * 0.00413f;
+            float glance = MathF.Sin(AnimTime * 0.48f + seed);
+            if (MathF.Abs(glance) > 0.72f)
+                desiredYaw = MathF.Sign(glance) * (MathF.Abs(glance) - 0.72f) * 1.1f;
+        }
+        float smooth = 1f - MathF.Exp(-7f * dt);
+        HeadYawOffset += (desiredYaw - HeadYawOffset) * smooth;
+        HeadPitch += (desiredPitch - HeadPitch) * smooth;
+    }
+
     internal void Update(World world, float elapsed,Vector3? steering=null,bool life=true)
     {
         if (IsDead || !float.IsFinite(elapsed) || elapsed <= 0) return;
         float dt = Math.Min(elapsed, 0.1f);
+        AnimTime += dt;
         if(world.Sounds is { } sounds && sounds.Nearby(Position,SoundCatalog.IdleRange((int)Species)) && (_idleSoundSeconds-=dt)<=0)
         {
             ResetIdleSound();
@@ -263,6 +319,7 @@ public sealed class PassiveMob
         float distance = new Vector2(Position.X - before.X, Position.Z - before.Z).Length();
         Walking = distance > 0.00001f;
         if (Walking) WalkPhase = (WalkPhase + distance * 7) % MathHelper.TwoPi;
+        WalkBlend += ((Walking ? 1f : 0f) - WalkBlend) * (1f - MathF.Exp(-10f * dt));
         if(Grounded && Walking && world.Sounds?.Nearby(Position,16)==true)
         {
             _stepSoundDistance+=distance;float stride=Species==MobSpecies.Chicken?.65f:1.7f;

@@ -4,6 +4,7 @@ using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MDSM.Core;
+using MDSM.Entities;
 using MDSM.Gameplay;
 using MDSM.Persistence;
 using MDSM.Rendering;
@@ -212,6 +213,7 @@ internal static class VisualPolishGraphicsChecks
                 VerifyPsxAndResize();
                 VerifyRainAtmosphere(time);
                 VerifySeasons();
+                VerifyMobOverhaul();
                 DumpVideoSettings();
 
                 Verified = true;
@@ -1320,6 +1322,174 @@ internal static class VisualPolishGraphicsChecks
                 GraphicsDevice.SetRenderTargets(prev);
                 target.Dispose();
             }
+        }
+
+        private void VerifyMobOverhaul()
+        {
+            int w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height;
+            void EnableLive()
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            }
+
+            // Build bright sunlit flat Summer meadow for all 7 mobs (suppressing sunlight burn in fixture).
+            World BuildMeadow(SeasonsMode mode, Season season, bool snowLayer)
+            {
+                var world = new World(173, WorldSize.Small, false, mode);
+                world.Climate.VariedGeneration = false;
+                for (int z = 0; z < world.Depth; z++)
+                for (int x = 0; x < world.Width; x++)
+                {
+                    world.SetGeneratedBlock(x, 0, z, BlockType.Bedrock);
+                    world.SetGeneratedBlock(x, 1, z, BlockType.Dirt);
+                    world.SetGeneratedBlock(x, 2, z, BlockType.Grass);
+                    if (snowLayer && x >= 10 && x <= 50 && z >= 14 && z <= 42)
+                        world.SetGeneratedBlock(x, 3, z, BlockType.Snow);
+                }
+                world.Seasons.TryOverride(season);
+                world.Time.Restore(0.28 * WorldTime.DaySeconds); // Mid-morning sunlight for crisp modeling + ground shadows.
+                return world;
+            }
+
+            World dayWorld = BuildMeadow(SeasonsMode.On, Season.Summer, false);
+            var passives = new PassiveMobPopulation(dayWorld, new[]
+            {
+                new MobState(MobSpecies.Cow,     new Vector3(22.0f, 3f, 24.5f),  0.24f, MobDefinitions.Get(MobSpecies.Cow).MaximumHealth),
+                new MobState(MobSpecies.Sheep,   new Vector3(25.0f, 3f, 24.2f),  0.12f, MobDefinitions.Get(MobSpecies.Sheep).MaximumHealth),
+                new MobState(MobSpecies.Pig,     new Vector3(27.5f, 3f, 24.0f), -0.06f, MobDefinitions.Get(MobSpecies.Pig).MaximumHealth),
+                new MobState(MobSpecies.Chicken, new Vector3(29.5f, 3f, 23.8f), -0.14f, MobDefinitions.Get(MobSpecies.Chicken).MaximumHealth),
+            });
+            var hostiles = new HostilePopulation(dayWorld, new[]
+            {
+                new MobState(MobSpecies.Zombie,   new Vector3(31.8f, 3f, 24.2f), -0.16f, MobDefinitions.Get(MobSpecies.Zombie).MaximumHealth),
+                new MobState(MobSpecies.Skeleton, new Vector3(34.2f, 3f, 24.5f), -0.24f, MobDefinitions.Get(MobSpecies.Skeleton).MaximumHealth),
+                new MobState(MobSpecies.Spider,   new Vector3(37.2f, 3f, 24.6f), -0.30f, MobDefinitions.Get(MobSpecies.Spider).MaximumHealth),
+            });
+
+            // Pose mobs with subtle lively idle/walk animation (no sunlight burn!).
+            for (int i = 0; i < passives.Entities.Count; i++)
+            {
+                var mob = passives.Entities[i];
+                mob.SetAnimationState(1.2f + i * 0.4f, headYawOffset: (i % 2 == 0 ? 0.18f : -0.14f), headPitch: 0.06f, walkBlend: i == 2 ? 0.7f : 0f);
+                if (i == 2) HostileModelChecks.Pose(mob, true, 1.1f);
+            }
+            for (int i = 0; i < hostiles.Entities.Count; i++)
+            {
+                var mob = hostiles.Entities[i];
+                mob.SetAnimationState(1.5f + i * 0.5f, headYawOffset: -0.1f, headPitch: 0.04f, walkBlend: i == 2 ? 0.8f : 0.3f);
+                HostileModelChecks.Pose(mob, true, 0.9f + i * 0.7f);
+            }
+
+            using var mobRenderer = new PassiveMobRenderer(GraphicsDevice, Content);
+            // Warm initial shadow-map check confirms mob shadow casting does not break stability.
+            Camera LookAtCam(Vector3 pos, Vector3 target)
+            {
+                var cam = new Camera { Position = pos };
+                Vector3 d = target - pos;
+                cam.RestoreOrientation(MathF.Atan2(d.X, -d.Z), MathF.Atan2(d.Y, new Vector2(d.X, d.Z).Length()));
+                return cam;
+            }
+
+            Color[] RenderMobScene(World wld, Vector3 camPos, Vector3 lookTarget, PassiveMobPopulation p, HostilePopulation hst)
+            {
+                BeginFixture(wld, camPos, 0f, 0f);
+                var cam = LookAtCam(camPos, lookTarget);
+                Session.Camera.Position = cam.Position;
+                Session.Camera.RestoreOrientation(cam.Yaw, cam.Pitch);
+                EnableLive();
+                var target = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24);
+                var prev = GraphicsDevice.GetRenderTargets();
+                try
+                {
+                    GraphicsDevice.SetRenderTarget(target);
+                    Renderer.RenderShadowMap(Session.Camera, mobRenderer, p, hst);
+                    bool usingPost = PostProcess.BeginScene(Settings);
+                    try
+                    {
+                        GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer,
+                            WorldAtmosphere.Evaluate(Session.World.Time, Settings.RainAtmosphere).FogColorByte, 1f, 0);
+                        Renderer.Draw(Session.Camera, null);
+                        mobRenderer.Draw(Session.Camera, p, hst, wld, Settings.Brightness, rainAtmosphere: Settings.RainAtmosphere);
+                        Renderer.DrawWater(Session.Camera);
+                    }
+                    finally
+                    {
+                        if (usingPost) PostProcess.EndSceneAndResolve();
+                    }
+                    var pixels = new Color[w * h];
+                    target.GetData(pixels);
+                    return pixels;
+                }
+                finally
+                {
+                    GraphicsDevice.SetRenderTargets(prev);
+                    target.Dispose();
+                }
+            }
+
+            // 1. Wide front-3/4 lineup of all 7 mobs in bright morning sunlight with shadows.
+            var frontImg = RenderMobScene(dayWorld, new Vector3(29.6f, 5.8f, 13.8f), new Vector3(29.6f, 3.85f, 24.4f), passives, hostiles);
+            Require(MeanLuma(frontImg) > 20.0, "Mob lineup frame unexpectedly dark.");
+            SaveDump("29-mobs-daytime-front.png", frontImg, w, h);
+
+            // 2. Close-up of passive mobs (Cow, Sheep, Pig, Chicken).
+            var passiveClose = RenderMobScene(dayWorld, new Vector3(26.0f, 4.8f, 17.5f), new Vector3(25.6f, 3.85f, 24.2f), passives, hostiles);
+            SaveDump("30-mobs-passive-closeup.png", passiveClose, w, h);
+
+            // 3. Close-up of hostile mobs (Zombie, Skeleton with bow, Spider).
+            var hostileClose = RenderMobScene(dayWorld, new Vector3(34.3f, 4.7f, 19.2f), new Vector3(34.3f, 3.85f, 24.4f), passives, hostiles);
+            SaveDump("31-mobs-hostile-closeup.png", hostileClose, w, h);
+
+            // 4. Rear/side 3/4 turnaround to inspect tails, back UVs, tattered coat, spine, and spider abdomen.
+            var rearImg = RenderMobScene(dayWorld, new Vector3(41.2f, 5.8f, 32.8f), new Vector3(29.2f, 3.85f, 24.3f), passives, hostiles);
+            SaveDump("32-mobs-rear-turnaround.png", rearImg, w, h);
+
+            // 5. Winter cold-weather breath vapor shot (living animals exhale vapor; undead Zombie does not).
+            World winterWorld = BuildMeadow(SeasonsMode.On, Season.Winter, true);
+            winterWorld.Time.Restore(0.24 * WorldTime.DaySeconds);
+            var winterPassives = new PassiveMobPopulation(winterWorld, new[]
+            {
+                new MobState(MobSpecies.Cow,   new Vector3(24.0f, 3f, 24.2f),  0.12f, MobDefinitions.Get(MobSpecies.Cow).MaximumHealth),
+                new MobState(MobSpecies.Sheep, new Vector3(27.0f, 3f, 24.0f), -0.05f, MobDefinitions.Get(MobSpecies.Sheep).MaximumHealth),
+                new MobState(MobSpecies.Pig,   new Vector3(29.5f, 3f, 24.0f), -0.15f, MobDefinitions.Get(MobSpecies.Pig).MaximumHealth),
+            });
+            var winterHostiles = new HostilePopulation(winterWorld, new[]
+            {
+                new MobState(MobSpecies.Zombie, new Vector3(32.5f, 3f, 24.2f), -0.22f, MobDefinitions.Get(MobSpecies.Zombie).MaximumHealth),
+            });
+
+            // Assert undead-only emits ZERO breath particles.
+            mobRenderer.ClearBreath();
+            // Place a subtle dark evergreen backdrop behind the Winter breath showcase so icy vapor puffs pop clearly.
+            for (int z = 28; z <= 29; z++)
+            for (int x = 20; x <= 36; x++)
+            for (int y = 3; y <= 6; y++)
+                winterWorld.SetGeneratedBlock(x, y, z, BlockType.WoodLog);
+            var winterCamPos = new Vector3(21.2f, 4.8f, 19.4f);
+            var winterCam = LookAtCam(winterCamPos, new Vector3(28.0f, 3.9f, 24.2f));
+            for (int t = 0; t < 60; t++)
+                mobRenderer.TickBreath(0.1f, winterWorld, winterCam, new PassiveMobPopulation(winterWorld), winterHostiles);
+            Require(mobRenderer.LastBreathParticleCount == 0,
+                $"Expected 0 breath particles from undead Zombie in Winter, got {mobRenderer.LastBreathParticleCount}.");
+
+            // Now tick living animals until multiple breath puffs are visibly billowing from their snouts.
+            mobRenderer.ClearBreath();
+            for (int t = 0; t < 200 && mobRenderer.LastBreathParticleCount < 6; t++)
+                mobRenderer.TickBreath(0.05f, winterWorld, winterCam, winterPassives, winterHostiles);
+            // Advance a few more frames so puffs drift slightly outward & rise clearly from the snouts.
+            for (int t = 0; t < 6; t++)
+                mobRenderer.TickBreath(0.05f, winterWorld, winterCam, winterPassives, winterHostiles);
+            Require(mobRenderer.LastBreathParticleCount > 0, "Expected visible cold-weather breath vapor puffs from Winter animals.");
+
+            var winterImg = RenderMobScene(winterWorld, winterCamPos, new Vector3(28.0f, 3.9f, 24.2f), winterPassives, winterHostiles);
+            SaveDump("33-mobs-winter-breath.png", winterImg, w, h);
         }
 
         private void DumpVideoSettings()

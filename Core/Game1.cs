@@ -1143,7 +1143,7 @@ public partial class Game1 : Game
             bool hdrBloom=_settings.PostProcessing && _postProcess.SupportsHdr;
             _renderer.EmissiveBoost=hdrBloom?0.85f:0f;
             _renderer.PsxVertexSnap=PostProcessPipeline.PsxVertexSnap(_settings.PsxFilter);
-            _renderer.RenderShadowMap(_session.Camera);
+            _renderer.RenderShadowMap(_session.Camera, _mobRenderer, _session.Mobs, _session.Hostiles);
             bool usingPost=_postProcess.BeginScene(_settings);
             try
             {

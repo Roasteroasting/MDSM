@@ -147,6 +147,7 @@ public sealed partial class HostilePopulation
                 if(mob.Species==MobSpecies.Skeleton){if(distance<36)direction=-direction;else if(distance<144)direction=Vector3.Zero;}
             }
             mob.Update(_world,elapsed,direction);
+            mob.UpdateHeadTracking(elapsed, brain.Visible && target != null ? target.EyePosition : null);
             if(mob.Species==MobSpecies.Skeleton && brain.Memory>0)mob.Face(lastSeenLocal-mob.Position);
             if(mob.Species==MobSpecies.Spider && brain.Memory>0 && distance<36 && brain.Jump==0){mob.Lunge(direction);brain.Jump=2;}
             if(!brain.Visible || brain.Attack>0 || target.IsDead)continue;

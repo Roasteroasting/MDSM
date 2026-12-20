@@ -168,9 +168,13 @@ internal static class CompletionChecks
             population.Update(.5f,new(20,1,20));Check(population.Entities.Count==3 && population.Target(species)==2,"Breeding changed natural targets or did not produce one child.");
             var baby=population.Entities.Single(m=>m.Baby);Check(baby.BabySeconds is >=900 and <=2700 && baby.Bred && population.Entities.Where(m=>!m.Baby).All(m=>m.BreedCooldown==300 && m.LoveSeconds==0),"Breeding cooldown/age invalid.");
             Check(!population.Feed(baby,inv),"Baby could breed.");inv.SetSlot(0,S(Items.Shears));Check(!population.TryShear(baby,inv,new DroppedItems(world)),"Baby could be sheared.");
-            var adult=new PassiveMob(new(species,new(20,1,20),0,baby.Definition.MaximumHealth),1);var mesh=new CuboidModelBuilder(64,16);PassiveMobModels.Append(mesh,adult);var large=mesh.Vertices.AsSpan(0,mesh.Count).ToArray();mesh.Clear();PassiveMobModels.Append(mesh,baby);
-            Vector3 Size(ReadOnlySpan<Microsoft.Xna.Framework.Graphics.VertexPositionColorTexture> vertices){Vector3 min=new(float.MaxValue),max=new(float.MinValue);foreach(var v in vertices){min=Vector3.Min(min,v.Position);max=Vector3.Max(max,v.Position);}return max-min;}
-            Check(Vector3.Distance(Size(large.AsSpan(0,36))*.5f,Size(mesh.Vertices.AsSpan(0,36)))<.001 && Vector3.Distance(Size(large.AsSpan(36,36)),Size(mesh.Vertices.AsSpan(36,36)))<.001,"Baby uniformly scaled its head.");
+            var adult=new PassiveMob(new(species,new(20,1,20),0,baby.Definition.MaximumHealth),1);
+            string legBone = species == MobSpecies.Chicken ? "leg_left" : "leg_fl";
+            Vector3 adultLegSize = PassiveMobModels.MeasureBoneBounds(adult, legBone).Max - PassiveMobModels.MeasureBoneBounds(adult, legBone).Min;
+            Vector3 babyLegSize = PassiveMobModels.MeasureBoneBounds(baby, legBone).Max - PassiveMobModels.MeasureBoneBounds(baby, legBone).Min;
+            Vector3 adultHeadSize = PassiveMobModels.MeasureBoneBounds(adult, "head").Max - PassiveMobModels.MeasureBoneBounds(adult, "head").Min;
+            Vector3 babyHeadSize = PassiveMobModels.MeasureBoneBounds(baby, "head").Max - PassiveMobModels.MeasureBoneBounds(baby, "head").Min;
+            Check(Vector3.Distance(adultLegSize * 0.5f, babyLegSize) < 0.01f && babyHeadSize.X > adultHeadSize.X * 0.8f,"Baby uniformly scaled its head instead of keeping a larger baby head.");
             var drops=new DroppedItems(world);population.Hit(baby,100,Vector3.Zero,drops);Check(drops.Entities.Count==0 && population.PendingRespawns.Count==0,"Baby death dropped items or scheduled natural replacement.");
             var grown=new PassiveMob(new(species,new(20,1,20),0,adult.Health,BabySeconds:1,Bred:true),1);grown.TickLife(1.1f);Check(!grown.Baby && !grown.Sheared,"Baby failed to mature intact.");
         }

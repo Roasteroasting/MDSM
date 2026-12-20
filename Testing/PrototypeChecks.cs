@@ -21,6 +21,7 @@ internal static class PrototypeChecks
         {
             ("Cactus side-only timed contact and bounded fire ambience/sparks",CactusFireChecks.Cpu),
             ("Ice registration, slippery physics, mining, freezing, heat melting and persistence",IceChecks.Run),
+            ("Blockbench .bbmodel loader, Box UV packing, head tracking, idle/fall animation and cold breath rules",MobModelChecks.Run),
             ("Smooth vertex lighting, AO, opaque/transparent corners, chunk seams and persistent settings",SmoothLightingCpuChecks.Cpu),
             ("Replaceable plants/snow, flower lifecycle, thrown/animated drops and coherent clouds",PlacementDropCloudChecks.Cpu),
             ("Torch strip/cap UVs, floor and four wall transforms, targeting and persisted orientation",()=>{TorchChecks.Uvs();TorchChecks.PlacementAndPersistence();}),

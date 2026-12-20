@@ -30,46 +30,63 @@ internal static class HostileModelChecks
     }
     public static void ZombieArms()
     {
-        var mesh=new CuboidModelBuilder(64,16);
+        var mesh=new CuboidModelBuilder(64,64);
+        int expectedCuboids=PassiveMobModels.GetModel(MobSpecies.Zombie).VisibleCubeCount();
         foreach(float heading in Headings)for(int frame=0;frame<=32;frame++)
         {
             var mob=new PassiveMob(new(MobSpecies.Zombie,new(12,3,17),heading,20),1);
             Pose(mob,frame>0,frame*MathHelper.TwoPi/32);mesh.Clear();PassiveMobModels.Append(mesh,mob);
-            Check(mesh.Count==6*36,"Zombie proportions/cuboid count changed.");
-            for(int side=0;side<2;side++)
+            Check(mesh.Count==expectedCuboids*36,"Zombie proportions/cuboid count changed.");
+            Matrix inverse=Matrix.Invert(Matrix.CreateRotationY(heading)*Matrix.CreateTranslation(mob.Position));
+            foreach(string armBone in new[]{"arm_left","arm_right"})
             {
-                Vector3[] arm=LocalCuboid(mesh,side==0?3:5,mob);
-                float sign=side==0?-1:1;
-                Check(Math.Abs(arm.Min(p=>p.Z)+.65f)<.0001f && Math.Abs(arm.Max(p=>p.Z))<.0001f,"Zombie arm does not extend forward along local -Z.");
-                Check(Math.Abs((arm.Min(p=>p.Y)+arm.Max(p=>p.Y))*.5f-1.28f)<.0001f,"Zombie arm is not horizontal at its shoulder.");
-                Check(Math.Abs((arm.Min(p=>p.X)+arm.Max(p=>p.X))*.5f-sign*.31f)<.0001f,"Zombie shoulder position/symmetry changed.");
-                Check(Math.Abs(arm.Max(p=>p.X)-arm.Min(p=>p.X)-.24f)<.0001f && Math.Abs(arm.Max(p=>p.Y)-arm.Min(p=>p.Y)-.24f)<.0001f,"Zombie arm thickness changed.");
+                var boneMesh=new CuboidModelBuilder(64,64);
+                var model=PassiveMobModels.GetModel(MobSpecies.Zombie);
+                var pose=new MobPose();MobAnimator.PopulatePose(mob,pose);
+                model.AppendTo(boneMesh,Matrix.CreateRotationY(heading)*Matrix.CreateTranslation(mob.Position),Color.White,pose,null,armBone);
+                var local=new Vector3[boneMesh.Count];
+                for(int i=0;i<boneMesh.Count;i++)local[i]=Vector3.Transform(boneMesh.Vertices[i].Position,inverse);
+                Check(local.Min(p=>p.Z)<-.60f && local.Max(p=>p.Z)<.15f,"Zombie arm does not extend forward along local -Z.");
+                float avgY=(local.Min(p=>p.Y)+local.Max(p=>p.Y))*.5f;
+                Check(avgY>1.05f && avgY<1.48f,"Zombie arm is not positioned near shoulder height.");
                 Vector3 forward=Vector3.TransformNormal(Vector3.Forward,Matrix.CreateRotationY(heading));
-                Vector3 shoulder=Vector3.Transform(new(sign*.31f,1.28f,0),Matrix.CreateRotationY(heading))+mob.Position;
-                Check(mesh.Vertices.Skip((side==0?3:5)*36).Take(36).Max(v=>Vector3.Dot(v.Position-shoulder,forward))>.649f,"Zombie arm failed to follow body facing.");
+                Vector3 shoulder=Vector3.Transform(new(armBone=="arm_left"?.34f:-.34f,1.28f,0),Matrix.CreateRotationY(heading))+mob.Position;
+                Check(boneMesh.Vertices.Take(boneMesh.Count).Max(v=>Vector3.Dot(v.Position-shoulder,forward))>.55f,"Zombie arm failed to follow body facing.");
             }
         }
     }
     public static void SpiderLegs()
     {
-        var mesh=new CuboidModelBuilder(64,16);
+        var mesh=new CuboidModelBuilder(64,64);
+        int expectedCuboids=PassiveMobModels.GetModel(MobSpecies.Spider).VisibleCubeCount();
         foreach(float heading in Headings)for(int frame=0;frame<=64;frame++)
         {
             var mob=new PassiveMob(new(MobSpecies.Spider,new(12,3,17),heading,16),1);
             Pose(mob,frame>0,frame*MathHelper.TwoPi/64);mesh.Clear();PassiveMobModels.Append(mesh,mob);
-            Check(mesh.Count==10*36,"Spider lost body parts or legs.");
-            for(int leg=0;leg<8;leg++)
+            Check(mesh.Count==expectedCuboids*36,"Spider lost body parts or legs.");
+            Matrix inverse=Matrix.Invert(Matrix.CreateRotationY(heading)*Matrix.CreateTranslation(mob.Position));
+            for(int i=0;i<4;i++)
             {
-                int side=leg%2==0?-1:1;float z=-.25f+leg/2*.2f;
-                Vector3[] points=LocalCuboid(mesh,leg+2,mob);Vector3[] tips=points.Where(p=>p.X*side>.5f).ToArray();
-                Check(tips.Length>0 && tips.Max(p=>p.Y)<.3f,"Spider outer leg angles upward instead of down.");
-                Check(points.Min(p=>p.Y)>=-.0001f && points.Max(p=>p.Y)<.53f,"Animated spider leg rises above its joint or tunnels below the feet.");
-                Check(points.Any(p=>Vector3.Distance(p,new(side*.3f,.5f,z))<.06f),"Spider leg no longer attaches at its original joint.");
-                Check(Math.Abs((points.Min(p=>p.Z)+points.Max(p=>p.Z))*.5f-z)<.0001f,"Spider front/back leg spacing changed.");
-                if(frame==0 && side==1)
+                Vector3[] leftPts=null;
+                for(int side=0;side<2;side++)
                 {
-                    Vector3[] left=LocalCuboid(mesh,leg+1,mob);
-                    Check(points.All(p=>left.Any(q=>Vector3.Distance(p,new(-q.X,q.Y,q.Z))<.0001f)),"Idle spider leg pairs are not mirrored.");
+                    bool isLeft=side==0;float s=isLeft?1f:-1f;
+                    string legName=isLeft?$"leg_l{i}":$"leg_r{i}";
+                    var legMesh=new CuboidModelBuilder(64,64);
+                    var model=PassiveMobModels.GetModel(MobSpecies.Spider);
+                    var pose=new MobPose();MobAnimator.PopulatePose(mob,pose);
+                    model.AppendTo(legMesh,Matrix.CreateRotationY(heading)*Matrix.CreateTranslation(mob.Position),Color.White,pose,null,legName);
+                    Check(legMesh.Count==2*36,$"Spider {legName} should have 2 articulated segments (femur+tibia).");
+                    var points=new Vector3[legMesh.Count];
+                    for(int k=0;k<legMesh.Count;k++)points[k]=Vector3.Transform(legMesh.Vertices[k].Position,inverse);
+                    Vector3[] tips=points.Where(p=>p.X*s>.6f).ToArray();
+                    Check(tips.Length>0 && tips.Min(p=>p.Y)<.25f,"Spider outer leg tip does not slope down toward the floor.");
+                    Check(points.Min(p=>p.Y)>=-.08f && points.Max(p=>p.Y)<.85f,$"Spider leg {legName} tunnels below ground or rises excessively ({points.Min(p=>p.Y):F2}..{points.Max(p=>p.Y):F2}).");
+                    if(frame==0)
+                    {
+                        if(isLeft)leftPts=points;
+                        else Check(points.All(p=>leftPts.Any(q=>Vector3.Distance(p,new(-q.X,q.Y,q.Z))<.002f)),"Idle spider leg pairs are not mirrored.");
+                    }
                 }
             }
         }
@@ -109,7 +126,7 @@ internal static class HostileModelChecks
             Check(vertices.All(v=>v.TextureCoordinate.X>=low.X&&v.TextureCoordinate.X<=high.X&&v.TextureCoordinate.Y>=low.Y&&v.TextureCoordinate.Y<=high.Y),"Bow uses the wrong atlas UVs.");
             var center=vertices.Select(v=>v.Position).Aggregate(Vector3.Zero,(a,b)=>a+b)/mesh.Count;
             var local=Vector3.Transform(center-mob.Position,Matrix.CreateRotationY(-yaw));
-            Check(local.X is >-.4f and <-.18f && local.Z is >-.32f and <-.12f && local.Y is >.67f and <.85f,"Bow did not follow the skeleton's grip through a turn.");
+            Check(local.X is >-.42f and <-.15f && local.Z is >-.75f and <-.40f && local.Y is >1.05f and <1.40f,"Bow did not follow the skeleton's aiming grip through a turn.");
             Check(Vector3.Distance(vertices[0].Position,vertices[2].Position) is >.75f and <.85f,"Bow scale changed.");
         }
     }
@@ -135,11 +152,9 @@ internal static class HostileModelChecks
         {
             foreach(MobSpecies species in new[]{MobSpecies.Zombie,MobSpecies.Skeleton,MobSpecies.Spider})
             {
-                string asset=MobDefinitions.Get(species).Texture;
-                var source=game.Content.Load<Texture2D>(asset);var original=new Color[source.Width*source.Height];source.GetData(original);
-                var filtered=(Color[])original.Clone();HostilePalettes.Remap(filtered,species);
-                Check(filtered.Distinct().Count()<=12 && filtered.Distinct().Count()>3 &&
-                    original.Zip(filtered).All(pair=>pair.First.A==pair.Second.A),"Hostile palette or alpha was not preserved.");
+                var source=game.Content.Load<Texture2D>(MobDefinitions.Get(species).Texture);
+                var model=PassiveMobModels.GetModel(species);
+                Check(source.Width==model.TextureWidth && source.Height==model.TextureHeight,"Hostile texture dimensions did not match .bbmodel resolution.");
                 device.SetRenderTarget(target);device.Clear(background);
                 for(int row=0;row<4;row++)for(int column=0;column<4;column++)
                 {

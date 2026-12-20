@@ -163,6 +163,7 @@ public sealed partial class PassiveMobPopulation
             var mobAbs = mob.AbsolutePosition;
             if(!_world.IsSimulated(World.GlobalCell(mobAbs)))continue;
             double nearestDistSq=hostAbs.HasValue?DistSq(mobAbs,hostAbs.Value):double.PositiveInfinity;
+            MDSM.Worlds.Streaming.WorldPosition? nearestPlayerAbs=hostAbs;
             MDSM.Worlds.Streaming.WorldPosition? wheatTargetAbs=hostAbs.HasValue&&heldItem==Items.Wheat&&nearestDistSq<=WheatFollowRange*WheatFollowRange?hostAbs:null;
             double wheatDistSq=wheatTargetAbs.HasValue?nearestDistSq:double.PositiveInfinity;
             if(extraPlayers!=null)
@@ -170,7 +171,7 @@ public sealed partial class PassiveMobPopulation
                 for(int p=0;p<extraPlayers.Count;p++)
                 {
                     double d=DistSq(mobAbs,extraPlayers[p].Position);
-                    if(d<nearestDistSq)nearestDistSq=d;
+                    if(d<nearestDistSq){nearestDistSq=d;nearestPlayerAbs=extraPlayers[p].Position;}
                     if(extraPlayers[p].HeldItem==Items.Wheat&&d<=WheatFollowRange*WheatFollowRange&&d<wheatDistSq)
                     {wheatDistSq=d;wheatTargetAbs=extraPlayers[p].Position;}
                 }
@@ -203,6 +204,8 @@ public sealed partial class PassiveMobPopulation
                 PassiveMob partner=Partner(mob);if(partner!=null)direction=partner.Position-mob.Position;
             }
             mob.Update(_world,elapsed,direction);
+            Vector3? lookEye = nearestPlayerAbs.HasValue ? _world.LocalPosition(nearestPlayerAbs.Value) + Vector3.Up * MDSM.Gameplay.Player.StandingEyeHeight : null;
+            mob.UpdateHeadTracking(elapsed, lookEye);
             mob.LayEgg(elapsed,items);
         }
         if(_breedingActive && (_breedTick+=elapsed)>=.5)

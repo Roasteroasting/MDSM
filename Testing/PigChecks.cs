@@ -231,8 +231,9 @@ internal static class PigChecks
     public static void Geometry()
     {
         World world = Flat(); var pig = new PassiveMob(State().ToMobState(), 17);
-        var mesh = new CuboidModelBuilder(64, 16); PassiveMobModels.Append(mesh, pig);
-        Require(mesh.Count == 7 * 36, "Pig lost cuboid body/head/snout/four legs.");
+        var mesh = new CuboidModelBuilder(64, 64); PassiveMobModels.Append(mesh, pig);
+        int expectedCuboids = PassiveMobModels.GetModel(MobSpecies.Pig).VisibleCubeCount();
+        Require(expectedCuboids > 7 && mesh.Count == expectedCuboids * 36, "Pig model missing ears/tail or cuboid mismatch.");
         var idle = mesh.Vertices.AsSpan(0, mesh.Count).ToArray();
         foreach (var vertex in idle) Require(vertex.TextureCoordinate.X > 0 && vertex.TextureCoordinate.X < 1
             && vertex.TextureCoordinate.Y > 0 && vertex.TextureCoordinate.Y < 1 && vertex.Color.A == 255, "Pig UV/vertex alpha invalid.");

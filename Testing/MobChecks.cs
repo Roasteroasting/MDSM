@@ -273,14 +273,14 @@ internal static class MobChecks
         World world = PigChecks.Flat();
         foreach (MobSpecies species in Enum.GetValues<MobSpecies>().Where(s=>(int)s<4))
         {
-            var mob = new PassiveMob(State(species), 17); var builder = new CuboidModelBuilder(64, 16); PassiveMobModels.Append(builder, mob);
-            int cuboids = species == MobSpecies.Cow ? 9 : species == MobSpecies.Chicken ? 8 : 7;
-            Require(builder.Count == cuboids * 36, "Species silhouette lost cuboids.");
+            var mob = new PassiveMob(State(species), 17); var builder = new CuboidModelBuilder(64, 64); PassiveMobModels.Append(builder, mob);
+            int expectedCuboids = PassiveMobModels.GetModel(species).VisibleCubeCount();
+            Require(builder.Count == expectedCuboids * 36, $"{species} silhouette lost cuboids: {builder.Count / 36} vs {expectedCuboids}.");
             foreach (var v in builder.Vertices.AsSpan(0, builder.Count))
                 Require(v.Color.A == 255 && v.TextureCoordinate.X > 0 && v.TextureCoordinate.X < 1 && v.TextureCoordinate.Y > 0 && v.TextureCoordinate.Y < 1
                     && v.Position.X >= mob.RenderBounds.Min.X - 0.001f && v.Position.X <= mob.RenderBounds.Max.X + 0.001f && v.Position.Z >= mob.RenderBounds.Min.Z - 0.001f
                     && v.Position.Z <= mob.RenderBounds.Max.Z + 0.001f && v.Position.Y >= mob.Position.Y - 0.001f && v.Position.Y <= mob.RenderBounds.Max.Y + 0.001f,
-                    "Species UVs, opacity, or model/collision proportions invalid.");
+                    $"{species} UVs, opacity, or model/collision proportions invalid.");
             for (int i = 0; i < 1000 && (!mob.Walking || Math.Abs(MathF.Sin(mob.WalkPhase)) < 0.5f); i++) mob.Update(world, Dt);
             Require(mob.Walking, "No walking animation reached."); builder.Clear(); PassiveMobModels.Append(builder, mob); var walking = builder.Vertices.AsSpan(0, builder.Count).ToArray();
             var idle = new PassiveMob(mob.CaptureState(), 17); builder.Clear(); PassiveMobModels.Append(builder, idle);

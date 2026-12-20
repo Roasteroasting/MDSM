@@ -249,7 +249,7 @@ public sealed partial class WorldRenderer : IDisposable
         };
     }
 
-    public void RenderShadowMap(Camera camera)
+    internal void RenderShadowMap(Camera camera, PassiveMobRenderer mobs = null, PassiveMobPopulation passive = null, HostilePopulation hostiles = null)
     {
         camera.InLava = UnderwaterView.SubmergedInLava(_world, camera);
         camera.Underwater = !camera.InLava && UnderwaterView.Submerged(_world, camera);
@@ -257,7 +257,7 @@ public sealed partial class WorldRenderer : IDisposable
         Prepare(camera);
         _preparedForShadow = true;
         var atmo = WorldAtmosphere.Evaluate(_world.Time, RainAtmosphere);
-        _shadows.Render(_world, camera, _atlas, _meshes, _region, in atmo, ShadowsEnabled, _fancyGraphics);
+        _shadows.Render(_world, camera, _atlas, _meshes, _region, in atmo, ShadowsEnabled, _fancyGraphics, mobs, passive, hostiles);
     }
 
     public void Draw(Camera camera, BlockHit? selection, DroppedItems items = null, float miningProgress = 0, float fallingInterpolation = 1, Point3? miningTarget=null)

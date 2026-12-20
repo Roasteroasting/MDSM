@@ -1,6 +1,7 @@
 using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MDSM.Entities;
 using MDSM.Gameplay;
 using MDSM.Worlds;
 
@@ -30,6 +31,7 @@ internal sealed class ShadowMapRenderer : IDisposable
     private int _lastSunStep = int.MinValue;
     private long _lastOriginX = long.MinValue, _lastOriginZ;
     private int _lastRevisionHash;
+    private int _lastMobHash;
     private int _lastVisibleCount;
     private bool _lastFancy;
     private SeasonProfile _lastSeason = SeasonProfile.Summer;
@@ -61,7 +63,10 @@ internal sealed class ShadowMapRenderer : IDisposable
         ChunkRegion region,
         in WorldAtmosphere atmosphere,
         bool enabled,
-        bool fancy)
+        bool fancy,
+        PassiveMobRenderer mobs = null,
+        PassiveMobPopulation passive = null,
+        HostilePopulation hostiles = null)
     {
         RenderedLastFrame = false;
         ShadowStrength = 0f;
@@ -132,6 +137,17 @@ internal sealed class ShadowMapRenderer : IDisposable
             meshCount++;
         }
 
+        Vector3 snappedCenter = focus
+            + lightRight * (float)(snapX * worldUnitsPerTexel - projX)
+            + lightUp * (float)(snapY * worldUnitsPerTexel - projY)
+            + sunDir * (float)(snapZ * DepthSnapStep - projZ);
+
+        Matrix lightView = Matrix.CreateLookAt(snappedCenter + sunDir * LightDistance, snappedCenter, up);
+        Matrix lightVp = lightView * lightProj;
+        _lightFrustum.Matrix = lightVp;
+
+        int mobHash = mobs != null ? mobs.ComputeShadowPoseHash(_lightFrustum, passive, hostiles) : 0;
+
         // Cache hit: preserve the EXACT _lightViewProjection that rendered _shadowTarget.
         if (_valid
             && snapX == _lastSnapX
@@ -141,6 +157,7 @@ internal sealed class ShadowMapRenderer : IDisposable
             && world.OriginX == _lastOriginX
             && world.OriginZ == _lastOriginZ
             && revHash == _lastRevisionHash
+            && mobHash == _lastMobHash
             && meshCount == _lastVisibleCount
             && fancy == _lastFancy
             && seasonProfile == _lastSeason
@@ -148,14 +165,6 @@ internal sealed class ShadowMapRenderer : IDisposable
         {
             return;
         }
-
-        Vector3 snappedCenter = focus
-            + lightRight * (float)(snapX * worldUnitsPerTexel - projX)
-            + lightUp * (float)(snapY * worldUnitsPerTexel - projY)
-            + sunDir * (float)(snapZ * DepthSnapStep - projZ);
-
-        Matrix lightView = Matrix.CreateLookAt(snappedCenter + sunDir * LightDistance, snappedCenter, up);
-        Matrix lightVp = lightView * lightProj;
 
         _lightViewProjection = lightVp;
         _lastSnapX = snapX;
@@ -165,13 +174,12 @@ internal sealed class ShadowMapRenderer : IDisposable
         _lastOriginX = world.OriginX;
         _lastOriginZ = world.OriginZ;
         _lastRevisionHash = revHash;
+        _lastMobHash = mobHash;
         _lastVisibleCount = meshCount;
         _lastFancy = fancy;
         _lastSeason = seasonProfile;
         _valid = true;
         RenderedLastFrame = true;
-
-        _lightFrustum.Matrix = lightVp;
 
         var prevTargets = _device.GetRenderTargets();
         BlendState prevBlend = _device.BlendState;
@@ -251,6 +259,14 @@ internal sealed class ShadowMapRenderer : IDisposable
                 if (boundPage != 0)
                 {
                     _textureParam.SetValue(terrainTexture);
+                    pass.Apply();
+                }
+
+                if (mobs != null)
+                {
+                    mobs.DrawShadows(_effect, pass, _lightFrustum, passive, hostiles);
+                    _textureParam.SetValue(terrainTexture);
+                    _chunkOffsetParam.SetValue(Vector3.Zero);
                     pass.Apply();
                 }
             }

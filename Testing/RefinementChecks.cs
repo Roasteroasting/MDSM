@@ -135,7 +135,7 @@ internal static class RefinementChecks
     {
         World world=PigChecks.Flat();var population=new PassiveMobPopulation(world,new[]{new MobState(MobSpecies.Sheep,new(20,1,20),0,10)});
         PassiveMob sheep=population.Entities.Single();var inv=new Inventory();inv.SetSlot(0,new(Items.Shears,1));var items=new DroppedItems(world);
-        var model=new CuboidModelBuilder(64,16);PassiveMobModels.Append(model,sheep);int full=model.Count;
+        var model=new CuboidModelBuilder(64,64);PassiveMobModels.Append(model,sheep);int full=model.Count;
         Require(population.TryShear(sheep,inv,items) && sheep.Health==10 && sheep.Sheared && inv.Selected.Durability==237 && items.Entities.Single().Count is >=1 and <=4,"Shearing state/drop/wear incorrect.");
         model.Clear();PassiveMobModels.Append(model,sheep);Require(model.Count<full,"Sheared model retained fleece geometry.");
         Require(!population.TryShear(sheep,inv,items) && inv.Selected.Durability==237,"Repeated shearing produced wool/wear.");
