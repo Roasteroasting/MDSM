@@ -113,11 +113,12 @@ internal sealed class HeldSpriteMeshes
             vertices.Add(new(d, color, uvD));
         }
 
-        const float inset = 0.000001f;
-        float uMin = tx / (float)width + inset;
-        float uMax = (tx + tileW) / (float)width - inset;
-        float vMin = ty / (float)height + inset;
-        float vMax = (ty + tileH) / (float)height - inset;
+        float insetU = TextureAtlas.EdgeInset / width;
+        float insetV = TextureAtlas.EdgeInset / height;
+        float uMin = tx / (float)width + insetU;
+        float uMax = (tx + tileW) / (float)width - insetU;
+        float vMin = ty / (float)height + insetV;
+        float vMax = (ty + tileH) / (float)height - insetV;
 
         // Front face (z = 0, outward +Z): TL(0,1)->TR(1,1)->BR(1,0)->BL(0,0)
         // x=0 is px=tileW (uMax), x=1 is px=0 (uMin); y=1 is py=0 (vMin), y=0 is py=tileH (vMax).

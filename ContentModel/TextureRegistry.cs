@@ -54,8 +54,8 @@ public sealed class TextureRegistry
 
 public static class TextureRegistries
 {
-    public static TextureRegistry Terrain {get;}=Create("terrain","Blocks/terrain");
-    public static TextureRegistry Items {get;}=Create("items","Items/items");
+    public static TextureRegistry Terrain {get;}=Create("terrain","Blocks/terrain",0,16);
+    public static TextureRegistry Items {get;}=Create("items","Items/items",1,17);
     static TextureRegistries()
     {
         foreach(var row in LegacyContentNames.Blocks)
@@ -66,9 +66,10 @@ public static class TextureRegistries
         }
         foreach(var row in LegacyContentNames.Items){var d=Inventories.Items.LegacyGet(new(row.Id));if(d.Sprite>=0)Items.Alias(new(row.Key.Replace(":",":item/")),d.Sprite);}
     }
-    private static TextureRegistry Create(string name,string asset)
+    private static TextureRegistry Create(string name,string asset,int margin,int stride)
     {
-        var registry=new TextureRegistry();int page=registry.AddPage(new("mdsm:"+name),asset,256,256);
-        for(int i=0;i<256;i++)registry.Register(new("mdsm:"+name+"/legacy_"+i),page,new(i%16*16,i/16*16,16,16));return registry;
+        int size=margin+16*stride;
+        var registry=new TextureRegistry();int page=registry.AddPage(new("mdsm:"+name),asset,size,size);
+        for(int i=0;i<256;i++)registry.Register(new("mdsm:"+name+"/legacy_"+i),page,new(margin+i%16*stride,margin+i/16*stride,16,16));return registry;
     }
 }

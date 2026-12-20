@@ -94,8 +94,18 @@ function Invoke-TileImport {
     $atlas = $orig.Clone([System.Drawing.Rectangle]::new(0, 0, $orig.Width, $orig.Height), [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $orig.Dispose()
 
-    $atlasCols = [int]($atlas.Width / 16)
-    $atlasRows = [int]($atlas.Height / 16)
+    $gridded = (($atlas.Width - 1) % 17 -eq 0) -and (($atlas.Height - 1) % 17 -eq 0) -and ($atlas.Width -gt 1) -and ($atlas.Height -gt 1)
+    if ($gridded) {
+        $margin = 1
+        $stride = 17
+        $atlasCols = [int](($atlas.Width - 1) / 17)
+        $atlasRows = [int](($atlas.Height - 1) / 17)
+    } else {
+        $margin = 0
+        $stride = 16
+        $atlasCols = [int]($atlas.Width / 16)
+        $atlasRows = [int]($atlas.Height / 16)
+    }
     $maxSlots = $atlasCols * $atlasRows
     $src = [System.Drawing.Bitmap]::FromFile($SourcePath)
 
@@ -114,8 +124,8 @@ function Invoke-TileImport {
                 $row = [int][Math]::Floor($i / $Cols)
             }
 
-            $ox = ($slot % $atlasCols) * 16
-            $oy = [int][Math]::Floor($slot / $atlasCols) * 16
+            $ox = $margin + ($slot % $atlasCols) * $stride
+            $oy = $margin + [int][Math]::Floor($slot / $atlasCols) * $stride
 
             for ($y = 0; $y -lt 16; $y++) {
                 for ($x = 0; $x -lt 16; $x++) {

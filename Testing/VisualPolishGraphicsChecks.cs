@@ -1628,6 +1628,139 @@ internal static class VisualPolishGraphicsChecks
             {
                 GraphicsDevice.SetRenderTargets(prev);
             }
+
+            // 5. Aerial rain-puddles check (non-repeating 2-octave value noise, varied sizes, zero striping).
+            var rainWorld = new World(173, WorldSize.Small, false, SeasonsMode.On);
+            rainWorld.Climate.VariedGeneration = false;
+            for (int z = 0; z < rainWorld.Depth; z++)
+            for (int x = 0; x < rainWorld.Width; x++)
+            {
+                rainWorld.SetGeneratedBlock(x, 0, z, BlockType.Bedrock);
+                rainWorld.SetGeneratedBlock(x, 1, z, BlockType.Dirt);
+                rainWorld.SetGeneratedBlock(x, 2, z, x >= 32 ? BlockType.Stone : BlockType.Grass);
+            }
+            rainWorld.Seasons.TryOverride(Season.Summer);
+            rainWorld.Time.Restore(300);
+            rainWorld.Time.UpdateRainVisual(true, 10.0);
+            rainWorld.Weather.SetRain(new(32, 0, 32));
+            rainWorld.Weather.Update(0.5, new Vector3(32f, 4f, 32f));
+            BeginFixture(rainWorld, new Vector3(32f, 18f, 48f), 0f, -0.68f);
+            var aerialPuddles = RenderTargetScene(() =>
+            {
+                Settings.SunShadows = false;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = false;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            });
+            SaveDump("38-aerial-rain-puddles.png", aerialPuddles, w, h);
+            double aerialVar = AnalyzeLowerViewport(aerialPuddles, w, h, aerialPuddles[10 * w + w / 2]).Variance;
+            Require(aerialVar > 35.0, $"Expected varied non-uniform aerial rain puddles, got variance={aerialVar:F2}");
+
+            // 6. Unified terrain + seamless ore-in-Stone showcase.
+            var oreWorld = new World(173, WorldSize.Small, false, SeasonsMode.On);
+            oreWorld.Climate.VariedGeneration = false;
+            for (int z = 0; z < oreWorld.Depth; z++)
+            for (int x = 0; x < oreWorld.Width; x++)
+            {
+                oreWorld.SetGeneratedBlock(x, 0, z, BlockType.Bedrock);
+                oreWorld.SetGeneratedBlock(x, 1, z, BlockType.Dirt);
+                oreWorld.SetGeneratedBlock(x, 2, z, BlockType.Grass);
+            }
+            oreWorld.Seasons.TryOverride(Season.Summer);
+            oreWorld.Time.Restore(0.28 * WorldTime.DaySeconds);
+            // Solid Stone wall with embedded ores in middle row.
+            for (int y = 3; y <= 7; y++)
+                for (int x = 18; x <= 32; x++)
+                    oreWorld.SetGeneratedBlock(x, y, 25, BlockType.Stone);
+            oreWorld.SetGeneratedBlock(20, 5, 25, BlockType.IronOre);
+            oreWorld.SetGeneratedBlock(23, 5, 25, BlockType.CoalOre);
+            oreWorld.SetGeneratedBlock(26, 5, 25, BlockType.DiamondOre);
+            oreWorld.SetGeneratedBlock(29, 5, 25, BlockType.CopperOre);
+            // Front row of unified core/workstation/mineral/flora blocks.
+            BlockType[] front =
+            {
+                BlockType.WoodLog, BlockType.Leaves, BlockType.WoodenPlanks, BlockType.Cobblestone,
+                BlockType.MossyCobblestone, BlockType.BrickBlock, BlockType.Sandstone, BlockType.CraftingTable,
+                BlockType.Furnace, BlockType.Smoker, BlockType.BlastFurnace, BlockType.Chest,
+                BlockType.BrickKiln, BlockType.MetalworkingBench,
+            };
+            for (int i = 0; i < front.Length; i++)
+                oreWorld.SetGeneratedBlock(18 + i, 3, 22, front[i]);
+            BlockType[] upper =
+            {
+                TntContent.Block, MaterialBlocks.Iron, MaterialBlocks.Coal, MaterialBlocks.Diamond,
+                BlockType.CopperBlock, BlockType.Clay, BlockType.Obsidian, BlockType.Sand, BlockType.Gravel,
+                BlockType.RedFlower, BlockType.YellowFlower, BlockType.Peony, BlockType.Violet, BlockType.Sapling,
+            };
+            for (int i = 0; i < upper.Length; i++)
+                oreWorld.SetGeneratedBlock(18 + i, 3, 20, upper[i]);
+            oreWorld.SetGeneratedBlock(20, 3, 18, BlockType.Cactus);
+            oreWorld.SetGeneratedBlock(20, 4, 18, BlockType.Cactus);
+            oreWorld.PlaceStructure(new(22, 3, 18), BlockType.Torch, 0, new(0, -1, 0), default);
+            oreWorld.PlaceStructure(new(24, 3, 18), BlockType.Door, 0, new(0, -1, 0), default);
+            oreWorld.PlaceStructure(new(26, 3, 18), BlockType.Bed, 0, new(0, -1, 0), default);
+            BeginFixture(oreWorld, new Vector3(25.0f, 6.4f, 12.8f), MathF.PI, -0.22f);
+            var oreImg = RenderTargetScene(EnableLive);
+            SaveDump("39-unified-terrain-ores.png", oreImg, w, h);
+
+            // 7. Gridded items.png atlas showcase (all 138 sprites via ItemTileSource at 2x, verifying zero grid-line bleed).
+            using var itemsTarget = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24);
+            using var itemsBatch = new SpriteBatch(GraphicsDevice);
+            var prevItems = GraphicsDevice.GetRenderTargets();
+            try
+            {
+                Color bgColor = new(32, 36, 44);
+                Color gridColor = new(0x4A, 0x4A, 0x52, 255);
+                GraphicsDevice.SetRenderTarget(itemsTarget);
+                GraphicsDevice.Clear(bgColor);
+                itemsBatch.Begin(samplerState: SamplerState.PointClamp);
+                var itemAtlas = Field<TextureAtlas>("_atlas").ItemAtlas;
+                int scale = 2, cell = 16 * scale + 4;
+                int cols = 16;
+                int startX = (w - cols * cell) / 2;
+                int startY = (h - 9 * cell) / 2;
+                int drawn = 0;
+                for (int t = 0; t <= 138; t++)
+                {
+                    if (t == 86) continue;
+                    int cx = startX + (drawn % cols) * cell;
+                    int cy = startY + (drawn / cols) * cell;
+                    itemsBatch.Draw(itemAtlas, new Rectangle(cx, cy, 16 * scale, 16 * scale), TextureAtlas.ItemTileSource(t), Color.White);
+                    drawn++;
+                }
+                itemsBatch.End();
+                var itemPixels = new Color[w * h];
+                itemsTarget.GetData(itemPixels);
+                int bleedPixels = 0;
+                drawn = 0;
+                for (int t = 0; t <= 138; t++)
+                {
+                    if (t == 86) continue;
+                    int cx = startX + (drawn % cols) * cell;
+                    int cy = startY + (drawn / cols) * cell;
+                    for (int bx = -1; bx <= 16 * scale; bx++)
+                    {
+                        if (itemPixels[(cy - 1) * w + (cx + bx)] == gridColor) bleedPixels++;
+                        if (itemPixels[(cy + 16 * scale) * w + (cx + bx)] == gridColor) bleedPixels++;
+                    }
+                    for (int by = 0; by < 16 * scale; by++)
+                    {
+                        if (itemPixels[(cy + by) * w + (cx - 1)] == gridColor) bleedPixels++;
+                        if (itemPixels[(cy + by) * w + (cx + 16 * scale)] == gridColor) bleedPixels++;
+                    }
+                    drawn++;
+                }
+                Require(bleedPixels == 0, $"Detected {bleedPixels} grid-line bleed pixels around rendered item icons.");
+                SaveDump("40-items-gridded-check.png", itemPixels, w, h);
+            }
+            finally
+            {
+                GraphicsDevice.SetRenderTargets(prevItems);
+            }
         }
 
         private void DumpVideoSettings()

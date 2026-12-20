@@ -1,6 +1,6 @@
 # MDSM Texture Atlas Allocation & Block/Item Texture Reference
 
-Authoritative reference for both primary `256×256` RGBA texture atlases (`Content/Blocks/terrain.png` and `Content/Items/items.png`), how every block and item maps onto atlas tiles, all shared/reused tiles, UV cropping rules, tinting/seasonal pipelines, and non-atlas runtime textures.
+Authoritative reference for both primary RGBA texture atlases (`Content/Blocks/terrain.png` `256×256` packed and `Content/Items/items.png` `273×273` gridded), how every block and item maps onto atlas tiles, all shared/reused tiles, UV cropping rules, tinting/seasonal pipelines, and non-atlas runtime textures.
 
 Treat the current C# source and PNG files as authoritative if a discrepancy is ever discovered.
 
@@ -9,11 +9,13 @@ Treat the current C# source and PNG files as authoritative if a discrepancy is e
 ## 1. Atlas Specifications, Conventions & Allocation Rules
 
 ### Grid & Coordinate Math
-Both primary atlases are **256×256 RGBA PNGs** divided into a **16×16 grid of 16×16-pixel tiles** (`256` zero-based tiles per page, indexed `0..255` left-to-right, top-to-bottom):
+Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixel tiles** (`256` zero-based tiles per page, indexed `0..255` left-to-right, top-to-bottom):
 
-- `col = tile % 16` (`0..15`)
-- `row = tile / 16` (`0..15`, integer division)
-- Inclusive pixel bounds: `(col * 16, row * 16)` to `(col * 16 + 15, row * 16 + 15)`
+- **`Content/Blocks/terrain.png` (`256×256`, packed):** `margin = 0`, `stride = 16`.
+  - Inclusive pixel bounds: `(col * 16, row * 16)` to `(col * 16 + 15, row * 16 + 15)` (`TextureAtlas.Source(tile)`).
+- **`Content/Items/items.png` (`273×273`, visually gridded):** `margin = 1`, `stride = 17`, framed by `1px` opaque `#4A4A52` grid lines at every `x % 17 == 0` and `y % 17 == 0` (outer border + dividers).
+  - Inclusive `16×16` interior bounds: `(1 + col * 17, 1 + row * 17)` to `(16 + col * 17, 16 + row * 17)` (`TextureAtlas.ItemTileSource(tile)` / `TextureRegistries.Items`).
+- `col = tile % 16` (`0..15`), `row = tile / 16` (`0..15`, integer division)
 - Terrain and item atlas indices are completely independent namespaces (`terrain.png` tile `133` is TNT side; `items.png` tile `133` is Flint Dust).
 
 ### Sampling & UV Conventions (`Rendering/TextureAtlas.cs`, `ContentModel/AtlasLayout.cs`)
@@ -23,7 +25,7 @@ Both primary atlases are **256×256 RGBA PNGs** divided into a **16×16 grid of 
 - **Alpha handling:**
   - **Opaque:** `alpha = 255` on every pixel.
   - **Cutout:** binary `0` or `255` alpha. World rendering uses `BlockLighting.fx` (`AlphaCutoff = 0.5`); `InventoryIconAtlas` uses `AlphaTestEffect` (`ReferenceAlpha = 128`).
-  - **Semi-transparent (`0 < alpha < 255`):** In `terrain.png`, tiles `18, 55, 56, 57, 58, 85, 86, 127, 128, 147` contain intermediate alpha pixels. **Only `Ice` (`147`) renders in the dedicated translucent chunk pass** (`AlphaCutoff < 0.25`, drawn after water). All other terrain tiles render in the main opaque/cutout chunk pass (`AlphaCutoff = 0.5`). In `items.png`, many sprites carry soft/edge alpha (0 tiles are completely opaque).
+  - **Semi-transparent (`0 < alpha < 255`):** In `terrain.png`, tiles `18, 127, 128, 147` contain intermediate alpha pixels. **Only `Ice` (`147`) renders in the dedicated translucent chunk pass** (`AlphaCutoff < 0.25`, drawn after water). All other terrain tiles render in the main opaque/cutout chunk pass (`AlphaCutoff = 0.5`). In `items.png`, all original pre-overhaul sprites are preserved pixel-for-pixel inside transparent `16×16` interiors separated by opaque `#4A4A52` `1px` grid borders.
 
 ### Extension & Allocation Workflow
 - Store source sheets, scripts, and supporting documentation in `Content/Artwork/` (never inside `Content/Blocks/` or `Content/Items/`).
@@ -42,11 +44,11 @@ Both primary atlases are **256×256 RGBA PNGs** divided into a **16×16 grid of 
 - **Vacant / Available:** `107` tiles (**`149..255`**), starting at **tile `149` (`col 5, row 9`, pixels `80,144`–`95,159`)**.
 - Note: **tile `118`** (`col 6, row 7`) holds retained historical battery artwork. It is unreferenced by active blocks (replaced by `121–123`) but is not currently cleared or marked vacant.
 
-### `Content/Items/items.png` (`256×256`)
+### `Content/Items/items.png` (`273×273`, `1px` `#4A4A52` grid, `stride = 17`)
 - **Occupied:** `138` tiles (`0..85`, `87..138`).
 - **Vacant / Available:** `118` tiles:
-  - **Tile `86`** (`col 6, row 5`, pixels `96,80`–`111,95`) — retired Item ID `340`, explicitly unused and available for reuse (`Inventories/Items.cs`).
-  - **Tiles `139..255`** — `117` contiguous fresh slots starting at **tile `139` (`col 11, row 8`, pixels `176,128`–`191,143`)**.
+  - **Tile `86`** (`col 6, row 5`, pixels `103,86`–`118,101`) — retired Item ID `340`, explicitly unused and available for reuse (`Inventories/Items.cs`).
+  - **Tiles `139..255`** — `117` contiguous fresh slots starting at **tile `139` (`col 11, row 8`, pixels `188,137`–`203,152`)**.
 
 ---
 
@@ -111,10 +113,10 @@ Both primary atlases are **256×256 RGBA PNGs** divided into a **16×16 grid of 
 | 52 | 4,3 | `64,48`–`79,63` | Cutout | Double Tall Grass upper | `DoubleTallGrassUpper` (`Cross`). `SeasonalArtwork` seasonal tint + `NuclearWinter` tint. |
 | 53 | 5,3 | `80,48`–`95,63` | Opaque | Bed head top | `BedHead` top (`6/16` high mattress elevated `3/16` above floor). Inventory/held icon uses `items.png` tile `73`. |
 | 54 | 6,3 | `96,48`–`111,63` | Opaque | Bed foot top | `Bed` top. |
-| 55 | 7,3 | `112,48`–`127,63` | Semi | Bed head side | `BedHead` ±X side faces, cropped **`0,3,16,6`** (rows `3..8` only). |
-| 56 | 8,3 | `128,48`–`143,63` | Semi | Bed foot side | `Bed` ±X side faces, cropped **`0,3,16,6`**. |
-| 57 | 9,3 | `144,48`–`159,63` | Semi | Bed head end | `BedHead` outer ±Z end face, cropped **`0,3,16,6`**. |
-| 58 | 10,3 | `160,48`–`175,63` | Semi | Bed foot end | `Bed` outer ±Z end face, cropped **`0,3,16,6`**. |
+| 55 | 7,3 | `112,48`–`127,63` | Opaque | Bed head side | `BedHead` ±X side faces, cropped **`0,3,16,6`** (rows `3..8` only). |
+| 56 | 8,3 | `128,48`–`143,63` | Opaque | Bed foot side | `Bed` ±X side faces, cropped **`0,3,16,6`**. |
+| 57 | 9,3 | `144,48`–`159,63` | Opaque | Bed head end | `BedHead` outer ±Z end face, cropped **`0,3,16,6`**. |
+| 58 | 10,3 | `160,48`–`175,63` | Opaque | Bed foot end | `Bed` outer ±Z end face, cropped **`0,3,16,6`**. |
 | 59 | 11,3 | `176,48`–`191,63` | Opaque | Bed underside / wooden frame | `Bed` & `BedHead` underside (full `16×16`) and all 4 corner legs (cropped `0,0,3,3`). |
 | 60 | 12,3 | `192,48`–`207,63` | Opaque | Mossy Cobblestone | `MossyCobblestone` all faces. |
 | 61 | 13,3 | `208,48`–`223,63` | Opaque | Snow layer | `Snow` (`3/16` tall; side faces cropped `0,13,16,3`). |
@@ -141,8 +143,8 @@ Both primary atlases are **256×256 RGBA PNGs** divided into a **16×16 grid of 
 | 82 | 2,5 | `32,80`–`47,95` | Opaque | Sandstone top | `Sandstone` top. |
 | 83 | 3,5 | `48,80`–`63,95` | Opaque | Sandstone bottom | `Sandstone` bottom. |
 | 84 | 4,5 | `64,80`–`79,95` | Opaque | Snowy Grass side | `Blocks.SnowyGrassTile`. Automatically substituted on `Grass` side faces when `Snow` sits directly above (`y+1`). |
-| 85 | 5,5 | `80,80`–`95,95` | Semi | Peony | `Peony` (`Cross`). Winter/NuclearWinter tint; displays in `GlassVase`. |
-| 86 | 6,5 | `96,80`–`111,95` | Semi | Violet | `Violet` (`Cross`). Winter/NuclearWinter tint; displays in `GlassVase`. |
+| 85 | 5,5 | `80,80`–`95,95` | Cutout | Peony | `Peony` (`Cross`). Winter/NuclearWinter tint; displays in `GlassVase`. |
+| 86 | 6,5 | `96,80`–`111,95` | Cutout | Violet | `Violet` (`Cross`). Winter/NuclearWinter tint; displays in `GlassVase`. |
 | 87 | 7,5 | `112,80`–`127,95` | Opaque | Copper Ore | `CopperOre` all faces. |
 | 88 | 8,5 | `128,80`–`143,95` | Opaque | Copper Block | `CopperBlock` all faces; also reused for `IncandescentBulb` metallic screw base (`HouseholdMeshes`). |
 | 89 | 9,5 | `144,80`–`159,95` | Opaque | Clay | `Clay` all faces. |
@@ -327,150 +329,150 @@ Keep important pixel detail inside the cropped regions listed below when redesig
    - `GlassTrapdoor` (clear + 16 dye colors) → `117` (tinted via `PortableBlockSprites.Tint`)
    - `WoodenTrapdoor` → `118` | `Sugarcane` → `120`
 
-`Alpha` reflects actual pixels in `Content/Items/items.png`: **Cutout** (binary `0/255`), **Semi** (contains `0 < A < 255`), or **Vacant** (all `A=0`). No tile in `items.png` is fully opaque.
+`Alpha` reflects actual `16×16` interior pixels in `Content/Items/items.png` (excluding `#4A4A52` grid lines): **Cutout** (binary `0/255`), **Semi** (contains `0 < A < 255`), or **Vacant** (all `A=0`). No tile interior is fully opaque.
 
 | Tile | Col,Row | Pixel Bounds (incl.) | Alpha | Item Name / Key | Notes / Usage |
 | ---: | :---: | :---: | :---: | :--- | :--- |
-| 0 | 0,0 | `0,0`–`15,15` | Cutout | Raw Porkchop | Food (2 HP, stack 1) |
-| 1 | 1,0 | `16,0`–`31,15` | Cutout | Leather | Material |
-| 2 | 2,0 | `32,0`–`47,15` | Cutout | Feather | Material |
-| 3 | 3,0 | `48,0`–`63,15` | Cutout | Iron Ingot | Material |
-| 4 | 4,0 | `64,0`–`79,15` | Cutout | Coal | Fuel / material |
-| 5 | 5,0 | `80,0`–`95,15` | Cutout | Flint | Material |
-| 6 | 6,0 | `96,0`–`111,15` | Cutout | Diamond | Material |
-| 7 | 7,0 | `112,0`–`127,15` | Semi | Stick | Material |
-| 8 | 8,0 | `128,0`–`143,15` | Semi | Arrow | Ammo |
-| 9 | 9,0 | `144,0`–`159,15` | Cutout | String | Material |
-| 10 | 10,0 | `160,0`–`175,15` | Cutout | Charcoal | Fuel / gunpowder ingredient |
-| 11 | 11,0 | `176,0`–`191,15` | Semi | Wooden Pickaxe | Tool (dur 59) |
-| 12 | 12,0 | `192,0`–`207,15` | Semi | Wooden Axe | Tool (dur 59) |
-| 13 | 13,0 | `208,0`–`223,15` | Semi | Wooden Sword | Tool (dur 59) |
-| 14 | 14,0 | `224,0`–`239,15` | Semi | Wooden Shovel | Tool (dur 59) |
-| 15 | 15,0 | `240,0`–`255,15` | Semi | Stone Pickaxe | Tool (dur 131) |
-| 16 | 0,1 | `0,16`–`15,31` | Semi | Stone Axe | Tool (dur 131) |
-| 17 | 1,1 | `16,16`–`31,31` | Semi | Stone Sword | Tool (dur 131) |
-| 18 | 2,1 | `32,16`–`47,31` | Semi | Stone Shovel | Tool (dur 131) |
-| 19 | 3,1 | `48,16`–`63,31` | Semi | Iron Pickaxe | Tool (dur 250) |
-| 20 | 4,1 | `64,16`–`79,31` | Semi | Iron Axe | Tool (dur 250) |
-| 21 | 5,1 | `80,16`–`95,31` | Semi | Iron Sword | Tool (dur 250) |
-| 22 | 6,1 | `96,16`–`111,31` | Semi | Iron Shovel | Tool (dur 250) |
-| 23 | 7,1 | `112,16`–`127,31` | Semi | Diamond Pickaxe | Tool (dur 1561) |
-| 24 | 8,1 | `128,16`–`143,31` | Semi | Diamond Axe | Tool (dur 1561) |
-| 25 | 9,1 | `144,16`–`159,31` | Semi | Diamond Sword | Tool (dur 1561) |
-| 26 | 10,1 | `160,16`–`175,31` | Semi | Diamond Shovel | Tool (dur 1561) |
-| 27 | 11,1 | `176,16`–`191,31` | Semi | Bow | Tool (dur 384). **Also rendered in 3D on Skeleton mobs** (`PassiveMobModels`). |
-| 28 | 12,1 | `192,16`–`207,31` | Semi | Sapling (item icon) | Block-item sprite override for `BlockType.Sapling` (world block uses `terrain.png` `28`). |
-| 29 | 13,1 | `208,16`–`223,31` | Cutout | Apple | Food (4 HP) |
-| 30 | 14,1 | `224,16`–`239,31` | Semi | Shears | Tool (dur 238) |
-| 31 | 15,1 | `240,16`–`255,31` | Cutout | Cooked Porkchop | Food (8 HP, stack 1) |
-| 32 | 0,2 | `0,32`–`15,47` | Cutout | Wheat Seeds | Farming seed |
-| 33 | 1,2 | `16,32`–`31,47` | Cutout | Wheat | Crop harvest |
-| 34 | 2,2 | `32,32`–`47,47` | Semi | Bread | Food (5 HP) |
-| 35 | 3,2 | `48,32`–`63,47` | Semi | Rotten Flesh | Mob drop |
-| 36 | 4,2 | `64,32`–`79,47` | Semi | Bone | Mob drop |
-| 37 | 5,2 | `80,32`–`95,47` | Semi | Bucket | Empty container |
-| 38 | 6,2 | `96,32`–`111,47` | Semi | Water Bucket | Fluid container (stack 1) |
-| 39 | 7,2 | `112,32`–`127,47` | Semi | Lava Bucket | Fluid container (stack 1) |
-| 40 | 8,2 | `128,32`–`143,47` | Semi | Wooden Hoe | Tool (dur 59) |
-| 41 | 9,2 | `144,32`–`159,47` | Semi | Stone Hoe | Tool (dur 131) |
-| 42 | 10,2 | `160,32`–`175,47` | Semi | Iron Hoe | Tool (dur 250) |
-| 43 | 11,2 | `176,32`–`191,47` | Semi | Diamond Hoe | Tool (dur 1561) |
-| 44 | 12,2 | `192,32`–`207,47` | Semi | Obsidian Hoe | Tool (dur 10000, lava-resistant) |
-| 45 | 13,2 | `208,32`–`223,47` | Semi | Obsidian Pickaxe | Tool (dur 10000, lava-resistant) |
-| 46 | 14,2 | `224,32`–`239,47` | Semi | Obsidian Axe | Tool (dur 10000, lava-resistant) |
-| 47 | 15,2 | `240,32`–`255,47` | Semi | Obsidian Sword | Tool (dur 10000, lava-resistant) |
-| 48 | 0,3 | `0,48`–`15,63` | Semi | Obsidian Shovel | Tool (dur 10000, lava-resistant) |
-| 49 | 1,3 | `16,48`–`31,63` | Semi | Leather Helmet | Armor (1 pt, dur 55) |
-| 50 | 2,3 | `32,48`–`47,63` | Semi | Leather Chestplate | Armor (2 pts, dur 80) |
-| 51 | 3,3 | `48,48`–`63,63` | Semi | Leather Leggings | Armor (2 pts, dur 75) |
-| 52 | 4,3 | `64,48`–`79,63` | Semi | Leather Boots | Armor (1 pt, dur 50) |
-| 53 | 5,3 | `80,48`–`95,63` | Semi | Wood Helmet | Armor (1 pt, dur 80) |
-| 54 | 6,3 | `96,48`–`111,63` | Semi | Wood Chestplate | Armor (3 pts, dur 120) |
-| 55 | 7,3 | `112,48`–`127,63` | Semi | Wood Leggings | Armor (3 pts, dur 110) |
-| 56 | 8,3 | `128,48`–`143,63` | Semi | Wood Boots | Armor (1 pt, dur 75) |
-| 57 | 9,3 | `144,48`–`159,63` | Semi | Stone Helmet | Armor (2 pts, dur 150) |
-| 58 | 10,3 | `160,48`–`175,63` | Semi | Stone Chestplate | Armor (4 pts, dur 220) |
-| 59 | 11,3 | `176,48`–`191,63` | Semi | Stone Leggings | Armor (3 pts, dur 200) |
-| 60 | 12,3 | `192,48`–`207,63` | Semi | Stone Boots | Armor (2 pts, dur 140) |
-| 61 | 13,3 | `208,48`–`223,63` | Semi | Iron Helmet | Armor (2 pts, dur 180) |
-| 62 | 14,3 | `224,48`–`239,63` | Semi | Iron Chestplate | Armor (6 pts, dur 250) |
-| 63 | 15,3 | `240,48`–`255,63` | Semi | Iron Leggings | Armor (5 pts, dur 225) |
-| 64 | 0,4 | `0,64`–`15,79` | Semi | Iron Boots | Armor (2 pts, dur 165) |
-| 65 | 1,4 | `16,64`–`31,79` | Semi | Diamond Helmet | Armor (3 pts, dur 380) |
-| 66 | 2,4 | `32,64`–`47,79` | Semi | Diamond Chestplate | Armor (8 pts, dur 550) |
-| 67 | 3,4 | `48,64`–`63,79` | Semi | Diamond Leggings | Armor (6 pts, dur 500) |
-| 68 | 4,4 | `64,64`–`79,79` | Semi | Diamond Boots | Armor (3 pts, dur 350) |
-| 69 | 5,4 | `80,64`–`95,79` | Semi | Obsidian Helmet | Armor (4 pts, dur 2800, lava-resistant) |
-| 70 | 6,4 | `96,64`–`111,79` | Semi | Obsidian Chestplate | Armor (10 pts, dur 4000, lava-resistant) |
-| 71 | 7,4 | `112,64`–`127,79` | Semi | Obsidian Leggings | Armor (8 pts, dur 3600, lava-resistant) |
-| 72 | 8,4 | `128,64`–`143,79` | Semi | Obsidian Boots | Armor (4 pts, dur 2500, lava-resistant) |
-| 73 | 9,4 | `144,64`–`159,79` | Semi | Bed (item icon) | Block-item sprite override for `BlockType.Bed` (stack 1). |
-| 74 | 10,4 | `160,64`–`175,79` | Cutout | Egg | Ingredient / throwable |
-| 75 | 11,4 | `176,64`–`191,79` | Cutout | Carrot | Food (3 HP) / crop |
-| 76 | 12,4 | `192,64`–`207,79` | Cutout | Potato | Food (1 HP) / crop |
-| 77 | 13,4 | `208,64`–`223,79` | Cutout | Baked Potato | Food (5 HP) |
-| 78 | 14,4 | `224,64`–`239,79` | Cutout | Flint and Steel | Tool (dur 64) |
-| 79 | 15,4 | `240,64`–`255,79` | Cutout | Snowball | Throwable (stack 16) |
-| 80 | 0,5 | `0,80`–`15,95` | Cutout | Lead | Mob leash item |
-| 81 | 1,5 | `16,80`–`31,95` | Semi | Running Boots | Mobility armor (Iron Boots stats) |
-| 82 | 2,5 | `32,80`–`47,95` | Cutout | Copper Ingot | Material |
-| 83 | 3,5 | `48,80`–`63,95` | Cutout | Clay Ball | Material |
-| 84 | 4,5 | `64,80`–`79,95` | Cutout | Brick | Material |
-| 85 | 5,5 | `80,80`–`95,95` | Cutout | Copper Wire | Block-item sprite override for `BlockType.CopperWire` (canonical item ID `339`). |
-| 86 | 6,5 | `96,80`–`111,95` | Vacant | *(VACANT / RETIRED)* | Item ID `340` retired. Explicitly available for new artwork (`Inventories/Items.cs`). |
-| 87 | 7,5 | `112,80`–`127,95` | Cutout | Mortar and Pestle | Crafting tool (stack 1) |
-| 88 | 8,5 | `128,80`–`143,95` | Cutout | Unfired Clay Pot | Ceramic ingredient |
-| 89 | 9,5 | `144,80`–`159,95` | Cutout | Ceramic Pot | Container (returned by Vegetable Stew) |
-| 90 | 10,5 | `160,80`–`175,95` | Cutout | White Dye | `DyeColor.White` (0) |
-| 91 | 11,5 | `176,80`–`191,95` | Cutout | Orange Dye | `DyeColor.Orange` (1) |
-| 92 | 12,5 | `192,80`–`207,95` | Cutout | Magenta Dye | `DyeColor.Magenta` (2) |
-| 93 | 13,5 | `208,80`–`223,95` | Cutout | Light Blue Dye | `DyeColor.LightBlue` (3) |
-| 94 | 14,5 | `224,80`–`239,95` | Cutout | Yellow Dye | `DyeColor.Yellow` (4) |
-| 95 | 15,5 | `240,80`–`255,95` | Cutout | Lime Dye | `DyeColor.Lime` (5) |
-| 96 | 0,6 | `0,96`–`15,111` | Cutout | Pink Dye | `DyeColor.Pink` (6) |
-| 97 | 1,6 | `16,96`–`31,111` | Cutout | Gray Dye | `DyeColor.Gray` (7) |
-| 98 | 2,6 | `32,96`–`47,111` | Cutout | Light Gray Dye | `DyeColor.LightGray` (8) |
-| 99 | 3,6 | `48,96`–`63,111` | Cutout | Cyan Dye | `DyeColor.Cyan` (9) |
-| 100 | 4,6 | `64,96`–`79,111` | Cutout | Purple Dye | `DyeColor.Purple` (10) |
-| 101 | 5,6 | `80,96`–`95,111` | Cutout | Blue Dye | `DyeColor.Blue` (11) |
-| 102 | 6,6 | `96,96`–`111,111` | Cutout | Brown Dye | `DyeColor.Brown` (12) |
-| 103 | 7,6 | `112,96`–`127,111` | Cutout | Green Dye | `DyeColor.Green` (13) |
-| 104 | 8,6 | `128,96`–`143,111` | Cutout | Red Dye | `DyeColor.Red` (14) |
-| 105 | 9,6 | `144,96`–`159,111` | Cutout | Black Dye | `DyeColor.Black` (15) |
-| 106 | 10,6 | `160,96`–`175,111` | Semi | Roasted Carrot | Food (4 HP, stack 1) |
-| 107 | 11,6 | `176,96`–`191,111` | Semi | Fried Egg | Food (4 HP, stack 1) |
-| 108 | 12,6 | `192,96`–`207,111` | Semi | Vegetable Stew | Food (8 HP, stack 1, returns Ceramic Pot) |
-| 109 | 13,6 | `208,96`–`223,111` | Semi | Glass Cutter | `mdsm:glass_cutter` (Tool dur 256) |
-| 110 | 14,6 | `224,96`–`239,111` | Semi | Wooden Door (item icon) | `PortableBlockSprites` override for `BlockType.Door`. |
-| 111 | 15,6 | `240,96`–`255,111` | Semi | Sign (item icon) | `PortableBlockSprites` override for `BlockType.Sign`. |
-| 112 | 0,7 | `0,112`–`15,127` | Semi | Solar Panel (item icon) | `PortableBlockSprites` override for `BlockType.SolarPanel`. |
-| 113 | 1,7 | `16,112`–`31,127` | Semi | Household Cable (item icon) | `PortableBlockSprites` override for `HouseholdElectrical.Cable`. |
-| 114 | 2,7 | `32,112`–`47,127` | Semi | Electrical Outlet (item icon) | `PortableBlockSprites` override for `HouseholdElectrical.Outlet`. |
-| 115 | 3,7 | `48,112`–`63,127` | Semi | Light Switch (item icon) | `PortableBlockSprites` override for `HouseholdElectrical.LightSwitch`. |
-| 116 | 4,7 | `64,112`–`79,127` | Semi | Glass Door (item icon) | Shared `PortableBlockSprites` override for Clear + all 16 stained `mdsm:glass_door` items (tinted). |
-| 117 | 5,7 | `80,112`–`95,127` | Semi | Glass Trapdoor (item icon) | Shared `PortableBlockSprites` override for Clear + all 16 stained `mdsm:glass_trapdoor` items (tinted). |
-| 118 | 6,7 | `96,112`–`111,127` | Semi | Wooden Trapdoor (item icon) | `WoodenTrapdoors` override for `mdsm:wooden_trapdoor`. |
-| 119 | 7,7 | `112,112`–`127,127` | Cutout | Steel Ingot | `mdsm:steel_ingot` (Industrial material) |
-| 120 | 8,7 | `128,112`–`143,127` | Semi | Sugarcane (item icon) | `mdsm:sugarcane` override (world block uses `terrain.png` `99`). |
-| 121 | 9,7 | `144,112`–`159,127` | Semi | Sugar | `mdsm:sugar` |
-| 122 | 10,7 | `160,112`–`175,127` | Semi | Milk Bucket | `mdsm:milk_bucket` (4 HP, stack 1, returns Bucket) |
-| 123 | 11,7 | `176,112`–`191,127` | Semi | Butter | `mdsm:butter` |
-| 124 | 12,7 | `192,112`–`207,127` | Semi | Scottish Shortbread | `mdsm:scottish_shortbread` (8 HP, stack 1) |
-| 125 | 13,7 | `208,112`–`223,127` | Semi | Raw Beef | `mdsm:raw_beef` (2 HP, stack 1) |
-| 126 | 14,7 | `224,112`–`239,127` | Semi | Steak | `mdsm:steak` (8 HP, stack 1) |
-| 127 | 15,7 | `240,112`–`255,127` | Semi | Raw Chicken | `mdsm:raw_chicken` (2 HP, stack 1) |
-| 128 | 0,8 | `0,128`–`15,143` | Semi | Cooked Chicken | `mdsm:cooked_chicken` (6 HP, stack 1) |
-| 129 | 1,8 | `16,128`–`31,143` | Semi | Raw Mutton | `mdsm:raw_mutton` (2 HP, stack 1) |
-| 130 | 2,8 | `32,128`–`47,143` | Semi | Cooked Mutton | `mdsm:cooked_mutton` (6 HP, stack 1) |
-| 131 | 3,8 | `48,128`–`63,143` | Cutout | Tuna (Prickly Pear fruit) | `mdsm:tuna` (3 HP, harvested from fruiting Prickly Pear) |
-| 132 | 4,8 | `64,128`–`79,143` | Cutout | Wooden Boat | `mdsm:wooden_boat` (stack 1; 3D boat reuses `terrain.png` `7`) |
-| 133 | 5,8 | `80,128`–`95,143` | Cutout | Flint Dust | `mdsm:flint_dust` (ingredient) |
-| 134 | 6,8 | `96,128`–`111,143` | Cutout | Gunpowder | `mdsm:gunpowder` (TNT ingredient) |
-| 135 | 7,8 | `112,128`–`127,143` | Cutout | Bowl | `mdsm:bowl` (container) |
-| 136 | 8,8 | `128,128`–`143,143` | Cutout | Mashed Potatoes | `mdsm:mashed_potatoes` (raw dish) |
-| 137 | 9,8 | `144,128`–`159,143` | Cutout | Potato Knish | `mdsm:potato_knish` (7 HP, stack 1) |
-| 138 | 10,8 | `160,128`–`175,143` | Cutout | Cooked Mashed Potatoes | `mdsm:cooked_mashed_potatoes` (6 HP, stack 1, returns Bowl) |
-| 139–255 | 11,8–15,15 | `176,128`–`255,255` | Vacant | *(unused / transparent)* | **117 available fresh item slots.** |
+| 0 | 0,0 | `1,1`–`16,16` | Cutout | Raw Porkchop | Food (2 HP, stack 1) |
+| 1 | 1,0 | `18,1`–`33,16` | Cutout | Leather | Material |
+| 2 | 2,0 | `35,1`–`50,16` | Cutout | Feather | Material |
+| 3 | 3,0 | `52,1`–`67,16` | Cutout | Iron Ingot | Material |
+| 4 | 4,0 | `69,1`–`84,16` | Cutout | Coal | Fuel / material |
+| 5 | 5,0 | `86,1`–`101,16` | Cutout | Flint | Material |
+| 6 | 6,0 | `103,1`–`118,16` | Cutout | Diamond | Material |
+| 7 | 7,0 | `120,1`–`135,16` | Semi | Stick | Material |
+| 8 | 8,0 | `137,1`–`152,16` | Semi | Arrow | Ammo |
+| 9 | 9,0 | `154,1`–`169,16` | Cutout | String | Material |
+| 10 | 10,0 | `171,1`–`186,16` | Cutout | Charcoal | Fuel / gunpowder ingredient |
+| 11 | 11,0 | `188,1`–`203,16` | Semi | Wooden Pickaxe | Tool (dur 59) |
+| 12 | 12,0 | `205,1`–`220,16` | Semi | Wooden Axe | Tool (dur 59) |
+| 13 | 13,0 | `222,1`–`237,16` | Semi | Wooden Sword | Tool (dur 59) |
+| 14 | 14,0 | `239,1`–`254,16` | Semi | Wooden Shovel | Tool (dur 59) |
+| 15 | 15,0 | `256,1`–`271,16` | Semi | Stone Pickaxe | Tool (dur 131) |
+| 16 | 0,1 | `1,18`–`16,33` | Semi | Stone Axe | Tool (dur 131) |
+| 17 | 1,1 | `18,18`–`33,33` | Semi | Stone Sword | Tool (dur 131) |
+| 18 | 2,1 | `35,18`–`50,33` | Semi | Stone Shovel | Tool (dur 131) |
+| 19 | 3,1 | `52,18`–`67,33` | Semi | Iron Pickaxe | Tool (dur 250) |
+| 20 | 4,1 | `69,18`–`84,33` | Semi | Iron Axe | Tool (dur 250) |
+| 21 | 5,1 | `86,18`–`101,33` | Semi | Iron Sword | Tool (dur 250) |
+| 22 | 6,1 | `103,18`–`118,33` | Semi | Iron Shovel | Tool (dur 250) |
+| 23 | 7,1 | `120,18`–`135,33` | Semi | Diamond Pickaxe | Tool (dur 1561) |
+| 24 | 8,1 | `137,18`–`152,33` | Semi | Diamond Axe | Tool (dur 1561) |
+| 25 | 9,1 | `154,18`–`169,33` | Semi | Diamond Sword | Tool (dur 1561) |
+| 26 | 10,1 | `171,18`–`186,33` | Semi | Diamond Shovel | Tool (dur 1561) |
+| 27 | 11,1 | `188,18`–`203,33` | Semi | Bow | Tool (dur 384). **Also rendered in 3D on Skeleton mobs** (`PassiveMobModels`). |
+| 28 | 12,1 | `205,18`–`220,33` | Semi | Sapling (item icon) | Block-item sprite override for `BlockType.Sapling` (world block uses `terrain.png` `28`). |
+| 29 | 13,1 | `222,18`–`237,33` | Cutout | Apple | Food (4 HP) |
+| 30 | 14,1 | `239,18`–`254,33` | Semi | Shears | Tool (dur 238) |
+| 31 | 15,1 | `256,18`–`271,33` | Cutout | Cooked Porkchop | Food (8 HP, stack 1) |
+| 32 | 0,2 | `1,35`–`16,50` | Cutout | Wheat Seeds | Farming seed |
+| 33 | 1,2 | `18,35`–`33,50` | Cutout | Wheat | Crop harvest |
+| 34 | 2,2 | `35,35`–`50,50` | Semi | Bread | Food (5 HP) |
+| 35 | 3,2 | `52,35`–`67,50` | Semi | Rotten Flesh | Mob drop |
+| 36 | 4,2 | `69,35`–`84,50` | Semi | Bone | Mob drop |
+| 37 | 5,2 | `86,35`–`101,50` | Semi | Bucket | Empty container |
+| 38 | 6,2 | `103,35`–`118,50` | Semi | Water Bucket | Fluid container (stack 1) |
+| 39 | 7,2 | `120,35`–`135,50` | Semi | Lava Bucket | Fluid container (stack 1) |
+| 40 | 8,2 | `137,35`–`152,50` | Semi | Wooden Hoe | Tool (dur 59) |
+| 41 | 9,2 | `154,35`–`169,50` | Semi | Stone Hoe | Tool (dur 131) |
+| 42 | 10,2 | `171,35`–`186,50` | Semi | Iron Hoe | Tool (dur 250) |
+| 43 | 11,2 | `188,35`–`203,50` | Semi | Diamond Hoe | Tool (dur 1561) |
+| 44 | 12,2 | `205,35`–`220,50` | Semi | Obsidian Hoe | Tool (dur 10000, lava-resistant) |
+| 45 | 13,2 | `222,35`–`237,50` | Semi | Obsidian Pickaxe | Tool (dur 10000, lava-resistant) |
+| 46 | 14,2 | `239,35`–`254,50` | Semi | Obsidian Axe | Tool (dur 10000, lava-resistant) |
+| 47 | 15,2 | `256,35`–`271,50` | Semi | Obsidian Sword | Tool (dur 10000, lava-resistant) |
+| 48 | 0,3 | `1,52`–`16,67` | Semi | Obsidian Shovel | Tool (dur 10000, lava-resistant) |
+| 49 | 1,3 | `18,52`–`33,67` | Semi | Leather Helmet | Armor (1 pt, dur 55) |
+| 50 | 2,3 | `35,52`–`50,67` | Semi | Leather Chestplate | Armor (2 pts, dur 80) |
+| 51 | 3,3 | `52,52`–`67,67` | Semi | Leather Leggings | Armor (2 pts, dur 75) |
+| 52 | 4,3 | `69,52`–`84,67` | Semi | Leather Boots | Armor (1 pt, dur 50) |
+| 53 | 5,3 | `86,52`–`101,67` | Semi | Wood Helmet | Armor (1 pt, dur 80) |
+| 54 | 6,3 | `103,52`–`118,67` | Semi | Wood Chestplate | Armor (3 pts, dur 120) |
+| 55 | 7,3 | `120,52`–`135,67` | Semi | Wood Leggings | Armor (3 pts, dur 110) |
+| 56 | 8,3 | `137,52`–`152,67` | Semi | Wood Boots | Armor (1 pt, dur 75) |
+| 57 | 9,3 | `154,52`–`169,67` | Semi | Stone Helmet | Armor (2 pts, dur 150) |
+| 58 | 10,3 | `171,52`–`186,67` | Semi | Stone Chestplate | Armor (4 pts, dur 220) |
+| 59 | 11,3 | `188,52`–`203,67` | Semi | Stone Leggings | Armor (3 pts, dur 200) |
+| 60 | 12,3 | `205,52`–`220,67` | Semi | Stone Boots | Armor (2 pts, dur 140) |
+| 61 | 13,3 | `222,52`–`237,67` | Semi | Iron Helmet | Armor (2 pts, dur 180) |
+| 62 | 14,3 | `239,52`–`254,67` | Semi | Iron Chestplate | Armor (6 pts, dur 250) |
+| 63 | 15,3 | `256,52`–`271,67` | Semi | Iron Leggings | Armor (5 pts, dur 225) |
+| 64 | 0,4 | `1,69`–`16,84` | Semi | Iron Boots | Armor (2 pts, dur 165) |
+| 65 | 1,4 | `18,69`–`33,84` | Semi | Diamond Helmet | Armor (3 pts, dur 380) |
+| 66 | 2,4 | `35,69`–`50,84` | Semi | Diamond Chestplate | Armor (8 pts, dur 550) |
+| 67 | 3,4 | `52,69`–`67,84` | Semi | Diamond Leggings | Armor (6 pts, dur 500) |
+| 68 | 4,4 | `69,69`–`84,84` | Semi | Diamond Boots | Armor (3 pts, dur 350) |
+| 69 | 5,4 | `86,69`–`101,84` | Semi | Obsidian Helmet | Armor (4 pts, dur 2800, lava-resistant) |
+| 70 | 6,4 | `103,69`–`118,84` | Semi | Obsidian Chestplate | Armor (10 pts, dur 4000, lava-resistant) |
+| 71 | 7,4 | `120,69`–`135,84` | Semi | Obsidian Leggings | Armor (8 pts, dur 3600, lava-resistant) |
+| 72 | 8,4 | `137,69`–`152,84` | Semi | Obsidian Boots | Armor (4 pts, dur 2500, lava-resistant) |
+| 73 | 9,4 | `154,69`–`169,84` | Semi | Bed (item icon) | Block-item sprite override for `BlockType.Bed` (stack 1). |
+| 74 | 10,4 | `171,69`–`186,84` | Cutout | Egg | Ingredient / throwable |
+| 75 | 11,4 | `188,69`–`203,84` | Cutout | Carrot | Food (3 HP) / crop |
+| 76 | 12,4 | `205,69`–`220,84` | Cutout | Potato | Food (1 HP) / crop |
+| 77 | 13,4 | `222,69`–`237,84` | Cutout | Baked Potato | Food (5 HP) |
+| 78 | 14,4 | `239,69`–`254,84` | Cutout | Flint and Steel | Tool (dur 64) |
+| 79 | 15,4 | `256,69`–`271,84` | Cutout | Snowball | Throwable (stack 16) |
+| 80 | 0,5 | `1,86`–`16,101` | Cutout | Lead | Mob leash item |
+| 81 | 1,5 | `18,86`–`33,101` | Semi | Running Boots | Mobility armor (Iron Boots stats) |
+| 82 | 2,5 | `35,86`–`50,101` | Cutout | Copper Ingot | Material |
+| 83 | 3,5 | `52,86`–`67,101` | Cutout | Clay Ball | Material |
+| 84 | 4,5 | `69,86`–`84,101` | Cutout | Brick | Material |
+| 85 | 5,5 | `86,86`–`101,101` | Cutout | Copper Wire | Block-item sprite override for `BlockType.CopperWire` (canonical item ID `339`). |
+| 86 | 6,5 | `103,86`–`118,101` | Vacant | *(VACANT / RETIRED)* | Item ID `340` retired. Explicitly available for new artwork (`Inventories/Items.cs`). |
+| 87 | 7,5 | `120,86`–`135,101` | Cutout | Mortar and Pestle | Crafting tool (stack 1) |
+| 88 | 8,5 | `137,86`–`152,101` | Cutout | Unfired Clay Pot | Ceramic ingredient |
+| 89 | 9,5 | `154,86`–`169,101` | Cutout | Ceramic Pot | Container (returned by Vegetable Stew) |
+| 90 | 10,5 | `171,86`–`186,101` | Cutout | White Dye | `DyeColor.White` (0) |
+| 91 | 11,5 | `188,86`–`203,101` | Cutout | Orange Dye | `DyeColor.Orange` (1) |
+| 92 | 12,5 | `205,86`–`220,101` | Cutout | Magenta Dye | `DyeColor.Magenta` (2) |
+| 93 | 13,5 | `222,86`–`237,101` | Cutout | Light Blue Dye | `DyeColor.LightBlue` (3) |
+| 94 | 14,5 | `239,86`–`254,101` | Cutout | Yellow Dye | `DyeColor.Yellow` (4) |
+| 95 | 15,5 | `256,86`–`271,101` | Cutout | Lime Dye | `DyeColor.Lime` (5) |
+| 96 | 0,6 | `1,103`–`16,118` | Cutout | Pink Dye | `DyeColor.Pink` (6) |
+| 97 | 1,6 | `18,103`–`33,118` | Cutout | Gray Dye | `DyeColor.Gray` (7) |
+| 98 | 2,6 | `35,103`–`50,118` | Cutout | Light Gray Dye | `DyeColor.LightGray` (8) |
+| 99 | 3,6 | `52,103`–`67,118` | Cutout | Cyan Dye | `DyeColor.Cyan` (9) |
+| 100 | 4,6 | `69,103`–`84,118` | Cutout | Purple Dye | `DyeColor.Purple` (10) |
+| 101 | 5,6 | `86,103`–`101,118` | Cutout | Blue Dye | `DyeColor.Blue` (11) |
+| 102 | 6,6 | `103,103`–`118,118` | Cutout | Brown Dye | `DyeColor.Brown` (12) |
+| 103 | 7,6 | `120,103`–`135,118` | Cutout | Green Dye | `DyeColor.Green` (13) |
+| 104 | 8,6 | `137,103`–`152,118` | Cutout | Red Dye | `DyeColor.Red` (14) |
+| 105 | 9,6 | `154,103`–`169,118` | Cutout | Black Dye | `DyeColor.Black` (15) |
+| 106 | 10,6 | `171,103`–`186,118` | Semi | Roasted Carrot | Food (4 HP, stack 1) |
+| 107 | 11,6 | `188,103`–`203,118` | Semi | Fried Egg | Food (4 HP, stack 1) |
+| 108 | 12,6 | `205,103`–`220,118` | Semi | Vegetable Stew | Food (8 HP, stack 1, returns Ceramic Pot) |
+| 109 | 13,6 | `222,103`–`237,118` | Semi | Glass Cutter | `mdsm:glass_cutter` (Tool dur 256) |
+| 110 | 14,6 | `239,103`–`254,118` | Semi | Wooden Door (item icon) | `PortableBlockSprites` override for `BlockType.Door`. |
+| 111 | 15,6 | `256,103`–`271,118` | Semi | Sign (item icon) | `PortableBlockSprites` override for `BlockType.Sign`. |
+| 112 | 0,7 | `1,120`–`16,135` | Semi | Solar Panel (item icon) | `PortableBlockSprites` override for `BlockType.SolarPanel`. |
+| 113 | 1,7 | `18,120`–`33,135` | Semi | Household Cable (item icon) | `PortableBlockSprites` override for `HouseholdElectrical.Cable`. |
+| 114 | 2,7 | `35,120`–`50,135` | Semi | Electrical Outlet (item icon) | `PortableBlockSprites` override for `HouseholdElectrical.Outlet`. |
+| 115 | 3,7 | `52,120`–`67,135` | Semi | Light Switch (item icon) | `PortableBlockSprites` override for `HouseholdElectrical.LightSwitch`. |
+| 116 | 4,7 | `69,120`–`84,135` | Semi | Glass Door (item icon) | Shared `PortableBlockSprites` override for Clear + all 16 stained `mdsm:glass_door` items (tinted). |
+| 117 | 5,7 | `86,120`–`101,135` | Semi | Glass Trapdoor (item icon) | Shared `PortableBlockSprites` override for Clear + all 16 stained `mdsm:glass_trapdoor` items (tinted). |
+| 118 | 6,7 | `103,120`–`118,135` | Semi | Wooden Trapdoor (item icon) | `WoodenTrapdoors` override for `mdsm:wooden_trapdoor`. |
+| 119 | 7,7 | `120,120`–`135,135` | Cutout | Steel Ingot | `mdsm:steel_ingot` (Industrial material) |
+| 120 | 8,7 | `137,120`–`152,135` | Semi | Sugarcane (item icon) | `mdsm:sugarcane` override (world block uses `terrain.png` `99`). |
+| 121 | 9,7 | `154,120`–`169,135` | Semi | Sugar | `mdsm:sugar` |
+| 122 | 10,7 | `171,120`–`186,135` | Semi | Milk Bucket | `mdsm:milk_bucket` (4 HP, stack 1, returns Bucket) |
+| 123 | 11,7 | `188,120`–`203,135` | Semi | Butter | `mdsm:butter` |
+| 124 | 12,7 | `205,120`–`220,135` | Semi | Scottish Shortbread | `mdsm:scottish_shortbread` (8 HP, stack 1) |
+| 125 | 13,7 | `222,120`–`237,135` | Semi | Raw Beef | `mdsm:raw_beef` (2 HP, stack 1) |
+| 126 | 14,7 | `239,120`–`254,135` | Semi | Steak | `mdsm:steak` (8 HP, stack 1) |
+| 127 | 15,7 | `256,120`–`271,135` | Semi | Raw Chicken | `mdsm:raw_chicken` (2 HP, stack 1) |
+| 128 | 0,8 | `1,137`–`16,152` | Semi | Cooked Chicken | `mdsm:cooked_chicken` (6 HP, stack 1) |
+| 129 | 1,8 | `18,137`–`33,152` | Semi | Raw Mutton | `mdsm:raw_mutton` (2 HP, stack 1) |
+| 130 | 2,8 | `35,137`–`50,152` | Semi | Cooked Mutton | `mdsm:cooked_mutton` (6 HP, stack 1) |
+| 131 | 3,8 | `52,137`–`67,152` | Cutout | Tuna (Prickly Pear fruit) | `mdsm:tuna` (3 HP, harvested from fruiting Prickly Pear) |
+| 132 | 4,8 | `69,137`–`84,152` | Cutout | Wooden Boat | `mdsm:wooden_boat` (stack 1; 3D boat reuses `terrain.png` `7`) |
+| 133 | 5,8 | `86,137`–`101,152` | Cutout | Flint Dust | `mdsm:flint_dust` (ingredient) |
+| 134 | 6,8 | `103,137`–`118,152` | Cutout | Gunpowder | `mdsm:gunpowder` (TNT ingredient) |
+| 135 | 7,8 | `120,137`–`135,152` | Cutout | Bowl | `mdsm:bowl` (container) |
+| 136 | 8,8 | `137,137`–`152,152` | Cutout | Mashed Potatoes | `mdsm:mashed_potatoes` (raw dish) |
+| 137 | 9,8 | `154,137`–`169,152` | Cutout | Potato Knish | `mdsm:potato_knish` (7 HP, stack 1) |
+| 138 | 10,8 | `171,137`–`186,152` | Cutout | Cooked Mashed Potatoes | `mdsm:cooked_mashed_potatoes` (6 HP, stack 1, returns Bowl) |
+| 139–255 | 11,8–15,15 | `188,137`–`271,271` | Vacant | *(unused / transparent)* | **117 available fresh item slots.** |
 
 ---
 
@@ -509,3 +511,4 @@ Keep important pixel detail inside the cropped regions listed below when redesig
 - **Potato dishes:** Items `135–138` (bowl, mashed potatoes, potato knish, cooked mashed potatoes).
 - **Ice & Cherry Blossom Leaves:** Terrain `147` (`mdsm:ice`), `148` (`mdsm:cherry_leaves`).
 - **Terrain overhaul:** Redrew existing slots `3`, `32–38`, `99`, `100–126`, `131–132`, and `135–141` in place via `generate_terrain_overhaul.py` without changing any tile indices.
+- **Unified terrain & items pass:** Refreshed 98 `terrain.png` tiles (`0–2, 4–14, 16–17, 19–31, 39–49, 50–62, 63–76, 77–98, 129–130, 133–134, 142–146`, building ores `19/20/21/87` directly onto Stone `3`, fixing Bed `55–58` to opaque & Peony/Violet `85–86` to binary cutout) via `generate_terrain_unified.py` + `Tools/ImportAtlasTiles.ps1`. Reverted `items.png` pixel-for-pixel to pre-overhaul `HEAD` artwork and converted it to a visually gridded `273×273` atlas (`margin = 1`, `stride = 17`, `#4A4A52` `1px` borders; `terrain.png` remains `256×256` packed).

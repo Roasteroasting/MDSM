@@ -26,8 +26,8 @@ internal static class RegisteredGraphicsChecks
         internal Probe(){_=new GraphicsDeviceManager(this){PreferredBackBufferWidth=960,PreferredBackBufferHeight=540};Content.RootDirectory=Path.Combine(AppContext.BaseDirectory,"Content");IsFixedTimeStep=false;}
         protected override void LoadContent()
         {
-            int page=TextureRegistries.Terrain.AddPage(new("regression:terrain_page"),"Items/items",256,256);
-            _tile=TextureRegistries.Terrain.Register(new("regression:painted_block"),page,new(32,0,16,16));
+            int page=TextureRegistries.Terrain.AddPage(new("regression:terrain_page"),"Items/items",TextureAtlas.ItemAtlasSize,TextureAtlas.ItemAtlasSize);
+            _tile=TextureRegistries.Terrain.Register(new("regression:painted_block"),page,TextureAtlas.ItemTileSource(2));
             int items=TextureRegistries.Items.AddPage(new("regression:item_page"),"Blocks/terrain",256,256);
             int sprite=TextureRegistries.Items.Register(new("regression:painted_item"),items,new(48,0,16,16));
             for(int i=0;i<300;i++)

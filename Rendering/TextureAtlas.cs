@@ -14,8 +14,11 @@ public sealed class TextureAtlas : IDisposable
     public const int TilesPerRow = 16;
     public const int TileCount = TilesPerRow * TilesPerRow;
     public const int AtlasSize = TileSize * TilesPerRow;
+    public const int ItemAtlasMargin = 1;
+    public const int ItemTileStride = 17;
+    public const int ItemAtlasSize = ItemAtlasMargin + TilesPerRow * ItemTileStride;
 
-    internal static int TerrainWidth=256,TerrainHeight=256,ItemsWidth=256,ItemsHeight=256;
+    internal static int TerrainWidth=256,TerrainHeight=256,ItemsWidth=ItemAtlasSize,ItemsHeight=ItemAtlasSize;
     private Texture2D[] _terrainPages,_itemPages;
     internal Texture2D TerrainPage(int page,Season season=Season.Summer,bool fancy=true)=>page==0?Terrain(season,fancy):_terrainPages[page];
     internal Texture2D ItemPage(int page)=>_itemPages[page];
@@ -79,6 +82,12 @@ public sealed class TextureAtlas : IDisposable
     {
         if((uint)tile<256)return new Rectangle(tile%16*16,tile/16*16,16,16);
         return TextureRegistries.Terrain.Region(tile).Pixels;
+    }
+
+    public static Rectangle ItemTileSource(int tile)
+    {
+        if((uint)tile<256)return new Rectangle(ItemAtlasMargin+tile%16*ItemTileStride,ItemAtlasMargin+tile/16*ItemTileStride,TileSize,TileSize);
+        return TextureRegistries.Items.Region(tile).Pixels;
     }
 
     public const float EdgeInset = TextureRegion.EdgeInset;

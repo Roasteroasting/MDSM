@@ -56,6 +56,7 @@ p{color:var(--muted)}
 .pagination{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}
 .pagination button[aria-current]{background:var(--green);color:var(--page)}
 .sprite{width:var(--size,32px);height:var(--size,32px);display:inline-block;flex:none;vertical-align:middle;background-image:var(--atlas);background-size:calc(var(--size,32px) * 16);background-position:calc(var(--size,32px) * var(--col,0) * -1) calc(var(--size,32px) * var(--row,0) * -1);image-rendering:pixelated;position:relative}
+.sprite.items{background-size:calc(var(--size,32px) * 273 / 16);background-position:calc(var(--size,32px) * (1 + var(--col,0) * 17) / -16) calc(var(--size,32px) * (1 + var(--row,0) * 17) / -16)}
 .sprite.water{background-image:url(assets/water.png);background-size:100%}
 .sprite.placeholder{background:#25392d;border:2px solid #4d7358;border-radius:4px}
 .sprite.tint::after{content:"";position:absolute;inset:2px;border:3px solid var(--dye);background:color-mix(in srgb,var(--dye) 35%,transparent)}

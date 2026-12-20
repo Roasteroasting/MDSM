@@ -81,14 +81,14 @@ internal static class InventoryIconChecks
                 C(pixels>5&&pixels<900,"Empty/opaque inventory icon: "+Items.Name(item));
             }
             C(!_atlas.Icons.IsModel(Items.Apple)&&!_atlas.Icons.IsModel(Items.Tool(ToolTier.Iron,ToolKind.Pickaxe))&&!_atlas.Icons.IsModel(Items.FromBlock(BlockType.RedFlower)),"Ordinary item/plant became a 3D block.");
-            var sprites=new Color[256*256];_atlas.ItemAtlas.GetData(sprites);
+            int iw=_atlas.ItemAtlas.Width;var sprites=new Color[iw*_atlas.ItemAtlas.Height];_atlas.ItemAtlas.GetData(sprites);
             foreach(var item in Items.Obtainable)
             {
                 if(_atlas.Icons.IsModel(item)||!Items.IsSprite(item))continue;
                 Rectangle tile=_atlas.ItemSource(item),source=_atlas.Icons.SpriteSource(item,tile);
                 C(tile.Contains(source),"2D icon crop crossed an atlas tile boundary.");
                 for(int y=tile.Top;y<tile.Bottom;y++)for(int x=tile.Left;x<tile.Right;x++)
-                    if(sprites[y*256+x].A>0)C(source.Contains(x,y),"2D icon crop lost visible pixels.");
+                    if(sprites[y*iw+x].A>0)C(source.Contains(x,y),"2D icon crop lost visible pixels.");
             }
             foreach(var block in new[]{BlockType.Grass,BlockType.WoodenSlab,BlockType.CobblestoneStairs,BlockType.Fence,BlockType.FenceGate,BlockType.Door,BlockType.Torch,BlockType.Bed})C(_atlas.Icons.IsModel(Items.FromBlock(block)),"Missing special block icon.");
             using var file=File.Create(Path.Combine(AppContext.BaseDirectory,"inventory-icon-atlas.png"));_atlas.Icons.Texture.SaveAsPng(file,_atlas.Icons.Texture.Width,_atlas.Icons.Texture.Height);

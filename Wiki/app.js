@@ -20,7 +20,7 @@ const sprite = (entry, kind = "item") => {
   const tile = useItems ? entry.sprite : block?.tile ?? entry.tile ?? -1;
   if (tile < 0) return '<span aria-hidden="true" class="sprite placeholder"></span>';
   const dye = block?.tint ?? entry.tint;
-  return `<span aria-hidden="true" class="sprite${dye ? " tint" : ""}" style="--atlas:url(assets/${useItems ? "items" : "terrain"}.png);--col:${tile % 16};--row:${Math.floor(tile / 16)}${dye ? `;--dye:${dye}` : ""}"></span>`;
+  return `<span aria-hidden="true" class="sprite${useItems ? " items" : ""}${dye ? " tint" : ""}" style="--atlas:url(assets/${useItems ? "items" : "terrain"}.png);--col:${tile % 16};--row:${Math.floor(tile / 16)}${dye ? `;--dye:${dye}` : ""}"></span>`;
 };
 const station = (r) => r.station === "Mortar" ? "Mortar and Pestle" : r.station === "Metalworking" ? "Metalworking Bench" : r.width <= 2 && r.height <= 2 ? "Inventory or Crafting Table" : "Crafting Table";
 function describeBlock(block) {

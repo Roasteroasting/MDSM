@@ -189,6 +189,26 @@ float SampleShadow(float3 worldPos, float3 sunDir)
     return occluded * edgeFade * ndotlFade;
 }
 
+float Hash21(float2 p)
+{
+    p = frac(p * 0.00390625) * 256.0 + float2(17.31, 43.17);
+    float3 p3 = float3(frac(p.x * 0.1031), frac(p.y * 0.1030), frac(p.x * 0.0973 + p.y * 0.1137));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float ValueNoise2D(float2 p)
+{
+    float2 i = floor(p);
+    float2 f = p - i;
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float a = Hash21(i);
+    float b = Hash21(i + float2(1.0, 0.0));
+    float c = Hash21(i + float2(0.0, 1.0));
+    float d = Hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
 float4 PSMain(VSOutput input) : COLOR0
 {
     float4 tex = tex2D(TextureSampler, input.Uv);
@@ -297,28 +317,18 @@ float4 PSMain(VSOutput input) : COLOR0
             float dryNearEmissive = 1.0 - smoothstep(10.0, 13.5, blockLevel);
             // Exclude snow leaves (Tint.a > 0.5) and translucent Ice pass (AlphaCutoff < 0.25).
             float notSnowLeavesOrIce = (1.0 - step(0.5, input.Tint.a)) * step(0.25, AlphaCutoff);
-            float puddleDistFade = 1.0 - smoothstep(24.0, 48.0, camDist);
+            float puddleDistFade = 1.0 - smoothstep(28.0, 56.0, camDist);
             float puddleMask = isFlatTop * openSky * dryNearEmissive * notSnowLeavesOrIce * puddleDistFade * RainCover;
             if (puddleMask > 0.001)
             {
                 float2 texelXZ = (floor((input.WorldPos.xz + WorldOriginOffset) * 16.0) + 0.5) * 0.0625;
-                float yPhase = floor(input.WorldPos.y + 0.5) * 1.37;
-                float px = texelXZ.x;
-                float pz = texelXZ.y;
-                float4 p1 = float4(
-                    px * 1.137 + pz * 0.743 + 0.7 + yPhase,
-                    px * 1.618 - pz * 1.931 + 2.1 - yPhase * 0.6,
-                    px * 2.671 + pz * 2.287 + 1.3 + yPhase * 0.4,
-                    px * 4.183 - pz * 3.419 + 3.4);
-                float2 pMacro = float2(
-                    px * 0.531 - pz * 0.379 + 1.1 + yPhase * 0.3,
-                    px * 0.293 + pz * 0.617 + 2.071);
-                float detail = dot(sin(p1), float4(0.36, 0.31, 0.21, 0.12));
-                float2 sM = sin(pMacro);
-                float macro = 0.5 + 0.5 * sM.x * sM.y;
-                float puddleField = detail * (0.48 + 0.52 * macro);
-                float isPuddle = step(0.45, puddleField);
-                float isRim = step(0.36, puddleField) * (1.0 - isPuddle);
+                float yLayer = floor(input.WorldPos.y + 0.5);
+                float2 p = texelXZ + float2(yLayer * 19.3, yLayer * 11.7);
+                float nMacro = ValueNoise2D(float2(p.x * 0.16 - p.y * 0.09, p.x * 0.09 + p.y * 0.16));
+                float nDetail = ValueNoise2D(float2(p.x * 0.70 + p.y * 0.35 + nMacro * 1.05, -p.x * 0.35 + p.y * 0.70 - nMacro * 0.85));
+                float puddleField = nMacro * (0.20 + 0.80 * nDetail);
+                float isPuddle = step(0.44, puddleField);
+                float isRim = step(0.40, puddleField) * (1.0 - isPuddle);
                 // Crisp ~1-texel darkened damp rim outside the puddle edge.
                 rgb *= lerp(1.0, 0.76, isRim * puddleMask);
                 if (isPuddle > 0.5)
