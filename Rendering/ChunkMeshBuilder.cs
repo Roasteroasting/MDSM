@@ -443,14 +443,17 @@ internal sealed partial class ChunkMeshBuilder
             }
             if (definition.Shape == BlockShape.Crop)
             {
-                float height = Blocks.PlantHeight(block);
+                int heightPx = Blocks.CropVisualPixels(block);
+                float height = heightPx / 16f;
+                float baseY = Blocks.Soil(SampleHaloBlock(worldX, y - 1, worldZ)) ? -1f / 16f : 0f;
+                var region = new Rectangle(0, 16 - heightPx, 16, heightPx);
                 for (int plane = 0; plane < 2; plane++)
                 {
                     float offset = plane == 0 ? .25f : .75f;
-                    AddQuad(position + new Vector3(offset,0,0), position + new Vector3(offset,0,1),
-                        position + new Vector3(offset,height,1), position + new Vector3(offset,height,0), definition.SideTile, Color.White, true);
-                    AddQuad(position + new Vector3(0,0,offset), position + new Vector3(1,0,offset),
-                        position + new Vector3(1,height,offset), position + new Vector3(0,height,offset), definition.SideTile, Color.White, true);
+                    AddQuad(position + new Vector3(offset, baseY, 0), position + new Vector3(offset, baseY, 1),
+                        position + new Vector3(offset, baseY + height, 1), position + new Vector3(offset, baseY + height, 0), definition.SideTile, Color.White, true, region);
+                    AddQuad(position + new Vector3(0, baseY, offset), position + new Vector3(1, baseY, offset),
+                        position + new Vector3(1, baseY + height, offset), position + new Vector3(0, baseY + height, offset), definition.SideTile, Color.White, true, region);
                 }
                 continue;
             }

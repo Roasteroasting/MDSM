@@ -268,7 +268,26 @@ internal static class GameplayRefinementChecks
             }
             Check(Math.Abs(mesh.Vertices.Take(48).Max(v=>v.Position.Y)-(5+Blocks.PlantHeight(block)))<1e-6 && mesh.Vertices.Take(48).All(v=>v.Color.A==255),"Crop height/alpha incorrect.");
         }
+        // Verify 1:1 texel-density UV cropping, ground flushness on farmland, and stage-accurate footprints.
         Span<BoundingBox> boxes=stackalloc BoundingBox[9];
+        world.SetBlock(6,4,6,BlockType.FarmlandWet);
+        foreach(BlockType start in new[]{BlockType.Wheat1,BlockType.Carrot1,BlockType.Potato1})
+        {
+            BlockType young=start, mature=(BlockType)((int)start+6);
+            world.SetBlock(6,5,6,young);world.BlockBoxes(new(6,5,6),boxes);var youngBox=boxes[0];
+            world.SetBlock(6,5,6,mature);world.BlockBoxes(new(6,5,6),boxes);var matureBox=boxes[0];
+            Check(Math.Abs(youngBox.Min.Y-(5-1f/16f))<1e-5f && Math.Abs(matureBox.Min.Y-(5-1f/16f))<1e-5f,"Crop hitbox did not sit flush on farmland.");
+            Check(youngBox.Max.Y<matureBox.Max.Y,"Young crop hitbox was not shorter than mature crop.");
+            Check((youngBox.Max.X-youngBox.Min.X)<(matureBox.Max.X-matureBox.Min.X),"Young crop footprint was not narrower than mature crop.");
+            // Confirm young crop UV height matches CropVisualPixels / 256 on an isolated cell.
+            world.SetBlock(10,5,10,young);
+            var single=new ChunkMeshBuilder();single.Build(world,world.GetChunk(0,0));
+            int yCount=Blocks.CropVisualPixels(young);
+            float expectedUvSpan=yCount/256f;
+            var cropVerts=single.Vertices.Take(single.VertexCount).Where(v=>v.Position.X>=10.0f&&v.Position.X<=11.0f&&v.Position.Z>=10.0f&&v.Position.Z<=11.0f&&v.Position.Y>=5.0f&&v.Position.Y<=6.0f).ToArray();
+            float actualUvSpan=cropVerts.Max(v=>v.TextureCoordinate.Y)-cropVerts.Min(v=>v.TextureCoordinate.Y);
+            Check(MathF.Abs(actualUvSpan-expectedUvSpan)<0.002f,$"Crop {young} UV span {actualUvSpan:F5} != expected 1:1 span {expectedUvSpan:F5}.");
+        }
         foreach(BlockType block in new[]{BlockType.RedFlower,BlockType.YellowFlower,BlockType.TallGrass,BlockType.Sapling,BlockType.Wheat3})
         {
             world.SetBlock(5,5,5,block);

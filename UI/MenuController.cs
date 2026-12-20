@@ -128,7 +128,7 @@ internal sealed partial class MenuController : IDisposable
         GameState.Death => _isMultiplayerClient ? ClientDeathButtons : DeathButtons,
         GameState.Sleeping => SleepButtons,
         GameState.Settings => SettingsButtons,
-        GameState.VideoSettings or GameState.SoundSettings or GameState.GameplaySettings or GameState.Controls or GameState.About => InformationButtons,
+        GameState.VideoSettings or GameState.ShaderSettings or GameState.SoundSettings or GameState.GameplaySettings or GameState.Controls or GameState.About => InformationButtons,
         GameState.WorldCreation => CreateButtons,
         GameState.WorldSelection => SelectButtons,
         GameState.WorldRename => RenameButtons,
@@ -138,7 +138,8 @@ internal sealed partial class MenuController : IDisposable
         _ => MainButtons
     };
     private int FocusOffset => _screen == GameState.WorldCreation ? 7
-        : _screen == GameState.VideoSettings ? 14
+        : _screen == GameState.VideoSettings ? 10
+        : _screen == GameState.ShaderSettings ? 5
         : _screen == GameState.SoundSettings ? 5
         : _screen == GameState.GameplaySettings ? 3
         : _screen == GameState.Multiplayer ? 4
@@ -421,6 +422,7 @@ internal sealed partial class MenuController : IDisposable
         if (_screen == GameState.WorldCreation) return WorldCreationLayout.Button(viewport, index);
         if (_screen == GameState.Settings) return SettingsLayout.HubButton(viewport, index);
         if (_screen == GameState.VideoSettings) return SettingsLayout.VideoBack(viewport);
+        if (_screen == GameState.ShaderSettings) return SettingsLayout.ShaderBack(viewport);
         if (_screen == GameState.SoundSettings) return SettingsLayout.SoundBack(viewport);
         if (_screen == GameState.GameplaySettings) return SettingsLayout.GameplayBack(viewport);
         if (MenuInformation.IsInformation(_screen)) return MenuInformation.Back(viewport);
@@ -494,6 +496,7 @@ internal sealed partial class MenuController : IDisposable
             GameState.Death => "You died!",
             GameState.Settings => "SETTINGS",
             GameState.VideoSettings => "VIDEO SETTINGS",
+            GameState.ShaderSettings => "SHADER SETTINGS",
             GameState.SoundSettings => "SOUND SETTINGS",
             GameState.GameplaySettings => "GAMEPLAY / INPUT",
             GameState.Controls => "CONTROLS",
@@ -636,10 +639,7 @@ internal sealed partial class MenuController : IDisposable
             int oldRd = _settings.RenderDistance, oldFov = _settings.FieldOfView, oldCap = _settings.FpsCap;
             float oldBrightness = _settings.Brightness;
             bool oldFancy = _settings.FancyGraphics, oldSmooth = _settings.SmoothLighting,
-                oldUncapped = _settings.UncappedFps, oldVSync = _settings.VSync, oldBobbing = _settings.ViewBobbing,
-                oldSunShadows = _settings.SunShadows, oldWater = _settings.EnhancedWater, oldPost = _settings.PostProcessing,
-                oldRainAtmo = _settings.RainAtmosphere;
-            PsxFilterMode oldPsx = _settings.PsxFilter;
+                oldUncapped = _settings.UncappedFps, oldVSync = _settings.VSync, oldBobbing = _settings.ViewBobbing;
 
             Rectangle rdSlider = SettingsLayout.RenderDistance(viewport);
             if (click && rdSlider.Contains(_mouse)) { _focus = 0; _activeSlider = 0; }
@@ -700,29 +700,42 @@ internal sealed partial class MenuController : IDisposable
             if (click && SettingsLayout.Bobbing(viewport).Contains(_mouse)) { _focus = 8; _settings.ViewBobbing = !_settings.ViewBobbing; }
             else if (_focus == 8 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) _settings.ViewBobbing = !_settings.ViewBobbing;
 
-            if (click && SettingsLayout.SunShadows(viewport).Contains(_mouse)) { _focus = 9; _settings.SunShadows = !_settings.SunShadows; }
-            else if (_focus == 9 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) _settings.SunShadows = !_settings.SunShadows;
+            if (click && SettingsLayout.ShaderSettings(viewport).Contains(_mouse)) { _focus = 9; return MenuAction.OpenShaderSettings; }
+            if (_focus == 9 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) return MenuAction.OpenShaderSettings;
 
-            if (click && SettingsLayout.EnhancedWater(viewport).Contains(_mouse)) { _focus = 10; _settings.EnhancedWater = !_settings.EnhancedWater; }
-            else if (_focus == 10 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) _settings.EnhancedWater = !_settings.EnhancedWater;
+            if (oldRd != _settings.RenderDistance || oldFov != _settings.FieldOfView || oldBrightness != _settings.Brightness
+                || oldCap != _settings.FpsCap || oldFancy != _settings.FancyGraphics || oldSmooth != _settings.SmoothLighting
+                || oldUncapped != _settings.UncappedFps || oldVSync != _settings.VSync || oldBobbing != _settings.ViewBobbing)
+                return MenuAction.SettingsChanged;
+            return MenuAction.None;
+        }
 
-            if (click && SettingsLayout.PostProcessing(viewport).Contains(_mouse)) { _focus = 11; _settings.PostProcessing = !_settings.PostProcessing; }
-            else if (_focus == 11 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) _settings.PostProcessing = !_settings.PostProcessing;
+        if (_screen == GameState.ShaderSettings)
+        {
+            bool oldSunShadows = _settings.SunShadows, oldWater = _settings.EnhancedWater,
+                oldPost = _settings.PostProcessing, oldRainAtmo = _settings.RainAtmosphere;
+            PsxFilterMode oldPsx = _settings.PsxFilter;
 
-            if (click && SettingsLayout.PsxFilter(viewport).Contains(_mouse)) { _focus = 12; _settings.PsxFilter = (PsxFilterMode)(((int)_settings.PsxFilter + 1) % 4); }
-            else if (_focus == 12)
+            if (click && SettingsLayout.SunShadows(viewport).Contains(_mouse)) { _focus = 0; _settings.SunShadows = !_settings.SunShadows; }
+            else if (_focus == 0 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) _settings.SunShadows = !_settings.SunShadows;
+
+            if (click && SettingsLayout.EnhancedWater(viewport).Contains(_mouse)) { _focus = 1; _settings.EnhancedWater = !_settings.EnhancedWater; }
+            else if (_focus == 1 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) _settings.EnhancedWater = !_settings.EnhancedWater;
+
+            if (click && SettingsLayout.PostProcessing(viewport).Contains(_mouse)) { _focus = 2; _settings.PostProcessing = !_settings.PostProcessing; }
+            else if (_focus == 2 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) _settings.PostProcessing = !_settings.PostProcessing;
+
+            if (click && SettingsLayout.RainAtmosphere(viewport).Contains(_mouse)) { _focus = 3; _settings.RainAtmosphere = !_settings.RainAtmosphere; }
+            else if (_focus == 3 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) _settings.RainAtmosphere = !_settings.RainAtmosphere;
+
+            if (click && SettingsLayout.PsxFilter(viewport).Contains(_mouse)) { _focus = 4; _settings.PsxFilter = (PsxFilterMode)(((int)_settings.PsxFilter + 1) % 4); }
+            else if (_focus == 4)
             {
                 if (Pressed(Keys.Left)) _settings.PsxFilter = (PsxFilterMode)(((int)_settings.PsxFilter + 3) % 4);
                 else if (Pressed(Keys.Right) || Pressed(Keys.Space) || Pressed(Keys.Enter)) _settings.PsxFilter = (PsxFilterMode)(((int)_settings.PsxFilter + 1) % 4);
             }
 
-            if (click && SettingsLayout.RainAtmosphere(viewport).Contains(_mouse)) { _focus = 13; _settings.RainAtmosphere = !_settings.RainAtmosphere; }
-            else if (_focus == 13 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) _settings.RainAtmosphere = !_settings.RainAtmosphere;
-
-            if (oldRd != _settings.RenderDistance || oldFov != _settings.FieldOfView || oldBrightness != _settings.Brightness
-                || oldCap != _settings.FpsCap || oldFancy != _settings.FancyGraphics || oldSmooth != _settings.SmoothLighting
-                || oldUncapped != _settings.UncappedFps || oldVSync != _settings.VSync || oldBobbing != _settings.ViewBobbing
-                || oldSunShadows != _settings.SunShadows || oldWater != _settings.EnhancedWater
+            if (oldSunShadows != _settings.SunShadows || oldWater != _settings.EnhancedWater
                 || oldPost != _settings.PostProcessing || oldPsx != _settings.PsxFilter || oldRainAtmo != _settings.RainAtmosphere)
                 return MenuAction.SettingsChanged;
             return MenuAction.None;
@@ -805,11 +818,15 @@ internal sealed partial class MenuController : IDisposable
             Choice(SettingsLayout.Toggle(viewport), "UNCAPPED FPS", 6, _settings.UncappedFps);
             Choice(SettingsLayout.VSync(viewport), "VSYNC", 7, _settings.VSync);
             Choice(SettingsLayout.Bobbing(viewport), "VIEW BOBBING", 8, _settings.ViewBobbing);
-            Choice(SettingsLayout.SunShadows(viewport), "SUN SHADOWS", 9, _settings.SunShadows);
-            Choice(SettingsLayout.EnhancedWater(viewport), "WATER SHADER", 10, _settings.EnhancedWater);
-            Choice(SettingsLayout.PostProcessing(viewport), "BLOOM / TONEMAP", 11, _settings.PostProcessing);
-            Choice(SettingsLayout.PsxFilter(viewport), $"PSX FILTER: {_settings.PsxFilter.ToString().ToUpperInvariant()}", 12);
-            Choice(SettingsLayout.RainAtmosphere(viewport), "WEATHER ATMOSPHERE", 13, _settings.RainAtmosphere);
+            Choice(SettingsLayout.ShaderSettings(viewport), "SHADER SETTINGS", 9);
+        }
+        else if (_screen == GameState.ShaderSettings)
+        {
+            Choice(SettingsLayout.SunShadows(viewport), "SUN SHADOWS", 0, _settings.SunShadows);
+            Choice(SettingsLayout.EnhancedWater(viewport), "WATER SHADER", 1, _settings.EnhancedWater);
+            Choice(SettingsLayout.PostProcessing(viewport), "BLOOM / TONEMAP", 2, _settings.PostProcessing);
+            Choice(SettingsLayout.RainAtmosphere(viewport), "WEATHER ATMOSPHERE", 3, _settings.RainAtmosphere);
+            Choice(SettingsLayout.PsxFilter(viewport), $"PSX FILTER: {_settings.PsxFilter.ToString().ToUpperInvariant()}", 4);
         }
         else if (_screen == GameState.SoundSettings)
         {

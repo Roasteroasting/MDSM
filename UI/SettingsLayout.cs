@@ -9,16 +9,17 @@ namespace MDSM.UI;
 internal static class SettingsLayout
 {
     private const int HubRows = 4;
-    private const int VideoRows = 8;
+    private const int VideoRows = 6;
+    private const int ShaderRows = 4;
     private const int SoundRows = 4;
     private const int GameplayRows = 3;
 
     internal static bool IsSettingsScreen(GameState state) =>
-        state is GameState.Settings or GameState.VideoSettings or GameState.SoundSettings
-            or GameState.GameplaySettings or GameState.Controls or GameState.About;
+        state is GameState.Settings or GameState.VideoSettings or GameState.ShaderSettings
+            or GameState.SoundSettings or GameState.GameplaySettings or GameState.Controls or GameState.About;
 
     internal static bool IsSubMenu(GameState state) =>
-        state is GameState.VideoSettings or GameState.SoundSettings or GameState.GameplaySettings;
+        state is GameState.VideoSettings or GameState.ShaderSettings or GameState.SoundSettings or GameState.GameplaySettings;
 
     private static Rectangle Row(Viewport v, int rowCount, int row, int column = -1)
     {
@@ -56,12 +57,16 @@ internal static class SettingsLayout
     public static Rectangle Toggle(Viewport viewport) => Row(viewport, VideoRows, 3, 0);
     public static Rectangle VSync(Viewport viewport) => Row(viewport, VideoRows, 3, 1);
     public static Rectangle Bobbing(Viewport viewport) => Row(viewport, VideoRows, 4, 0);
-    public static Rectangle SunShadows(Viewport viewport) => Row(viewport, VideoRows, 4, 1);
-    public static Rectangle EnhancedWater(Viewport viewport) => Row(viewport, VideoRows, 5, 0);
-    public static Rectangle PostProcessing(Viewport viewport) => Row(viewport, VideoRows, 5, 1);
-    public static Rectangle PsxFilter(Viewport viewport) => Row(viewport, VideoRows, 6, 0);
-    public static Rectangle RainAtmosphere(Viewport viewport) => Row(viewport, VideoRows, 6, 1);
-    public static Rectangle VideoBack(Viewport viewport) => Row(viewport, VideoRows, 7);
+    public static Rectangle ShaderSettings(Viewport viewport) => Row(viewport, VideoRows, 4, 1);
+    public static Rectangle VideoBack(Viewport viewport) => Row(viewport, VideoRows, 5);
+
+    // Shader settings sub-menu (GameState.ShaderSettings)
+    public static Rectangle SunShadows(Viewport viewport) => Row(viewport, ShaderRows, 0, 0);
+    public static Rectangle EnhancedWater(Viewport viewport) => Row(viewport, ShaderRows, 0, 1);
+    public static Rectangle PostProcessing(Viewport viewport) => Row(viewport, ShaderRows, 1, 0);
+    public static Rectangle RainAtmosphere(Viewport viewport) => Row(viewport, ShaderRows, 1, 1);
+    public static Rectangle PsxFilter(Viewport viewport) => Row(viewport, ShaderRows, 2);
+    public static Rectangle ShaderBack(Viewport viewport) => Row(viewport, ShaderRows, 3);
 
     // Sound settings sub-menu (GameState.SoundSettings)
     public static Rectangle Volume(Viewport viewport, int index) => index switch

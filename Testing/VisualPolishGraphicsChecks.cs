@@ -73,11 +73,11 @@ internal static class VisualPolishGraphicsChecks
         var invalid = store.Load();
         Require(invalid.PsxFilter == PsxFilterMode.Off, "Invalid PsxFilter value did not fall back to Off.");
 
-        // Validate VideoSettings layout non-overlap across narrow, standard, and ultrawide viewports.
+        // Validate VideoSettings and ShaderSettings layouts non-overlap across narrow, standard, and ultrawide viewports.
         foreach ((int w, int h) in new[] { (320, 240), (1280, 720), (3440, 1440) })
         {
             var vp = new Viewport(0, 0, w, h);
-            Rectangle[] rects =
+            Rectangle[] videoRects =
             {
                 SettingsLayout.RenderDistance(vp),
                 SettingsLayout.FieldOfView(vp),
@@ -88,22 +88,28 @@ internal static class VisualPolishGraphicsChecks
                 SettingsLayout.Toggle(vp),
                 SettingsLayout.VSync(vp),
                 SettingsLayout.Bobbing(vp),
+                SettingsLayout.ShaderSettings(vp),
+                SettingsLayout.VideoBack(vp)
+            };
+            Rectangle[] shaderRects =
+            {
                 SettingsLayout.SunShadows(vp),
                 SettingsLayout.EnhancedWater(vp),
                 SettingsLayout.PostProcessing(vp),
-                SettingsLayout.PsxFilter(vp),
                 SettingsLayout.RainAtmosphere(vp),
-                SettingsLayout.VideoBack(vp)
+                SettingsLayout.PsxFilter(vp),
+                SettingsLayout.ShaderBack(vp)
             };
-            for (int i = 0; i < rects.Length; i++)
-            {
-                Require(rects[i].Width > 0 && rects[i].Height > 0 && rects[i].Left >= 0 && rects[i].Top >= 0
-                    && rects[i].Right <= w && rects[i].Bottom <= h,
-                    $"VideoSettings rect {i} out of bounds at {w}x{h}: {rects[i]}");
-                for (int j = i + 1; j < rects.Length; j++)
-                    Require(!rects[i].Intersects(rects[j]),
-                        $"VideoSettings rects {i} and {j} overlap at {w}x{h}: {rects[i]} vs {rects[j]}");
-            }
+            foreach (Rectangle[] rects in new[] { videoRects, shaderRects })
+                for (int i = 0; i < rects.Length; i++)
+                {
+                    Require(rects[i].Width > 0 && rects[i].Height > 0 && rects[i].Left >= 0 && rects[i].Top >= 0
+                        && rects[i].Right <= w && rects[i].Bottom <= h,
+                        $"Settings rect {i} out of bounds at {w}x{h}: {rects[i]}");
+                    for (int j = i + 1; j < rects.Length; j++)
+                        Require(!rects[i].Intersects(rects[j]),
+                            $"Settings rects {i} and {j} overlap at {w}x{h}: {rects[i]} vs {rects[j]}");
+                }
         }
     }
 
@@ -214,6 +220,7 @@ internal static class VisualPolishGraphicsChecks
                 VerifyRainAtmosphere(time);
                 VerifySeasons();
                 VerifyMobOverhaul();
+                VerifyVisualOverhaul();
                 DumpVideoSettings();
 
                 Verified = true;
@@ -1498,22 +1505,163 @@ internal static class VisualPolishGraphicsChecks
             SaveDump("33-mobs-winter-breath.png", winterImg, w, h);
         }
 
+        private void VerifyVisualOverhaul()
+        {
+            int w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height;
+            void EnableLive()
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            }
+
+            // 1. Overhauled textures showcase: Stone, Sugarcane, Prickly Pear (bare & fruiting), Industrial & Household Electrical.
+            var texWorld = new World(173, WorldSize.Small, false, SeasonsMode.On);
+            texWorld.Climate.VariedGeneration = false;
+            for (int z = 0; z < texWorld.Depth; z++)
+            for (int x = 0; x < texWorld.Width; x++)
+            {
+                texWorld.SetGeneratedBlock(x, 0, z, BlockType.Bedrock);
+                texWorld.SetGeneratedBlock(x, 1, z, BlockType.Dirt);
+                texWorld.SetGeneratedBlock(x, 2, z, BlockType.Grass);
+            }
+            texWorld.Seasons.TryOverride(Season.Summer);
+            texWorld.Time.Restore(0.27 * WorldTime.DaySeconds);
+
+            // Row of stone + industrial machinery blocks
+            BlockType[] wallBlocks =
+            {
+                BlockType.Stone, BlockType.SolarPanel, BlockType.CoalGenerator, BlockType.AccessPanel,
+                BlockType.OutputPanel, BlockType.PowerSwitch, BlockType.ElectricFurnace, BlockType.ElectricGlassKiln,
+                BlockType.ElectricCooker, IndustrialContent.Battery, IndustrialContent.BatteryPanel,
+                IndustrialContent.SteelSupport, IndustrialContent.Axle, IndustrialContent.ArcLamp,
+            };
+            for (int i = 0; i < wallBlocks.Length; i++)
+            {
+                int bx = 18 + (i % 7) * 2;
+                int by = 3 + (i / 7) * 2;
+                texWorld.SetGeneratedBlock(bx, by, 24, wallBlocks[i]);
+            }
+            // Sugarcane & Prickly Pear on proper substrates in front of the wall.
+            texWorld.SetGeneratedBlock(18, 2, 21, BlockType.Sand);
+            texWorld.SetGeneratedBlock(19, 2, 21, BlockType.WaterSource);
+            texWorld.SetGeneratedBlock(18, 3, 21, CoastalContent.Sugarcane);
+            texWorld.SetGeneratedBlock(18, 4, 21, CoastalContent.Sugarcane);
+            texWorld.SetGeneratedBlock(21, 2, 21, BlockType.Sand);
+            texWorld.SetGeneratedBlock(21, 3, 21, DesertFloraContent.PricklyPear);
+            texWorld.SetGeneratedBlock(23, 2, 21, BlockType.Sand);
+            texWorld.SetGeneratedBlock(23, 3, 21, DesertFloraContent.PricklyPear);
+            // Household blocks mounted on a stone display pillar
+            for (int y = 3; y <= 5; y++) texWorld.SetGeneratedBlock(26, y, 21, BlockType.Stone);
+            HouseholdElectrical.Place(texWorld, new(26, 4, 20), HouseholdElectrical.Outlet, new(0, 0, 1), default);
+            HouseholdElectrical.Place(texWorld, new(28, 4, 20), HouseholdElectrical.LightSwitch, new(0, 0, 1), default);
+            texWorld.SetGeneratedBlock(28, 4, 21, BlockType.Stone);
+            HouseholdElectrical.Place(texWorld, new(28, 5, 21), HouseholdElectrical.Bulb, new(0, -1, 0), default);
+            HouseholdElectrical.Place(texWorld, new(30, 4, 20), HouseholdElectrical.WallLamp, new(0, 0, 1), default);
+            texWorld.SetGeneratedBlock(30, 4, 21, BlockType.Stone);
+            // Place Camera looking straight at the showcase wall.
+            BeginFixture(texWorld, new Vector3(24.5f, 5.2f, 14.0f), MathF.PI, -0.06f);
+            var texImg = RenderTargetScene(EnableLive);
+            SaveDump("34-textures-showcase.png", texImg, w, h);
+
+            // 2. Crops stages close-up: all 7 stages of Wheat, Carrots, and Potatoes grounded on wet farmland.
+            var cropWorld = new World(173, WorldSize.Small, false, SeasonsMode.On);
+            cropWorld.Climate.VariedGeneration = false;
+            for (int z = 0; z < cropWorld.Depth; z++)
+            for (int x = 0; x < cropWorld.Width; x++)
+            {
+                cropWorld.SetGeneratedBlock(x, 0, z, BlockType.Bedrock);
+                cropWorld.SetGeneratedBlock(x, 1, z, BlockType.Dirt);
+                cropWorld.SetGeneratedBlock(x, 2, z, BlockType.Grass);
+            }
+            cropWorld.Seasons.TryOverride(Season.Summer);
+            cropWorld.Time.Restore(0.28 * WorldTime.DaySeconds);
+            BlockType[] cropStarts = { BlockType.Wheat1, BlockType.Carrot1, BlockType.Potato1 };
+            for (int row = 0; row < 3; row++)
+            for (int st = 0; st < 7; st++)
+            {
+                int cx = 22 + st;
+                int cz = 22 + row * 2;
+                cropWorld.SetGeneratedBlock(cx, 2, cz, BlockType.FarmlandWet);
+                cropWorld.SetGeneratedBlock(cx, 3, cz, (BlockType)((int)cropStarts[row] + st));
+            }
+            BeginFixture(cropWorld, new Vector3(25.5f, 4.35f, 18.8f), MathF.PI, -0.18f);
+            var cropImg = RenderTargetScene(EnableLive);
+            SaveDump("35-crops-stages.png", cropImg, w, h);
+
+            // 3. Aerial water reflection check (no checkerboard/waffle grid).
+            var oceanWorld = new World(173, WorldSize.Small, false, SeasonsMode.On);
+            oceanWorld.Climate.VariedGeneration = false;
+            for (int z = 0; z < oceanWorld.Depth; z++)
+            for (int x = 0; x < oceanWorld.Width; x++)
+            {
+                oceanWorld.SetGeneratedBlock(x, 0, z, BlockType.Bedrock);
+                oceanWorld.SetGeneratedBlock(x, 1, z, BlockType.Sand);
+                for (int y = 2; y <= 6; y++) oceanWorld.SetGeneratedBlock(x, y, z, BlockType.WaterSource);
+            }
+            oceanWorld.Seasons.TryOverride(Season.Summer);
+            oceanWorld.Time.Restore(0.06 * WorldTime.DaySeconds); // Low morning sun throws bright reflection across water!
+            BeginFixture(oceanWorld, new Vector3(32f, 28f, 32f), -MathF.PI * 0.5f, -0.45f);
+            var aerialImg = RenderTargetScene(EnableLive);
+            SaveDump("36-aerial-water-reflections.png", aerialImg, w, h);
+
+            // 4. Main menu panorama render.
+            var menu = Field<MenuController>("_menu");
+            menu.Open(GameState.MainMenu);
+            using var menuTarget = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24);
+            var prev = GraphicsDevice.GetRenderTargets();
+            try
+            {
+                GraphicsDevice.SetRenderTarget(menuTarget);
+                GraphicsDevice.Clear(new Color(32, 39, 48));
+                menu.Draw(GraphicsDevice.Viewport);
+                var menuPixels = new Color[w * h];
+                menuTarget.GetData(menuPixels);
+                SaveDump("37-main-menu-panorama.png", menuPixels, w, h);
+            }
+            finally
+            {
+                GraphicsDevice.SetRenderTargets(prev);
+            }
+        }
+
         private void DumpVideoSettings()
         {
-            if (string.IsNullOrWhiteSpace(_dumpDir)) return;
             var menu = Field<MenuController>("_menu");
-            menu.Open(GameState.VideoSettings);
+            Call("SetState", GameState.Settings);
+            Call("HandleMenuAction", MenuAction.OpenVideoSettings);
+            Require(State == GameState.VideoSettings, "OpenVideoSettings failed.");
+            Call("HandleMenuAction", MenuAction.OpenShaderSettings);
+            Require(State == GameState.ShaderSettings, "OpenShaderSettings failed.");
+            Call("HandleMenuAction", MenuAction.Back);
+            Require(State == GameState.VideoSettings, "Back from ShaderSettings did not return to VideoSettings.");
+
+            if (string.IsNullOrWhiteSpace(_dumpDir)) return;
             int w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height;
             using var target = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24);
             var prev = GraphicsDevice.GetRenderTargets();
             try
             {
+                menu.Open(GameState.VideoSettings);
                 GraphicsDevice.SetRenderTarget(target);
                 GraphicsDevice.Clear(new Color(32, 39, 48));
                 menu.Draw(GraphicsDevice.Viewport);
-                var pixels = new Color[w * h];
-                target.GetData(pixels);
-                SaveDump("08-video-settings.png", pixels, w, h);
+                var videoPixels = new Color[w * h];
+                target.GetData(videoPixels);
+                SaveDump("08-video-settings.png", videoPixels, w, h);
+
+                menu.Open(GameState.ShaderSettings);
+                GraphicsDevice.SetRenderTarget(target);
+                GraphicsDevice.Clear(new Color(32, 39, 48));
+                menu.Draw(GraphicsDevice.Viewport);
+                var shaderPixels = new Color[w * h];
+                target.GetData(shaderPixels);
+                SaveDump("09-shader-settings.png", shaderPixels, w, h);
             }
             finally
             {

@@ -236,7 +236,21 @@ public static class Blocks
     // Occupied voxel may be replaced, independently of collision/selection bounds.
     public static bool Replaceable(BlockType block)=>block==BlockType.Air || block==BlockType.Snow || Get(block).Shape==BlockShape.Cross && block!=CoastalContent.Sugarcane && block!=DesertFloraContent.PricklyPear || Crop(block);
     internal static bool ReplaceableBySolid(BlockType block) => Replaceable(block) || Lava.Fluid(block);
-    public static float PlantHeight(BlockType block)=>block==CoastalContent.Sugarcane?1:Crop(block)?(.25f + CropStage(block)*.125f)
+    public static int CropVisualPixels(BlockType block)
+    {
+        int stage = Math.Clamp(CropStage(block), 0, 6);
+        if (block >= BlockType.Potato1) return stage switch { 0 => 3, 1 => 7, 2 => 8, 3 => 9, 4 => 11, 5 => 12, _ => 14 };
+        if (block >= BlockType.Carrot1) return stage switch { 0 => 4, 1 => 6, 2 => 7, 3 => 9, 4 => 10, 5 => 12, _ => 14 };
+        return stage switch { 0 => 4, 1 => 6, 2 => 8, 3 => 10, 4 => 12, 5 => 14, _ => 15 };
+    }
+    public static float CropInset(BlockType block)
+    {
+        int stage = Math.Clamp(CropStage(block), 0, 6);
+        if (block >= BlockType.Potato1) return stage switch { 0 => 0.3125f, 1 => 0.25f, 2 or 3 => 0.21875f, 4 or 5 => 0.15625f, _ => 0.125f };
+        if (block >= BlockType.Carrot1) return stage switch { 0 or 1 => 0.25f, 2 or 3 => 0.21875f, 4 or 5 => 0.15625f, _ => 0.125f };
+        return stage switch { 0 or 1 => 0.1875f, 2 or 3 => 0.15625f, _ => 0.125f };
+    }
+    public static float PlantHeight(BlockType block)=>block==CoastalContent.Sugarcane?1:Crop(block)?CropVisualPixels(block)/16f
         :block==DesertFloraContent.PricklyPear?.85f:DesertFloraContent.IsPlant(block)?.75f:block==BlockType.Sapling?.8f:Flower(block) || block==BlockType.DeadBush?.7f:.9f;
     public static bool Falls(BlockType block) => block is BlockType.Sand or BlockType.Gravel;
     public static bool Bed(BlockType block)=>block is BlockType.Bed or BlockType.BedHead;

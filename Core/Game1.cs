@@ -748,6 +748,9 @@ public partial class Game1 : Game
                 case MenuAction.OpenVideoSettings when State == GameState.Settings:
                     SetState(GameState.VideoSettings);
                     break;
+                case MenuAction.OpenShaderSettings when State == GameState.VideoSettings:
+                    SetState(GameState.ShaderSettings);
+                    break;
                 case MenuAction.OpenSoundSettings when State == GameState.Settings:
                     SetState(GameState.SoundSettings);
                     break;
@@ -768,7 +771,13 @@ public partial class Game1 : Game
                     SetState(GameState.About);
                     break;
                 case MenuAction.Back:
-                    if (State is GameState.VideoSettings or GameState.SoundSettings or GameState.GameplaySettings or GameState.Controls or GameState.About)
+                    if (State == GameState.ShaderSettings)
+                    {
+                        bool savedShader = SaveSettings();
+                        SetState(GameState.VideoSettings);
+                        if (!savedShader) _menu.Message("SETTINGS NOT SAVED. CHANGES STILL APPLY THIS SESSION.", true);
+                    }
+                    else if (State is GameState.VideoSettings or GameState.SoundSettings or GameState.GameplaySettings or GameState.Controls or GameState.About)
                     {
                         bool savedSub = SaveSettings();
                         SetState(GameState.Settings);

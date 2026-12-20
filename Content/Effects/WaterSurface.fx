@@ -134,15 +134,21 @@ float4 PSMain(VSOutput input) : COLOR0
     float3 viewDir = toCam / camDist;
     float distAtten = 1.0 - smoothstep(14.0, 58.0, camDist);
     float angleAtten = smoothstep(0.04, 0.28, saturate(viewDir.y));
-    float rippleFade = distAtten * lerp(0.25, 1.0, angleAtten);
+    float broadFade = distAtten * lerp(0.28, 1.0, angleAtten);
+    float fineFade = (1.0 - smoothstep(10.0, 32.0, camDist)) * lerp(0.20, 1.0, angleAtten);
 
+    // Four rotated, non-orthogonal wave vectors with 0.1-multiple frequencies for exact 20π Far Lands wrap continuity.
     float2 wp = input.WorldPos.xz + WorldOriginOffset;
+    float p1 = dot(wp, float2(0.7, 0.2)) + TimeSeconds * 0.95;
+    float p2 = dot(wp, float2(-0.4, 0.9)) - TimeSeconds * 0.82;
+    float p3 = dot(wp, float2(1.1, 1.7)) + TimeSeconds * 1.35;
+    float p4 = dot(wp, float2(-2.3, 1.4)) - TimeSeconds * 1.65;
+
     float2 animUv = input.Uv;
     if (isTop > 0.5)
     {
-        float wx = sin(wp.x * 2.1 + TimeSeconds * 1.45) * 0.032 + sin((wp.x + wp.y) * 1.4 - TimeSeconds * 1.1) * 0.018;
-        float wz = cos(wp.y * 1.9 + TimeSeconds * 1.25) * 0.032 + cos((wp.x - wp.y) * 1.5 + TimeSeconds * 0.95) * 0.018;
-        animUv += float2(wx, wz) * distAtten + float2(TimeSeconds * 0.045, TimeSeconds * 0.025);
+        float2 warp = float2(sin(p1) * 0.028 + sin(p2) * 0.018, cos(p2) * 0.028 + cos(p1) * 0.018);
+        animUv += warp * distAtten + float2(TimeSeconds * 0.038, TimeSeconds * 0.021);
     }
     else
     {
@@ -160,9 +166,13 @@ float4 PSMain(VSOutput input) : COLOR0
 
     if (isTop > 0.5)
     {
-        // Perturbed ripple normal, attenuated smoothly with distance & grazing angle to eliminate moiré aliasing.
-        float nx = (cos(wp.x * 2.8 + TimeSeconds * 1.7) * 0.08 + cos((wp.x + wp.y) * 2.1 - TimeSeconds * 1.35) * 0.05) * rippleFade;
-        float nz = (-sin(wp.y * 2.6 + TimeSeconds * 1.55) * 0.08 + sin((wp.x - wp.y) * 2.3 + TimeSeconds * 1.15) * 0.05) * rippleFade;
+        // Analytical gradient from 4 rotated non-orthogonal waves eliminates aerial checkerboard/waffle specular grids.
+        float2 gradBroad = float2(0.7, 0.2) * (cos(p1) * 0.075 * broadFade)
+                         + float2(-0.4, 0.9) * (cos(p2) * 0.068 * broadFade);
+        float2 gradFine  = float2(1.1, 1.7) * (cos(p3) * 0.024 * fineFade)
+                         + float2(-2.3, 1.4) * (cos(p4) * 0.014 * fineFade);
+        float nx = gradBroad.x + gradFine.x;
+        float nz = gradBroad.y + gradFine.y;
         float skyVisibility = saturate(sky / 14.0);
         if (RainCover > 0.001)
         {

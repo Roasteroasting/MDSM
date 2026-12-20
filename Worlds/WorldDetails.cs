@@ -184,9 +184,16 @@ public sealed partial class World
         if(shape==BlockShape.Snow){boxes[0]=new(origin,origin+new Vector3(1,3f/16,1));return 1;}
         if(block==BlockType.Carpet){boxes[0]=new(origin,origin+new Vector3(1,1f/16,1));return 1;}
         if(shape==BlockShape.Bed){boxes[0]=new(origin,origin+new Vector3(1,9f/16,1));return 1;}
-        if (shape is BlockShape.Cross or BlockShape.Crop)
+        if (shape == BlockShape.Crop)
         {
-            float inset = shape == BlockShape.Crop || Blocks.DoubleGrass(block) ? .1f : block == BlockType.TallGrass ? .15f : .25f;
+            float baseY = Blocks.Soil(GetBlock(cell.X, cell.Y - 1, cell.Z)) ? -1f / 16f : 0f;
+            float inset = Blocks.CropInset(block);
+            boxes[0] = new(origin + new Vector3(inset, baseY, inset), origin + new Vector3(1f - inset, baseY + Blocks.PlantHeight(block), 1f - inset));
+            return 1;
+        }
+        if (shape == BlockShape.Cross)
+        {
+            float inset = Blocks.DoubleGrass(block) ? .1f : block == BlockType.TallGrass ? .15f : .25f;
             boxes[0] = new(origin + new Vector3(inset, 0, inset), origin + new Vector3(1-inset, Blocks.DoubleGrass(block)?1:Blocks.PlantHeight(block), 1-inset));
             return 1;
         }

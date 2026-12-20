@@ -91,10 +91,11 @@ internal static class PresentationChecks
         {
             var viewport = new Viewport(0, 0, size.X, size.Y);
             Rectangle[] hub = { SettingsLayout.HubButton(viewport, 0), SettingsLayout.HubButton(viewport, 1), SettingsLayout.HubButton(viewport, 2), SettingsLayout.HubButton(viewport, 3), SettingsLayout.HubButton(viewport, 4), SettingsLayout.HubButton(viewport, 5) };
-            Rectangle[] video = { SettingsLayout.RenderDistance(viewport), SettingsLayout.FieldOfView(viewport), SettingsLayout.Brightness(viewport), SettingsLayout.Slider(viewport), SettingsLayout.GraphicsQuality(viewport), SettingsLayout.SmoothLighting(viewport), SettingsLayout.Toggle(viewport), SettingsLayout.VSync(viewport), SettingsLayout.Bobbing(viewport), SettingsLayout.VideoBack(viewport) };
+            Rectangle[] video = { SettingsLayout.RenderDistance(viewport), SettingsLayout.FieldOfView(viewport), SettingsLayout.Brightness(viewport), SettingsLayout.Slider(viewport), SettingsLayout.GraphicsQuality(viewport), SettingsLayout.SmoothLighting(viewport), SettingsLayout.Toggle(viewport), SettingsLayout.VSync(viewport), SettingsLayout.Bobbing(viewport), SettingsLayout.ShaderSettings(viewport), SettingsLayout.VideoBack(viewport) };
+            Rectangle[] shader = { SettingsLayout.SunShadows(viewport), SettingsLayout.EnhancedWater(viewport), SettingsLayout.PostProcessing(viewport), SettingsLayout.RainAtmosphere(viewport), SettingsLayout.PsxFilter(viewport), SettingsLayout.ShaderBack(viewport) };
             Rectangle[] sound = { SettingsLayout.Volume(viewport, 0), SettingsLayout.Volume(viewport, 4), SettingsLayout.Volume(viewport, 1), SettingsLayout.Volume(viewport, 2), SettingsLayout.Volume(viewport, 3), SettingsLayout.SoundBack(viewport) };
             Rectangle[] gameplay = { SettingsLayout.Sensitivity(viewport), SettingsLayout.Choice(viewport, 0), SettingsLayout.Choice(viewport, 1), SettingsLayout.GameplayBack(viewport) };
-            foreach (Rectangle[] screen in new[] { hub, video, sound, gameplay })
+            foreach (Rectangle[] screen in new[] { hub, video, shader, sound, gameplay })
                 for (int i = 0; i < screen.Length; i++)
                 {
                     Require(screen[i].Left >= 0 && screen[i].Right <= size.X && screen[i].Top >= 22 && screen[i].Bottom <= size.Y, "Settings sub-menu control leaves viewport.");
