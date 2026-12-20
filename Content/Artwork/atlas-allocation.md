@@ -1,63 +1,511 @@
-# Reclaimed terrain atlas space
+# MDSM Texture Atlas Allocation & Block/Item Texture Reference
 
-The following 16x16 tiles in `Content/Blocks/terrain.png` are vacant and available
-for future block artwork. Prefer these reclaimed slots when adding textures;
-remove allocations from this list when they are used and register named aliases.
-Coordinates below are inclusive pixel bounds; tile numbers are zero-based.
+Authoritative reference for both primary `256×256` RGBA texture atlases (`Content/Blocks/terrain.png` and `Content/Items/items.png`), how every block and item maps onto atlas tiles, all shared/reused tiles, UV cropping rules, tinting/seasonal pipelines, and non-atlas runtime textures.
 
-| Tiles | Pixel bounds | Availability |
-| --- | --- | --- |
-| (none) | — | Available: 0 reclaimed tiles |
+Treat the current C# source and PNG files as authoritative if a discrepancy is ever discovered.
 
-Total: **0 reclaimed tiles** (all reclaimed tiles 117–134 are now allocated). Next fresh
-terrain allocation starts at tile 149 (`80,144`). Their pixels are transparent and current glass
-and wool rendering uses shared glass tile 18 and wool tile 15 with dye tinting.
-These positions are not reserved for procedurally drawn artwork.
+---
 
-The last range ends at x=111. **x=112 begins occupied tile 135**, the incandescent
-bulb texture. Do not reclaim that tile. Current adjacent allocations are:
+## 1. Atlas Specifications, Conventions & Allocation Rules
 
-- 135–139: bulb, wall lamp, ceiling lamp, electric lantern, outlet.
-- 140–141: household cable and light switch.
-- 142–144: iron, coal and diamond blocks.
-- 145: wooden trapdoor.
+### Grid & Coordinate Math
+Both primary atlases are **256×256 RGBA PNGs** divided into a **16×16 grid of 16×16-pixel tiles** (`256` zero-based tiles per page, indexed `0..255` left-to-right, top-to-bottom):
 
-This is an allocation note, not a request to move existing artwork or change
-runtime handles. Item atlas allocations are separate from terrain tile numbers.
+- `col = tile % 16` (`0..15`)
+- `row = tile / 16` (`0..15`, integer division)
+- Inclusive pixel bounds: `(col * 16, row * 16)` to `(col * 16 + 15, row * 16 + 15)`
+- Terrain and item atlas indices are completely independent namespaces (`terrain.png` tile `133` is TNT side; `items.png` tile `133` is Flint Dust).
 
-Milestone 5 uses reclaimed tiles 117–120 for the water-wheel axle, battery,
-steel support and tower arc lamp. Terrain tiles 99 and 127-128 are now allocated below.
-The tower base shares the existing output-panel artwork (108).
+### Sampling & UV Conventions (`Rendering/TextureAtlas.cs`, `ContentModel/AtlasLayout.cs`)
+- **Filtering:** `SamplerState.PointClamp` (nearest-neighbor, no mipmaps, `PremultiplyAlpha=True` in `Content/Content.mgcb`).
+- **UV inset:** `TextureAtlas.EdgeInset = TextureRegion.EdgeInset = 0.002f` texels, keeping full `16×16` faces edge-to-edge without border clipping or neighboring-tile bleeding.
+- **16 texels per world block rule:** Never stretch a full `16×16` material tile onto a non-full block or face. Fractional faces must sample pixel-sized crops via `TextureAtlas.CroppedUv` / `MaterialCrop` / `ConstructionRegion`; faces longer than 1 block must subdivide and repeat at 16 texels/block (applies to placed blocks, inventory models, held items, dropped items, and entities such as the wooden boat).
+- **Alpha handling:**
+  - **Opaque:** `alpha = 255` on every pixel.
+  - **Cutout:** binary `0` or `255` alpha. World rendering uses `BlockLighting.fx` (`AlphaCutoff = 0.5`); `InventoryIconAtlas` uses `AlphaTestEffect` (`ReferenceAlpha = 128`).
+  - **Semi-transparent (`0 < alpha < 255`):** In `terrain.png`, tiles `18, 55, 56, 57, 58, 85, 86, 127, 128, 147` contain intermediate alpha pixels. **Only `Ice` (`147`) renders in the dedicated translucent chunk pass** (`AlphaCutoff < 0.25`, drawn after water). All other terrain tiles render in the main opaque/cutout chunk pass (`AlphaCutoff = 0.5`). In `items.png`, many sprites carry soft/edge alpha (0 tiles are completely opaque).
 
-Battery-bank wiring uses reclaimed tiles 121-126: plain battery case, positive
-and negative battery terminals, panel utility socket, positive and negative panel
-terminals. The panel sides share steel case tile 106. Tile 118 is retained as
-historical battery artwork; the new casing has no repeated terminal symbols.
+### Extension & Allocation Workflow
+- Store source sheets, scripts, and supporting documentation in `Content/Artwork/` (never inside `Content/Blocks/` or `Content/Items/`).
+- Import 16×16 tiles pixel-exactly with `Tools/ImportAtlasTiles.ps1` (do not shift existing tiles or overwrite neighboring tiles).
+- Register named aliases through `TextureRegistries` before graphics loading.
+- If a page fills up, additional named pages may be registered as `Content/Blocks/terrain-*.png` or `Content/Items/items-*.png`, added explicitly to `Content/Content.mgcb`, and rendered page-aware.
+- **Critical test invariant:** `Testing/OvernightChecks.cs` (line 127) asserts that `Content/Blocks/terrain.png` tiles **`149..174`** remain completely transparent until allocated. Update that test's starting tile index whenever allocating tile `149` or higher.
 
-Coastal food/materials allocate tile 99 (cross-plane sugarcane), 127 (neutral
-concrete shared by all dye colors) and 128 (smooth stone and its shapes).
-Stone shapes reuse existing tile 3. Item atlas tiles 120-124 contain sugarcane,
-sugar, milk bucket, butter and Scottish shortbread. Sources/importer: coastal-art.md.
+---
 
-Meat items use item atlas slots 125-130: raw beef/steak, raw/cooked chicken,
-raw/cooked mutton. Terrain allocations are unchanged. See meat-art.md.
+## 2. Available / Vacant Atlas Slots
 
-Desert flora uses reclaimed terrain tiles 129-132 (brittlebush, desert marigold,
-bare prickly pear, fruiting prickly pear) and item atlas slot 131 (tuna).
-Sources/importer: desert-flora-art.md.
+### `Content/Blocks/terrain.png` (`256×256`)
+- **Occupied:** `149` tiles (`0..148` contiguous).
+- **Reclaimed slots remaining:** **`0`** (all previously reclaimed slots `117–134` are allocated).
+- **Vacant / Available:** `107` tiles (**`149..255`**), starting at **tile `149` (`col 5, row 9`, pixels `80,144`–`95,159`)**.
+- Note: **tile `118`** (`col 6, row 7`) holds retained historical battery artwork. It is unreferenced by active blocks (replaced by `121–123`) but is not currently cleared or marked vacant.
 
-Wooden boat uses item atlas slot 132 (wooden boat icon). The 3D boat model reuses
-terrain tile 7 (wooden planks) at 16 texels per block. Sources/importer: boat-art.md.
+### `Content/Items/items.png` (`256×256`)
+- **Occupied:** `138` tiles (`0..85`, `87..138`).
+- **Vacant / Available:** `118` tiles:
+  - **Tile `86`** (`col 6, row 5`, pixels `96,80`–`111,95`) — retired Item ID `340`, explicitly unused and available for reuse (`Inventories/Items.cs`).
+  - **Tiles `139..255`** — `117` contiguous fresh slots starting at **tile `139` (`col 11, row 8`, pixels `176,128`–`191,143`)**.
 
-Flint dust and gunpowder use item atlas slots 133 (flint dust) and 134 (gunpowder).
-Terrain allocations are unchanged. Sources/importer: powder-art.md.
+---
 
-TNT uses reclaimed terrain tiles 133 (side) and 134 (top) plus terrain tile 146 (bottom).
-Sources/importer: tnt-art.md (`Tools/ImportAtlasTiles.ps1`).
+## 3. Complete `Content/Blocks/terrain.png` Tile Map (`0..255`)
 
-Bowl, mashed potatoes, potato knish, and cooked mashed potatoes use item atlas slots
-135–138. Terrain allocations are unchanged. Sources/importer: potato-dishes-art.md.
+`Alpha` reflects actual pixels measured directly in `Content/Blocks/terrain.png`: **Opaque** (all `A=255`), **Cutout** (binary `A=0/255`), **Semi** (contains `0 < A < 255`), or **Vacant** (all `A=0`).
 
-Ice (`mdsm:ice`) uses terrain tile 147 (`48,144`). Sources/importer: ice-art.md.
+| Tile | Col,Row | Pixel Bounds (incl.) | Alpha | Texture Content | Used By (Blocks / Faces / Aliases / Notes) |
+| ---: | :---: | :---: | :---: | :--- | :--- |
+| 0 | 0,0 | `0,0`–`15,15` | Opaque | Grass top | `Grass` top. `SeasonalArtwork` tints green pixels per season. |
+| 1 | 1,0 | `16,0`–`31,15` | Opaque | Grass side (dirt + green fringe) | `Grass` sides. `SeasonalArtwork` tints green fringe per season; swapped to tile `84` when `Snow` is directly above (`y+1`). |
+| 2 | 2,0 | `32,0`–`47,15` | Opaque | Dirt | `Dirt` all faces; `Grass` bottom; `FarmlandDry` & `FarmlandWet` sides (cropped `0,1,16,15`) & bottom. |
+| 3 | 3,0 | `48,0`–`63,15` | Opaque | Stone (layered rock) | `Stone` all faces; reused by `StoneSlab`, `DoubleStoneSlab`, `StoneStairs` (cropped 8×8 on slab/stairs). |
+| 4 | 4,0 | `64,0`–`79,15` | Opaque | Wood Log side (bark) | `WoodLog` sides (rotates on placement axis). |
+| 5 | 5,0 | `80,0`–`95,15` | Opaque | Wood Log top/bottom (rings) | `WoodLog` top & bottom. |
+| 6 | 6,0 | `96,0`–`111,15` | Cutout | Leaves | `Leaves` all faces. `SeasonalArtwork` tints per season & fills `A<128` with opaque seasonal backing in Fast mode. Vertex-tinted white in `SnowyForest`, multi-tone crimson/orange/gold + per-leaf variation in `Autumn`, ash-grey in `NuclearWinter`. |
+| 7 | 7,0 | `112,0`–`127,15` | Opaque | Wooden Planks | `WoodenPlanks` all faces; **widely reused** by `WoodenSlab`, `DoubleWoodenSlab`, `WoodenStairs`, `CraftingTable` bottom, `MetalworkingBench` bottom, `Fence` (3D posts/rails), `FenceGate` (3D frame/bars), `Sign` (3D board/post), `WaterWheel` rotating wheel (`AppendWheel`), and 3D `Boat` hull (`BoatRenderer`). |
+| 8 | 8,0 | `128,0`–`143,15` | Opaque | Cobblestone | `Cobblestone` all faces; reused by `CobblestoneSlab`, `DoubleCobblestoneSlab`, `CobblestoneStairs`. |
+| 9 | 9,0 | `144,0`–`159,15` | Opaque | Sand | `Sand` all faces & `FallingBlockRenderer`. |
+| 10 | 10,0 | `160,0`–`175,15` | Opaque | Gravel | `Gravel` all faces & `FallingBlockRenderer`. |
+| 11 | 11,0 | `176,0`–`191,15` | Opaque | Bedrock | `Bedrock` all faces. |
+| 12 | 12,0 | `192,0`–`207,15` | Cutout | Tall Grass | `TallGrass` (`Cross`). `SeasonalArtwork` tints per season; withered tint in `NuclearWinter`. |
+| 13 | 13,0 | `208,0`–`223,15` | Cutout | Red Flower | `RedFlower` (`Cross`). Winter/NuclearWinter tint; displays in `GlassVase`. |
+| 14 | 14,0 | `224,0`–`239,15` | Cutout | Yellow Flower | `YellowFlower` (`Cross`). Winter/NuclearWinter tint; displays in `GlassVase`. |
+| 15 | 15,0 | `240,0`–`255,15` | Opaque | White Wool | **Shared base tile** for all 16 dyed `Wool` colors (`WhiteWool` + color state) and all 16 `Carpet` colors (`1/16` tall, side cropped `0,15,16,1`) via `DyePalette.WoolTint`. |
+| 16 | 0,1 | `0,16`–`15,31` | Opaque | Crafting Table top | `CraftingTable` top (rotates with facing). |
+| 17 | 1,1 | `16,16`–`31,31` | Opaque | Crafting Table side | `CraftingTable` sides & front (bottom reuses `7`); also fallback tile for missing blocks (`RuntimeContent`). |
+| 18 | 2,1 | `32,16`–`47,31` | Semi | Glass | **Shared base tile** for Clear + all 16 stained variants of `Glass`, `GlassPane`, `GlassSlab`, `DoubleGlassSlab`, `GlassStairs`, `GlassVase`, `GlassDoor`, `GlassTrapdoor`, `GlassRailing` (floor bracket reuses `116`), and retired `DecorativeGlassTile`, via `DyePalette.GlassTint`. |
+| 19 | 3,1 | `48,16`–`63,31` | Opaque | Iron Ore | `IronOre` all faces. |
+| 20 | 4,1 | `64,16`–`79,31` | Opaque | Coal Ore | `CoalOre` all faces. |
+| 21 | 5,1 | `80,16`–`95,31` | Opaque | Diamond Ore | `DiamondOre` all faces. |
+| 22 | 6,1 | `96,16`–`111,31` | Opaque | Furnace top/bottom | `Furnace` top & bottom. |
+| 23 | 7,1 | `112,16`–`127,31` | Opaque | Furnace side | `Furnace` sides & back. |
+| 24 | 8,1 | `128,16`–`143,31` | Opaque | Furnace front | `Furnace` front (`FrontTile`). |
+| 25 | 9,1 | `144,16`–`159,31` | Opaque | Chest top/bottom | `Chest` top & bottom. |
+| 26 | 10,1 | `160,16`–`175,31` | Opaque | Chest side | `Chest` sides & back. |
+| 27 | 11,1 | `176,16`–`191,31` | Opaque | Chest front (with latch) | `Chest` front (`FrontTile`). |
+| 28 | 12,1 | `192,16`–`207,31` | Cutout | Sapling | `Sapling` (`Cross` world block). Inventory/held icon uses `items.png` tile `28`. |
+| 29 | 13,1 | `208,16`–`223,31` | Opaque | Obsidian | `Obsidian` all faces. |
+| 30 | 14,1 | `224,16`–`239,31` | Opaque | Dry Farmland top | `FarmlandDry` top (`15/16` tall; sides/bottom reuse `2`). |
+| 31 | 15,1 | `240,16`–`255,31` | Opaque | Wet Farmland top | `FarmlandWet` top (`15/16` tall; sides/bottom reuse `2`). |
+| 32 | 0,2 | `0,32`–`15,47` | Cutout | Wheat stage 0 | `Wheat1` (`Crop`, bottom-cropped `0,12,16,4`, seated `-1/16` on farmland). |
+| 33 | 1,2 | `16,32`–`31,47` | Cutout | Wheat stage 1 | `Wheat2` (`Crop`, bottom-cropped `0,10,16,6`). |
+| 34 | 2,2 | `32,32`–`47,47` | Cutout | Wheat stage 2 | `Wheat3` (`Crop`, bottom-cropped `0,8,16,8`). |
+| 35 | 3,2 | `48,32`–`63,47` | Cutout | Wheat stage 3 | `Wheat4` (`Crop`, bottom-cropped `0,6,16,10`). |
+| 36 | 4,2 | `64,32`–`79,47` | Cutout | Wheat stage 4 | `Wheat5` (`Crop`, bottom-cropped `0,4,16,12`). |
+| 37 | 5,2 | `80,32`–`95,47` | Cutout | Wheat stage 5 | `Wheat6` (`Crop`, bottom-cropped `0,2,16,14`). |
+| 38 | 6,2 | `96,32`–`111,47` | Cutout | Wheat stage 6 (mature) | `Wheat7` (`Crop`, bottom-cropped `0,1,16,15`). |
+| 39 | 7,2 | `112,32`–`127,47` | Opaque | Fence (legacy tile) | `Fence` `SideTile` metadata, `TextureRegistries` alias & `BlockParticles` break particles only. Actual 3D fence mesh reuses **tile `7`**. |
+| 40 | 8,2 | `128,32`–`143,47` | Opaque | Fence Gate (legacy tile) | `FenceGate` `SideTile` metadata, `TextureRegistries` alias & `BlockParticles` break particles only. Actual 3D gate mesh reuses **tile `7`**. |
+| 41 | 9,2 | `144,32`–`159,47` | Opaque | Wooden Door lower | `Door` lower half (`3/16` thick; edge/top/bottom cropped 3 px). Inventory/held icon uses `items.png` tile `110`. |
+| 42 | 10,2 | `160,32`–`175,47` | Cutout | Wooden Door upper (windows) | `DoorUpper` upper half (`3/16` thick; edge/top/bottom cropped 3 px). |
+| 43 | 11,2 | `176,32`–`191,47` | Cutout | Torch | `Torch`. Placed cuboid crops cols `7..8` × rows `6..15` (sides), `6..7` (top cap), `14..15` (bottom cap). Dropped cross uses full tile. |
+| 44 | 12,2 | `192,32`–`207,47` | Opaque | Smoker top/bottom | `Smoker` top & bottom. |
+| 45 | 13,2 | `208,32`–`223,47` | Opaque | Smoker side | `Smoker` sides & back. |
+| 46 | 14,2 | `224,32`–`239,47` | Opaque | Smoker front | `Smoker` front (`FrontTile`). |
+| 47 | 15,2 | `240,32`–`255,47` | Opaque | Blast Furnace top/bottom | `BlastFurnace` top & bottom. |
+| 48 | 0,3 | `0,48`–`15,63` | Opaque | Blast Furnace side | `BlastFurnace` sides & back. |
+| 49 | 1,3 | `16,48`–`31,63` | Opaque | Blast Furnace front | `BlastFurnace` front (`FrontTile`). |
+| 50 | 2,3 | `32,48`–`47,63` | Opaque | Lava | `LavaSource`, `LavaFlow1..7`, `LavaFalling`, `LavaFalling1..7` (chunk mesh) and `UnderwaterView` in-lava screen overlay. |
+| 51 | 3,3 | `48,48`–`63,63` | Cutout | Double Tall Grass lower | `DoubleTallGrassLower` (`Cross`). `SeasonalArtwork` seasonal tint + `NuclearWinter` tint. |
+| 52 | 4,3 | `64,48`–`79,63` | Cutout | Double Tall Grass upper | `DoubleTallGrassUpper` (`Cross`). `SeasonalArtwork` seasonal tint + `NuclearWinter` tint. |
+| 53 | 5,3 | `80,48`–`95,63` | Opaque | Bed head top | `BedHead` top (`6/16` high mattress elevated `3/16` above floor). Inventory/held icon uses `items.png` tile `73`. |
+| 54 | 6,3 | `96,48`–`111,63` | Opaque | Bed foot top | `Bed` top. |
+| 55 | 7,3 | `112,48`–`127,63` | Semi | Bed head side | `BedHead` ±X side faces, cropped **`0,3,16,6`** (rows `3..8` only). |
+| 56 | 8,3 | `128,48`–`143,63` | Semi | Bed foot side | `Bed` ±X side faces, cropped **`0,3,16,6`**. |
+| 57 | 9,3 | `144,48`–`159,63` | Semi | Bed head end | `BedHead` outer ±Z end face, cropped **`0,3,16,6`**. |
+| 58 | 10,3 | `160,48`–`175,63` | Semi | Bed foot end | `Bed` outer ±Z end face, cropped **`0,3,16,6`**. |
+| 59 | 11,3 | `176,48`–`191,63` | Opaque | Bed underside / wooden frame | `Bed` & `BedHead` underside (full `16×16`) and all 4 corner legs (cropped `0,0,3,3`). |
+| 60 | 12,3 | `192,48`–`207,63` | Opaque | Mossy Cobblestone | `MossyCobblestone` all faces. |
+| 61 | 13,3 | `208,48`–`223,63` | Opaque | Snow layer | `Snow` (`3/16` tall; side faces cropped `0,13,16,3`). |
+| 62 | 14,3 | `224,48`–`239,63` | Cutout | Fire | `Fire` (`BlockShape.Fire` floor/wall quads) and `BurningRenderer` burning-mob flames. |
+| 63 | 15,3 | `240,48`–`255,63` | Cutout | Carrots stage 0 | `Carrot1` (`Crop`, bottom-cropped `0,12,16,4`, seated `-1/16` on farmland). |
+| 64 | 0,4 | `0,64`–`15,79` | Cutout | Carrots stage 1 | `Carrot2` (`Crop`, bottom-cropped `0,10,16,6`). |
+| 65 | 1,4 | `16,64`–`31,79` | Cutout | Carrots stage 2 | `Carrot3` (`Crop`, bottom-cropped `0,9,16,7`). |
+| 66 | 2,4 | `32,64`–`47,79` | Cutout | Carrots stage 3 | `Carrot4` (`Crop`, bottom-cropped `0,7,16,9`). |
+| 67 | 3,4 | `48,64`–`63,79` | Cutout | Carrots stage 4 | `Carrot5` (`Crop`, bottom-cropped `0,6,16,10`). |
+| 68 | 4,4 | `64,64`–`79,79` | Cutout | Carrots stage 5 | `Carrot6` (`Crop`, bottom-cropped `0,4,16,12`). |
+| 69 | 5,4 | `80,64`–`95,79` | Cutout | Carrots stage 6 (mature) | `Carrot7` (`Crop`, bottom-cropped `0,2,16,14`). |
+| 70 | 6,4 | `96,64`–`111,79` | Cutout | Potatoes stage 0 | `Potato1` (`Crop`, bottom-cropped `0,13,16,3`, seated `-1/16` on farmland). |
+| 71 | 7,4 | `112,64`–`127,79` | Cutout | Potatoes stage 1 | `Potato2` (`Crop`, bottom-cropped `0,9,16,7`). |
+| 72 | 8,4 | `128,64`–`143,79` | Cutout | Potatoes stage 2 | `Potato3` (`Crop`, bottom-cropped `0,8,16,8`). |
+| 73 | 9,4 | `144,64`–`159,79` | Cutout | Potatoes stage 3 | `Potato4` (`Crop`, bottom-cropped `0,7,16,9`). |
+| 74 | 10,4 | `160,64`–`175,79` | Cutout | Potatoes stage 4 | `Potato5` (`Crop`, bottom-cropped `0,5,16,11`). |
+| 75 | 11,4 | `176,64`–`191,79` | Cutout | Potatoes stage 5 | `Potato6` (`Crop`, bottom-cropped `0,4,16,12`). |
+| 76 | 12,4 | `192,64`–`207,79` | Cutout | Potatoes stage 6 (mature) | `Potato7` (`Crop`, bottom-cropped `0,2,16,14`). |
+| 77 | 13,4 | `208,64`–`223,79` | Opaque | Cactus side | `Cactus` sides (`14/16` wide, cropped `1,0,14,16`). |
+| 78 | 14,4 | `224,64`–`239,79` | Opaque | Cactus top | `Cactus` top (`14/16` square, cropped `1,1,14,14`). |
+| 79 | 15,4 | `240,64`–`255,79` | Opaque | Cactus bottom | `Cactus` bottom (`14/16` square, cropped `1,1,14,14`). |
+| 80 | 0,5 | `0,80`–`15,95` | Cutout | Dead Bush | `DeadBush` (`Cross`, rendered height `0.7` blocks). |
+| 81 | 1,5 | `16,80`–`31,95` | Opaque | Sandstone side | `Sandstone` sides. |
+| 82 | 2,5 | `32,80`–`47,95` | Opaque | Sandstone top | `Sandstone` top. |
+| 83 | 3,5 | `48,80`–`63,95` | Opaque | Sandstone bottom | `Sandstone` bottom. |
+| 84 | 4,5 | `64,80`–`79,95` | Opaque | Snowy Grass side | `Blocks.SnowyGrassTile`. Automatically substituted on `Grass` side faces when `Snow` sits directly above (`y+1`). |
+| 85 | 5,5 | `80,80`–`95,95` | Semi | Peony | `Peony` (`Cross`). Winter/NuclearWinter tint; displays in `GlassVase`. |
+| 86 | 6,5 | `96,80`–`111,95` | Semi | Violet | `Violet` (`Cross`). Winter/NuclearWinter tint; displays in `GlassVase`. |
+| 87 | 7,5 | `112,80`–`127,95` | Opaque | Copper Ore | `CopperOre` all faces. |
+| 88 | 8,5 | `128,80`–`143,95` | Opaque | Copper Block | `CopperBlock` all faces; also reused for `IncandescentBulb` metallic screw base (`HouseholdMeshes`). |
+| 89 | 9,5 | `144,80`–`159,95` | Opaque | Clay | `Clay` all faces. |
+| 90 | 10,5 | `160,80`–`175,95` | Opaque | Bricks | `BrickBlock` all faces; also reused for `BrickKiln` bottom. |
+| 91 | 11,5 | `176,80`–`191,95` | Opaque | Brick Kiln side | `BrickKiln` sides & back. |
+| 92 | 12,5 | `192,80`–`207,95` | Opaque | Brick Kiln top | `BrickKiln` top (bottom reuses `90`). |
+| 93 | 13,5 | `208,80`–`223,95` | Opaque | Brick Kiln front | `BrickKiln` front (`FrontTile`). |
+| 94 | 14,5 | `224,80`–`239,95` | Opaque | Metalworking Bench side | `MetalworkingBench` sides & front. |
+| 95 | 15,5 | `240,80`–`255,95` | Opaque | Metalworking Bench top | `MetalworkingBench` top (bottom reuses `7`). |
+| 96 | 0,6 | `0,96`–`15,111` | Cutout | Cornflower | `Cornflower` (`Cross`). Winter/NuclearWinter tint; displays in `GlassVase`. |
+| 97 | 1,6 | `16,96`–`31,111` | Cutout | Daisy | `Daisy` (`Cross`). Winter/NuclearWinter tint; displays in `GlassVase`. |
+| 98 | 2,6 | `32,96`–`47,111` | Cutout | Marigold | `Marigold` (`Cross`). Winter/NuclearWinter tint; displays in `GlassVase`. |
+| 99 | 3,6 | `48,96`–`63,111` | Cutout | Sugarcane | `mdsm:sugarcane` (`Cross`). Inventory/held icon uses `items.png` tile `120`. |
+| 100 | 4,6 | `64,96`–`79,111` | Opaque | Copper Wire | `CopperWire` (`BlockShape.Wire`) and `SolarPanel` terminal riser cables. Crops a 2-texel band starting at `y=4` (`(16-len)/2, 4, len, thickness`), transposed for vertical/Z runs. Inventory/held icon uses `items.png` tile `85`. |
+| 101 | 5,6 | `80,96`–`95,111` | Opaque | Solar Panel top | `SolarPanel` top (`BlockShape.Solar`). Inventory/held icon uses `items.png` tile `112`. |
+| 102 | 6,6 | `96,96`–`111,111` | Opaque | Solar Panel side/bottom | `SolarPanel` sides & bottom. |
+| 103 | 7,6 | `112,96`–`127,111` | Opaque | Coal Generator side | `CoalGenerator` sides & back. |
+| 104 | 8,6 | `128,96`–`143,111` | Opaque | Steel machine/panel top & bottom | Shared top & bottom of `CoalGenerator`, `AccessPanel`, `OutputPanel`, `PowerSwitch`. |
+| 105 | 9,6 | `144,96`–`159,111` | Opaque | Coal Generator front | `CoalGenerator` front (`FrontTile`). |
+| 106 | 10,6 | `160,96`–`175,111` | Opaque | Steel casing side | Shared sides of `AccessPanel`, `OutputPanel`, `PowerSwitch`, and `BatteryOutputPanel`. |
+| 107 | 11,6 | `176,96`–`191,111` | Opaque | Access Panel front | `AccessPanel` front (`FrontTile`; back auto-swaps to `111`). |
+| 108 | 12,6 | `192,96`–`207,111` | Opaque | Output Panel front | `OutputPanel` front (`FrontTile`; back auto-swaps to `111`). Also reused on **all 6 faces** of `mdsm:moonlight_tower_base`. |
+| 109 | 13,6 | `208,96`–`223,111` | Opaque | Power Switch OFF front | `PowerSwitch` front when OFF (`!Structure.Open`; back auto-swaps to `111`). |
+| 110 | 14,6 | `224,96`–`239,111` | Opaque | Power Switch ON front | `PowerSwitch` front when ON (dynamically substituted for `109` in `ChunkMeshBuilder`). |
+| 111 | 15,6 | `240,96`–`255,111` | Opaque | Electrical gate back | Automatically substituted on back (`normal.Z > 0`) of `AccessPanel`, `OutputPanel`, and `PowerSwitch` (`ElectricalNetwork.IsGate`). |
+| 112 | 0,7 | `0,112`–`15,127` | Opaque | Electric Furnace front | `ElectricFurnace` front (`FrontTile`). |
+| 113 | 1,7 | `16,112`–`31,127` | Opaque | Electric Glass Kiln front | `ElectricGlassKiln` front (`FrontTile`). |
+| 114 | 2,7 | `32,112`–`47,127` | Opaque | Electric Cooker front | `ElectricCooker` front (`FrontTile`). |
+| 115 | 3,7 | `48,112`–`63,127` | Opaque | Electric machine side | Shared sides & back of `ElectricFurnace`, `ElectricGlassKiln`, `ElectricCooker`. |
+| 116 | 4,7 | `64,112`–`79,127` | Opaque | Electric machine top/bottom (dark steel trim) | Shared top & bottom of `ElectricFurnace`, `ElectricGlassKiln`, `ElectricCooker`. **Also reused** for `GlassRailing` floor bracket (`GlassConstructionMeshes`) and metal housings/brackets/cages/levers of `WallLamp`, `CeilingLamp`, `ElectricLantern`, `ElectricalOutlet`, and `LightSwitch` (`HouseholdMeshes`). |
+| 117 | 5,7 | `80,112`–`95,127` | Opaque | Water Wheel Axle | `mdsm:water_wheel_axle` (`BlockShape.Industrial`, centered `MaterialBox` crops; rotating wheel blades/spokes reuse `7`). |
+| 118 | 6,7 | `96,112`–`111,127` | Opaque | Historical Battery artwork | Retained legacy artwork (unreferenced in active gameplay; superseded by `121–123`). |
+| 119 | 7,7 | `112,112`–`127,127` | Opaque | Steel Support | `mdsm:steel_support` (`BlockShape.Industrial`, 6-box truss frame via centered `MaterialBox` crops). |
+| 120 | 8,7 | `128,112`–`143,127` | Opaque | Tower Arc Lamp | `mdsm:tower_arc_lamp` (`BlockShape.Industrial`, 2-box lamp & pedestal via centered `MaterialBox` crops). |
+| 121 | 9,7 | `144,112`–`159,127` | Opaque | Electrical Battery casing | `mdsm:electrical_battery` sides, top & bottom (plain case with no terminal symbols). |
+| 122 | 10,7 | `160,112`–`175,127` | Opaque | Electrical Battery `+` terminal | `mdsm:electrical_battery` front (`FrontTile`). |
+| 123 | 11,7 | `176,112`–`191,127` | Opaque | Electrical Battery `-` terminal | `mdsm:electrical_battery` back (`Blocks.Tile` when `normal.Z > 0`). |
+| 124 | 12,7 | `192,112`–`207,127` | Opaque | Battery Output Panel utility socket | `mdsm:battery_output_panel` top & bottom. |
+| 125 | 13,7 | `208,112`–`223,127` | Opaque | Battery Output Panel `+` terminal | `mdsm:battery_output_panel` front (`FrontTile`). |
+| 126 | 14,7 | `224,112`–`239,127` | Opaque | Battery Output Panel `-` terminal | `mdsm:battery_output_panel` back (`Blocks.Tile` when `normal.Z > 0`; sides reuse `106`). |
+| 127 | 15,7 | `240,112`–`255,127` | Semi | Neutral Concrete | **Shared base tile** for undyed + all 16 dyed `mdsm:concrete` states via `StoneMaterials.Tint` (renders as opaque cube in world). |
+| 128 | 0,8 | `0,128`–`15,143` | Semi | Smooth Stone | **Shared base tile** for `mdsm:smooth_stone`, `mdsm:smooth_stone_slab`, `mdsm:double_smooth_stone_slab`, and `mdsm:smooth_stone_stairs` (renders as opaque cube/shapes). |
+| 129 | 1,8 | `16,128`–`31,143` | Cutout | Brittlebush | `mdsm:brittlebush` (`Cross`). `NuclearWinter` tint. |
+| 130 | 2,8 | `32,128`–`47,143` | Cutout | Desert Marigold | `mdsm:desert_marigold` (`Cross`). `NuclearWinter` tint. |
+| 131 | 3,8 | `48,128`–`63,143` | Cutout | Prickly Pear (bare) | `mdsm:prickly_pear` (`Cross`) when `fruiting = false`. |
+| 132 | 4,8 | `64,128`–`79,143` | Cutout | Prickly Pear (fruiting) | `mdsm:prickly_pear` (`Cross`) when `fruiting = true` (swapped dynamically by `DesertFloraContent.CrossTile`). |
+| 133 | 5,8 | `80,128`–`95,143` | Opaque | TNT side | `mdsm:tnt` sides & `TntRenderer` primed TNT entity. |
+| 134 | 6,8 | `96,128`–`111,143` | Opaque | TNT top | `mdsm:tnt` top & `TntRenderer` (bottom is tile `146`). |
+| 135 | 7,8 | `112,128`–`127,143` | Opaque | Incandescent Bulb diffuser | `mdsm:incandescent_bulb` glass globe (dims `0.25..1.0` with power; screw base reuses `88`, leads reuse `140`). |
+| 136 | 8,8 | `128,128`–`143,143` | Opaque | Wall Lamp diffuser | `mdsm:wall_lamp` glass shade (dims with power; mount/arm/hood reuse `116`, leads reuse `140`). |
+| 137 | 9,8 | `144,128`–`159,143` | Opaque | Ceiling Lamp diffuser | `mdsm:ceiling_lamp` glass dome (dims with power; mount plate reuses `116`, leads reuse `140`). |
+| 138 | 10,8 | `160,128`–`175,143` | Opaque | Electric Lantern diffuser | `mdsm:electric_lantern` glass core (dims with power; cap/base/4 cage bars reuse `116`, leads reuse `140`). |
+| 139 | 11,8 | `176,128`–`191,143` | Opaque | Electrical Outlet front | `mdsm:electrical_outlet` front face (box sides/back reuse `116`, leads reuse `140`). Inventory/held icon uses `items.png` tile `114`. |
+| 140 | 12,8 | `192,128`–`207,143` | Opaque | Household Cable | `mdsm:household_cable` and terminal cable leads on all household fixtures. Samples a 1-texel strip at `y=7` (`Rectangle(0, 7, lenPx, 1)`), transposed for vertical runs. Inventory/held icon uses `items.png` tile `113`. |
+| 141 | 13,8 | `208,128`–`223,143` | Opaque | Light Switch front | `mdsm:light_switch` wallplate front (sides/back/toggle lever reuse `116`, leads reuse `140`). Inventory/held icon uses `items.png` tile `115`. |
+| 142 | 14,8 | `224,128`–`239,143` | Opaque | Iron Block | `mdsm:iron_block` all faces. |
+| 143 | 15,8 | `240,128`–`255,143` | Opaque | Coal Block | `mdsm:coal_block` all faces. |
+| 144 | 0,9 | `0,144`–`15,159` | Opaque | Diamond Block | `mdsm:diamond_block` all faces. |
+| 145 | 1,9 | `16,144`–`31,159` | Opaque | Wooden Trapdoor | `mdsm:wooden_trapdoor` (`2/16` thick, `ConstructionRegion` cropped). Inventory/held icon uses `items.png` tile `118`. |
+| 146 | 2,9 | `32,144`–`47,159` | Opaque | TNT bottom | `mdsm:tnt` bottom & `TntRenderer`. |
+| 147 | 3,9 | `48,144`–`63,159` | Semi | Ice | `mdsm:ice` all faces. Renders in the dedicated translucent chunk pass (drawn after water). |
+| 148 | 4,9 | `64,144`–`79,159` | Cutout | Cherry Blossom Leaves | `mdsm:cherry_leaves` all faces. Per-leaf blush/pink/white vertex tint; `NuclearWinter` ash-rose tint; opaque backing `#5C2A3E` in Fast mode (`SeasonalArtwork`). |
+| 149–255 | 5,9–15,15 | `80,144`–`255,255` | Vacant | *(unused / transparent)* | **107 available fresh tiles.** `149–174` are guarded transparent by `Testing/OvernightChecks.cs`. |
 
-Cherry Blossom Leaves (`mdsm:cherry_leaves`) uses terrain tile 148 (`64,144`). Sources/importer: cherry-blossom-art.md.
+---
+
+## 4. Block → Texture Usage, Face Mapping & Reuse Architecture
+
+Use this section before editing any `terrain.png` tile to see every downstream block, partial shape, or entity affected.
+
+### A. Multi-Face Full Cubes & Runtime Face Overrides
+Blocks whose faces do not all share `SideTile`:
+
+| Block | Side | Top | Bottom | Front (`normal.Z < 0`) | Back (`normal.Z > 0`) / Dynamic Overrides |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `Grass` | `1` | `0` | `2` | `1` | Side swaps to **`84`** when `Snow` sits at `y+1`. |
+| `WoodLog` | `4` | `5` | `5` | `4` | Corners & UVs rotate with placement axis (`RotateCube`). |
+| `CraftingTable` | `17` | `16` | `7` | `17` | Top rotates with facing (`FrontTile=17`). |
+| `Furnace` | `23` | `22` | `22` | `24` | Rotates with facing. |
+| `Chest` | `26` | `25` | `25` | `27` | Rotates with facing. |
+| `Smoker` | `45` | `44` | `44` | `46` | Rotates with facing. |
+| `BlastFurnace` | `48` | `47` | `47` | `49` | Rotates with facing. |
+| `Sandstone` | `81` | `82` | `83` | `81` | Fixed vertical orientation. |
+| `BrickKiln` | `91` | `92` | `90` | `93` | Bottom reuses Bricks (`90`). |
+| `MetalworkingBench` | `94` | `95` | `7` | `94` | Bottom reuses Wooden Planks (`7`). |
+| `CoalGenerator` | `103` | `104` | `104` | `105` | Rotates with facing. |
+| `AccessPanel` | `106` | `104` | `104` | `107` | Back auto-swaps to **`111`** (`ElectricalNetwork.IsGate`). |
+| `OutputPanel` | `106` | `104` | `104` | `108` | Back auto-swaps to **`111`** (`ElectricalNetwork.IsGate`). |
+| `PowerSwitch` | `106` | `104` | `104` | `109` / `110` | Front swaps `109` (OFF) ↔ **`110`** (ON); back swaps to **`111`**. |
+| `ElectricFurnace` | `115` | `116` | `116` | `112` | Rotates with facing. |
+| `ElectricGlassKiln` | `115` | `116` | `116` | `113` | Rotates with facing. |
+| `ElectricCooker` | `115` | `116` | `116` | `114` | Rotates with facing. |
+| `ElectricalBattery` | `121` | `121` | `121` | `122` (`+`) | Back auto-swaps to **`123`** (`-`, `IndustrialContent.Storage`). |
+| `BatteryOutputPanel` | `106` | `124` | `124` | `125` (`+`) | Back auto-swaps to **`126`** (`-`, `IndustrialContent.Storage`). |
+| `TNT` | `133` | `134` | `146` | `133` | Primed entity also uses `133/134/146` + white flash. |
+
+### B. Shared-Tile & Vertex-Tinted Material Families
+Instead of duplicating tiles per color or shape, MDSM shares neutral base tiles and applies RGB vertex tinting (packed into UV offset bits during world meshing for `BlockLighting.fx`, or vertex RGB in `InventoryIconAtlas`/held meshes):
+
+- **Tile `7` (Wooden Planks):** `WoodenPlanks`, `WoodenSlab`, `DoubleWoodenSlab`, `WoodenStairs`, `CraftingTable` bottom, `MetalworkingBench` bottom, `Fence` (world/inventory 3D model), `FenceGate` (world/inventory 3D model), `Sign` (board & post), `WaterWheel` spinning wheel blades/spokes (`IndustrialMeshes.AppendWheel`), and 3D `Boat` hull (`BoatRenderer`).
+- **Tile `3` (Stone):** `Stone`, `StoneSlab`, `DoubleStoneSlab`, `StoneStairs`.
+- **Tile `8` (Cobblestone):** `Cobblestone`, `CobblestoneSlab`, `DoubleCobblestoneSlab`, `CobblestoneStairs`.
+- **Tile `128` (Smooth Stone):** `SmoothStone`, `SmoothStoneSlab`, `DoubleSmoothStoneSlab`, `SmoothStoneStairs`.
+- **Tile `15` (White Wool):** All 16 `Wool` blocks (`WoolTint(0)` is `Color.White`, `1..15` use `DyePalette`) and all 16 `Carpet` blocks.
+- **Tile `127` (Neutral Concrete):** Undyed (`Color.White`) + all 16 dyed `mdsm:concrete` states (`StoneMaterials.Tint` delegates to `DyePalette.WoolTint`).
+- **Tile `18` (Glass):** Clear + all 16 stained variants of `Glass`, `GlassPane`, `GlassSlab`, `DoubleGlassSlab`, `GlassStairs`, `GlassVase`, `GlassDoor`, `GlassTrapdoor`, `GlassRailing` (floor bracket reuses `116`), and retired `DecorativeGlassTile`. All use `DyePalette.GlassTint` (`Clear` = `Color.White`, stained = palette RGB including `White = (236,235,222)`).
+- **Tile `108` (Output Panel front):** `OutputPanel` front and **all 6 faces** of `mdsm:moonlight_tower_base`.
+- **Tile `116` (Dark Steel Trim):** Top/bottom of `ElectricFurnace`/`ElectricGlassKiln`/`ElectricCooker`, `GlassRailing` floor bracket, and metal housings/mounts/hoods/cage bars/levers of `WallLamp`, `CeilingLamp`, `ElectricLantern`, `ElectricalOutlet`, and `LightSwitch`.
+
+#### `DyeColor` Order & RGB Palette (`Worlds/DyePalette.cs`)
+Applies uniformly to Dyes (`items.png` `90..105`), Wool, Carpets, Concrete, and Stained Glass families:
+
+| Index | `DyeColor` | RGB | Index | `DyeColor` | RGB |
+| ---: | :--- | :--- | ---: | :--- | :--- |
+| 0 | White | `(236, 235, 222)` *(Wool/Concrete = pure white)* | 8 | Light Gray | `(177, 182, 183)` |
+| 1 | Orange | `(243, 142, 52)` | 9 | Cyan | `(58, 172, 170)` |
+| 2 | Magenta | `(205, 80, 179)` | 10 | Purple | `(135, 78, 198)` |
+| 3 | Light Blue | `(111, 183, 228)` | 11 | Blue | `(71, 99, 218)` |
+| 4 | Yellow | `(247, 210, 63)` | 12 | Brown | `(145, 91, 54)` |
+| 5 | Lime | `(156, 206, 58)` | 13 | Green | `(76, 146, 65)` |
+| 6 | Pink | `(244, 152, 177)` | 14 | Red | `(214, 64, 61)` |
+| 7 | Gray | `(104, 110, 117)` | 15 | Black | `(56, 57, 66)` |
+
+### C. Partial-Block UV Cropping & Geometry Rules
+Keep important pixel detail inside the cropped regions listed below when redesigning tiles:
+
+- **Slabs & Stairs** (`Wooden`, `Cobblestone`, `Stone`, `SmoothStone`, `Glass`): Meshed as 2×2×2 sub-voxels (`0.5` block octants), sampling matching `8×8` pixel quadrants of the base tile (`ChunkMeshBuilder.AppendBuilding` / `ProcessedGlassMeshes.AppendGlassMask`).
+- **Farmland (`30`, `31`, sides/bottom `2`):** `15/16` tall. Top uses full `16×16` tile `30`/`31`; sides crop tile `2` to `(0, 1, 16, 15)`.
+- **Snow layer (`61`):** `3/16` tall. Side faces crop `(0, 13, 16, 3)` (bottom 3 rows).
+- **Carpet (`15`):** `1/16` tall. Side faces crop `(0, 15, 16, 1)` (bottom 1 row).
+- **Bed (`53–59`):** Mattress sits at `Y = 3/16..9/16`. Top (`53`/`54`) and underside (`59`) use full `16×16`; side/end faces (`55–58`) crop **`(0, 3, 16, 6)`** (rows `3..8` only); 4 corner legs (`3×3×3` px) crop tile `59` at **`(0, 0, 3, 3)`**.
+- **Torch (`43`):** Placed stick is `2×10×2` px. Sides crop cols `7..8` × rows `6..15`; top cap crops `(7, 6, 2, 2)`; bottom cap crops `(7, 14, 2, 2)`.
+- **Cactus (`77–79`):** `14/16` wide. Sides crop tile `77` to `(1, 0, 14, 16)`; top/bottom crop `78`/`79` to `(1, 1, 14, 14)`.
+- **Wooden Door (`41`, `42`):** `3/16` thick. Broad faces use full `16×16`; thin edges crop `3×16` at left/right edge; top/bottom crop `16×3` at top/bottom edge (transposed per axis).
+- **Glass Pane (`18`):** `2/16` thick. Thin caps crop `2×16` at `x=0` or `x=14`; top/bottom crop `length×2` at `y=0` or `y=14`.
+- **Glass Door / Glass Trapdoor / Wooden Trapdoor / Glass Railing (`18`, `145`, bracket `116`):** `2/16` thick (railing `1/16` thick). Edge-aligned crops via `ConstructionRegion` (edge thickness `<= 3` px snaps to tile borders `0` or `16-size`). Glass Door item subdivides its 2-block height into two 1-block panels.
+- **Sign (`7`):** Board (`16×8×2` px) and post (`2×8×2` px) sample `(0, 0, w, h)` from tile `7`. Sign lettering renders separately from `Content/UI/text.png` (`5×7` glyph crops).
+- **Fence & Gate (`7`):** Posts/rails/bars are unioned (`AppendWoodModel`) and cropped from tile `7` at exact 16 texels/block. Tiles `39`/`40` remain metadata & break-particle sources only.
+- **Copper Wire (`100`) & Solar Panel risers:** Crops a 2-texel band starting at **`y = 4`** (`Rectangle((16 - len) / 2, 4, len, thickness)`), transposed for vertical/Z runs.
+- **Household Cable (`140`) & fixture leads:** Crops a 1-texel tall horizontal strip at **`y = 7`** (`Rectangle(0, 7, lenPx, 1)`), transposed for vertical runs.
+- **Household Fixtures (`135–141`):** Multi-box assemblies (`HouseholdMeshes`) mixing diffuser/front tile (`135–141`), cable leads (`140`), screw base (`88` on Bulb), and dark steel trim (`116` on all others). Diffuser boxes dim brightness `0.25..1.0` based on delivered watts.
+- **Industrial Partial Blocks (`117`, `119`, `120`):** `MaterialBox` crops centered sub-regions `((16-pw)/2, (16-ph)/2, pw, ph)`. `WaterWheel` spinning wheel blades/spokes repeat/crop tile `7`.
+- **Crops (`32–38`, `63–69`, `70–76`):** Rendered as four `#`-aligned planes seated `-1/16` block flush onto farmland tops, cropped from the bottom edge to exact visual heights (`Blocks.CropVisualPixels`):
+
+| Crop | Stage 0 | Stage 1 | Stage 2 | Stage 3 | Stage 4 | Stage 5 | Stage 6 (Mature) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Wheat (`32–38`)** | 4 px | 6 px | 8 px | 10 px | 12 px | 14 px | 15 px |
+| **Carrots (`63–69`)** | 4 px | 6 px | 7 px | 9 px | 10 px | 12 px | 14 px |
+| **Potatoes (`70–76`)** | 3 px | 7 px | 8 px | 9 px | 11 px | 12 px | 14 px |
+
+### D. Seasonal Recoloring, Fast Graphics Backing & Biome/Weather Tinting
+- **`SeasonalArtwork.cs` (CPU atlas variants):** Generates seasonal copies of `terrain.png` recoloring green pixels (`G > R && G > B`) on tiles **`0, 1, 6, 12, 51, 52`** for `Spring`, `Autumn`, and `Winter` (`Summer` uses raw `terrain.png`).
+- **Fast Graphics opaque leaf backing:** When `FancyGraphics = false`, `SeasonalArtwork` fills transparent (`A < 128`) pixels with solid seasonal backing on **tile `6`** (`#0E2204` Summer, `#16240F` Spring, `#261408` Autumn, `#261C12` Winter) and rose backing (`#5C2A3E`) on **tile `148`** (`CherryLeaves`).
+- **Per-block / per-biome vertex tinting (`ChunkMeshBuilder`):**
+  - `Leaves` (`6`) in `SnowyForest` → frosty white recolor `(248, 250, 255)`.
+  - `Leaves` (`6`) in `Autumn` (non-snowy) → macro + detail noise across crimson `(204,44,34)`, burnt orange `(234,114,32)`, and gold `(244,198,52)` plus per-block hash hue/brightness offsets (`±13%` / `±12%`).
+  - `CherryLeaves` (`148`) → per-leaf hash blush `(255,218,232)` / sakura `(255,236,244)` / white `(255,252,255)`.
+  - `Flower` blocks (`13, 14, 85, 86, 96, 97, 98`) in `Winter` → cool frost tint `(168, 186, 216)`.
+  - `NuclearWinter` → withered muted tints on `Leaves` (`(116,112,104)` / snowy `(142,144,140)`), `CherryLeaves` `(138,126,128)`, Flowers/Desert Marigold/Brittlebush `(124,120,112)`, and Tall Grass/Double Tall Grass/Sapling `(110,110,100)`.
+- **Dynamic state tile swaps:** `Grass` side `1 ↔ 84` (snow above), `PowerSwitch` front `109 ↔ 110` (ON/OFF), `PricklyPear` `131 ↔ 132` (bare/fruiting).
+
+### E. Non-Block Entity, Particle & Overlay Reuse of `terrain.png`
+- **`BoatRenderer`:** Wooden boat 5-panel hull reuses **tile `7`** (Wooden Planks), subdivided/cropped at 16 texels/block.
+- **`FallingBlockRenderer`:** Falling Sand & Gravel entities reuse **tiles `9` & `10`**.
+- **`TntRenderer`:** Primed TNT entity reuses **tiles `133` (side), `134` (top), `146` (bottom)** plus a solid white flash overlay.
+- **`BurningRenderer`:** Burning mob flames reuse **tile `62`** (Fire).
+- **`UnderwaterView`:** In-lava screen overlay samples **tile `50`** (Lava).
+- **`BlockParticles` / `ParticleRenderer`:** Block-break chips sample random `2×2` texel patches from `Blocks.Tile(block, Vector3.Up)` (so `Fence`/`Gate` break particles still come from tiles `39`/`40`).
+
+---
+
+## 5. Complete `Content/Items/items.png` Tile Map (`0..255`)
+
+### How Inventory & Held Items Choose Their Texture
+1. **`Items.IsSprite(item)` (`Sprite >= 0`):** Renders the 2D sprite from `items.png` (alpha-cropped to tight non-transparent bounds in `InventoryIconAtlas`) and builds a `1/16`-thick extruded 3D handheld mesh in `HeldSpriteMeshes`.
+2. **Placeable `BlockShape.Cross` blocks without an `items.png` sprite:** `TallGrass`, `RedFlower`, `YellowFlower`, `Peony`, `Violet`, `Cornflower`, `Daisy`, `Marigold`, `DeadBush`, `Brittlebush`, `DesertMarigold`, and `PricklyPear` sample their `terrain.png` `SideTile` directly as 2D inventory sprites and extruded held meshes.
+3. **All other placeable blocks without a sprite override:** Pre-baked into `32×32` isometric 3D icons inside `InventoryIconAtlas` (rendered from `terrain.png` using `ChunkMeshBuilder.AppendInventoryItem`).
+4. **Blocks with explicit `items.png` sprite overrides:**
+   - `Sapling` → `28` | `Bed` → `73` | `CopperWire` → `85` | `Door` → `110` | `Sign` → `111` | `SolarPanel` → `112`
+   - `HouseholdCable` → `113` | `ElectricalOutlet` → `114` | `LightSwitch` → `115`
+   - `GlassDoor` (clear + 16 dye colors) → `116` (tinted via `PortableBlockSprites.Tint`)
+   - `GlassTrapdoor` (clear + 16 dye colors) → `117` (tinted via `PortableBlockSprites.Tint`)
+   - `WoodenTrapdoor` → `118` | `Sugarcane` → `120`
+
+`Alpha` reflects actual pixels in `Content/Items/items.png`: **Cutout** (binary `0/255`), **Semi** (contains `0 < A < 255`), or **Vacant** (all `A=0`). No tile in `items.png` is fully opaque.
+
+| Tile | Col,Row | Pixel Bounds (incl.) | Alpha | Item Name / Key | Notes / Usage |
+| ---: | :---: | :---: | :---: | :--- | :--- |
+| 0 | 0,0 | `0,0`–`15,15` | Cutout | Raw Porkchop | Food (2 HP, stack 1) |
+| 1 | 1,0 | `16,0`–`31,15` | Cutout | Leather | Material |
+| 2 | 2,0 | `32,0`–`47,15` | Cutout | Feather | Material |
+| 3 | 3,0 | `48,0`–`63,15` | Cutout | Iron Ingot | Material |
+| 4 | 4,0 | `64,0`–`79,15` | Cutout | Coal | Fuel / material |
+| 5 | 5,0 | `80,0`–`95,15` | Cutout | Flint | Material |
+| 6 | 6,0 | `96,0`–`111,15` | Cutout | Diamond | Material |
+| 7 | 7,0 | `112,0`–`127,15` | Semi | Stick | Material |
+| 8 | 8,0 | `128,0`–`143,15` | Semi | Arrow | Ammo |
+| 9 | 9,0 | `144,0`–`159,15` | Cutout | String | Material |
+| 10 | 10,0 | `160,0`–`175,15` | Cutout | Charcoal | Fuel / gunpowder ingredient |
+| 11 | 11,0 | `176,0`–`191,15` | Semi | Wooden Pickaxe | Tool (dur 59) |
+| 12 | 12,0 | `192,0`–`207,15` | Semi | Wooden Axe | Tool (dur 59) |
+| 13 | 13,0 | `208,0`–`223,15` | Semi | Wooden Sword | Tool (dur 59) |
+| 14 | 14,0 | `224,0`–`239,15` | Semi | Wooden Shovel | Tool (dur 59) |
+| 15 | 15,0 | `240,0`–`255,15` | Semi | Stone Pickaxe | Tool (dur 131) |
+| 16 | 0,1 | `0,16`–`15,31` | Semi | Stone Axe | Tool (dur 131) |
+| 17 | 1,1 | `16,16`–`31,31` | Semi | Stone Sword | Tool (dur 131) |
+| 18 | 2,1 | `32,16`–`47,31` | Semi | Stone Shovel | Tool (dur 131) |
+| 19 | 3,1 | `48,16`–`63,31` | Semi | Iron Pickaxe | Tool (dur 250) |
+| 20 | 4,1 | `64,16`–`79,31` | Semi | Iron Axe | Tool (dur 250) |
+| 21 | 5,1 | `80,16`–`95,31` | Semi | Iron Sword | Tool (dur 250) |
+| 22 | 6,1 | `96,16`–`111,31` | Semi | Iron Shovel | Tool (dur 250) |
+| 23 | 7,1 | `112,16`–`127,31` | Semi | Diamond Pickaxe | Tool (dur 1561) |
+| 24 | 8,1 | `128,16`–`143,31` | Semi | Diamond Axe | Tool (dur 1561) |
+| 25 | 9,1 | `144,16`–`159,31` | Semi | Diamond Sword | Tool (dur 1561) |
+| 26 | 10,1 | `160,16`–`175,31` | Semi | Diamond Shovel | Tool (dur 1561) |
+| 27 | 11,1 | `176,16`–`191,31` | Semi | Bow | Tool (dur 384). **Also rendered in 3D on Skeleton mobs** (`PassiveMobModels`). |
+| 28 | 12,1 | `192,16`–`207,31` | Semi | Sapling (item icon) | Block-item sprite override for `BlockType.Sapling` (world block uses `terrain.png` `28`). |
+| 29 | 13,1 | `208,16`–`223,31` | Cutout | Apple | Food (4 HP) |
+| 30 | 14,1 | `224,16`–`239,31` | Semi | Shears | Tool (dur 238) |
+| 31 | 15,1 | `240,16`–`255,31` | Cutout | Cooked Porkchop | Food (8 HP, stack 1) |
+| 32 | 0,2 | `0,32`–`15,47` | Cutout | Wheat Seeds | Farming seed |
+| 33 | 1,2 | `16,32`–`31,47` | Cutout | Wheat | Crop harvest |
+| 34 | 2,2 | `32,32`–`47,47` | Semi | Bread | Food (5 HP) |
+| 35 | 3,2 | `48,32`–`63,47` | Semi | Rotten Flesh | Mob drop |
+| 36 | 4,2 | `64,32`–`79,47` | Semi | Bone | Mob drop |
+| 37 | 5,2 | `80,32`–`95,47` | Semi | Bucket | Empty container |
+| 38 | 6,2 | `96,32`–`111,47` | Semi | Water Bucket | Fluid container (stack 1) |
+| 39 | 7,2 | `112,32`–`127,47` | Semi | Lava Bucket | Fluid container (stack 1) |
+| 40 | 8,2 | `128,32`–`143,47` | Semi | Wooden Hoe | Tool (dur 59) |
+| 41 | 9,2 | `144,32`–`159,47` | Semi | Stone Hoe | Tool (dur 131) |
+| 42 | 10,2 | `160,32`–`175,47` | Semi | Iron Hoe | Tool (dur 250) |
+| 43 | 11,2 | `176,32`–`191,47` | Semi | Diamond Hoe | Tool (dur 1561) |
+| 44 | 12,2 | `192,32`–`207,47` | Semi | Obsidian Hoe | Tool (dur 10000, lava-resistant) |
+| 45 | 13,2 | `208,32`–`223,47` | Semi | Obsidian Pickaxe | Tool (dur 10000, lava-resistant) |
+| 46 | 14,2 | `224,32`–`239,47` | Semi | Obsidian Axe | Tool (dur 10000, lava-resistant) |
+| 47 | 15,2 | `240,32`–`255,47` | Semi | Obsidian Sword | Tool (dur 10000, lava-resistant) |
+| 48 | 0,3 | `0,48`–`15,63` | Semi | Obsidian Shovel | Tool (dur 10000, lava-resistant) |
+| 49 | 1,3 | `16,48`–`31,63` | Semi | Leather Helmet | Armor (1 pt, dur 55) |
+| 50 | 2,3 | `32,48`–`47,63` | Semi | Leather Chestplate | Armor (2 pts, dur 80) |
+| 51 | 3,3 | `48,48`–`63,63` | Semi | Leather Leggings | Armor (2 pts, dur 75) |
+| 52 | 4,3 | `64,48`–`79,63` | Semi | Leather Boots | Armor (1 pt, dur 50) |
+| 53 | 5,3 | `80,48`–`95,63` | Semi | Wood Helmet | Armor (1 pt, dur 80) |
+| 54 | 6,3 | `96,48`–`111,63` | Semi | Wood Chestplate | Armor (3 pts, dur 120) |
+| 55 | 7,3 | `112,48`–`127,63` | Semi | Wood Leggings | Armor (3 pts, dur 110) |
+| 56 | 8,3 | `128,48`–`143,63` | Semi | Wood Boots | Armor (1 pt, dur 75) |
+| 57 | 9,3 | `144,48`–`159,63` | Semi | Stone Helmet | Armor (2 pts, dur 150) |
+| 58 | 10,3 | `160,48`–`175,63` | Semi | Stone Chestplate | Armor (4 pts, dur 220) |
+| 59 | 11,3 | `176,48`–`191,63` | Semi | Stone Leggings | Armor (3 pts, dur 200) |
+| 60 | 12,3 | `192,48`–`207,63` | Semi | Stone Boots | Armor (2 pts, dur 140) |
+| 61 | 13,3 | `208,48`–`223,63` | Semi | Iron Helmet | Armor (2 pts, dur 180) |
+| 62 | 14,3 | `224,48`–`239,63` | Semi | Iron Chestplate | Armor (6 pts, dur 250) |
+| 63 | 15,3 | `240,48`–`255,63` | Semi | Iron Leggings | Armor (5 pts, dur 225) |
+| 64 | 0,4 | `0,64`–`15,79` | Semi | Iron Boots | Armor (2 pts, dur 165) |
+| 65 | 1,4 | `16,64`–`31,79` | Semi | Diamond Helmet | Armor (3 pts, dur 380) |
+| 66 | 2,4 | `32,64`–`47,79` | Semi | Diamond Chestplate | Armor (8 pts, dur 550) |
+| 67 | 3,4 | `48,64`–`63,79` | Semi | Diamond Leggings | Armor (6 pts, dur 500) |
+| 68 | 4,4 | `64,64`–`79,79` | Semi | Diamond Boots | Armor (3 pts, dur 350) |
+| 69 | 5,4 | `80,64`–`95,79` | Semi | Obsidian Helmet | Armor (4 pts, dur 2800, lava-resistant) |
+| 70 | 6,4 | `96,64`–`111,79` | Semi | Obsidian Chestplate | Armor (10 pts, dur 4000, lava-resistant) |
+| 71 | 7,4 | `112,64`–`127,79` | Semi | Obsidian Leggings | Armor (8 pts, dur 3600, lava-resistant) |
+| 72 | 8,4 | `128,64`–`143,79` | Semi | Obsidian Boots | Armor (4 pts, dur 2500, lava-resistant) |
+| 73 | 9,4 | `144,64`–`159,79` | Semi | Bed (item icon) | Block-item sprite override for `BlockType.Bed` (stack 1). |
+| 74 | 10,4 | `160,64`–`175,79` | Cutout | Egg | Ingredient / throwable |
+| 75 | 11,4 | `176,64`–`191,79` | Cutout | Carrot | Food (3 HP) / crop |
+| 76 | 12,4 | `192,64`–`207,79` | Cutout | Potato | Food (1 HP) / crop |
+| 77 | 13,4 | `208,64`–`223,79` | Cutout | Baked Potato | Food (5 HP) |
+| 78 | 14,4 | `224,64`–`239,79` | Cutout | Flint and Steel | Tool (dur 64) |
+| 79 | 15,4 | `240,64`–`255,79` | Cutout | Snowball | Throwable (stack 16) |
+| 80 | 0,5 | `0,80`–`15,95` | Cutout | Lead | Mob leash item |
+| 81 | 1,5 | `16,80`–`31,95` | Semi | Running Boots | Mobility armor (Iron Boots stats) |
+| 82 | 2,5 | `32,80`–`47,95` | Cutout | Copper Ingot | Material |
+| 83 | 3,5 | `48,80`–`63,95` | Cutout | Clay Ball | Material |
+| 84 | 4,5 | `64,80`–`79,95` | Cutout | Brick | Material |
+| 85 | 5,5 | `80,80`–`95,95` | Cutout | Copper Wire | Block-item sprite override for `BlockType.CopperWire` (canonical item ID `339`). |
+| 86 | 6,5 | `96,80`–`111,95` | Vacant | *(VACANT / RETIRED)* | Item ID `340` retired. Explicitly available for new artwork (`Inventories/Items.cs`). |
+| 87 | 7,5 | `112,80`–`127,95` | Cutout | Mortar and Pestle | Crafting tool (stack 1) |
+| 88 | 8,5 | `128,80`–`143,95` | Cutout | Unfired Clay Pot | Ceramic ingredient |
+| 89 | 9,5 | `144,80`–`159,95` | Cutout | Ceramic Pot | Container (returned by Vegetable Stew) |
+| 90 | 10,5 | `160,80`–`175,95` | Cutout | White Dye | `DyeColor.White` (0) |
+| 91 | 11,5 | `176,80`–`191,95` | Cutout | Orange Dye | `DyeColor.Orange` (1) |
+| 92 | 12,5 | `192,80`–`207,95` | Cutout | Magenta Dye | `DyeColor.Magenta` (2) |
+| 93 | 13,5 | `208,80`–`223,95` | Cutout | Light Blue Dye | `DyeColor.LightBlue` (3) |
+| 94 | 14,5 | `224,80`–`239,95` | Cutout | Yellow Dye | `DyeColor.Yellow` (4) |
+| 95 | 15,5 | `240,80`–`255,95` | Cutout | Lime Dye | `DyeColor.Lime` (5) |
+| 96 | 0,6 | `0,96`–`15,111` | Cutout | Pink Dye | `DyeColor.Pink` (6) |
+| 97 | 1,6 | `16,96`–`31,111` | Cutout | Gray Dye | `DyeColor.Gray` (7) |
+| 98 | 2,6 | `32,96`–`47,111` | Cutout | Light Gray Dye | `DyeColor.LightGray` (8) |
+| 99 | 3,6 | `48,96`–`63,111` | Cutout | Cyan Dye | `DyeColor.Cyan` (9) |
+| 100 | 4,6 | `64,96`–`79,111` | Cutout | Purple Dye | `DyeColor.Purple` (10) |
+| 101 | 5,6 | `80,96`–`95,111` | Cutout | Blue Dye | `DyeColor.Blue` (11) |
+| 102 | 6,6 | `96,96`–`111,111` | Cutout | Brown Dye | `DyeColor.Brown` (12) |
+| 103 | 7,6 | `112,96`–`127,111` | Cutout | Green Dye | `DyeColor.Green` (13) |
+| 104 | 8,6 | `128,96`–`143,111` | Cutout | Red Dye | `DyeColor.Red` (14) |
+| 105 | 9,6 | `144,96`–`159,111` | Cutout | Black Dye | `DyeColor.Black` (15) |
+| 106 | 10,6 | `160,96`–`175,111` | Semi | Roasted Carrot | Food (4 HP, stack 1) |
+| 107 | 11,6 | `176,96`–`191,111` | Semi | Fried Egg | Food (4 HP, stack 1) |
+| 108 | 12,6 | `192,96`–`207,111` | Semi | Vegetable Stew | Food (8 HP, stack 1, returns Ceramic Pot) |
+| 109 | 13,6 | `208,96`–`223,111` | Semi | Glass Cutter | `mdsm:glass_cutter` (Tool dur 256) |
+| 110 | 14,6 | `224,96`–`239,111` | Semi | Wooden Door (item icon) | `PortableBlockSprites` override for `BlockType.Door`. |
+| 111 | 15,6 | `240,96`–`255,111` | Semi | Sign (item icon) | `PortableBlockSprites` override for `BlockType.Sign`. |
+| 112 | 0,7 | `0,112`–`15,127` | Semi | Solar Panel (item icon) | `PortableBlockSprites` override for `BlockType.SolarPanel`. |
+| 113 | 1,7 | `16,112`–`31,127` | Semi | Household Cable (item icon) | `PortableBlockSprites` override for `HouseholdElectrical.Cable`. |
+| 114 | 2,7 | `32,112`–`47,127` | Semi | Electrical Outlet (item icon) | `PortableBlockSprites` override for `HouseholdElectrical.Outlet`. |
+| 115 | 3,7 | `48,112`–`63,127` | Semi | Light Switch (item icon) | `PortableBlockSprites` override for `HouseholdElectrical.LightSwitch`. |
+| 116 | 4,7 | `64,112`–`79,127` | Semi | Glass Door (item icon) | Shared `PortableBlockSprites` override for Clear + all 16 stained `mdsm:glass_door` items (tinted). |
+| 117 | 5,7 | `80,112`–`95,127` | Semi | Glass Trapdoor (item icon) | Shared `PortableBlockSprites` override for Clear + all 16 stained `mdsm:glass_trapdoor` items (tinted). |
+| 118 | 6,7 | `96,112`–`111,127` | Semi | Wooden Trapdoor (item icon) | `WoodenTrapdoors` override for `mdsm:wooden_trapdoor`. |
+| 119 | 7,7 | `112,112`–`127,127` | Cutout | Steel Ingot | `mdsm:steel_ingot` (Industrial material) |
+| 120 | 8,7 | `128,112`–`143,127` | Semi | Sugarcane (item icon) | `mdsm:sugarcane` override (world block uses `terrain.png` `99`). |
+| 121 | 9,7 | `144,112`–`159,127` | Semi | Sugar | `mdsm:sugar` |
+| 122 | 10,7 | `160,112`–`175,127` | Semi | Milk Bucket | `mdsm:milk_bucket` (4 HP, stack 1, returns Bucket) |
+| 123 | 11,7 | `176,112`–`191,127` | Semi | Butter | `mdsm:butter` |
+| 124 | 12,7 | `192,112`–`207,127` | Semi | Scottish Shortbread | `mdsm:scottish_shortbread` (8 HP, stack 1) |
+| 125 | 13,7 | `208,112`–`223,127` | Semi | Raw Beef | `mdsm:raw_beef` (2 HP, stack 1) |
+| 126 | 14,7 | `224,112`–`239,127` | Semi | Steak | `mdsm:steak` (8 HP, stack 1) |
+| 127 | 15,7 | `240,112`–`255,127` | Semi | Raw Chicken | `mdsm:raw_chicken` (2 HP, stack 1) |
+| 128 | 0,8 | `0,128`–`15,143` | Semi | Cooked Chicken | `mdsm:cooked_chicken` (6 HP, stack 1) |
+| 129 | 1,8 | `16,128`–`31,143` | Semi | Raw Mutton | `mdsm:raw_mutton` (2 HP, stack 1) |
+| 130 | 2,8 | `32,128`–`47,143` | Semi | Cooked Mutton | `mdsm:cooked_mutton` (6 HP, stack 1) |
+| 131 | 3,8 | `48,128`–`63,143` | Cutout | Tuna (Prickly Pear fruit) | `mdsm:tuna` (3 HP, harvested from fruiting Prickly Pear) |
+| 132 | 4,8 | `64,128`–`79,143` | Cutout | Wooden Boat | `mdsm:wooden_boat` (stack 1; 3D boat reuses `terrain.png` `7`) |
+| 133 | 5,8 | `80,128`–`95,143` | Cutout | Flint Dust | `mdsm:flint_dust` (ingredient) |
+| 134 | 6,8 | `96,128`–`111,143` | Cutout | Gunpowder | `mdsm:gunpowder` (TNT ingredient) |
+| 135 | 7,8 | `112,128`–`127,143` | Cutout | Bowl | `mdsm:bowl` (container) |
+| 136 | 8,8 | `128,128`–`143,143` | Cutout | Mashed Potatoes | `mdsm:mashed_potatoes` (raw dish) |
+| 137 | 9,8 | `144,128`–`159,143` | Cutout | Potato Knish | `mdsm:potato_knish` (7 HP, stack 1) |
+| 138 | 10,8 | `160,128`–`175,143` | Cutout | Cooked Mashed Potatoes | `mdsm:cooked_mashed_potatoes` (6 HP, stack 1, returns Bowl) |
+| 139–255 | 11,8–15,15 | `176,128`–`255,255` | Vacant | *(unused / transparent)* | **117 available fresh item slots.** |
+
+---
+
+## 6. Non-Atlas Runtime Textures & Supporting Artwork Sources
+
+### Standalone Runtime Textures (`Content/Content.mgcb`)
+| Asset Path | Dimensions | Purpose / Consumer |
+| :--- | :---: | :--- |
+| `Content/Blocks/water.png` | `16×16` | Animated/shaded water surface (`WaterRenderer` / `WaterSurface.fx`) and underwater overlay (`UnderwaterView`). |
+| `Content/Blocks/destroy_stages.png` | `160×16` | Ten horizontal `16×16` mining crack frames (`MiningCracks.fx`). |
+| `Content/UI/text.png` | `256×256` | Bitmap UI font and 3D `Sign` lettering (`5×7` glyph crops via `PixelFont.SignTile`). |
+| `Content/UI/creative-tabs.png` | `32×16` | Two `16×16` Creative inventory tab icons (backpack & search). |
+| `Content/Mobs/pig.png` | `64×64` | Box UV sheet paired with `Content/Models/Mobs/pig.bbmodel`. |
+| `Content/Mobs/cow.png` | `64×64` | Box UV sheet paired with `Content/Models/Mobs/cow.bbmodel`. |
+| `Content/Mobs/sheep.png` | `64×64` | Box UV sheet paired with `Content/Models/Mobs/sheep.bbmodel`. |
+| `Content/Mobs/chicken.png` | `64×64` | Box UV sheet paired with `Content/Models/Mobs/chicken.bbmodel`. |
+| `Content/Mobs/zombie.png` | `64×64` | Box UV sheet paired with `Content/Models/Mobs/zombie.bbmodel`. |
+| `Content/Mobs/skeleton.png` | `64×64` | Box UV sheet paired with `Content/Models/Mobs/skeleton.bbmodel` (also holds `items.png` Bow `27`). |
+| `Content/Mobs/spider.png` | `64×64` | Box UV sheet paired with `Content/Models/Mobs/spider.bbmodel`. |
+| `Content/UI/Panorama/0..5.png` | cubemap | Six main-menu skybox panorama faces (recaptured via `Testing/MenuPanoramaCapture.cs`). |
+
+### Supporting Artwork Docs & Generators in `Content/Artwork/`
+- **Batch importers & generators:** `Tools/ImportAtlasTiles.ps1`, `Content/Artwork/generate_terrain_overhaul.py`, `Content/Artwork/build_mob_models.py`, `Content/Artwork/generate_mob_textures.py`.
+- **Feature-specific artwork notes:** `battery-bank-art.md`, `bed-artwork.md`, `boat-art.md`, `cherry-blossom-art.md`, `coastal-art.md`, `construction-sprites-art.md`, `crafting-table-artwork.md`, `creative-tabs-artwork.md`, `desert-artwork.md`, `desert-flora-art.md`, `domestic-cable-art.md`, `final-survival-artwork.md`, `gameplay-refinements-artwork.md`, `glassmaking-art.md`, `household-art.md`, `ice-art.md`, `industrial-final-art.md`, `meat-art.md`, `passive-mob-artwork.md`, `pig-artwork.md`, `potato-dishes-art.md`, `powder-art.md`, `refinements-artwork.md`, `survival-additions-artwork.md`, `survival-artwork.md`, `texture-artwork.md`, `tnt-art.md`, `water-artwork.md`, `wooden-trapdoor-art.md`, `wool-recolors.md`.
+
+---
+
+## 7. Historical Allocation Log (Summary)
+- **Milestone 5:** Allocated reclaimed tiles `117–120` (water-wheel axle, historical battery, steel support, tower arc lamp).
+- **Battery-bank wiring:** Allocated reclaimed tiles `121–126` (plain battery, `+`/`-` battery terminals, panel utility socket, `+`/`-` panel terminals). Tile `118` retained as historical artwork.
+- **Coastal food/materials:** Terrain `99` (sugarcane), `127` (neutral concrete), `128` (smooth stone); items `120–124` (sugarcane, sugar, milk bucket, butter, Scottish shortbread).
+- **Meats:** Items `125–130` (raw/cooked beef, chicken, mutton).
+- **Desert flora:** Terrain `129–132` (brittlebush, desert marigold, bare/fruiting prickly pear); item `131` (tuna).
+- **Wooden boat:** Item `132` (reuses terrain tile `7`).
+- **Powders & TNT:** Items `133–134` (flint dust, gunpowder); terrain `133–134` (TNT side/top) and `146` (TNT bottom).
+- **Potato dishes:** Items `135–138` (bowl, mashed potatoes, potato knish, cooked mashed potatoes).
+- **Ice & Cherry Blossom Leaves:** Terrain `147` (`mdsm:ice`), `148` (`mdsm:cherry_leaves`).
+- **Terrain overhaul:** Redrew existing slots `3`, `32–38`, `99`, `100–126`, `131–132`, and `135–141` in place via `generate_terrain_overhaul.py` without changing any tile indices.
