@@ -84,30 +84,34 @@ internal static class MultiplayerChecks
             Check(MultiplayerCodec.TryDecodeTowerLights(MultiplayerCodec.EncodeTowerLights(towerPkt), out var towerOut)
                 && towerOut.ActiveLamps.Length == 2 && towerOut.ActiveLamps[1] == new Point3(12550821, 90, 4), "TowerLights codec failed.");
 
-            // Verify 2-block colored rectangular prism + 2 black sphere eyes + exact camera-facing yaw alignment
-            var modelMesh = new CuboidModelBuilder(1, 1);
+            // Verify Blockbench player model (.bbmodel) height, rich cube geometry, and exact camera-facing yaw alignment
+            var modelMesh = new CuboidModelBuilder(64, 64);
             foreach (float yaw in new[] { 0f, MathHelper.PiOver2, -MathHelper.PiOver2, MathF.PI })
             {
                 modelMesh.Clear();
                 var rv = new RemotePlayerVisual(1, id, "Test", new WorldPosition(0, 0, 0), yaw, 0f, 2);
                 RemotePlayerRenderer.AppendAvatar(modelMesh, rv, Vector3.Zero);
-                Check(modelMesh.Count > 36, "Prism player model missing sphere eyes.");
+                Check(modelMesh.Count >= 12 * 36, $"Blockbench player model missing expected cubes ({modelMesh.Count} verts).");
                 float minY = float.MaxValue, maxY = float.MinValue;
-                Vector3 eyeSum = Vector3.Zero; int eyeVerts = 0;
+                Vector3 headSum = Vector3.Zero; int headVerts = 0;
                 for (int v = 0; v < modelMesh.Count; v++)
                 {
                     Vector3 vp = modelMesh.Vertices[v].Position;
                     if (vp.Y < minY) minY = vp.Y;
                     if (vp.Y > maxY) maxY = vp.Y;
-                    Color c = modelMesh.Vertices[v].Color;
-                    if (c.R < 25 && c.G < 25 && c.B < 25) { eyeSum += vp; eyeVerts++; }
+                    if (vp.Y > 1.33f) { headSum += vp; headVerts++; }
                 }
-                Check(MathF.Abs(minY) < 0.01f && MathF.Abs(maxY - 2.0f) < 0.01f, $"Player prism height is not 2.0 blocks ({minY}..{maxY}).");
-                Check(eyeVerts >= 60, "Black sphere eyes missing vertices.");
-                Vector3 eyeCenter = eyeSum / eyeVerts;
+                Check(MathF.Abs(minY) < 0.02f && maxY is > 1.78f and < 1.92f, $"Player .bbmodel height unexpected ({minY}..{maxY}).");
+                Check(headVerts >= 36, "Player head vertices missing.");
+                // Verify head forward offset (-Z in local space rotated by -yaw) aligns with Camera.HorizontalForward
+                var testState = RemotePlayerRenderer.FromRemote(rv, Vector3.Zero);
+                var bones = new Dictionary<string, Matrix>(StringComparer.Ordinal);
+                PlayerModels.AppendPlayer(modelMesh, in testState, bones);
+                Check(bones.TryGetValue("head", out Matrix headMat), "Missing head bone matrix.");
+                Vector3 headForward = Vector3.TransformNormal(Vector3.Forward, headMat);
                 Vector3 expectedForward = new(MathF.Sin(yaw), 0, -MathF.Cos(yaw));
-                float dot = Vector3.Dot(new Vector3(eyeCenter.X, 0, eyeCenter.Z), expectedForward);
-                Check(dot > 0.25f, $"Player eyes faced the wrong direction for yaw={yaw} (eyeCenter={eyeCenter}, forward={expectedForward}).");
+                float dot = Vector3.Dot(Vector3.Normalize(new Vector3(headForward.X, 0, headForward.Z)), expectedForward);
+                Check(dot > 0.99f, $"Player head faced the wrong direction for yaw={yaw} (headForward={headForward}, expected={expectedForward}).");
             }
 
             // Creative bow: infinite arrows without consuming arrows, plus draw-back animation transform
@@ -1043,7 +1047,8 @@ internal static class MultiplayerChecks
         }
         protected override void Draw(GameTime time)
         {
-            using var renderer = new RemotePlayerRenderer(GraphicsDevice);
+            var atlas = new TextureAtlas(Content);
+            using var renderer = new RemotePlayerRenderer(GraphicsDevice, Content, atlas);
             var world = PigChecks.Flat();
             var camera = new Camera { Position = new Vector3(32.5f, 2.4f, 36.2f) };
             camera.RestoreOrientation(0, -0.15f);
@@ -1074,7 +1079,6 @@ internal static class MultiplayerChecks
             using (var png = File.Create(Path.Combine(AppContext.BaseDirectory, "remote-player-avatar.png")))
                 target.SaveAsPng(png, 1280, 720);
             // Also verify WorldRenderer renders a World.OpenRemote populated via ApplyRemoteChunk + ApplyRemoteBlockState.
-            var atlas = new TextureAtlas(Content);
             var remoteWorld = World.OpenRemote(173, render: 2);
             int grass = BlockStates.Default(BlockType.Grass);
             for (int cz = -1; cz <= 1; cz++)

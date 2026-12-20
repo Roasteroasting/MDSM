@@ -301,7 +301,8 @@ public sealed class MultiplayerClient : IDisposable
                     | (walking ? PlayerPoseFlags.Walking : PlayerPoseFlags.None)
                     | (swinging ? PlayerPoseFlags.Swinging : PlayerPoseFlags.None)
                     | (localPlayer.Flying ? PlayerPoseFlags.Flying : PlayerPoseFlags.None)
-                    | (localPlayer.Grounded ? PlayerPoseFlags.Grounded : PlayerPoseFlags.None);
+                    | (localPlayer.Grounded ? PlayerPoseFlags.Grounded : PlayerPoseFlags.None)
+                    | ((localPlayer.InWater || localPlayer.InLava) ? PlayerPoseFlags.Swimming : PlayerPoseFlags.None);
                 string held = localInventory != null && !localInventory.Selected.IsEmpty
                     ? RuntimeContent.Key(localInventory.Selected.Item).Value : "";
                 var packet = new PlayerInputPacket(++_inputSequence, localPlayer.AbsolutePosition,

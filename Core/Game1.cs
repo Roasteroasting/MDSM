@@ -139,7 +139,7 @@ public partial class Game1 : Game
         _projectileRenderer=new ProjectileRenderer(GraphicsDevice,_atlas);
         _boatRenderer=new BoatRenderer(GraphicsDevice,_atlas);
         _tntRenderer=new TntRenderer(GraphicsDevice,_atlas);
-        _remotePlayers = new RemotePlayerRenderer(GraphicsDevice);
+        _remotePlayers = new RemotePlayerRenderer(GraphicsDevice, Content, _atlas);
         _mouseLook = new MouseLookInput();
         _previousKeyboard = Keyboard.GetState();
         _previousMouse = Mouse.GetState();
@@ -394,6 +394,7 @@ public partial class Game1 : Game
             _session.Mining.Reset();_session.Bow.Cancel();
             if (IsMultiplayerClient) _client.SendInventoryAction(new(InventoryActionKind.SelectHotbar, Slot: (short)_session.Inventory.SelectedSlot));
         }
+        if (Pressed(keyboard, Keys.F5)) camera.CycleMode();
         if (Pressed(keyboard, Keys.Q))
         {
             bool whole = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
@@ -580,6 +581,7 @@ public partial class Game1 : Game
             }
             _session.Bobbing.Update(player,_settings.ViewBobbing,dt,world);
             _session.Hand.Update(_session.Inventory,camera,dt);
+            _session.PlayerVisual.Update(player,camera,dt);
             _playerAudio.Update(player,world,dt);
             _pendingJump = false;
             camera.Position = player.EyePosition;
@@ -868,6 +870,8 @@ public partial class Game1 : Game
         _notice = null;
         _commandBar.Reset();
         _autosaveElapsed = 0;
+        session.Camera.Mode = CameraMode.FirstPerson;
+        session.PlayerVisual.Reset(session.Player.Position, session.Camera.Yaw);
         SetState(GameState.Playing);
     }
 
@@ -1034,6 +1038,7 @@ public partial class Game1 : Game
         _simulationClock.Reset();
         _pendingJump = false;
         _hotbarScroll.Reset();
+        if (state == GameState.Sleeping && _session != null) _session.Camera.Mode = CameraMode.FirstPerson;
         if (state is not (GameState.Playing or GameState.Sleeping) && _session != null)
         {
             _session.Player.StopCrouching();
@@ -1143,6 +1148,7 @@ public partial class Game1 : Game
         {
             _session.Camera.PresentationTransform=State==GameState.Playing&&_settings.ViewBobbing?_session.Bobbing.Transform(_simulationClock.Fraction):Matrix.Identity;
             _session.Camera.PresentationOffset=Camera.PrecisionOffset(_session.World.AbsolutePosition(_session.Camera.Position),_settings.LegacyVisualPrecision);
+            _session.Camera.UpdateThirdPerson(_session.World);
             _renderer.Brightness=_settings.Brightness;
             _renderer.SmoothLighting=_settings.SmoothLighting;
             _renderer.FancyGraphics=_settings.FancyGraphics;
@@ -1152,7 +1158,36 @@ public partial class Game1 : Game
             bool hdrBloom=_settings.PostProcessing && _postProcess.SupportsHdr;
             _renderer.EmissiveBoost=hdrBloom?0.85f:0f;
             _renderer.PsxVertexSnap=PostProcessPipeline.PsxVertexSnap(_settings.PsxFilter);
-            _renderer.RenderShadowMap(_session.Camera, _mobRenderer, _session.Mobs, _session.Hostiles);
+            PlayerVisualState? localPlayerVisual = null;
+            if (_session.Camera.IsThirdPerson && !_session.Player.IsDead)
+            {
+                float visAlpha = _simulationClock.Fraction;
+                localPlayerVisual = new PlayerVisualState(
+                    Position: _session.Player.Position,
+                    BodyYaw: _session.PlayerVisual.BodyYaw,
+                    HeadYaw: _session.Camera.Yaw,
+                    HeadPitch: _session.Camera.Pitch,
+                    WalkPhase: _session.PlayerVisual.WalkPhase,
+                    WalkBlend: _session.PlayerVisual.WalkBlend,
+                    SprintBlend: _session.PlayerVisual.SprintBlend,
+                    AnimTime: _session.PlayerVisual.AnimTime,
+                    VerticalSpeed: _session.Player.Velocity.Y,
+                    SwingProgress: _session.Swing.InterpolatedProgress(visAlpha),
+                    Crouching: _session.Player.Crouching,
+                    Grounded: _session.Player.Grounded,
+                    Swimming: _session.Player.InWater || _session.Player.InLava,
+                    Flying: _session.Player.Flying,
+                    RidingBoat: _session.Player.InBoat,
+                    Hurt: _session.Player.HurtSeconds > 0.01f,
+                    ColorIndex: _settings.PlayerColor,
+                    HeldItem: _session.Inventory.Selected.Item,
+                    Helmet: _session.Inventory.Equipped((int)ArmorSlot.Helmet).Item,
+                    Chestplate: _session.Inventory.Equipped((int)ArmorSlot.Chestplate).Item,
+                    Leggings: _session.Inventory.Equipped((int)ArmorSlot.Leggings).Item,
+                    Boots: _session.Inventory.Equipped((int)ArmorSlot.Boots).Item);
+            }
+            IReadOnlyList<RemotePlayerVisual> activeRemotes = ActiveRemotePlayers;
+            _renderer.RenderShadowMap(_session.Camera, _mobRenderer, _session.Mobs, _session.Hostiles, _remotePlayers, localPlayerVisual, activeRemotes);
             bool usingPost=_postProcess.BeginScene(_settings);
             try
             {
@@ -1164,7 +1199,9 @@ public partial class Game1 : Game
                 _renderer.Draw(_session.Camera, State == GameState.Playing && _presentation.HudVisible ? _selection : null, _session.Items, progress, _fallingInterpolation, miningCell);
                 _mobRenderer.Draw(_session.Camera, _session.Mobs,_session.Hostiles,_session.World,_settings.Brightness,
                     _session.Player.Position+new Vector3(0,1.28f,0)+_session.Camera.Right*.22f,_settings.RainAtmosphere);
-                if (ActiveRemotePlayers is { Count: > 0 } remotes)
+                if (localPlayerVisual.HasValue)
+                    _remotePlayers.DrawLocalPlayer(_session.Camera, localPlayerVisual.Value, _session.World, _settings.Brightness, _settings.RainAtmosphere);
+                if (activeRemotes is { Count: > 0 } remotes)
                     _remotePlayers.Draw(_session.Camera, remotes, _session.World, _settings.Brightness, GraphicsDevice.Viewport, _presentation.HudVisible, _settings.RainAtmosphere);
                 _projectileRenderer.Draw(_session.Camera,_session.Projectiles,_session.World,_settings.Brightness,_settings.RainAtmosphere);
                 _boatRenderer.Draw(_session.Camera,_session.Boats,_session.World,_settings.Brightness,_settings.RainAtmosphere);
@@ -1174,7 +1211,7 @@ public partial class Game1 : Game
                 _diagnostics.FallingBlocks = _session.World.Gravity.Active.Count;
                 _diagnostics.DynamicBufferBytes = _renderer.DynamicBufferBytes + _mobRenderer.BufferBytes;
                 float bowPower = IsMultiplayerClient ? _remoteBowDraw : _session.Bow.Power;
-                if (_presentation.HudVisible && State==GameState.Playing)
+                if (_presentation.HudVisible && State==GameState.Playing && !_session.Camera.IsThirdPerson)
                 {
                     float alpha = _simulationClock.Fraction;
                     _firstPerson.Draw(State, _session.Inventory,

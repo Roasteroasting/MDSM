@@ -167,6 +167,7 @@ internal static class PrototypeChecks
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,AdvancedProcessingChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,NetworkChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,MultiplayerChecks.All));
+        checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Blockbench player model, armor overlays, animations and F5 camera",PlayerModelChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Registered content, states, palettes and atlas pages",ContentRegistrationChecks.Run)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Wool and carpet colors, dye batches and persistence",WoolChecks.Cpu)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Complete Creative category coverage and responsive icon tabs",CreativeCategoryChecks.Cpu)));

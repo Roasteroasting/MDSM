@@ -43,6 +43,7 @@ public sealed partial class GameSession
     public ViewModelSwing Swing { get; }=new();
     public FirstPersonHand Hand { get; }=new();
     public BedSleepController Sleep { get; }=new();
+    public PlayerVisualTracker PlayerVisual { get; }=new();
     public EnvironmentalHazards Hazards {get;}=new();
     internal Action<Guid> ProjectileWear { get; }
     public Point3? ContainerCell { get; private set; }

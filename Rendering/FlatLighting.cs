@@ -21,7 +21,7 @@ internal static class FlatLighting
         effect.Parameters["FogEnd"].SetValue(camera.InLava?2.5f:useAtmo?atmo.FogEnd(camera):camera.FogEnd);
         effect.Parameters["AlphaCutoff"].SetValue(alphaCutoff);
         effect.Parameters["ChunkOffset"]?.SetValue(Vector3.Zero);
-        effect.Parameters["CameraPosition"]?.SetValue(camera.Position);
+        effect.Parameters["CameraPosition"]?.SetValue(camera.ViewPosition);
         effect.Parameters["ShadowStrength"]?.SetValue(0f);
         effect.Parameters["AtmosphereFog"]?.SetValue(useAtmo?1f:0f);
         effect.Parameters["RainCover"]?.SetValue(useAtmo?atmo.RainEffect:0f);

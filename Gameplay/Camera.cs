@@ -1,12 +1,22 @@
 using System;
 using Microsoft.Xna.Framework;
+using MDSM.Worlds;
 
 namespace MDSM.Gameplay;
+
+public enum CameraMode
+{
+    FirstPerson,
+    ThirdPersonBack,
+    ThirdPersonFront
+}
 
 public sealed class Camera
 {
     // Terrain, water and dynamic entities share this fully fogged far plane.
     public const float FarPlane = 160f;
+    public const float ThirdPersonDistance = 4.0f;
+    public const float ThirdPersonCollisionMargin = 0.24f;
     private const float MouseSensitivity = 0.0025f;
     private float _yaw;
     private float _pitch = -0.3f;
@@ -16,6 +26,20 @@ public sealed class Camera
     public const float PitchLimit = MathHelper.PiOver2 - 0.01f;
     public float Yaw => _yaw;
     public float Pitch => _pitch;
+    public CameraMode Mode { get; set; } = CameraMode.FirstPerson;
+    public bool IsThirdPerson => Mode != CameraMode.FirstPerson;
+    public Vector3 ThirdPersonOffset { get; private set; }
+
+    public void CycleMode()
+    {
+        Mode = Mode switch
+        {
+            CameraMode.FirstPerson => CameraMode.ThirdPersonBack,
+            CameraMode.ThirdPersonBack => CameraMode.ThirdPersonFront,
+            _ => CameraMode.FirstPerson
+        };
+        if (Mode == CameraMode.FirstPerson) ThirdPersonOffset = Vector3.Zero;
+    }
 
     internal bool Underwater { get; set; }
     internal bool InLava { get; set; }
@@ -25,7 +49,67 @@ public sealed class Camera
     public Vector3 Forward => new(MathF.Sin(_yaw) * MathF.Cos(_pitch), MathF.Sin(_pitch), -MathF.Cos(_yaw) * MathF.Cos(_pitch));
     public Vector3 HorizontalForward => new(MathF.Sin(_yaw), 0, -MathF.Cos(_yaw));
     public Vector3 Right => new(MathF.Cos(_yaw), 0, MathF.Sin(_yaw));
-    public Matrix View => Matrix.CreateLookAt(Position+PresentationOffset, Position+PresentationOffset + Forward, Vector3.Up)*PresentationTransform;
+    public Vector3 ViewPosition => Position + PresentationOffset + ThirdPersonOffset;
+    public Vector3 ViewForward => Mode == CameraMode.ThirdPersonFront ? -Forward : Forward;
+    public Matrix View => Mode == CameraMode.FirstPerson
+        ? Matrix.CreateLookAt(Position + PresentationOffset, Position + PresentationOffset + Forward, Vector3.Up) * PresentationTransform
+        : Matrix.CreateLookAt(ViewPosition, Position + PresentationOffset, Vector3.Up);
+
+    // Pulls the third-person camera forward along the look ray so it never clips inside solid walls or ceilings.
+    public void UpdateThirdPerson(World world)
+    {
+        if (Mode == CameraMode.FirstPerson || world == null)
+        {
+            ThirdPersonOffset = Vector3.Zero;
+            return;
+        }
+
+        Vector3 rayDir = Mode == CameraMode.ThirdPersonBack ? -Forward : Forward;
+        if (rayDir.LengthSquared() < 1e-6f)
+        {
+            ThirdPersonOffset = Vector3.Zero;
+            return;
+        }
+        rayDir.Normalize();
+
+        Vector3 right = Right;
+        Vector3 up = Vector3.Cross(right, rayDir);
+        if (up.LengthSquared() < 1e-6f) up = Vector3.Up;
+        else up.Normalize();
+
+        const float probeSpread = 0.14f;
+        float bestDist = ThirdPersonDistance;
+        for (int i = 0; i < 5; i++)
+        {
+            Vector3 offset = i switch
+            {
+                1 => right * probeSpread,
+                2 => -right * probeSpread,
+                3 => up * probeSpread,
+                4 => -up * probeSpread,
+                _ => Vector3.Zero
+            };
+            BlockHit? hit = BlockRaycaster.Cast(world, Position + offset, rayDir, ThirdPersonDistance, solidOnly: true);
+            if (hit.HasValue)
+            {
+                float candidate = hit.Value.Distance - ThirdPersonCollisionMargin;
+                if (candidate < bestDist) bestDist = candidate;
+            }
+        }
+
+        bestDist = Math.Clamp(bestDist, 0.2f, ThirdPersonDistance);
+        // Double-check a tiny box around the chosen eye point doesn't overlap solids.
+        const float boxHalf = 0.10f;
+        while (bestDist > 0.2f)
+        {
+            Vector3 candidate = Position + rayDir * bestDist;
+            var box = new BoundingBox(candidate - new Vector3(boxHalf), candidate + new Vector3(boxHalf));
+            if (!world.IntersectsSolid(box)) break;
+            bestDist = MathF.Max(0.2f, bestDist - 0.12f);
+        }
+
+        ThirdPersonOffset = rayDir * bestDist;
+    }
 
     // Optional historical camera snapping. Narrow ONLY a presentation copy;
     // physics, F3, raycasts, saving and noise always retain their exact frame.

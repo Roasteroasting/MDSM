@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MDSM.Entities;
 using MDSM.Gameplay;
+using MDSM.Networking;
 using MDSM.Worlds;
 
 namespace MDSM.Rendering;
@@ -32,6 +34,7 @@ internal sealed class ShadowMapRenderer : IDisposable
     private long _lastOriginX = long.MinValue, _lastOriginZ;
     private int _lastRevisionHash;
     private int _lastMobHash;
+    private int _lastPlayerHash;
     private int _lastVisibleCount;
     private bool _lastFancy;
     private SeasonProfile _lastSeason = SeasonProfile.Summer;
@@ -66,7 +69,10 @@ internal sealed class ShadowMapRenderer : IDisposable
         bool fancy,
         PassiveMobRenderer mobs = null,
         PassiveMobPopulation passive = null,
-        HostilePopulation hostiles = null)
+        HostilePopulation hostiles = null,
+        RemotePlayerRenderer playerRenderer = null,
+        PlayerVisualState? localPlayer = null,
+        IReadOnlyList<RemotePlayerVisual> remotePlayers = null)
     {
         RenderedLastFrame = false;
         ShadowStrength = 0f;
@@ -147,6 +153,7 @@ internal sealed class ShadowMapRenderer : IDisposable
         _lightFrustum.Matrix = lightVp;
 
         int mobHash = mobs != null ? mobs.ComputeShadowPoseHash(_lightFrustum, passive, hostiles) : 0;
+        int playerHash = playerRenderer != null ? playerRenderer.ComputeShadowPoseHash(_lightFrustum, localPlayer, remotePlayers, world) : 0;
 
         // Cache hit: preserve the EXACT _lightViewProjection that rendered _shadowTarget.
         if (_valid
@@ -158,6 +165,7 @@ internal sealed class ShadowMapRenderer : IDisposable
             && world.OriginZ == _lastOriginZ
             && revHash == _lastRevisionHash
             && mobHash == _lastMobHash
+            && playerHash == _lastPlayerHash
             && meshCount == _lastVisibleCount
             && fancy == _lastFancy
             && seasonProfile == _lastSeason
@@ -175,6 +183,7 @@ internal sealed class ShadowMapRenderer : IDisposable
         _lastOriginZ = world.OriginZ;
         _lastRevisionHash = revHash;
         _lastMobHash = mobHash;
+        _lastPlayerHash = playerHash;
         _lastVisibleCount = meshCount;
         _lastFancy = fancy;
         _lastSeason = seasonProfile;
@@ -265,6 +274,14 @@ internal sealed class ShadowMapRenderer : IDisposable
                 if (mobs != null)
                 {
                     mobs.DrawShadows(_effect, pass, _lightFrustum, passive, hostiles);
+                    _textureParam.SetValue(terrainTexture);
+                    _chunkOffsetParam.SetValue(Vector3.Zero);
+                    pass.Apply();
+                }
+
+                if (playerRenderer != null && (localPlayer.HasValue || (remotePlayers != null && remotePlayers.Count > 0)))
+                {
+                    playerRenderer.DrawShadows(_effect, pass, _lightFrustum, localPlayer, remotePlayers, world);
                     _textureParam.SetValue(terrainTexture);
                     _chunkOffsetParam.SetValue(Vector3.Zero);
                     pass.Apply();

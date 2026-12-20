@@ -157,7 +157,7 @@ internal sealed class SkyRenderer : IDisposable
         void Square(int offset, Vector3 direction, float radius, Color color)
         {
             direction.Normalize();
-            Vector3 center = camera.Position + direction * skyDistance;
+            Vector3 center = camera.ViewPosition + direction * skyDistance;
             Vector3 right = Vector3.Cross(direction, Vector3.Forward);
             if (right.LengthSquared() < .001f) right = Vector3.Right;
             right.Normalize();
@@ -173,8 +173,8 @@ internal sealed class SkyRenderer : IDisposable
     {
         // Beta 1.7.3 clouds drift westward (-X) at 0.03 blocks/tick = 0.6 blocks/sec.
         double drift = -seconds * CloudPattern.DriftBlocksPerSecond;
-        long cx = (long)Math.Floor((originX + (double)camera.Position.X - drift) / CloudPattern.CellSize);
-        long cz = (long)Math.Floor((originZ + (double)camera.Position.Z) / CloudPattern.CellSize);
+        long cx = (long)Math.Floor((originX + (double)camera.ViewPosition.X - drift) / CloudPattern.CellSize);
+        long cz = (long)Math.Floor((originZ + (double)camera.ViewPosition.Z) / CloudPattern.CellSize);
         int radius = Math.Clamp((int)MathF.Ceiling(camera.ViewFarPlane / CloudPattern.CellSize) + 2, 6, MaxCloudRadius);
 
         if (cx != _cloudX || cz != _cloudZ || seed != _cloudSeed || radius != _cloudRadius || fancy != _cloudFancy)

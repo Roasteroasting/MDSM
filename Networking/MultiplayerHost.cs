@@ -28,6 +28,10 @@ public sealed class RemotePlayerVisual
     public float Pitch { get; set; }
     public float TargetPitch { get; set; }
     public float WalkPhase { get; set; }
+    public float AnimTime { get; set; }
+    public float BodyYaw { get; set; }
+    public float WalkBlend { get; set; }
+    public float SwingPhase { get; set; }
     public PlayerPoseFlags Flags { get; set; }
     public ItemId HeldItem { get; set; }
     public uint LastTick { get; set; }
@@ -39,7 +43,7 @@ public sealed class RemotePlayerVisual
         Name = GameSettings.SanitizePlayerName(name);
         ColorIndex = PlayerColors.Clamp(colorIndex);
         Position = TargetPosition = position;
-        Yaw = TargetYaw = yaw;
+        Yaw = TargetYaw = BodyYaw = yaw;
         Pitch = TargetPitch = pitch;
     }
 
@@ -54,7 +58,7 @@ public sealed class RemotePlayerVisual
         if (snap || DistanceSquared(Position, position) > 64.0)
         {
             Position = position;
-            Yaw = yaw;
+            Yaw = BodyYaw = yaw;
             Pitch = pitch;
         }
     }
@@ -62,15 +66,39 @@ public sealed class RemotePlayerVisual
     public void Interpolate(double elapsedSeconds)
     {
         if (!double.IsFinite(elapsedSeconds) || elapsedSeconds <= 0) return;
-        double t = 1.0 - Math.Exp(-18.0 * Math.Min(elapsedSeconds, 0.25));
-        double yt = 1.0 - Math.Exp(-24.0 * Math.Min(elapsedSeconds, 0.25));
+        float dt = (float)Math.Min(elapsedSeconds, 0.25);
+        AnimTime += dt;
+        double t = 1.0 - Math.Exp(-18.0 * dt);
+        double yt = 1.0 - Math.Exp(-24.0 * dt);
+        double dx = TargetPosition.X - Position.X;
+        double dz = TargetPosition.Z - Position.Z;
         Position = new(
-            Position.X + (TargetPosition.X - Position.X) * t,
+            Position.X + dx * t,
             Position.Y + (TargetPosition.Y - Position.Y) * t,
-            Position.Z + (TargetPosition.Z - Position.Z) * t);
+            Position.Z + dz * t);
         float dyaw = WrapAngle(TargetYaw - Yaw);
         Yaw = WrapAngle(Yaw + dyaw * (float)yt);
         Pitch += (TargetPitch - Pitch) * (float)yt;
+
+        bool walking = (Flags & PlayerPoseFlags.Walking) != 0;
+        float targetWalk = walking ? 1f : 0f;
+        WalkBlend += (targetWalk - WalkBlend) * (1f - MathF.Exp(-10f * dt));
+
+        // Body yaw smoothly follows head yaw when moving, or lags up to +-45 deg while turning in place.
+        float headDiff = WrapAngle(Yaw - BodyYaw);
+        float bodyRate = walking ? 10f : 4.5f;
+        if (MathF.Abs(headDiff) > 0.785f)
+            BodyYaw = WrapAngle(Yaw - MathF.Sign(headDiff) * 0.785f);
+        else if (walking)
+            BodyYaw = WrapAngle(BodyYaw + headDiff * (1f - MathF.Exp(-bodyRate * dt)));
+
+        if ((Flags & PlayerPoseFlags.Swinging) != 0)
+            SwingPhase = (SwingPhase + dt * 4.2f) % 1f;
+        else if (SwingPhase > 0f)
+        {
+            SwingPhase += dt * 4.2f;
+            if (SwingPhase >= 1f) SwingPhase = 0f;
+        }
     }
 
     private static double DistanceSquared(WorldPosition a, WorldPosition b)
@@ -1173,6 +1201,8 @@ public sealed partial class MultiplayerHost : IDisposable
             | (hostWalking ? PlayerPoseFlags.Walking : PlayerPoseFlags.None)
             | (hostSwinging ? PlayerPoseFlags.Swinging : PlayerPoseFlags.None)
             | (session.Player.Flying ? PlayerPoseFlags.Flying : PlayerPoseFlags.None)
+            | (session.Player.Grounded ? PlayerPoseFlags.Grounded : PlayerPoseFlags.None)
+            | ((session.Player.InWater || session.Player.InLava) ? PlayerPoseFlags.Swimming : PlayerPoseFlags.None)
             | (session.Player.HurtSeconds > 0.01f ? PlayerPoseFlags.Hurt : PlayerPoseFlags.None)
             | (session.Player.IsDead ? PlayerPoseFlags.Dead : PlayerPoseFlags.None);
         string hostHeld = session.Inventory.Selected.IsEmpty ? "" : RuntimeContent.Key(session.Inventory.Selected.Item).Value;

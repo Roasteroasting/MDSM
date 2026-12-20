@@ -221,6 +221,7 @@ internal static class VisualPolishGraphicsChecks
                 VerifySeasons();
                 VerifyMobOverhaul();
                 VerifyVisualOverhaul();
+                VerifyThirdPersonPlayer();
                 DumpVideoSettings();
 
                 Verified = true;
@@ -1760,6 +1761,135 @@ internal static class VisualPolishGraphicsChecks
             finally
             {
                 GraphicsDevice.SetRenderTargets(prevItems);
+            }
+        }
+
+        private void VerifyThirdPersonPlayer()
+        {
+            var world = PigChecks.Flat();
+            world.Time.Restore(180); // Bright morning sun with crisp angled shadows.
+            // Add a stone pillar off to the side for visual depth/context.
+            for (int y = 1; y <= 4; y++)
+                world.SetBlock(36, y, 30, BlockType.Stone);
+
+            BeginFixture(world, new Vector3(32.5f, 1.0f, 32.5f), 0.3f, -0.18f);
+            Settings.SunShadows = true;
+            Settings.FancyGraphics = true;
+            Settings.PostProcessing = true;
+            Settings.PsxFilter = PsxFilterMode.Off;
+            Renderer.ShadowsEnabled = true;
+            Renderer.FancyGraphics = true;
+            Renderer.EmissiveBoost = 0.85f;
+            Renderer.PsxVertexSnap = 0f;
+
+            var remotePlayers = Field<RemotePlayerRenderer>("_remotePlayers");
+            int w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height;
+            using var target = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24);
+            var prev = GraphicsDevice.GetRenderTargets();
+
+            Color[] RenderView(CameraMode mode, float yaw, float pitch, PlayerVisualState state)
+            {
+                Session.Camera.Mode = mode;
+                Session.Camera.Position = state.Position + Vector3.Up * Player.StandingEyeHeight;
+                Session.Camera.RestoreOrientation(yaw, pitch);
+                Session.Camera.UpdateThirdPerson(world);
+                GraphicsDevice.SetRenderTarget(target);
+                Renderer.RenderShadowMap(Session.Camera, null, null, null, remotePlayers, state, null);
+                bool usingPost = PostProcess.BeginScene(Settings);
+                try
+                {
+                    GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, WorldAtmosphere.Evaluate(world.Time).FogColorByte, 1f, 0);
+                    Renderer.Draw(Session.Camera, null);
+                    remotePlayers.DrawLocalPlayer(Session.Camera, in state, world, Settings.Brightness, Settings.RainAtmosphere);
+                    Renderer.DrawWater(Session.Camera);
+                }
+                finally
+                {
+                    if (usingPost) PostProcess.EndSceneAndResolve();
+                }
+                var px = new Color[w * h];
+                target.GetData(px);
+                return px;
+            }
+
+            try
+            {
+                var sword = MDSM.Inventories.Items.Tool(MDSM.Inventories.ToolTier.Diamond, MDSM.Inventories.ToolKind.Sword);
+                var table = MDSM.Inventories.Items.FromBlock(BlockType.CraftingTable);
+                var helmet = MDSM.Inventories.Items.Armor(MDSM.Inventories.ArmorMaterial.Diamond, MDSM.Inventories.ArmorSlot.Helmet);
+                var chest = MDSM.Inventories.Items.Armor(MDSM.Inventories.ArmorMaterial.Iron, MDSM.Inventories.ArmorSlot.Chestplate);
+                var legs = MDSM.Inventories.Items.Armor(MDSM.Inventories.ArmorMaterial.Leather, MDSM.Inventories.ArmorSlot.Leggings);
+                var boots = MDSM.Inventories.Items.RunningBoots;
+
+                var stateSword = new PlayerVisualState(
+                    Position: new Vector3(32.5f, 1.0f, 32.5f),
+                    BodyYaw: 0.25f,
+                    HeadYaw: 0.35f,
+                    HeadPitch: -0.05f,
+                    WalkPhase: 0.9f,
+                    WalkBlend: 0.7f,
+                    SprintBlend: 0f,
+                    AnimTime: 1.2f,
+                    VerticalSpeed: 0f,
+                    SwingProgress: 0f,
+                    Crouching: false,
+                    Grounded: true,
+                    Swimming: false,
+                    Flying: false,
+                    RidingBoat: false,
+                    Hurt: false,
+                    ColorIndex: 0,
+                    HeldItem: sword,
+                    Helmet: helmet,
+                    Chestplate: chest,
+                    Leggings: legs,
+                    Boots: boots);
+
+                var back = RenderView(CameraMode.ThirdPersonBack, 0.35f, -0.20f, stateSword);
+                SaveDump("40-third-person-back.png", back, w, h);
+
+                var front = RenderView(CameraMode.ThirdPersonFront, 0.35f, 0.14f, stateSword);
+                SaveDump("41-third-person-front.png", front, w, h);
+
+                // 3/4 side view to inspect sword blade silhouette, armor depth, and Running Boots wings.
+                var side = RenderView(CameraMode.ThirdPersonFront, 1.45f, 0.12f, stateSword with { BodyYaw = 0.25f, HeadYaw = 0.35f, WalkBlend = 0.35f });
+                SaveDump("43-third-person-side.png", side, w, h);
+
+                // Verify player model pixels actually changed the center of the frame vs empty grass.
+                var empty = RenderView(CameraMode.ThirdPersonFront, 0.35f, 0.14f, stateSword with { Position = new Vector3(32.5f, -50f, 32.5f) });
+                double diffFront = MeanAbsDiff(front, empty);
+                Require(diffFront > 1.5, $"Third-person front player model barely visible (diff={diffFront:F2}).");
+
+                var stateBlock = stateSword with
+                {
+                    WalkBlend = 0f,
+                    BodyYaw = 0.0f,
+                    HeadYaw = 0.25f,
+                    HeldItem = table,
+                    Helmet = default, // Show player's face and hair clearly too!
+                    Chestplate = default,
+                    Leggings = default,
+                    Boots = default,
+                    ColorIndex = 1 // Red outfit tunic
+                };
+                var frontBare = RenderView(CameraMode.ThirdPersonFront, 0.35f, 0.16f, stateBlock);
+                SaveDump("42-third-person-block.png", frontBare, w, h);
+
+                // Verify third-person wall collision pullback against a solid wall right behind the player.
+                for (int y = 1; y <= 5; y++)
+                    for (int x = 30; x <= 35; x++)
+                        world.SetBlock(x, y, 34, BlockType.Stone);
+                Session.Camera.Mode = CameraMode.ThirdPersonBack;
+                Session.Camera.Position = new Vector3(32.5f, 2.62f, 32.5f);
+                Session.Camera.RestoreOrientation(0f, 0f);
+                Session.Camera.UpdateThirdPerson(world);
+                Require(Session.Camera.ViewPosition.Z < 33.9f, $"Third-person camera clipped into wall: {Session.Camera.ViewPosition}");
+            }
+            finally
+            {
+                Session.Camera.Mode = CameraMode.FirstPerson;
+                Session.Camera.UpdateThirdPerson(world);
+                GraphicsDevice.SetRenderTargets(prev);
             }
         }
 

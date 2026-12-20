@@ -19,7 +19,8 @@ public enum PlayerPoseFlags : byte
     Flying = 1 << 3,
     Grounded = 1 << 4,
     Hurt = 1 << 5,
-    Dead = 1 << 6
+    Dead = 1 << 6,
+    Swimming = 1 << 7
 }
 
 public enum InteractionKind : byte

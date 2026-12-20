@@ -108,12 +108,13 @@ internal sealed class WaterRenderer : IDisposable
             foreach (int index in _region.Indices) PrepareChunk(index);
         }
         if(_originX!=_world.OriginX||_originZ!=_world.OriginZ){_geometryChanged=true;_originX=_world.OriginX;_originZ=_world.OriginZ;}
+        Vector3 eye = camera.ViewPosition;
         bool changed = !_initialized || _geometryChanged || _regionVersion != _region.Version
-            || camera.Position != _lastPosition || viewProjection != _lastViewProjection;
+            || eye != _lastPosition || viewProjection != _lastViewProjection;
         if (changed)
         {
             bool faceSetChanged = !_initialized || _geometryChanged || _regionVersion != _region.Version;
-            bool upload = faceSetChanged || camera.Position != _lastPosition;
+            bool upload = faceSetChanged || eye != _lastPosition;
             _frustum.Matrix = viewProjection; _nextVisible.Clear();
             foreach (int i in _region.Indices)
             {
@@ -146,7 +147,7 @@ internal sealed class WaterRenderer : IDisposable
                 for (int i = 0; i < _count; i++)
                 {
                     int index = faceSetChanged ? i : _order[i].Index;
-                    _order[i] = new WaterSortKey(index, Vector3.DistanceSquared(_faces[index].Center, camera.Position));
+                    _order[i] = new WaterSortKey(index, Vector3.DistanceSquared(_faces[index].Center, eye));
                 }
                 if (faceSetChanged) Array.Sort(_order, 0, _count);
                 else UpdateOrder(_order, _count);
@@ -163,7 +164,7 @@ internal sealed class WaterRenderer : IDisposable
             }
             (_visible, _nextVisible) = (_nextVisible, _visible);
             _initialized = true; _geometryChanged = false; _regionVersion = _region.Version;
-            _lastPosition = camera.Position; _lastViewProjection = viewProjection;
+            _lastPosition = eye; _lastViewProjection = viewProjection;
         }
         if (_count == 0) return;
         BlendState blend = _device.BlendState; DepthStencilState depth = _device.DepthStencilState;
@@ -178,7 +179,7 @@ internal sealed class WaterRenderer : IDisposable
             var atmo = WorldAtmosphere.Evaluate(_world.Time, RainAtmosphere);
             bool useAtmo = !camera.Underwater && !camera.InLava;
             _effect.Parameters["ViewProjection"].SetValue(viewProjection);
-            _effect.Parameters["CameraPosition"].SetValue(camera.Position);
+            _effect.Parameters["CameraPosition"].SetValue(eye);
             _effect.Parameters["WorldOriginOffset"].SetValue(new Vector2(PositiveMod(_world.OriginX, RipplePhasePeriod), PositiveMod(_world.OriginZ, RipplePhasePeriod)));
             _effect.Parameters["TimeSeconds"].SetValue((float)_world.Weather.MotionSeconds);
             _effect.Parameters["Daylight"].SetValue(_world.Time.Daylight);
