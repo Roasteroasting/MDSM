@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using MDSM.Audio;
 using MDSM.ContentModel;
@@ -128,22 +129,40 @@ public static class WoodContent
         new(WoodSpecies.Larch,    "larch",    "LARCH",    true,  true,  204, 205, 206, 207, 208, 209, 210, 211, 167, 168, 169, 170, new Color(48, 86, 28, 255)),
     };
 
-    private static readonly Dictionary<BlockType, WoodFamily> ByBlock = new();
-    private static readonly HashSet<BlockType> Logs = new();
-    private static readonly HashSet<BlockType> LeavesSet = new();
-    private static readonly HashSet<BlockType> PlanksSet = new();
-    private static readonly HashSet<BlockType> StairsSet = new();
-    private static readonly HashSet<BlockType> SlabsSet = new();
-    private static readonly HashSet<BlockType> DoubleSlabsSet = new();
-    private static readonly HashSet<BlockType> FencesSet = new();
-    private static readonly HashSet<BlockType> FenceGatesSet = new();
-    private static readonly HashSet<BlockType> DoorLowersSet = new();
-    private static readonly HashSet<BlockType> DoorUppersSet = new();
-    private static readonly HashSet<BlockType> TrapdoorsSet = new();
-    private static readonly HashSet<BlockType> SignsSet = new();
-    private static readonly HashSet<BlockType> SaplingsSet = new();
-    private static readonly HashSet<BlockType> FlammableSet = new();
+    [Flags]
+    private enum BlockFlags : ushort
+    {
+        None = 0,
+        Log = 1 << 0,
+        Leaves = 1 << 1,
+        Planks = 1 << 2,
+        Stairs = 1 << 3,
+        Slab = 1 << 4,
+        DoubleSlab = 1 << 5,
+        Fence = 1 << 6,
+        FenceGate = 1 << 7,
+        DoorLower = 1 << 8,
+        DoorUpper = 1 << 9,
+        Trapdoor = 1 << 10,
+        Sign = 1 << 11,
+        Sapling = 1 << 12,
+        Flammable = 1 << 13,
+        Conifer = 1 << 14,
+    }
 
+    private static BlockFlags[] _flags = Array.Empty<BlockFlags>();
+    private static WoodFamily[] _familyByBlock = Array.Empty<WoodFamily>();
+    private static int[] _plankTileByBlock = Array.Empty<int>();
+    private static int[] _trapdoorTileByBlock = Array.Empty<int>();
+    private static int[] _doorUpperTileByBlock = Array.Empty<int>();
+    private static BlockType[] _doubleSlabByBlock = Array.Empty<BlockType>();
+    private static BlockType[] _singleSlabByBlock = Array.Empty<BlockType>();
+    private static BlockType[] _doorUpperByBlock = Array.Empty<BlockType>();
+    private static BlockType[] _doorLowerByBlock = Array.Empty<BlockType>();
+    private static WoodSpecies[] _saplingSpecies = Array.Empty<WoodSpecies>();
+    private static ItemId[] _leavesSaplingItem = Array.Empty<ItemId>();
+
+    private static readonly Dictionary<BlockType, WoodFamily> ByBlock = new();
     private static readonly Dictionary<BlockType, BlockType> SingleToDoubleSlab = new();
     private static readonly Dictionary<BlockType, BlockType> DoubleToSingleSlab = new();
     private static readonly Dictionary<BlockType, BlockType> DoorLowerToUpper = new();
@@ -153,35 +172,104 @@ public static class WoodContent
     private static readonly Dictionary<ItemId, double> FuelTable = new();
     private static readonly Dictionary<ItemId, ItemId> LogSmeltTable = new();
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool HasFlag(BlockType b, BlockFlags flag)
+    {
+        var table = _flags;
+        int id = (int)b;
+        return (uint)id < (uint)table.Length && (table[id] & flag) != 0;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static WoodFamily Family(WoodSpecies species) => Families[(int)species];
-    public static WoodFamily TryFamily(BlockType block) => ByBlock.TryGetValue(block, out var f) ? f : null;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static WoodFamily TryFamily(BlockType block)
+    {
+        var table = _familyByBlock;
+        int id = (int)block;
+        return (uint)id < (uint)table.Length ? table[id] : null;
+    }
 
-    public static bool IsLog(BlockType b) => Logs.Contains(b);
-    public static bool IsLeaves(BlockType b) => LeavesSet.Contains(b);
-    public static bool IsPlanks(BlockType b) => PlanksSet.Contains(b);
-    public static bool IsStairs(BlockType b) => StairsSet.Contains(b);
-    public static bool IsSlab(BlockType b) => SlabsSet.Contains(b);
-    public static bool IsDoubleSlab(BlockType b) => DoubleSlabsSet.Contains(b);
-    public static bool IsFence(BlockType b) => FencesSet.Contains(b);
-    public static bool IsFenceGate(BlockType b) => FenceGatesSet.Contains(b);
-    public static bool IsDoorLower(BlockType b) => DoorLowersSet.Contains(b);
-    public static bool IsDoorUpper(BlockType b) => DoorUppersSet.Contains(b);
-    public static bool IsDoor(BlockType b) => DoorLowersSet.Contains(b) || DoorUppersSet.Contains(b);
-    public static bool IsTrapdoor(BlockType b) => TrapdoorsSet.Contains(b);
-    public static bool IsSign(BlockType b) => SignsSet.Contains(b);
-    public static bool IsSapling(BlockType b) => SaplingsSet.Contains(b);
-    public static bool IsFlammable(BlockType b) => FlammableSet.Contains(b);
-    public static bool IsConifer(BlockType b) => ByBlock.TryGetValue(b, out var f) && f.Conifer;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsLog(BlockType b) => HasFlag(b, BlockFlags.Log);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsLeaves(BlockType b) => HasFlag(b, BlockFlags.Leaves);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsPlanks(BlockType b) => HasFlag(b, BlockFlags.Planks);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsStairs(BlockType b) => HasFlag(b, BlockFlags.Stairs);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsSlab(BlockType b) => HasFlag(b, BlockFlags.Slab);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsDoubleSlab(BlockType b) => HasFlag(b, BlockFlags.DoubleSlab);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsFence(BlockType b) => HasFlag(b, BlockFlags.Fence);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsFenceGate(BlockType b) => HasFlag(b, BlockFlags.FenceGate);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsDoorLower(BlockType b) => HasFlag(b, BlockFlags.DoorLower);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsDoorUpper(BlockType b) => HasFlag(b, BlockFlags.DoorUpper);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsDoor(BlockType b) => HasFlag(b, BlockFlags.DoorLower | BlockFlags.DoorUpper);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsTrapdoor(BlockType b) => HasFlag(b, BlockFlags.Trapdoor);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsSign(BlockType b) => HasFlag(b, BlockFlags.Sign);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsSapling(BlockType b) => HasFlag(b, BlockFlags.Sapling);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsFlammable(BlockType b) => HasFlag(b, BlockFlags.Flammable);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsConifer(BlockType b) => HasFlag(b, BlockFlags.Conifer);
 
-    public static BlockType DoubleSlab(BlockType single) => SingleToDoubleSlab.TryGetValue(single, out var d) ? d : default;
-    public static BlockType SingleSlab(BlockType dbl) => DoubleToSingleSlab.TryGetValue(dbl, out var s) ? s : default;
-    public static BlockType DoorUpper(BlockType lower) => DoorLowerToUpper.TryGetValue(lower, out var u) ? u : default;
-    public static BlockType DoorLower(BlockType upper) => DoorUpperToLower.TryGetValue(upper, out var l) ? l : default;
-    public static int PlankTile(BlockType b) => ByBlock.TryGetValue(b, out var f) ? f.PlankTile : 7;
-    public static int TrapdoorTile(BlockType b) => ByBlock.TryGetValue(b, out var f) ? f.TrapdoorTile : 145;
-    public static int DoorUpperTile(BlockType b) => ByBlock.TryGetValue(b, out var f) ? f.DoorUpperTile : 42;
-    public static WoodSpecies SpeciesForSapling(BlockType sapling) => SaplingToSpecies.TryGetValue(sapling, out var s) ? s : WoodSpecies.Oak;
-    public static ItemId SaplingForLeaves(BlockType leaves) => LeavesToFamily.TryGetValue(leaves, out var f) ? f.SaplingItem : Items.Sapling;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static BlockType DoubleSlab(BlockType single)
+    {
+        var table = _doubleSlabByBlock;
+        int id = (int)single;
+        return (uint)id < (uint)table.Length ? table[id] : default;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static BlockType SingleSlab(BlockType dbl)
+    {
+        var table = _singleSlabByBlock;
+        int id = (int)dbl;
+        return (uint)id < (uint)table.Length ? table[id] : default;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static BlockType DoorUpper(BlockType lower)
+    {
+        var table = _doorUpperByBlock;
+        int id = (int)lower;
+        return (uint)id < (uint)table.Length ? table[id] : default;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static BlockType DoorLower(BlockType upper)
+    {
+        var table = _doorLowerByBlock;
+        int id = (int)upper;
+        return (uint)id < (uint)table.Length ? table[id] : default;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int PlankTile(BlockType b)
+    {
+        var table = _plankTileByBlock;
+        int id = (int)b;
+        return (uint)id < (uint)table.Length ? table[id] : 7;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int TrapdoorTile(BlockType b)
+    {
+        var table = _trapdoorTileByBlock;
+        int id = (int)b;
+        return (uint)id < (uint)table.Length ? table[id] : 145;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int DoorUpperTile(BlockType b)
+    {
+        var table = _doorUpperTileByBlock;
+        int id = (int)b;
+        return (uint)id < (uint)table.Length ? table[id] : 42;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static WoodSpecies SpeciesForSapling(BlockType sapling)
+    {
+        var table = _saplingSpecies;
+        int id = (int)sapling;
+        return (uint)id < (uint)table.Length ? table[id] : WoodSpecies.Oak;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ItemId SaplingForLeaves(BlockType leaves)
+    {
+        var table = _leavesSaplingItem;
+        int id = (int)leaves;
+        return (uint)id < (uint)table.Length ? table[id] : Items.Sapling;
+    }
     public static double FuelSeconds(ItemId item) => FuelTable.TryGetValue(item, out double s) ? s : 0;
     public static bool IsLogItem(ItemId item) => LogSmeltTable.ContainsKey(item);
 
@@ -355,6 +443,78 @@ public static class WoodContent
 
             IndexFamily(f);
         }
+        BuildFlatTables();
+    }
+
+    private static void BuildFlatTables()
+    {
+        int maxId = 0;
+        foreach (BlockType b in ByBlock.Keys)
+            if ((int)b > maxId) maxId = (int)b;
+        int len = maxId + 1;
+
+        var flags = new BlockFlags[len];
+        var famByBlock = new WoodFamily[len];
+        var plankTiles = new int[len];
+        var trapTiles = new int[len];
+        var doorUpperTiles = new int[len];
+        var doubleSlabs = new BlockType[len];
+        var singleSlabs = new BlockType[len];
+        var doorUppers = new BlockType[len];
+        var doorLowers = new BlockType[len];
+        var saplingSpecies = new WoodSpecies[len];
+        var leavesSapling = new ItemId[len];
+
+        Array.Fill(plankTiles, 7);
+        Array.Fill(trapTiles, 145);
+        Array.Fill(doorUpperTiles, 42);
+        Array.Fill(leavesSapling, Items.Sapling);
+
+        foreach (WoodFamily f in Families)
+        {
+            BlockFlags baseFlags = BlockFlags.Flammable | (f.Conifer ? BlockFlags.Conifer : BlockFlags.None);
+            void SetBlock(BlockType b, BlockFlags extra)
+            {
+                int id = (int)b;
+                flags[id] |= baseFlags | extra;
+                famByBlock[id] = f;
+                plankTiles[id] = f.PlankTile;
+                trapTiles[id] = f.TrapdoorTile;
+                doorUpperTiles[id] = f.DoorUpperTile;
+            }
+            SetBlock(f.Log, BlockFlags.Log);
+            SetBlock(f.Leaves, BlockFlags.Leaves);
+            SetBlock(f.Planks, BlockFlags.Planks);
+            SetBlock(f.Stairs, BlockFlags.Stairs);
+            SetBlock(f.Slab, BlockFlags.Slab);
+            SetBlock(f.DoubleSlab, BlockFlags.DoubleSlab);
+            SetBlock(f.Fence, BlockFlags.Fence);
+            SetBlock(f.FenceGate, BlockFlags.FenceGate);
+            SetBlock(f.Door, BlockFlags.DoorLower);
+            SetBlock(f.DoorUpper, BlockFlags.DoorUpper);
+            SetBlock(f.Trapdoor, BlockFlags.Trapdoor);
+            SetBlock(f.Sign, BlockFlags.Sign);
+            SetBlock(f.Sapling, BlockFlags.Sapling);
+
+            doubleSlabs[(int)f.Slab] = f.DoubleSlab;
+            singleSlabs[(int)f.DoubleSlab] = f.Slab;
+            doorUppers[(int)f.Door] = f.DoorUpper;
+            doorLowers[(int)f.DoorUpper] = f.Door;
+            saplingSpecies[(int)f.Sapling] = f.Species;
+            leavesSapling[(int)f.Leaves] = f.SaplingItem;
+        }
+
+        _flags = flags;
+        _familyByBlock = famByBlock;
+        _plankTileByBlock = plankTiles;
+        _trapdoorTileByBlock = trapTiles;
+        _doorUpperTileByBlock = doorUpperTiles;
+        _doubleSlabByBlock = doubleSlabs;
+        _singleSlabByBlock = singleSlabs;
+        _doorUpperByBlock = doorUppers;
+        _doorLowerByBlock = doorLowers;
+        _saplingSpecies = saplingSpecies;
+        _leavesSaplingItem = leavesSapling;
     }
 
     private static void IndexFamily(WoodFamily f)
@@ -365,23 +525,7 @@ public static class WoodContent
             f.Fence, f.FenceGate, f.Door, f.DoorUpper, f.Trapdoor, f.Sign, f.Sapling
         };
         foreach (BlockType b in allBlocks)
-        {
             ByBlock[b] = f;
-            FlammableSet.Add(b);
-        }
-        Logs.Add(f.Log);
-        LeavesSet.Add(f.Leaves);
-        PlanksSet.Add(f.Planks);
-        StairsSet.Add(f.Stairs);
-        SlabsSet.Add(f.Slab);
-        DoubleSlabsSet.Add(f.DoubleSlab);
-        FencesSet.Add(f.Fence);
-        FenceGatesSet.Add(f.FenceGate);
-        DoorLowersSet.Add(f.Door);
-        DoorUppersSet.Add(f.DoorUpper);
-        TrapdoorsSet.Add(f.Trapdoor);
-        SignsSet.Add(f.Sign);
-        SaplingsSet.Add(f.Sapling);
 
         SingleToDoubleSlab[f.Slab] = f.DoubleSlab;
         DoubleToSingleSlab[f.DoubleSlab] = f.Slab;

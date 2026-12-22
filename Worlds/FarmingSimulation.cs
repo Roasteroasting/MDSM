@@ -174,9 +174,8 @@ public void Restore(CropState[] states)
         foreach(var state in states)
         {
             Point3 p=state.Cell;
-            if(!world.Contains(p.X,p.Y,p.Z)
+            if(!world.Contains(p.X,p.Y,p.Z) || !Blocks.Crop(world.GetBlock(p.X,p.Y,p.Z)) || !Blocks.Soil(world.GetBlock(p.X,p.Y-1,p.Z))
                 || !double.IsFinite(state.Remaining)||state.Remaining<0||state.Remaining>400||!double.IsFinite(state.StageSeconds)||state.StageSeconds<100||state.StageSeconds>400||_crops.ContainsKey(p))throw new InvalidDataException("Invalid crop state.");
-            if(!Blocks.Crop(world.GetBlock(p.X,p.Y,p.Z)) || !Blocks.Soil(world.GetBlock(p.X,p.Y-1,p.Z)))continue;
             var crop=new Crop{Remaining=state.Remaining,Interval=state.StageSeconds};_crops.Add(p,crop);Wet(p,crop,world.GetBlock(p.X,p.Y-1,p.Z)==BlockType.FarmlandWet);
         }
     }

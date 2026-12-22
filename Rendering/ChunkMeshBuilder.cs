@@ -259,6 +259,7 @@ internal sealed partial class ChunkMeshBuilder
     internal bool AdvanceBuild(long deadline)
     {
         World world=_world;Chunk chunk=_buildingChunk;
+        SeasonProfile activeProfile = FoliageProfile != SeasonProfile.Summer ? FoliageProfile : (world.Seasons?.Profile ?? SeasonProfile.Summer);
         Span<BoundingBox> boxes=stackalloc BoundingBox[9];
         Span<BoundingBox> gateParts=stackalloc BoundingBox[5];
         while(_buildY<World.Height)
@@ -312,53 +313,65 @@ internal sealed partial class ChunkMeshBuilder
                 continue;
 
             long worldX = chunk.OriginX + x, worldZ = chunk.OriginZ + z;
-            WoodFamily leafFamily = WoodContent.IsLeaves(block) ? WoodContent.TryFamily(block) : null;
-            bool isConifer = leafFamily is { Species: WoodSpecies.Spruce or WoodSpecies.Fir or WoodSpecies.Pine or WoodSpecies.Larch };
-            _snowyLeaves = leafFamily != null && !CherryContent.IsLeaves(block) && !isConifer && IsSnowyColumn(x, z, worldX, worldZ);
-            SeasonProfile activeProfile = FoliageProfile != SeasonProfile.Summer ? FoliageProfile : (world.Seasons?.Profile ?? SeasonProfile.Summer);
+            bool isLeaf = WoodContent.IsLeaves(block);
+            _snowyLeaves = false;
             _seasonalTint = default;
             _seasonalRecolor = false;
-            if (CherryContent.IsLeaves(block))
+            if (isLeaf)
             {
-                if (activeProfile == SeasonProfile.NuclearWinter)
+                if (CherryContent.IsLeaves(block))
                 {
-                    _seasonalTint = new Color(138, 126, 128);
-                    _seasonalRecolor = true;
+                    if (activeProfile == SeasonProfile.NuclearWinter)
+                    {
+                        _seasonalTint = new Color(138, 126, 128);
+                        _seasonalRecolor = true;
+                    }
+                    else
+                    {
+                        _seasonalTint = CherryLeafColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                        _seasonalRecolor = false;
+                    }
                 }
                 else
                 {
-                    _seasonalTint = CherryLeafColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
-                    _seasonalRecolor = false;
+                    WoodFamily leafFamily = WoodContent.TryFamily(block);
+                    bool isConifer = leafFamily is { Species: WoodSpecies.Spruce or WoodSpecies.Fir or WoodSpecies.Pine or WoodSpecies.Larch };
+                    _snowyLeaves = !isConifer && IsSnowyColumn(x, z, worldX, worldZ);
+                    if (activeProfile == SeasonProfile.Autumn && leafFamily != null && !_snowyLeaves)
+                    {
+                        if (leafFamily.Species == WoodSpecies.Maple)
+                        {
+                            _seasonalTint = MapleAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                            _seasonalRecolor = true;
+                        }
+                        else if (leafFamily.Species == WoodSpecies.Sycamore)
+                        {
+                            _seasonalTint = SycamoreAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                            _seasonalRecolor = true;
+                        }
+                        else if (leafFamily.Species == WoodSpecies.Willow)
+                        {
+                            _seasonalTint = WillowAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                            _seasonalRecolor = true;
+                        }
+                        else if (leafFamily.Species == WoodSpecies.Larch)
+                        {
+                            _seasonalTint = LarchAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                            _seasonalRecolor = true;
+                        }
+                        else if (leafFamily.Species == WoodSpecies.Oak)
+                        {
+                            _seasonalTint = AutumnLeafColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                            _seasonalRecolor = true;
+                        }
+                        // Spruce, Fir, Pine stay evergreen in Autumn!
+                    }
+                    else if (activeProfile == SeasonProfile.NuclearWinter)
+                    {
+                        _seasonalTint = _snowyLeaves ? new Color(142, 144, 140) : new Color(116, 112, 104);
+                        _seasonalRecolor = true;
+                    }
                 }
-            }
-            else if (activeProfile == SeasonProfile.Autumn && leafFamily != null && !_snowyLeaves)
-            {
-                if (leafFamily.Species == WoodSpecies.Maple)
-                {
-                    _seasonalTint = MapleAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
-                    _seasonalRecolor = true;
-                }
-                else if (leafFamily.Species == WoodSpecies.Sycamore)
-                {
-                    _seasonalTint = SycamoreAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
-                    _seasonalRecolor = true;
-                }
-                else if (leafFamily.Species == WoodSpecies.Willow)
-                {
-                    _seasonalTint = WillowAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
-                    _seasonalRecolor = true;
-                }
-                else if (leafFamily.Species == WoodSpecies.Larch)
-                {
-                    _seasonalTint = LarchAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
-                    _seasonalRecolor = true;
-                }
-                else if (leafFamily.Species == WoodSpecies.Oak)
-                {
-                    _seasonalTint = AutumnLeafColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
-                    _seasonalRecolor = true;
-                }
-                // Spruce, Fir, Pine stay evergreen in Autumn!
             }
             else if (activeProfile == SeasonProfile.Winter && Blocks.Flower(block))
             {
@@ -367,12 +380,7 @@ internal sealed partial class ChunkMeshBuilder
             }
             else if (activeProfile == SeasonProfile.NuclearWinter)
             {
-                if (leafFamily != null)
-                {
-                    _seasonalTint = _snowyLeaves ? new Color(142, 144, 140) : new Color(116, 112, 104);
-                    _seasonalRecolor = true;
-                }
-                else if (Blocks.Flower(block) || block == DesertFloraContent.DesertMarigold || block == DesertFloraContent.Brittlebush)
+                if (Blocks.Flower(block) || block == DesertFloraContent.DesertMarigold || block == DesertFloraContent.Brittlebush)
                 {
                     _seasonalTint = new Color(124, 120, 112);
                     _seasonalRecolor = true;
@@ -385,114 +393,117 @@ internal sealed partial class ChunkMeshBuilder
             }
             Vector3 position = GeometryOrigin(new(worldX,y,worldZ));
             if(_hasRims && world.Industry.HiddenRim(new(worldX,y,worldZ)))continue;
-            if(definition.Shape==BlockShape.Industrial){AppendIndustrial(block,position,(world.Structure(new(worldX,y,worldZ)).Facing&1)!=0);continue;}
-            if(HouseholdElectrical.IsBlock(block)){AppendHousehold(world,new(worldX,y,worldZ),block,GeometryOrigin(new(worldX,y,worldZ)));continue;}
-            if(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block)){AppendConstruction(world,new(worldX,y,worldZ),block);continue;}
             if(block==StoneMaterials.Concrete){AppendConcrete(world,new(worldX,y,worldZ));continue;}
             if(WoolMaterials.Block(block)){AppendWool(world,new(worldX,y,worldZ),block);continue;}
-            if(definition.Shape is BlockShape.Wire or BlockShape.Solar)
-            {var cell=new Point3(worldX,y,worldZ);AppendElectrical(block,position,ElectricalGeometry.Connections(world,cell),raised:ElectricalGeometry.RaisedConnections(world,cell));continue;}
-            if(definition.Shape==BlockShape.Vase){AppendVase(block,position,cell:new(worldX,y,worldZ));continue;}
             if(GlassMaterial(block)){AppendGlass(world,new(worldX,y,worldZ),block);continue;}
-            if(World.OrientedBuilding(block))
-            {AppendBuilding(world,new(worldX,y,worldZ),block,boxes);continue;}
-            if(definition.Shape==BlockShape.Cactus){AppendCactus(position,1,world);continue;}
-            if(definition.Shape==BlockShape.Bed)
-            {AppendBed(new(worldX,y,worldZ),world.Structure(new(worldX,y,worldZ)).Facing,block==BlockType.BedHead);continue;}
-            if (definition.Shape == BlockShape.Torch)
+            if(definition.Shape!=BlockShape.Cube)
             {
-                AppendTorch(world, new(worldX,y,worldZ));
-                continue;
-            }
-            if (definition.Shape == BlockShape.Pane)
-            {
-                int connections=world.PaneConnections(new(worldX,y,worldZ));
-                var renderCell=_singleBlock.HasValue?new Point3(worldX-world.OriginX,y,worldZ-world.OriginZ):new Point3(worldX,y,worldZ);
-                int count=World.PaneBoxes(renderCell,connections,boxes),direction=-1;
-                for(int box=0;box<count;box++)
+                if(definition.Shape==BlockShape.Industrial){AppendIndustrial(block,position,(world.Structure(new(worldX,y,worldZ)).Facing&1)!=0);continue;}
+                if(HouseholdElectrical.IsBlock(block)){AppendHousehold(world,new(worldX,y,worldZ),block,position);continue;}
+                if(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block)){AppendConstruction(world,new(worldX,y,worldZ),block);continue;}
+                if(definition.Shape is BlockShape.Wire or BlockShape.Solar)
+                {var cell=new Point3(worldX,y,worldZ);AppendElectrical(block,position,ElectricalGeometry.Connections(world,cell),raised:ElectricalGeometry.RaisedConnections(world,cell));continue;}
+                if(definition.Shape==BlockShape.Vase){AppendVase(block,position,cell:new(worldX,y,worldZ));continue;}
+                if(World.OrientedBuilding(block))
+                {AppendBuilding(world,new(worldX,y,worldZ),block,boxes);continue;}
+                if(definition.Shape==BlockShape.Cactus){AppendCactus(position,1,world);continue;}
+                if(definition.Shape==BlockShape.Bed)
+                {AppendBed(new(worldX,y,worldZ),world.Structure(new(worldX,y,worldZ)).Facing,block==BlockType.BedHead);continue;}
+                if (definition.Shape == BlockShape.Torch)
                 {
-                    if(box>0){do{direction++;}while((connections&(1<<direction))==0);}
-                    foreach(Face face in Faces)
-                    {
-                        int bit=face.Offset.X<0?1:face.Offset.X>0?2:face.Offset.Z<0?4:face.Offset.Z>0?8:0;
-                        if(box==0 && (connections&bit)!=0 || box>0 && (bit==(1<<direction) || bit==(1<<(direction^1))))continue;
-                        bool endCap=box==0 && bit!=0 && (bit<=2?(connections&12)==0:(connections&3)==0);
-                        PaneFace(boxes[box].Min,boxes[box].Max,boxes[box].Min-position,boxes[box].Max-position,face,definition.SideTile,endCap,block);
-                    }
-                }
-                continue;
-            }
-            if(definition.Shape is BlockShape.Farmland or BlockShape.Snow or BlockShape.Fence or BlockShape.Gate or BlockShape.Door)
-            {
-                int count=world.BlockBoxes(new(worldX,y,worldZ),boxes);
-                if(definition.Shape==BlockShape.Door)
-                {
-                    var state=world.Structure(new(worldX,y,worldZ));
-                    int facing=((state.Facing&3)+(state.Open?(state.Facing&4)!=0?3:1:0))%4;
-                    Vector3 hinge=facing switch{0=>Vector3.Right,1=>Vector3.Backward,2=>Vector3.Left,_=>Vector3.Forward};
-                    if((state.Facing&4)!=0)hinge=-hinge;if(state.Open)hinge=-hinge;
-                    for(int i=0;i<count;i++)DoorBox(boxes[i].Min,boxes[i].Max,definition.SideTile,hinge);
+                    AppendTorch(world, new(worldX,y,worldZ));
                     continue;
                 }
-                if(definition.Shape==BlockShape.Gate)
+                if (definition.Shape == BlockShape.Pane)
                 {
-                    var bounds=boxes[0];Vector3 extent=bounds.Max-bounds.Min;bool thinX=extent.X<extent.Z;
-                    GateParts(gateParts,bounds.Min,extent,thinX);AppendWoodModel(gateParts,position,WoodContent.PlankTile(block));
+                    int connections=world.PaneConnections(new(worldX,y,worldZ));
+                    var renderCell=_singleBlock.HasValue?new Point3(worldX-world.OriginX,y,worldZ-world.OriginZ):new Point3(worldX,y,worldZ);
+                    int count=World.PaneBoxes(renderCell,connections,boxes),direction=-1;
+                    for(int box=0;box<count;box++)
+                    {
+                        if(box>0){do{direction++;}while((connections&(1<<direction))==0);}
+                        foreach(Face face in Faces)
+                        {
+                            int bit=face.Offset.X<0?1:face.Offset.X>0?2:face.Offset.Z<0?4:face.Offset.Z>0?8:0;
+                            if(box==0 && (connections&bit)!=0 || box>0 && (bit==(1<<direction) || bit==(1<<(direction^1))))continue;
+                            bool endCap=box==0 && bit!=0 && (bit<=2?(connections&12)==0:(connections&3)==0);
+                            PaneFace(boxes[box].Min,boxes[box].Max,boxes[box].Min-position,boxes[box].Max-position,face,definition.SideTile,endCap,block);
+                        }
+                    }
                     continue;
                 }
-                if(definition.Shape==BlockShape.Fence)
+                if(definition.Shape is BlockShape.Farmland or BlockShape.Snow or BlockShape.Fence or BlockShape.Gate or BlockShape.Door)
                 {
-                    for(int i=1;i<count;i++)
+                    int count=world.BlockBoxes(new(worldX,y,worldZ),boxes);
+                    if(definition.Shape==BlockShape.Door)
                     {
-                        var rail=boxes[i];
-                        if(rail.Max.X-rail.Min.X>rail.Max.Z-rail.Min.Z){if(rail.Min.X<boxes[0].Min.X)rail.Max.X=boxes[0].Min.X;else rail.Min.X=boxes[0].Max.X;}
-                        else {if(rail.Min.Z<boxes[0].Min.Z)rail.Max.Z=boxes[0].Min.Z;else rail.Min.Z=boxes[0].Max.Z;}
-                        boxes[i]=rail;
+                        var state=world.Structure(new(worldX,y,worldZ));
+                        int facing=((state.Facing&3)+(state.Open?(state.Facing&4)!=0?3:1:0))%4;
+                        Vector3 hinge=facing switch{0=>Vector3.Right,1=>Vector3.Backward,2=>Vector3.Left,_=>Vector3.Forward};
+                        if((state.Facing&4)!=0)hinge=-hinge;if(state.Open)hinge=-hinge;
+                        for(int i=0;i<count;i++)DoorBox(boxes[i].Min,boxes[i].Max,definition.SideTile,hinge);
+                        continue;
                     }
-                    AppendWoodModel(boxes[..count],position,WoodContent.PlankTile(block));continue;
-                }
-                for(int i=0;i<count;i++)foreach(Face face in Faces)
-                {
-                    if(definition.Shape==BlockShape.Snow)
+                    if(definition.Shape==BlockShape.Gate)
                     {
-                        BlockType adjacent=SampleHaloBlock(worldX+face.Offset.X,y+face.Offset.Y,worldZ+face.Offset.Z);
-                        // The block in the voxel above starts well above this
-                        // layer's top, so it cannot occlude the exposed snow face.
-                        if(face.Normal.Y<=0 && Blocks.IsOpaque(adjacent) || face.Normal.Y==0 && adjacent==BlockType.Snow)continue;
+                        var bounds=boxes[0];Vector3 extent=bounds.Max-bounds.Min;bool thinX=extent.X<extent.Z;
+                        GateParts(gateParts,bounds.Min,extent,thinX);AppendWoodModel(gateParts,position,WoodContent.PlankTile(block));
+                        continue;
                     }
-                    Vector3 size=boxes[i].Max-boxes[i].Min;
-                    AddQuad(boxes[i].Min+face.A*size,boxes[i].Min+face.B*size,boxes[i].Min+face.C*size,boxes[i].Min+face.D*size,Blocks.Tile(block,face.Normal),new Color(new Vector3(face.Shade)),false,
-                        definition.Shape==BlockShape.Snow && face.Normal.Y==0?new Rectangle(0,13,16,3)
-                        :definition.Shape==BlockShape.Farmland && face.Normal.Y==0?new Rectangle(0,1,16,15):null);
+                    if(definition.Shape==BlockShape.Fence)
+                    {
+                        for(int i=1;i<count;i++)
+                        {
+                            var rail=boxes[i];
+                            if(rail.Max.X-rail.Min.X>rail.Max.Z-rail.Min.Z){if(rail.Min.X<boxes[0].Min.X)rail.Max.X=boxes[0].Min.X;else rail.Min.X=boxes[0].Max.X;}
+                            else {if(rail.Min.Z<boxes[0].Min.Z)rail.Max.Z=boxes[0].Min.Z;else rail.Min.Z=boxes[0].Max.Z;}
+                            boxes[i]=rail;
+                        }
+                        AppendWoodModel(boxes[..count],position,WoodContent.PlankTile(block));continue;
+                    }
+                    for(int i=0;i<count;i++)foreach(Face face in Faces)
+                    {
+                        if(definition.Shape==BlockShape.Snow)
+                        {
+                            BlockType adjacent=SampleHaloBlock(worldX+face.Offset.X,y+face.Offset.Y,worldZ+face.Offset.Z);
+                            // The block in the voxel above starts well above this
+                            // layer's top, so it cannot occlude the exposed snow face.
+                            if(face.Normal.Y<=0 && Blocks.IsOpaque(adjacent) || face.Normal.Y==0 && adjacent==BlockType.Snow)continue;
+                        }
+                        Vector3 size=boxes[i].Max-boxes[i].Min;
+                        AddQuad(boxes[i].Min+face.A*size,boxes[i].Min+face.B*size,boxes[i].Min+face.C*size,boxes[i].Min+face.D*size,Blocks.Tile(block,face.Normal),new Color(new Vector3(face.Shade)),false,
+                            definition.Shape==BlockShape.Snow && face.Normal.Y==0?new Rectangle(0,13,16,3)
+                            :definition.Shape==BlockShape.Farmland && face.Normal.Y==0?new Rectangle(0,1,16,15):null);
+                    }
+                    continue;
                 }
-                continue;
-            }
-            if (definition.Shape == BlockShape.Crop)
-            {
-                int heightPx = Blocks.CropVisualPixels(block);
-                float height = heightPx / 16f;
-                float baseY = Blocks.Soil(SampleHaloBlock(worldX, y - 1, worldZ)) ? -1f / 16f : 0f;
-                var region = new Rectangle(0, 16 - heightPx, 16, heightPx);
-                for (int plane = 0; plane < 2; plane++)
+                if (definition.Shape == BlockShape.Crop)
                 {
-                    float offset = plane == 0 ? .25f : .75f;
-                    AddQuad(position + new Vector3(offset, baseY, 0), position + new Vector3(offset, baseY, 1),
-                        position + new Vector3(offset, baseY + height, 1), position + new Vector3(offset, baseY + height, 0), definition.SideTile, Color.White, true, region);
-                    AddQuad(position + new Vector3(0, baseY, offset), position + new Vector3(1, baseY, offset),
-                        position + new Vector3(1, baseY + height, offset), position + new Vector3(0, baseY + height, offset), definition.SideTile, Color.White, true, region);
+                    int heightPx = Blocks.CropVisualPixels(block);
+                    float height = heightPx / 16f;
+                    float baseY = Blocks.Soil(SampleHaloBlock(worldX, y - 1, worldZ)) ? -1f / 16f : 0f;
+                    var region = new Rectangle(0, 16 - heightPx, 16, heightPx);
+                    for (int plane = 0; plane < 2; plane++)
+                    {
+                        float offset = plane == 0 ? .25f : .75f;
+                        AddQuad(position + new Vector3(offset, baseY, 0), position + new Vector3(offset, baseY, 1),
+                            position + new Vector3(offset, baseY + height, 1), position + new Vector3(offset, baseY + height, 0), definition.SideTile, Color.White, true, region);
+                        AddQuad(position + new Vector3(0, baseY, offset), position + new Vector3(1, baseY, offset),
+                            position + new Vector3(1, baseY + height, offset), position + new Vector3(0, baseY + height, offset), definition.SideTile, Color.White, true, region);
+                    }
+                    continue;
                 }
-                continue;
-            }
-            if(definition.Shape==BlockShape.Fire){AppendFire(world,new(worldX,y,worldZ));continue;}
-            if (definition.Shape == BlockShape.Cross)
-            {
-                float height=block==BlockType.DeadBush?Blocks.PlantHeight(block):1;
-                int tile=DesertFloraContent.CrossTile(world,new(worldX,y,worldZ),block,definition.SideTile);
-                AddQuad(position + new Vector3(0.1f, 0, 0.1f), position + new Vector3(0.9f, 0, 0.9f),
-                    position + new Vector3(0.9f, height, 0.9f), position + new Vector3(0.1f, height, 0.1f), tile, Color.White, true);
-                AddQuad(position + new Vector3(0.9f, 0, 0.1f), position + new Vector3(0.1f, 0, 0.9f),
-                    position + new Vector3(0.1f, height, 0.9f), position + new Vector3(0.9f, height, 0.1f), tile, Color.White, true);
-                continue;
+                if(definition.Shape==BlockShape.Fire){AppendFire(world,new(worldX,y,worldZ));continue;}
+                if (definition.Shape == BlockShape.Cross)
+                {
+                    float height=block==BlockType.DeadBush?Blocks.PlantHeight(block):1;
+                    int tile=DesertFloraContent.CrossTile(world,new(worldX,y,worldZ),block,definition.SideTile);
+                    AddQuad(position + new Vector3(0.1f, 0, 0.1f), position + new Vector3(0.9f, 0, 0.9f),
+                        position + new Vector3(0.9f, height, 0.9f), position + new Vector3(0.1f, height, 0.1f), tile, Color.White, true);
+                    AddQuad(position + new Vector3(0.9f, 0, 0.1f), position + new Vector3(0.1f, 0, 0.9f),
+                        position + new Vector3(0.1f, height, 0.9f), position + new Vector3(0.9f, height, 0.1f), tile, Color.White, true);
+                    continue;
+                }
             }
             int orientation=Blocks.HasPlacementOrientation(block) && world.Structures.TryGetValue(new(worldX,y,worldZ),out var placement)
                 ? placement.Facing : 0;
@@ -504,26 +515,37 @@ internal sealed partial class ChunkMeshBuilder
             {
                 // World queries include adjacent chunks and return air beyond finite edges.
                 Vector3 normal=orientation==0 ? face.Normal : RotateCube(face.Normal,block,orientation);
-                BlockType neighbor=SampleHaloBlock(worldX+(int)normal.X,y+(int)normal.Y,worldZ+(int)normal.Z);
+                int nx=(int)normal.X,ny=(int)normal.Y,nz=(int)normal.Z;
+                BlockType neighbor=SampleHaloBlock(worldX+nx,y+ny,worldZ+nz);
+                bool isNeighborLeaf=WoodContent.IsLeaves(neighbor);
                 // A thin, non-opaque snow layer must never remove the terrain's
                 // supporting top face (including during asynchronous snow edits).
-                bool opaqueNeighbor = Blocks.IsOpaque(neighbor) || (!FancyGraphics && CherryContent.IsAnyLeaves(neighbor));
+                bool opaqueNeighbor = Blocks.IsOpaque(neighbor) || (!FancyGraphics && isNeighborLeaf);
                 if (opaqueNeighbor&&(!_hasRims||!world.Industry.HiddenRim(new(worldX+face.Offset.X,y+face.Offset.Y,worldZ+face.Offset.Z))) || isGlassCube && Blocks.GlassCube(neighbor) || isTranslucentIce && IceContent.IsIce(neighbor))
                     continue;
+                // Smart interior leaf culling in Fancy mode: keep all outer (depth 0) and 1-deep
+                // faces for lush airy silhouettes, while culling deep interior leaf faces (>=2 deep).
+                if (FancyGraphics && isLeaf && isNeighborLeaf && !_singleBlock.HasValue)
+                {
+                    BlockType beyond = SampleHaloBlock(worldX + nx * 2, y + ny * 2, worldZ + nz * 2);
+                    if (Blocks.IsOpaque(beyond) || WoodContent.IsLeaves(beyond))
+                        continue;
+                }
 
                 int tile = isGrass && face.Normal.Y==0 && snowyGrass ? Blocks.SnowyGrassTile : Blocks.Tile(block, face.Normal);
                 if(block==BlockType.PowerSwitch && face.Normal.Z<0 && world.Structure(new(worldX,y,worldZ)).Open)tile=110;
                 if(ElectricalNetwork.IsGate(block) && face.Normal.Z>0)tile=111;
+                bool skipShadow = isLeaf && isNeighborLeaf;
                 // Shading changes RGB only: reducing vertex alpha would discard dark leaf faces.
                 if(orientation==0)
-                    AddQuad(position+face.A,position+face.B,position+face.C,position+face.D,tile,new(new Vector3(face.Shade)),false,translucent:isTranslucentIce);
+                    AddQuad(position+face.A,position+face.B,position+face.C,position+face.D,tile,new(new Vector3(face.Shade)),false,translucent:isTranslucentIce,noShadow:skipShadow);
                 else
                 {
                     // Rotate the corners with their UVs so sideways bark and machine tops rotate too.
                     float shade=normal.Y>0 ? Faces[2].Shade : normal.Y<0 ? Faces[3].Shade : normal.X!=0 ? Faces[0].Shade : Faces[4].Shade;
                     Vector3 center=new(.5f);
                     Vector3 Corner(Vector3 p)=>position+center+RotateCube(p-center,block,orientation);
-                    AddQuad(Corner(face.A),Corner(face.B),Corner(face.C),Corner(face.D),tile,new(new Vector3(shade)),false,translucent:isTranslucentIce);
+                    AddQuad(Corner(face.A),Corner(face.B),Corner(face.C),Corner(face.D),tile,new(new Vector3(shade)),false,translucent:isTranslucentIce,noShadow:skipShadow);
                 }
             }
         }
@@ -717,7 +739,7 @@ internal sealed partial class ChunkMeshBuilder
         }
     }
 
-    private void AddQuad(Vector3 aPosition, Vector3 bPosition, Vector3 cPosition, Vector3 dPosition, int tile, Color color, bool twoSided,Rectangle? region=null,bool transpose=false,bool flipU=false,bool text=false,bool translucent=false)
+    private void AddQuad(Vector3 aPosition, Vector3 bPosition, Vector3 cPosition, Vector3 dPosition, int tile, Color color, bool twoSided,Rectangle? region=null,bool transpose=false,bool flipU=false,bool text=false,bool translucent=false,bool noShadow=false)
     {
         Color ca=color,cb=color,cc=color,cd=color;bool smooth=false;
         if(_world!=null)
@@ -740,7 +762,7 @@ internal sealed partial class ChunkMeshBuilder
         {
             if(_seasonalTint.A>0)
                 tintOffset=new(1+(_seasonalTint.R>>3)*64+(_seasonalTint.G>>2),(_seasonalRecolor?32:0)+(_seasonalTint.B>>3));
-            else if(WoodContent.IsLeaves(_surfaceBlock) && !CherryContent.IsLeaves(_surfaceBlock) && _snowyLeaves)
+            else if(_snowyLeaves)
                 tintOffset=new(1+(SnowyLeafTint.R>>3)*64+(SnowyLeafTint.G>>2),32+(SnowyLeafTint.B>>3));
             else if(tile==DyePalette.GlassTile||WoolMaterials.Block(_surfaceBlock)&&tile==15||_surfaceBlock==StoneMaterials.Concrete&&tile==127)
             {
@@ -775,9 +797,9 @@ internal sealed partial class ChunkMeshBuilder
             int page=tile<256?0:MDSM.ContentModel.TextureRegistries.Terrain.Region(tile).Page;
             if(page!=0)HasMultiPageTextures=true;
             Array.Fill(_texturePages,page,VertexCount,at-VertexCount);
-            bool noShadow=twoSided||(_world!=null&&!_singleBlock.HasValue&&Blocks.Get(_surfaceBlock).Shape==BlockShape.Torch);
-            if(noShadow)HasNonShadowGeometry=true;
-            Array.Fill(_noShadow,noShadow,VertexCount,at-VertexCount);
+            bool skipShadow=noShadow||twoSided||(_world!=null&&!_singleBlock.HasValue&&Blocks.Get(_surfaceBlock).Shape==BlockShape.Torch);
+            if(skipShadow)HasNonShadowGeometry=true;
+            Array.Fill(_noShadow,skipShadow,VertexCount,at-VertexCount);
         }
         if(text)TextVertexCount=at;else if(translucent)TranslucentVertexCount=at;else VertexCount=at;
     }

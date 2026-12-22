@@ -20,11 +20,30 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
     private readonly List<LocatedMob> _animals=new();
     private readonly Dictionary<(long X,long Z),Column> _profiles=new();
     private readonly Dictionary<(long X,long Z),int> _surfaces=new();
+    private readonly byte[] _chunkBiomes=new byte[256];
+    private readonly Dictionary<(long X,long Z),Biome> _haloBiomes=new();
     private InfiniteWaterTerrain _water;
     private InfiniteWaterTerrain WaterTerrain=>_water??=new(seed,Surface,terrain.PlanSurface,Raw,terrain.WaterPlans,cancellation,_climate);
     private byte[] _blocks;
     private byte[] _boundary;
     private readonly Climate _climate=new(seed){VariedGeneration=true,NoiseBiomes=terrain.GenerationVersion>=5};
+    private Biome BiomeAt(long wx,long wz)
+    {
+        long lx=wx-address.BlockX,lz=wz-address.BlockZ;
+        if((ulong)lx<16 && (ulong)lz<16)
+        {
+            int idx=((int)lz<<4)|(int)lx;
+            byte cached=_chunkBiomes[idx];
+            if(cached!=0)return (Biome)(cached-1);
+            Biome b=_climate.At(wx,wz);
+            _chunkBiomes[idx]=(byte)((int)b+1);
+            return b;
+        }
+        if(_haloBiomes.TryGetValue((wx,wz),out var hb))return hb;
+        Biome computed=_climate.At(wx,wz);
+        _haloBiomes.Add((wx,wz),computed);
+        return computed;
+    }
     private static readonly Point3[] Directions={new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)};
     internal static ulong Hash(int seed,long x,long y,long z)
     {
@@ -79,14 +98,14 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
         {
             ulong h=Hash(seed^0x504f4e44,dx,0,dz);if(h%100>=65)continue;
             long cx=dx*128+32+(long)(h>>8&63),cz=dz*128+32+(long)(h>>16&63);
-            if(_climate.At(cx,cz)==Biome.Desert&&h%7!=0)continue;
+            if(BiomeAt(cx,cz)==Biome.Desert&&h%7!=0)continue;
             double rx=8+(h>>24&7),rz=7+(h>>32&7),xx=(x-cx)/rx,zz=(z-cz)/rz;
             double q=1-xx*xx-zz*zz+.17*Noise(seed^0x42414e4b,x/8.0,0,z/8.0);if(q>influence)influence=q;
         }
         // Valley rivers follow a smooth, coordinate-continuous field. They use
         // one level and close naturally where the land is unsuitable.
         double river=Math.Abs(Noise(seed^0x52495652,x/180.0,0,z/180.0));
-        if(top<=71&&_climate.At(x,z)!=Biome.Desert)influence=Math.Max(influence,(.025-river)*15);
+        if(top<=71&&BiomeAt(x,z)!=Biome.Desert)influence=Math.Max(influence,(.025-river)*15);
         if(influence<=0)return new(top,top,-1,0);
         int level=63,depth=Math.Clamp((int)Math.Ceiling(influence*4),1,5);
         if(top>level+8||top<level-5)return new(top,top,-1,0);
@@ -105,7 +124,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             {
                 int level=Surface(cx,cz)-2,min=128,max=0;
                 for(int i=0;i<8;i++){double angle=i*Math.PI/4;int y=Surface(cx+(long)(Math.Cos(angle)*rx),cz+(long)(Math.Sin(angle)*rz));min=Math.Min(min,y);max=Math.Max(max,y);}
-                bool valid=level is >=63 and <=82 && max-min<=18 && _climate.At(cx,cz)!=Biome.Desert && (Math.Abs(cx)>100||Math.Abs(cz)>100);
+                bool valid=level is >=63 and <=82 && max-min<=18 && BiomeAt(cx,cz)!=Biome.Desert && (Math.Abs(cx)>100||Math.Abs(cz)>100);
                 plan=(cx,cz,level,rx,rz,valid);_lakes.Add((sx,sz),plan);
             }
             if(!plan.Valid)continue;
@@ -140,11 +159,33 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             if(y==column.Bed&&Blocks.IsSolid(original))return (Hash(seed,x,0,z)%5) switch{0=>BlockType.Sand,1=>BlockType.Dirt,_=>BlockType.Gravel};
         }
         if(carve && original is BlockType.Stone or BlockType.Dirt or BlockType.Grass&&Cave(x,y,z))return y<10?BlockType.LavaSource:BlockType.Air;
-        if(y<=column.Surface&&y>column.Surface-3&&(original is BlockType.Grass or BlockType.Dirt)&&_climate.At(x,z)==Biome.Desert)return BlockType.Sand;
+        if(y<=column.Surface&&y>column.Surface-3&&(original is BlockType.Grass or BlockType.Dirt)&&BiomeAt(x,z)==Biome.Desert)return BlockType.Sand;
         return original;
     }
     private BlockType TerrainAt(long x,int y,long z)=>TerrainAt(x,y,z,Profile(x,z));
     internal WaterColumn WaterProfile(long x,long z)=>WaterTerrain.Column(x,z);
+    private BlockType ReadCell(PaletteChunk data,long wx,int wy,long wz)
+    {
+        if(wy<0||wy>=128)return BlockType.Air;
+        long lx=wx-address.BlockX,lz=wz-address.BlockZ;
+        if((ulong)lx<16 && (ulong)lz<16)
+        {
+            int idx=Coordinates.Index((int)lx,wy,(int)lz);
+            return data!=null?data.TypeAt(idx):(BlockType)_blocks[idx];
+        }
+        if(wy>BetaDensityGenerator.SeaLevel && wy>Surface(wx,wz))return BlockType.Air;
+        return TerrainAt(wx,wy,wz);
+    }
+    private void WriteCell(ref PaletteChunk data,long wx,int wy,long wz,BlockType block)
+    {
+        if(wy<=0||wy>=128)return;
+        long lx=wx-address.BlockX,lz=wz-address.BlockZ;
+        if((ulong)lx>=16 || (ulong)lz>=16)return;
+        int idx=Coordinates.Index((int)lx,wy,(int)lz);
+        if((uint)block>=242)data??=PaletteChunk.FromLegacy(_blocks);
+        if(data!=null)data[idx]=BlockStates.Default(block);
+        else _blocks[idx]=(byte)block;
+    }
     private BlockType At(long x,int y,long z)
     {if(y<0||y>=128)return BlockType.Air;if(ChunkAddress.At(x,z)==address)return (BlockType)_blocks[Coordinates.Index(Coordinates.Mod(x,16),y,Coordinates.Mod(z,16))];return TerrainAt(x,y,z);}
     private void Write(long x,int y,long z,BlockType block)
@@ -156,36 +197,55 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
         IndustrialDeposits();
         Dungeons();
         PaletteChunk treeData=TreesAndPlants();
-        var crops=terrain.GenerationVersion>=4?ShoreCrops():Array.Empty<CropState>();
-        Animals();
+        var crops=terrain.GenerationVersion>=4?ShoreCrops(ref treeData):Array.Empty<CropState>();
+        Animals(treeData);
         // Exact support safeguard after every feature pass. Fill only cavities
         // directly below generated gravity blocks; never create initial falls.
-        for(int z=0;z<16;z++)for(int x=0;x<16;x++)for(int y=1;y<128;y++)
+        if(treeData!=null)
         {
-            int index=Coordinates.Index(x,y,z);
-            BlockType cur=treeData!=null?treeData.TypeAt(index):(BlockType)_blocks[index];
-            BlockType below=treeData!=null?treeData.TypeAt(Coordinates.Index(x,y-1,z)):(BlockType)_blocks[Coordinates.Index(x,y-1,z)];
-            if(Blocks.Falls(cur)&&!Blocks.IsSolid(below))
+            for(int sec=0;sec<8;sec++)
             {
-                if(treeData!=null)treeData[index]=BlockStates.Default(BlockType.Dirt);
-                else _blocks[index]=(byte)BlockType.Dirt;
-            }
-            if(cur==BlockType.Grass&&y<127)
-            {
-                BlockType above=treeData!=null?treeData.TypeAt(Coordinates.Index(x,y+1,z)):(BlockType)_blocks[Coordinates.Index(x,y+1,z)];
-                if(Blocks.IsOpaque(above))
+                var section=treeData.Section(sec);
+                if(section.BitsPerCell==0)
                 {
-                    if(treeData!=null)treeData[index]=BlockStates.Default(BlockType.Dirt);
-                    else _blocks[index]=(byte)BlockType.Dirt;
+                    BlockType u=section.TypeAt(0);
+                    if(u!=BlockType.Grass&&!Blocks.Falls(u))continue;
+                }
+                int yStart=Math.Max(1,sec*16),yEnd=Math.Min(128,(sec+1)*16);
+                for(int y=yStart;y<yEnd;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)
+                {
+                    int index=Coordinates.Index(x,y,z);
+                    BlockType cur=treeData.TypeAt(index);
+                    if(Blocks.Falls(cur)&&!Blocks.IsSolid(treeData.TypeAt(Coordinates.Index(x,y-1,z))))
+                        treeData[index]=BlockStates.Default(BlockType.Dirt);
+                    else if(cur==BlockType.Grass&&y<127&&Blocks.IsOpaque(treeData.TypeAt(Coordinates.Index(x,y+1,z))))
+                        treeData[index]=BlockStates.Default(BlockType.Dirt);
                 }
             }
         }
-        var caneTimers=new List<CellTimer>();var caneData=terrain.GenerationVersion>=5?Sugarcane(caneTimers,treeData):treeData;
-        if(terrain.GenerationVersion>=5)DesertFlora(ref caneData,caneTimers);
-        CherryBlossoms(ref caneData);
-        FreezeSnowyWater(ref caneData);
+        else
+        {
+            for(int z=0;z<16;z++)for(int x=0;x<16;x++)
+            {
+                int topY=Math.Min(127,Surface(address.BlockX+x,address.BlockZ+z)+4);
+                for(int y=1;y<=topY;y++)
+                {
+                    int index=Coordinates.Index(x,y,z);
+                    BlockType cur=(BlockType)_blocks[index];
+                    if(Blocks.Falls(cur)&&!Blocks.IsSolid((BlockType)_blocks[Coordinates.Index(x,y-1,z)]))
+                        _blocks[index]=(byte)BlockType.Dirt;
+                    else if(cur==BlockType.Grass&&y<127&&Blocks.IsOpaque((BlockType)_blocks[Coordinates.Index(x,y+1,z)]))
+                        _blocks[index]=(byte)BlockType.Dirt;
+                }
+            }
+        }
+        var caneTimers=new List<CellTimer>();
+        if(terrain.GenerationVersion>=5)Sugarcane(caneTimers,ref treeData);
+        if(terrain.GenerationVersion>=5)DesertFlora(ref treeData,caneTimers);
+        CherryBlossoms(ref treeData);
+        FreezeSnowyWater(ref treeData);
         var metadata=new ChunkGameplay{Vegetation=new(_leaves.ToArray(),Array.Empty<CellTimer>(),caneTimers.ToArray()),Containers=_chests.ToArray(),Passive=_animals.ToArray(),Crops=crops};
-        return new(address,terrain.GenerationVersion,_blocks,Metadata:StreamingJson.Encode(metadata),StateData:caneData);
+        return new(address,terrain.GenerationVersion,_blocks,Metadata:StreamingJson.Encode(metadata),StateData:treeData);
     }
     private void CherryBlossoms(ref PaletteChunk data)
     {
@@ -194,23 +254,14 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
         if(ch%30!=0)return;
         long cx=address.BlockX+CherryTree.Radius+(long)((ch>>8)%(16-CherryTree.Radius*2));
         long cz=address.BlockZ+CherryTree.Radius+(long)((ch>>16)%(16-CherryTree.Radius*2));
-        if((Math.Abs(cx)<7&&Math.Abs(cz)<7)||_climate.At(cx,cz)!=Biome.Temperate)return;
+        if((Math.Abs(cx)<7&&Math.Abs(cz)<7)||BiomeAt(cx,cz)!=Biome.Temperate)return;
 
         PaletteChunk localData=data;
-        BlockType ReadState(long wx,int wy,long wz)
-        {
-            if(wy<0||wy>=128)return BlockType.Air;
-            if(!ChunkGameplay.Owns(address,new Point3(wx,wy,wz)))return At(wx,wy,wz);
-            int idx=Coordinates.Index(Coordinates.Mod(wx,16),wy,Coordinates.Mod(wz,16));
-            return localData!=null?localData.TypeAt(idx):(BlockType)_blocks[idx];
-        }
+        BlockType ReadState(long wx,int wy,long wz)=>ReadCell(localData,wx,wy,wz);
         void WriteState(long wx,int wy,long wz,BlockType block)
         {
-            if(wy<0||wy>=128||!ChunkGameplay.Owns(address,new Point3(wx,wy,wz)))return;
-            int idx=Coordinates.Index(Coordinates.Mod(wx,16),wy,Coordinates.Mod(wz,16));
-            localData??=PaletteChunk.FromLegacy(_blocks);
-            localData[idx]=BlockStates.Default(block);
-            if(CherryContent.IsAnyLeaves(block))_leaves.Add(new(wx,wy,wz));
+            WriteCell(ref localData,wx,wy,wz,block);
+            if(CherryContent.IsAnyLeaves(block)&&ChunkGameplay.Owns(address,new Point3(wx,wy,wz)))_leaves.Add(new(wx,wy,wz));
         }
 
         int cGround=-1;
@@ -224,8 +275,9 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
         for(int z=0;z<16;z++)for(int x=0;x<16;x++)
         {
             long wx=address.BlockX+x,wz=address.BlockZ+z;
-            if(_climate.At(wx,wz)!=Biome.SnowyForest)continue;
-            for(int y=126;y>=1;y--)
+            if(BiomeAt(wx,wz)!=Biome.SnowyForest)continue;
+            int topY=Math.Min(126,Math.Max(Surface(wx,wz),84)+2);
+            for(int y=topY;y>=1;y--)
             {
                 int index=Coordinates.Index(x,y,z);
                 BlockType b=data!=null?data.TypeAt(index):(BlockType)_blocks[index];
@@ -243,29 +295,28 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             }
         }
     }
-    private PaletteChunk Sugarcane(List<CellTimer> timers,PaletteChunk existing=null)
+    private void Sugarcane(List<CellTimer> timers,ref PaletteChunk data)
     {
-        PaletteChunk data=existing;
         for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-            long wx=address.BlockX+x,wz=address.BlockZ+z;int y=WaterTerrain.Column(wx,wz).Floor;
+            long wx=address.BlockX+x,wz=address.BlockZ+z;
             // Gate by sparse 12x12 shoreline patches (~1/84 shoreline blocks overall) so cane grows in occasional stands instead of lining every bank.
             if(Hash(seed^0x43414e46,Coordinates.FloorDiv(wx,12),0,Coordinates.FloorDiv(wz,12))%6!=0)continue;
-            ulong h=Hash(seed^0x43414e45,wx,y,wz);if(h%14!=0||y<1||y>124||At(wx,y,wz) is not (BlockType.Grass or BlockType.Sand))continue;
-            bool water=false;for(int i=0;i<4;i++){var d=World.FacingDirection(i);water|=Water.IsWater(At(wx+d.X,y,wz+d.Z));}if(!water)continue;
-            int height=2+(int)((h>>8)&1);bool clear=true;for(int dy=1;dy<=height;dy++)clear&=At(wx,y+dy,wz)==BlockType.Air;if(!clear)continue;
-            data??=PaletteChunk.FromLegacy(_blocks);for(int dy=1;dy<=height;dy++)data[Coordinates.Index(x,y+dy,z)]=BlockStates.Default(CoastalContent.Sugarcane);
+            int y=WaterTerrain.Column(wx,wz).Floor;
+            ulong h=Hash(seed^0x43414e45,wx,y,wz);if(h%14!=0||y<1||y>124||ReadCell(data,wx,y,wz) is not (BlockType.Grass or BlockType.Sand))continue;
+            bool water=false;for(int i=0;i<4;i++){var d=World.FacingDirection(i);water|=Water.IsWater(ReadCell(data,wx+d.X,y,wz+d.Z));}if(!water)continue;
+            int height=2+(int)((h>>8)&1);bool clear=true;for(int dy=1;dy<=height;dy++)clear&=ReadCell(data,wx,y+dy,wz)==BlockType.Air;if(!clear)continue;
+            for(int dy=1;dy<=height;dy++)WriteCell(ref data,wx,y+dy,wz,CoastalContent.Sugarcane);
             if(height==2)timers.Add(new(new(wx,y+height,wz),VegetationSimulation.CaneMinimumGrowth+Unit(h)*1080));
         }
-        return data;
     }
     private void DesertFlora(ref PaletteChunk data, List<CellTimer> timers)
     {
         for(int z=0;z<16;z++)for(int x=0;x<16;x++)
         {
             long wx=address.BlockX+x,wz=address.BlockZ+z;
-            if(_climate.At(wx,wz)!=Biome.Desert)continue;
-            int ground=-1;for(int y=126;y>0;y--)if(Blocks.IsSolid(At(wx,y,wz))){ground=y;break;}
-            if(ground<1||ground>=126||At(wx,ground,wz)!=BlockType.Sand||At(wx,ground+1,wz)!=BlockType.Air)continue;
+            if(BiomeAt(wx,wz)!=Biome.Desert)continue;
+            int ground=-1;for(int y=126;y>0;y--)if(Blocks.IsSolid(ReadCell(data,wx,y,wz))){ground=y;break;}
+            if(ground<1||ground>=126||ReadCell(data,wx,ground,wz)!=BlockType.Sand||ReadCell(data,wx,ground+1,wz)!=BlockType.Air)continue;
             int index=Coordinates.Index(x,ground+1,z);
             if(data!=null&&data.TypeAt(index)!=BlockType.Air)continue;
 
@@ -294,23 +345,30 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             }
         }
     }
-    private CropState[] ShoreCrops()
+    private CropState[] ShoreCrops(ref PaletteChunk data)
     {
         ulong hash=Hash(seed^0x43524f50,address.X,0,address.Z);
         // Keep the original candidates (hash%8==0 and hash%24==4) and raise
         // spawn probability to 11/24 (~45.8%, ~2.75x previous 4/24).
         if(hash%24 is not (0 or 2 or 4 or 6 or 8 or 10 or 12 or 14 or 16 or 18 or 21))return Array.Empty<CropState>();
         var random=new Random(unchecked((int)hash));
+        PaletteChunk localData=data;
+        BlockType ReadCrop(long x,int y,long z)=>ReadCell(localData,x,y,z);
+        void WriteCrop(long x,int y,long z,BlockType block)=>WriteCell(ref localData,x,y,z,block);
         int first=random.Next(144);
         for(int i=0;i<144;i++)
         {
             int index=(first+i)%144;
             long x=address.BlockX+2+index%12,z=address.BlockZ+2+index/12;
-            if(Math.Abs(x)<10 && Math.Abs(z)<10 || _climate.At(x,z)!=Biome.Temperate)continue;
+            if(Math.Abs(x)<10 && Math.Abs(z)<10 || BiomeAt(x,z)!=Biome.Temperate)continue;
             int y=LandSurface(x,z);
-            if(At(x,y,z) is not (BlockType.Sand or BlockType.Grass or BlockType.Dirt) || At(x,y+1,z)!=BlockType.Air || !NearCoast(new(x,y,z)))continue;
+            if(ReadCrop(x,y,z) is not (BlockType.Sand or BlockType.Grass or BlockType.Dirt) || ReadCrop(x,y+1,z)!=BlockType.Air || !NearCoast(new(x,y,z)))continue;
             var crops=new List<CropState>(5);
-            if(ShoreCropPatch.TryPlant(new(x,y,z),random,_climate.At,LandSurface,At,Write,NearCoast,crops))return crops.ToArray();
+            if(ShoreCropPatch.TryPlant(new(x,y,z),random,BiomeAt,LandSurface,ReadCrop,WriteCrop,NearCoast,crops))
+            {
+                data=localData;
+                return crops.ToArray();
+            }
         }
         return Array.Empty<CropState>();
 
@@ -320,11 +378,11 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             for(int dz=-2;dz<=2;dz++)for(int dx=-2;dx<=2;dx++)
             {
                 long x=cell.X+dx,z=cell.Z+dz;
-                if(!Water.IsWater(At(x,cell.Y,z)) && !Water.IsWater(At(x,cell.Y+1,z)) &&
-                    !Water.IsWater(At(x,cell.Y-1,z)))continue;
+                if(!Water.IsWater(ReadCrop(x,cell.Y,z)) && !Water.IsWater(ReadCrop(x,cell.Y+1,z)) &&
+                    !Water.IsWater(ReadCrop(x,cell.Y-1,z)))continue;
                 var column=WaterTerrain.Column(x,z);
                 if(column.Wet && column.Kind!=NaturalWater.None && Math.Abs(column.Level-cell.Y)<=1 &&
-                    Water.IsWater(At(x,column.Level,z)))return true;
+                    Water.IsWater(ReadCrop(x,column.Level,z)))return true;
             }
             return false;
         }
@@ -415,72 +473,79 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
     private PaletteChunk TreesAndPlants()
     {
         PaletteChunk data=null;
-        BlockType ReadState(long wx,int wy,long wz)
-        {
-            if(wy<0||wy>=128)return BlockType.Air;
-            if(!ChunkGameplay.Owns(address,new Point3(wx,wy,wz)))return TerrainAt(wx,wy,wz);
-            int idx=Coordinates.Index(Coordinates.Mod(wx,16),wy,Coordinates.Mod(wz,16));
-            return data!=null?data.TypeAt(idx):(BlockType)_blocks[idx];
-        }
+        BlockType ReadState(long wx,int wy,long wz)=>ReadCell(data,wx,wy,wz);
         void WriteState(long wx,int wy,long wz,BlockType block)
         {
-            if(wy<=0||wy>=128||!ChunkGameplay.Owns(address,new Point3(wx,wy,wz)))return;
-            int idx=Coordinates.Index(Coordinates.Mod(wx,16),wy,Coordinates.Mod(wz,16));
-            if((uint)block>=242)data??=PaletteChunk.FromLegacy(_blocks);
-            if(data!=null)data[idx]=BlockStates.Default(block);
-            else _blocks[idx]=(byte)block;
-            if(WoodContent.IsLeaves(block))_leaves.Add(new(wx,wy,wz));
+            WriteCell(ref data,wx,wy,wz,block);
+            if(WoodContent.IsLeaves(block)&&ChunkGameplay.Owns(address,new Point3(wx,wy,wz)))_leaves.Add(new(wx,wy,wz));
         }
 
-        bool NearWater(long wx,long wz)
+        bool NearWater(long wx,long wz,int ground)
         {
-            if(terrain.GenerationVersion<3)return false;
-            return WaterTerrain.Column(wx,wz).Wet
-                || WaterTerrain.Column(wx+4,wz).Wet
+            if(terrain.GenerationVersion<3||ground>84)return false;
+            return WaterTerrain.Column(wx+4,wz).Wet
                 || WaterTerrain.Column(wx-4,wz).Wet
                 || WaterTerrain.Column(wx,wz+4).Wet
                 || WaterTerrain.Column(wx,wz-4).Wet;
         }
 
-        int scanPad=season.HasValue?2:5;
-        long ax=Coordinates.FloorDiv(address.BlockX-scanPad,8),az=Coordinates.FloorDiv(address.BlockZ-scanPad,8);
-        for(long sz=az;sz<=Coordinates.FloorDiv(address.BlockZ+15+scanPad,8);sz++)for(long sx=ax;sx<=Coordinates.FloorDiv(address.BlockX+15+scanPad,8);sx++)
+        long bx=address.BlockX,bz=address.BlockZ;
+        int scanPad=season.HasValue?0:5;
+        long ax=Coordinates.FloorDiv(bx-scanPad,8),az=Coordinates.FloorDiv(bz-scanPad,8);
+        for(long sz=az;sz<=Coordinates.FloorDiv(bz+15+scanPad,8);sz++)for(long sx=ax;sx<=Coordinates.FloorDiv(bx+15+scanPad,8);sx++)
         {
-            ulong h=Hash(seed^0x54524545,sx,0,sz);long x=sx*8+2+(long)(h>>8&3),z=sz*8+2+(long)(h>>16&3);var biome=_climate.At(x,z);
-            if(biome==Biome.Desert||h%100>=(biome==Biome.SnowyForest?65UL:35UL)||Math.Abs(x)<7&&Math.Abs(z)<7)continue;
+            ulong h=Hash(seed^0x54524545,sx,0,sz);long x=sx*8+2+(long)(h>>8&3),z=sz*8+2+(long)(h>>16&3);
+            if(x+5<bx||x-5>bx+15||z+5<bz||z-5>bz+15)continue;
+            if(Math.Abs(x)<7&&Math.Abs(z)<7)continue;
+            int distX=x<bx?(int)(bx-x):x>bx+15?(int)(x-(bx+15)):0;
+            int distZ=z<bz?(int)(bz-z):z>bz+15?(int)(z-(bz+15)):0;
+            int dist=Math.Max(distX,distZ);
+            var biome=BiomeAt(x,z);
+            if(biome==Biome.Desert||h%100>=(biome==Biome.SnowyForest?65UL:35UL))continue;
             // Seasonal trees are owned entirely by one chunk so chunks explored
             // on opposite sides of a calendar transition never create half a tree.
             if(season.HasValue)
             {
-                if(!ChunkGameplay.Owns(address,new Point3(x,0,z)))continue;
+                if(dist>0)continue;
                 int localX=Coordinates.Mod(x,16),localZ=Coordinates.Mod(z,16);
                 if(season==Season.Winter)
                 {
                     if(localX<WinterTree.Radius || localX>=16-WinterTree.Radius
                         || localZ<WinterTree.Radius || localZ>=16-WinterTree.Radius)continue;
-                    int wGround=Surface(x,z);if(wGround<1||wGround+16>=128||TerrainAt(x,wGround,z)!=BlockType.Grass)continue;
+                    int wGround=Surface(x,z);if(wGround<1||wGround+16>=128||ReadState(x,wGround,z)!=BlockType.Grass)continue;
                     WoodFamily wf=WoodContent.Family(TreeGenerator.ChooseWinterSpecies(biome,h));
                     WinterTree.TryPlace(new(x,wGround,z),h,ReadState,WriteState,wf.Log,wf.Leaves);
                     continue;
                 }
-                int groundS=Surface(x,z);if(groundS<1||groundS+16>=128||TerrainAt(x,groundS,z)!=BlockType.Grass)continue;
-                WoodSpecies speciesS=TreeGenerator.ChooseSpecies(biome,season,biome==Biome.Temperate&&NearWater(x,z),h);
+                int groundS=Surface(x,z);if(groundS<1||groundS+16>=128||ReadState(x,groundS,z)!=BlockType.Grass)continue;
+                WoodSpecies speciesS=TreeGenerator.ChooseSpecies(biome,season,biome==Biome.Temperate&&NearWater(x,z,groundS),h);
                 int margin=Math.Min(4,TreeGenerator.MaxRadius(speciesS));
                 if(localX<margin || localX>=16-margin || localZ<margin || localZ>=16-margin)continue;
                 TreeGenerator.TryPlace(speciesS,new(x,groundS,z),h,ReadState,WriteState);
                 continue;
             }
-            if(x+5<address.BlockX||x-5>address.BlockX+15||z+5<address.BlockZ||z-5>address.BlockZ+15)continue;
-            int ground=Surface(x,z);if(ground<1||ground+16>=128||TerrainAt(x,ground,z)!=BlockType.Grass)continue;
-            WoodSpecies species=TreeGenerator.ChooseSpecies(biome,season,biome==Biome.Temperate&&NearWater(x,z),h);
-            int maxR=TreeGenerator.MaxRadius(species);
-            if(x+maxR<address.BlockX||x-maxR>address.BlockX+15||z+maxR<address.BlockZ||z-maxR>address.BlockZ+15)continue;
+            if(biome==Biome.SnowyForest)
+            {
+                WoodSpecies coldSpecies=TreeGenerator.ChooseSpecies(biome,season,false,h);
+                if(dist>TreeGenerator.MaxRadius(coldSpecies))continue;
+                int cGround=Surface(x,z);if(cGround<1||cGround+16>=128||(dist==0?ReadState(x,cGround,z):TerrainAt(x,cGround,z))!=BlockType.Grass)continue;
+                TreeGenerator.TryPlace(coldSpecies,new(x,cGround,z),h,ReadState,WriteState);
+                continue;
+            }
+            if(dist==5)
+            {
+                int roll=(int)((h>>32)%100UL);
+                if(roll is >=50 and <60)continue;
+            }
+            int ground=Surface(x,z);if(ground<1||ground+16>=128||(dist==0?ReadState(x,ground,z):TerrainAt(x,ground,z))!=BlockType.Grass)continue;
+            WoodSpecies species=TreeGenerator.ChooseSpecies(biome,season,NearWater(x,z,ground),h);
+            if(dist>TreeGenerator.MaxRadius(species))continue;
             TreeGenerator.TryPlace(species,new(x,ground,z),h,ReadState,WriteState);
         }
         for(int z=0;z<16;z++)for(int x=0;x<16;x++)
         {
-            long wx=address.BlockX+x,wz=address.BlockZ+z;int ground=-1;for(int y=126;y>0;y--)if(Blocks.IsSolid(ReadState(wx,y,wz))){ground=y;break;}
-            if(ground<1||ReadState(wx,ground+1,wz)!=BlockType.Air)continue;ulong h=Hash(seed^0x504c414e,wx,0,wz);var biome=_climate.At(wx,wz);
+            long wx=bx+x,wz=bz+z;int topY=Math.Min(126,Math.Max(Surface(wx,wz),63)+22);int ground=-1;for(int y=topY;y>0;y--)if(Blocks.IsSolid(ReadState(wx,y,wz))){ground=y;break;}
+            if(ground<1||ReadState(wx,ground+1,wz)!=BlockType.Air)continue;ulong h=Hash(seed^0x504c414e,wx,0,wz);var biome=BiomeAt(wx,wz);
             if(biome==Biome.Desert&&ReadState(wx,ground,wz)==BlockType.Sand)
             {
                 if(h%450==0&&ground+4<128){int height=2+(int)((h>>8)%3);bool clear=true;for(int y=1;y<=height&&clear;y++)foreach(var d in new[]{new Point3(1,0,0),new(-1,0,0),new(0,0,1),new(0,0,-1)})if(TerrainAt(wx+d.X,ground+y,wz+d.Z)!=BlockType.Air)clear=false;if(clear)for(int y=1;y<=height;y++)WriteState(wx,ground+y,wz,BlockType.Cactus);}
@@ -576,14 +641,14 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             }
         }
     }
-    private void Animals()
+    private void Animals(PaletteChunk data)
     {
         ulong h=Hash(seed^0x53504157,address.X,0,address.Z);if(h%8!=0)return;var random=new Random(unchecked((int)h));
         MobSpecies species=(MobSpecies)(h>>12&3);var def=MobDefinitions.Get(species);
         for(int attempt=0;attempt<16;attempt++)
         {
-            long x=address.BlockX+random.Next(2,14),z=address.BlockZ+random.Next(2,14);int y=Surface(x,z);if(Math.Abs(x)<12&&Math.Abs(z)<12||y+3>=128||At(x,y,z)!=BlockType.Grass)continue;
-            bool clear=true;for(int dy=1;dy<=2;dy++)if(Blocks.IsSolid(At(x,y+dy,z))||Lava.Fluid(At(x,y+dy,z)))clear=false;if(!clear)continue;
+            long x=address.BlockX+random.Next(2,14),z=address.BlockZ+random.Next(2,14);int y=Surface(x,z);if(Math.Abs(x)<12&&Math.Abs(z)<12||y+3>=128||ReadCell(data,x,y,z)!=BlockType.Grass)continue;
+            bool clear=true;for(int dy=1;dy<=2;dy++)if(Blocks.IsSolid(ReadCell(data,x,y+dy,z))||Lava.Fluid(ReadCell(data,x,y+dy,z)))clear=false;if(!clear)continue;
             _animals.Add(new(new(species,Vector3.Zero,random.NextSingle()*MathHelper.TwoPi-MathHelper.Pi,def.MaximumHealth),new(x+.5,y+1,z+.5)));break;
         }
     }

@@ -59,7 +59,7 @@ internal static class CherryTree
             long rx = root.X + d.X, rz = root.Z + d.Z;
             BlockType gAt = read(rx, root.Y, rz);
             BlockType bAt = root.Y > 0 ? read(rx, root.Y - 1, rz) : BlockType.Air;
-            if (Blocks.IsSolid(gAt))
+            if (Blocks.IsSolid(gAt) && !Blocks.Soil(gAt))
             {
                 AddLog(new Point3(rx, root.Y + 1, rz), wood);
                 if ((Next() & 1) == 0) AddLog(new Point3(rx, root.Y + 2, rz), wood);

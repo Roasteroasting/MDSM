@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Microsoft.Xna.Framework;
 using MDSM.ContentModel;
 using MDSM.Gameplay;
@@ -23,6 +24,8 @@ internal static class WoodFamilyChecks
         VerifyPlacementInteractionsAndDrops();
         VerifyTreeDistributionAndWinterVariety();
         VerifyYearRoundSnowSparkles();
+        VerifyCoastalCropsWithRegisteredTrees();
+        VerifyInteriorLeafCullingAndShadows();
     }
 
     private static void VerifyRegistrationAndTiles()
@@ -258,5 +261,187 @@ internal static class WoodFamilyChecks
                 Require(clearTemp.SnowSparkle == 0f, $"Expected zero SnowSparkle in snow-free temperate {profile}, got {clearTemp.SnowSparkle}.");
             }
         }
+    }
+
+    internal static void RunForestBenchmark()
+    {
+        var climate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
+        var probeGen = new MDSM.Worlds.Streaming.BetaDensityGenerator(173);
+
+        // Warm up JIT / static constructors
+        probeGen.GenerateComplete(new(0, 0));
+
+        // Find deterministic dense Temperate Forest center (5x5 block)
+        int tempCx = 0, tempCz = 0, bestLeaves = -1;
+        for (int cz = -16; cz <= 16; cz += 4)
+        for (int cx = -16; cx <= 16; cx += 4)
+        {
+            if (climate.At(cx * 16L + 8, cz * 16L + 8) != Biome.Temperate) continue;
+            var snap = probeGen.GenerateComplete(new(cx, cz));
+            var data = snap.StateData ?? PaletteChunk.FromLegacy(snap.Blocks);
+            int leaves = 0;
+            for (int i = 0; i < 32768; i++)
+                if (WoodContent.IsLeaves(data.TypeAt(i))) leaves++;
+            if (leaves > bestLeaves) { bestLeaves = leaves; tempCx = cx; tempCz = cz; }
+        }
+        Require(bestLeaves > 0, "Could not locate Temperate forest chunk for benchmark.");
+
+        // Find deterministic Snowy Conifer Forest center (5x5 block)
+        int snowCx = 0, snowCz = 0;
+        bool foundSnow = false;
+        for (int cz = -120; cz <= 120 && !foundSnow; cz += 8)
+        for (int cx = -120; cx <= 120 && !foundSnow; cx += 8)
+        {
+            if (climate.At(cx * 16L + 8, cz * 16L + 8) == Biome.SnowyForest)
+            {
+                snowCx = cx;
+                snowCz = cz;
+                foundSnow = true;
+            }
+        }
+        Require(foundSnow, "Could not locate SnowyForest chunk for benchmark.");
+
+        BenchRegion("Temperate Forest", tempCx, tempCz);
+        BenchRegion("Snowy Conifer Forest", snowCx, snowCz);
+
+        static void BenchRegion(string label, int centerCx, int centerCz)
+        {
+            var gen = new MDSM.Worlds.Streaming.BetaDensityGenerator(173);
+            var snapshots = new MDSM.Worlds.Streaming.ChunkSnapshot[25];
+
+            long genAlloc0 = GC.GetAllocatedBytesForCurrentThread();
+            var genSw = Stopwatch.StartNew();
+            int idx = 0;
+            for (int dz = -2; dz <= 2; dz++)
+            for (int dx = -2; dx <= 2; dx++)
+                snapshots[idx++] = gen.GenerateComplete(new(centerCx + dx, centerCz + dz));
+            genSw.Stop();
+            long genAlloc = GC.GetAllocatedBytesForCurrentThread() - genAlloc0;
+
+            var world = World.OpenRemote(173, render: 4);
+            for (int i = 0; i < snapshots.Length; i++)
+            {
+                var s = snapshots[i];
+                world.ApplyRemoteChunk(s.Address, s.StateData ?? PaletteChunk.FromLegacy(s.Blocks));
+            }
+
+            var builder = new ChunkMeshBuilder { SmoothLighting = true, FancyGraphics = true };
+            // Warm up builder buffers & lighting pages
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                var ch = world.GetChunk(centerCx + dx, centerCz + dz);
+                var mSnap = world.MeshSnapshot(ch, true);
+                var mCenter = mSnap.GetChunk(0L, 0L);
+                mCenter.RebuildCaches();
+                builder.Build(mSnap, mCenter);
+            }
+
+            const int iterations = 5;
+            long totalVerts = 0, totalShadowVerts = 0, totalNonShadowVerts = 0;
+            long totalLeafBlocks = 0;
+            var centerSnaps = new (World Snap, Chunk Center)[9];
+            int cIdx = 0;
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                var ch = world.GetChunk(centerCx + dx, centerCz + dz);
+                var mSnap = world.MeshSnapshot(ch, true);
+                var mCenter = mSnap.GetChunk(0L, 0L);
+                mCenter.RebuildCaches();
+                centerSnaps[cIdx++] = (mSnap, mCenter);
+                for (int i = 0; i < 32768; i++)
+                    if (WoodContent.IsLeaves(mCenter.Storage.TypeAt(i))) totalLeafBlocks++;
+            }
+
+            long meshAlloc0 = GC.GetAllocatedBytesForCurrentThread();
+            var meshSw = Stopwatch.StartNew();
+            for (int iter = 0; iter < iterations; iter++)
+            {
+                for (int i = 0; i < centerSnaps.Length; i++)
+                {
+                    builder.Build(centerSnaps[i].Snap, centerSnaps[i].Center);
+                    if (iter == 0)
+                    {
+                        totalVerts += builder.VertexCount;
+                        for (int v = 0; v < builder.VertexCount; v++)
+                        {
+                            if (builder.NoShadow[v]) totalNonShadowVerts++;
+                            else totalShadowVerts++;
+                        }
+                    }
+                }
+            }
+            meshSw.Stop();
+            long meshAlloc = GC.GetAllocatedBytesForCurrentThread() - meshAlloc0;
+            int meshBuilds = iterations * centerSnaps.Length;
+
+            Console.WriteLine(
+                $"BENCH [{label}] center=({centerCx},{centerCz}) leaves3x3={totalLeafBlocks} | " +
+                $"gen={genSw.Elapsed.TotalMilliseconds:F1}ms ({genSw.Elapsed.TotalMilliseconds / 25.0:F2}ms/chunk, {genAlloc / 25 / 1024.0:F1}KB/chunk) | " +
+                $"mesh={meshSw.Elapsed.TotalMilliseconds / meshBuilds:F2}ms/chunk ({meshAlloc / meshBuilds}B/chunk) | " +
+                $"verts={totalVerts} shadowVerts={totalShadowVerts} nonShadowVerts={totalNonShadowVerts}");
+        }
+    }
+
+    private static void VerifyCoastalCropsWithRegisteredTrees()
+    {
+        var climate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
+        var gen = new MDSM.Worlds.Streaming.BetaDensityGenerator(173);
+        int verified = 0;
+        for (int cz = -40; cz <= 40 && verified < 8; cz++)
+        for (int cx = -40; cx <= 40 && verified < 8; cx++)
+        {
+            if (climate.At(cx * 16L + 8, cz * 16L + 8) != Biome.Temperate) continue;
+            var snap = gen.GenerateComplete(new(cx, cz));
+            if (snap.StateData == null || snap.Metadata == null) continue;
+            var meta = MDSM.Persistence.StreamingJson.Decode<MDSM.Worlds.Streaming.ChunkGameplay>(snap.Metadata);
+            if (meta.Crops == null || meta.Crops.Length == 0) continue;
+
+            var world = World.OpenRemote(173, render: 2);
+            world.ApplyRemoteChunk(snap.Address, snap.StateData);
+            foreach (CropState crop in meta.Crops)
+            {
+                BlockType plant = world.GetBlock(crop.Cell.X, crop.Cell.Y, crop.Cell.Z);
+                BlockType soil = world.GetBlock(crop.Cell.X, crop.Cell.Y - 1, crop.Cell.Z);
+                Require(Blocks.Crop(plant), $"Crop cell {crop.Cell} has non-crop block {plant} in chunk {snap.Address}.");
+                Require(Blocks.Soil(soil), $"Crop cell {crop.Cell} lacks soil underneath (found {soil}) in chunk {snap.Address}.");
+            }
+            world.Farming.Restore(meta.Crops);
+            verified++;
+        }
+        Require(verified >= 8, $"Expected >= 8 temperate chunks with both registered trees (StateData) and coastal crops, found {verified}.");
+
+        // Verify strict validation rejects invalid crop state again.
+        var badWorld = PigChecks.Flat();
+        bool threw = false;
+        try { badWorld.Farming.Restore(new[] { new CropState(new(5, 1, 5), 150, 200) }); }
+        catch (System.IO.InvalidDataException) { threw = true; }
+        Require(threw, "FarmingSimulation.Restore did not reject invalid crop state.");
+    }
+
+    private static void VerifyInteriorLeafCullingAndShadows()
+    {
+        var leafWorld = new World(7, WorldSize.Small, false);
+        for (int lx = 10; lx <= 14; lx++)
+        for (int ly = 10; ly <= 14; ly++)
+        for (int lz = 10; lz <= 14; lz++)
+            leafWorld.SetBlock(lx, ly, lz, BlockType.Leaves);
+
+        var chunk = leafWorld.GetChunk(0, 0);
+        var fancy = new ChunkMeshBuilder { FancyGraphics = true };
+        fancy.Build(leafWorld, chunk);
+        var fast = new ChunkMeshBuilder { FancyGraphics = false };
+        fast.Build(leafWorld, chunk);
+
+        int shadowVerts = 0;
+        for (int i = 0; i < fancy.VertexCount; i++)
+            if (!fancy.NoShadow[i]) shadowVerts++;
+
+        Require(fancy.VertexCount < 125 * 36, $"Expected Fancy 2-deep interior leaf culling on 5x5x5 canopy, got {fancy.VertexCount} >= {125 * 36}.");
+        Require(fast.VertexCount > 0 && fast.VertexCount < fancy.VertexCount,
+            $"Expected Fast < Fancy leaf vertices: fast={fast.VertexCount}, fancy={fancy.VertexCount}.");
+        Require(shadowVerts > 0 && shadowVerts < fancy.VertexCount,
+            $"Expected internal leaf faces excluded from shadow pass: shadow={shadowVerts}, fancy={fancy.VertexCount}.");
     }
 }

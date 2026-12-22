@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using MDSM.Audio;
 using MDSM.Gameplay;
 using MDSM.Inventories;
@@ -16,6 +17,7 @@ public static class RuntimeContent
 {
     private static readonly object Gate=new();
     private static readonly ConcurrentDictionary<BlockType,BlockDefinition> ExtendedBlocks=new();
+    private static volatile BlockDefinition[] _blockDefinitions=new BlockDefinition[512];
     private static readonly ConcurrentDictionary<BlockType,BlockTraits> BlockTraitMap=new();
     private static readonly ConcurrentDictionary<BlockType,ContentKey> BlockNames=new();
     private static readonly ConcurrentDictionary<ContentKey,BlockType> BlockHandles=new();
@@ -81,7 +83,13 @@ public static class RuntimeContent
     internal static bool HasBlock(BlockType block)=>ExtendedBlocks.ContainsKey(block);
     internal static void SetSprite(ItemId item,int sprite)
     {lock(Gate){ItemDefinitions[item]=ItemDefinitions[item] with{Sprite=sprite};_sprites=null;}}
-    internal static BlockDefinition BlockDefinition(BlockType block)=>ExtendedBlocks.TryGetValue(block,out var value)?value:default;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static BlockDefinition BlockDefinition(BlockType block)
+    {
+        var table=_blockDefinitions;
+        int id=(int)block;
+        return (uint)id<(uint)table.Length?table[id]:default;
+    }
     internal static BlockTraits Traits(BlockType block)=>BlockTraitMap.TryGetValue(block,out var value)?value:default;
     internal static ItemDefinition ItemDefinition(ItemId item)=>ItemDefinitions.TryGetValue(item,out var value)?value:default;
     public static ContentKey Key(BlockType block)=>BlockNames[block];
@@ -94,6 +102,18 @@ public static class RuntimeContent
         {
             if(key.Value==null||definition.Name==null||BlockHandles.ContainsKey(key))throw new ArgumentException("Invalid or duplicate block registration.");
             var block=(BlockType)checked(_nextBlock++);ExtendedBlocks[block]=definition;BlockNames[block]=key;BlockHandles[key]=block;
+            int id=(int)block;
+            var table=_blockDefinitions;
+            if(id>=table.Length)
+            {
+                int nextLen=table.Length;
+                while(nextLen<=id)nextLen*=2;
+                var grown=new BlockDefinition[nextLen];
+                Array.Copy(table,grown,table.Length);
+                grown[id]=definition;
+                _blockDefinitions=grown;
+            }
+            else table[id]=definition;
             if(schema!=null)Schemas[block]=schema;
             if(traits!=default)BlockTraitMap[block]=traits;
             return block;
