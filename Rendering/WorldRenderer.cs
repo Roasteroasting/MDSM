@@ -143,7 +143,7 @@ public sealed partial class WorldRenderer : IDisposable
             _building = -1;
             foreach (int index in _region.Indices) _meshes[index]?.Invalidate();
         }
-        if(_world.IsInfinite){PrepareStreamed(camera,initial?budget:Math.Min(budget,1));return;}
+        if(_world.IsInfinite){PrepareStreamed(camera,initial?budget:Math.Min(budget,1),initial);return;}
         long start = Stopwatch.GetTimestamp();
         _frustum.Matrix = camera.View * camera.Projection(_device.Viewport.AspectRatio);
         if (_region.Update(camera.Position, _device.Viewport.AspectRatio, camera.ViewFarPlane, camera.FieldOfView))

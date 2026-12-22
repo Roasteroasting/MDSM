@@ -45,7 +45,26 @@ public static class BlockStates
     {
         lock(Gate)
         {
+            // Migrate legacy mdsm:grass into the unified mdsm:dirt[grass=true] state.
+            if(state.Block.Value=="mdsm:grass")
+            {
+                var migrated=state.Properties.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+                migrated["grass"]="true";
+                state=new(new("mdsm:dirt"),migrated);
+            }
             var type=RuntimeContent.ResolveBlock(state.Block);
+            if(type==BlockType.Dirt)
+            {
+                if(!state.Properties.TryGetValue("grass",out var grassValue))
+                {
+                    var normalized=state.Properties.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+                    normalized["grass"]="false";
+                    state=new(state.Block,normalized);
+                    grassValue="false";
+                }
+                if(grassValue is not ("true" or "false"))throw new ArgumentException("Invalid grass state.");
+                if(grassValue=="true")type=BlockType.Grass;
+            }
             state=RuntimeContent.Normalize(type,state);
             if(Handles.TryGetValue(state,out int handle))return handle;
             int color=(type is BlockType.Glass or BlockType.GlassPane||GlassProcessing.IsGlass(type))&&state.Properties.TryGetValue("color",out var tint)?Color(tint):-1;

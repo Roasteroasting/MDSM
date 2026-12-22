@@ -40,8 +40,11 @@ internal sealed partial class ChunkMeshBuilder
     private bool _sectionEmpty, _sectionUniformOpaque;
     private readonly byte[] _snowyColumns = new byte[Chunk.Size * Chunk.Size];
     internal static readonly Color SnowyLeafTint = new(248, 250, 255);
+    internal static readonly Color ConiferFrostSideTint = new(226, 240, 255);
+    internal static readonly Color ConiferFrostTopTint = new(236, 246, 255);
     private BlockType _surfaceBlock;
     private bool _snowyLeaves;
+    private bool _frostedConifer;
     private Color _seasonalTint;
     private bool _seasonalRecolor;
     private Color _surfaceWoolTint=Color.White,_constructionTint=Color.White;
@@ -315,6 +318,7 @@ internal sealed partial class ChunkMeshBuilder
             long worldX = chunk.OriginX + x, worldZ = chunk.OriginZ + z;
             bool isLeaf = WoodContent.IsLeaves(block);
             _snowyLeaves = false;
+            _frostedConifer = false;
             _seasonalTint = default;
             _seasonalRecolor = false;
             if (isLeaf)
@@ -336,7 +340,9 @@ internal sealed partial class ChunkMeshBuilder
                 {
                     WoodFamily leafFamily = WoodContent.TryFamily(block);
                     bool isConifer = leafFamily is { Species: WoodSpecies.Spruce or WoodSpecies.Fir or WoodSpecies.Pine or WoodSpecies.Larch };
-                    _snowyLeaves = !isConifer && IsSnowyColumn(x, z, worldX, worldZ);
+                    bool snowyCol = IsSnowyColumn(x, z, worldX, worldZ);
+                    _snowyLeaves = !isConifer && snowyCol;
+                    _frostedConifer = isConifer && snowyCol && activeProfile != SeasonProfile.NuclearWinter;
                     if (activeProfile == SeasonProfile.Autumn && leafFamily != null && !_snowyLeaves)
                     {
                         if (leafFamily.Species == WoodSpecies.Maple)
@@ -356,15 +362,17 @@ internal sealed partial class ChunkMeshBuilder
                         }
                         else if (leafFamily.Species == WoodSpecies.Larch)
                         {
-                            _seasonalTint = LarchAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                            Color larchCol = LarchAutumnColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
+                            _seasonalTint = snowyCol ? Color.Lerp(larchCol, ConiferFrostSideTint, 0.24f) : larchCol;
                             _seasonalRecolor = true;
+                            _frostedConifer = false;
                         }
                         else if (leafFamily.Species == WoodSpecies.Oak)
                         {
                             _seasonalTint = AutumnLeafColor(world.Seed, world.MeshOriginX + worldX, y, world.MeshOriginZ + worldZ);
                             _seasonalRecolor = true;
                         }
-                        // Spruce, Fir, Pine stay evergreen in Autumn!
+                        // Spruce, Fir, Pine stay evergreen in Autumn (with subtle frost in SnowyForest)!
                     }
                     else if (activeProfile == SeasonProfile.NuclearWinter)
                     {
@@ -742,10 +750,12 @@ internal sealed partial class ChunkMeshBuilder
     private void AddQuad(Vector3 aPosition, Vector3 bPosition, Vector3 cPosition, Vector3 dPosition, int tile, Color color, bool twoSided,Rectangle? region=null,bool transpose=false,bool flipU=false,bool text=false,bool translucent=false,bool noShadow=false)
     {
         Color ca=color,cb=color,cc=color,cd=color;bool smooth=false;
+        Vector3 faceNormal=Vector3.Zero;
         if(_world!=null)
         {
             Vector3 normal=Vector3.Cross(bPosition-aPosition,cPosition-aPosition);
             if(normal.LengthSquared()>0)normal.Normalize();
+            faceNormal=normal;
             Vector3 center=(aPosition+bPosition+cPosition+dPosition)*.25f;
             if(SmoothLighting && !_singleBlock.HasValue && !twoSided && !text && Blocks.Get(_surfaceBlock).Shape is not (BlockShape.Torch or BlockShape.Fire or BlockShape.Fluid))
                 smooth=SmoothFace(center,normal,aPosition,bPosition,cPosition,dPosition,color,out ca,out cb,out cc,out cd);
@@ -760,7 +770,14 @@ internal sealed partial class ChunkMeshBuilder
         Vector2 tintOffset=default;
         if(_world!=null && !_singleBlock.HasValue)
         {
-            if(_seasonalTint.A>0)
+            if(_frostedConifer)
+            {
+                bool topFace=faceNormal.Y>0.5f;
+                Color frost=topFace?ConiferFrostTopTint:ConiferFrostSideTint;
+                int mode=topFace?96:64;
+                tintOffset=new(1+(frost.R>>3)*64+(frost.G>>2),mode+(frost.B>>3));
+            }
+            else if(_seasonalTint.A>0)
                 tintOffset=new(1+(_seasonalTint.R>>3)*64+(_seasonalTint.G>>2),(_seasonalRecolor?32:0)+(_seasonalTint.B>>3));
             else if(_snowyLeaves)
                 tintOffset=new(1+(SnowyLeafTint.R>>3)*64+(SnowyLeafTint.G>>2),32+(SnowyLeafTint.B>>3));
@@ -772,10 +789,22 @@ internal sealed partial class ChunkMeshBuilder
         }
         Vector2 Uv(float u,float v)
         {
-            if(region is not Rectangle r)return (text?TextureAtlas.CroppedUv(tile,new(0,0,16,16),u,v,true):TextureAtlas.Uv(tile,u,v))+tintOffset;
-            if(transpose)(u,v)=(v,u);if(flipU)u=1-u;
-            Rectangle source=TextureAtlas.Source(tile);
-            return TextureAtlas.CroppedUv(tile,r,u,v,text)+tintOffset;
+            Vector2 baseUv;
+            if(region is not Rectangle r)
+                baseUv=text?TextureAtlas.CroppedUv(tile,new(0,0,16,16),u,v,true):TextureAtlas.Uv(tile,u,v);
+            else
+            {
+                if(transpose)(u,v)=(v,u);if(flipU)u=1-u;
+                baseUv=TextureAtlas.CroppedUv(tile,r,u,v,text);
+            }
+            if(tintOffset!=default)
+            {
+                // Keep packed RGB565 UVs strictly below integer+1 in float32 (ULP at 2048 is 2^-12 = 0.000244)
+                // so col-15/row-15 tiles never wrap to packed+1 and sample column 0/row 0.
+                baseUv=new(MathF.Min(baseUv.X,0.9992f),MathF.Min(baseUv.Y,0.9992f));
+                return baseUv+tintOffset;
+            }
+            return baseUv;
         }
         var a = new VertexPositionColorTexture(aPosition, ca, Uv(0,1));
         var b = new VertexPositionColorTexture(bPosition, cb, Uv(1,1));

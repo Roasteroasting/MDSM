@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -8,7 +9,7 @@ using MDSM.Persistence;
 
 namespace MDSM.Worlds.Streaming;
 
-internal sealed record ChunkSnapshot(ChunkAddress Address,int GeneratorVersion,byte[] Blocks,bool FromDisk=false,byte[] Metadata=null,MDSM.ContentModel.PaletteChunk StateData=null,Chunk.CacheSummary? Caches=null)
+internal sealed record ChunkSnapshot(ChunkAddress Address,int GeneratorVersion,byte[] Blocks,bool FromDisk=false,byte[] Metadata=null,MDSM.ContentModel.PaletteChunk StateData=null,Chunk.CacheSummary? Caches=null,ChunkGameplay DecodedMetadata=null)
 {
     private byte[] _blocks = Blocks;
     public byte[] Blocks { get => _blocks ??= StateData == null ? null : MaterializeLegacy(StateData); init => _blocks = value; }
@@ -57,6 +58,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         internal readonly Chunk.CacheSummary? Caches=snapshot.Caches;
         internal byte[] Blocks {get{var bytes=new byte[32768];for(int i=0;i<bytes.Length;i++)bytes[i]=checked((byte)MDSM.ContentModel.BlockStates.Get(Storage[i]).Type);return bytes;}}
         internal readonly byte[] Metadata=snapshot.Metadata;
+        internal readonly ChunkGameplay DecodedMetadata=snapshot.DecodedMetadata;
         internal byte[] FrozenMetadata;
         internal long Revision,SavedRevision=snapshot.FromDisk?0:-1;
         internal bool Dirty=>Revision!=SavedRevision;
@@ -185,18 +187,22 @@ internal sealed class StreamingChunks : IAsyncDisposable
             _failed.RemoveWhere(a=>!_wanted.Contains(a)&&!_loaded.ContainsKey(a));
             foreach(var job in _loading)if(!_wanted.Contains(job.Address))job.Cancellation.Cancel();
         }
+        long updateStart=Stopwatch.GetTimestamp();
         if(_shrinking && _loaded.Count<=MaximumResident)_shrinking=false;
         int wantedLoaded=0;
         if(_shrinking)foreach(var key in _loaded.Keys)if(_wanted.Contains(key))wantedLoaded++;
+        bool liveStream=_loaded.Count>=9;
+        int publishedCount=0;
         for(int i=_loading.Count-1;i>=0;i--)
         {
             var job=_loading[i];if(!job.Task.IsCompleted)continue;
+            if(liveStream && publishedCount>0 && (publishedCount>=2 || Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds>=2.0))break;
             try
             {
                 var snapshot=job.Task.GetAwaiter().GetResult();
                 bool room=_shrinking?wantedLoaded<MaximumResident:_loaded.Count<MaximumResident;
                 if(_wanted.Contains(job.Address)&&!_loaded.ContainsKey(job.Address)&&room)
-                {var resident=new Resident(snapshot);Published?.Invoke(resident);_loaded.Add(job.Address,resident);if(_shrinking)wantedLoaded++;}
+                {var resident=new Resident(snapshot);Published?.Invoke(resident);_loaded.Add(job.Address,resident);publishedCount++;if(_shrinking)wantedLoaded++;}
             }
             catch(OperationCanceledException){}
             catch(Exception e){Error=e;_failed.Add(job.Address);}
@@ -230,7 +236,12 @@ internal sealed class StreamingChunks : IAsyncDisposable
             }
             else if(!IsSaving(pair.Value))_evictions.Add(pair.Key);
         }
-        foreach(var address in _evictions){Retiring?.Invoke(_loaded[address]);_loaded.Remove(address);}
+        int evicted=0;
+        foreach(var address in _evictions)
+        {
+            if(liveStream && !_shrinking && evicted>0 && (evicted>=4 || Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds>=2.0))break;
+            Retiring?.Invoke(_loaded[address]);_loaded.Remove(address);evicted++;
+        }
         foreach(var address in _desired)
         {
             int activeCount=_shrinking?wantedLoaded:_loaded.Count;
@@ -247,7 +258,9 @@ internal sealed class StreamingChunks : IAsyncDisposable
                     {
                         var decoded=ChunkSnapshot.Decode(address,stored);
                         var states=decoded.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(decoded.Blocks);
-                        return decoded with{StateData=states,Caches=Chunk.ComputeCaches(states)};
+                        ChunkGameplay meta=decoded.Metadata==null?null:ChunkGameplay.Decode(decoded.Metadata);
+                        if(meta!=null)ChunkGameplay.Validate(address,meta);
+                        return decoded with{StateData=states,Caches=Chunk.ComputeCaches(states),DecodedMetadata=meta};
                     },token).ConfigureAwait(false);
                     if(snapshot.GeneratorVersion!=GeneratorVersion)throw new InvalidDataException("Chunk generator does not match world manifest.");
                     return snapshot;
@@ -256,7 +269,9 @@ internal sealed class StreamingChunks : IAsyncDisposable
                 {
                     var generated=_generator.GenerateComplete(address,token,season);
                     var states=generated.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(generated.Blocks);
-                    return generated with{StateData=states,Caches=Chunk.ComputeCaches(states)};
+                    ChunkGameplay meta=generated.DecodedMetadata??(generated.Metadata==null?null:ChunkGameplay.Decode(generated.Metadata));
+                    if(meta!=null)ChunkGameplay.Validate(address,meta);
+                    return generated with{StateData=states,Caches=Chunk.ComputeCaches(states),DecodedMetadata=meta};
                 },token).ConfigureAwait(false);
             }
             _loading.Add(new(address,Load(),cancellation));

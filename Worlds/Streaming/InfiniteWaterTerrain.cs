@@ -111,19 +111,19 @@ internal readonly record struct WaterColumn(int Original,int Floor,int Level,Nat
 // The single water geometry/material stage for generator v3. Reads immutable
 // pre-feature density terrain; never sees structures or another chunk's edits.
 internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,Func<long,long,int> planSurface,Func<long,int,long,BlockType> raw,
-    WaterFeaturePlans shared,CancellationToken cancellation,Climate surfaceClimate=null)
+    WaterFeaturePlans shared,CancellationToken cancellation,Climate surfaceClimate=null,Climate basinClimate=null,BetaDensityGenerator.FeatureScratch scratch=null)
 {
     internal const int Sea=BetaDensityGenerator.SeaLevel-1;
     // Basin suitability retains its original climate inputs. The versioned
     // surface climate only controls materials, including the desert filler.
-    private readonly Climate _climate=new(seed){VariedGeneration=true};
-    private readonly Dictionary<(long,long),WaterColumn> _columns=new();
-    private readonly Dictionary<(long,long),BlockType> _materials=new();
-    private readonly Dictionary<(long,long,int),Basin> _basins=new();
-    private readonly Dictionary<(long,long,int),River> _rivers=new();
+    private readonly Climate _climate=basinClimate??new(seed){VariedGeneration=true};
+    private readonly Dictionary<(long,long),WaterColumn> _columns=scratch?.WaterColumns??new();
+    private readonly Dictionary<(long,long),BlockType> _materials=scratch?.WaterMaterials??new();
+    private readonly Dictionary<(long,long,int),Basin> _basins=scratch?.WaterBasins??new();
+    private readonly Dictionary<(long,long,int),River> _rivers=scratch?.WaterRivers??new();
     private readonly record struct Node(long X,long Z,int Height);
-    private sealed record Basin(long X,long Z,double Rx,double Rz,int Level,int Depth,bool Valid);
-    private sealed record River(double[] X,double[] Z,bool Valid);
+    internal sealed record Basin(long X,long Z,double Rx,double Rz,int Level,int Depth,bool Valid);
+    internal sealed record River(double[] X,double[] Z,bool Valid);
     private static double Noise(int seed,double x,double z)=>InfiniteFeatures.Noise(seed,x,0,z);
     private static double Smooth(double t){t=Math.Clamp(t,0,1);return t*t*(3-2*t);}
     private static double Mix(double a,double b,double t)=>a+(b-a)*t;
@@ -263,41 +263,45 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
     {
         cancellation.ThrowIfCancellationRequested();Node a=GetNode(ax,az),b=GetNode(ax+(axis==0?1:0),az+(axis==1?1:0));
         if(a.Height>Sea+3||b.Height>Sea+3)return new(Array.Empty<double>(),Array.Empty<double>(),false);
-        double[] bestX=null,bestZ=null;int bestMax=int.MaxValue;
+        Span<double> bestXs=stackalloc double[17],bestZs=stackalloc double[17];
+        Span<double> xs=stackalloc double[17],zs=stackalloc double[17];
+        bool hasBest=false;int bestMax=int.MaxValue;
+        double length=Math.Sqrt((b.X-a.X)*(double)(b.X-a.X)+(b.Z-a.Z)*(double)(b.Z-a.Z));
         // Try three gentle bends, favoring the broad lowland contour. Acceptance
         // belongs to the WHOLE link, so hills cannot chop it into trench pieces.
-        foreach(int bend in new[]{-32,0,32})
+        for(int bi=0;bi<3;bi++)
         {
-            var xs=new double[17];var zs=new double[17];int max=0,min=128;
-            double length=Math.Sqrt((b.X-a.X)*(double)(b.X-a.X)+(b.Z-a.Z)*(double)(b.Z-a.Z));
+            int bend=bi==0?-32:bi==1?0:32;
+            int max=0,min=128;
             for(int i=0;i<17;i++)
             {
                 double t=i/16.0,wave=Math.Sin(t*Math.PI)*bend+Math.Sin(t*Math.PI*2)*8;
                 xs[i]=Mix(a.X,b.X,t)-(b.Z-a.Z)/length*wave;zs[i]=Mix(a.Z,b.Z,t)+(b.X-a.X)/length*wave;
                 int y=PlanHeight((long)Math.Round(xs[i]),(long)Math.Round(zs[i]));max=Math.Max(max,y);min=Math.Min(min,y);
             }
-            if(max<bestMax && max-min<=16){bestMax=max;bestX=xs;bestZ=zs;}
+            if(max<bestMax && max-min<=16){bestMax=max;xs.CopyTo(bestXs);zs.CopyTo(bestZs);hasBest=true;}
         }
-        bool valid=bestMax<=Sea+4;
+        bool valid=hasBest && bestMax<=Sea+4;
         if(valid)
         {
             // Check the winning corridor at block-scale intervals, including
             // its width. Reject the entire link if a hidden ridge would split
             // it; do not clip individual high columns into disconnected pools.
-            for(int i=1;i<bestX.Length&&valid;i++)
+            for(int i=1;i<17&&valid;i++)
             {
-                double dx=bestX[i]-bestX[i-1],dz=bestZ[i]-bestZ[i-1],length=Math.Sqrt(dx*dx+dz*dz);
-                int steps=(int)Math.Ceiling(length/3);
+                double dx=bestXs[i]-bestXs[i-1],dz=bestZs[i]-bestZs[i-1],segLen=Math.Sqrt(dx*dx+dz*dz);
+                int steps=(int)Math.Ceiling(segLen/3);
                 for(int step=0;step<=steps&&valid;step++)for(int side=-1;side<=1;side++)
                 {
                     double t=step/(double)steps;
-                    long x=(long)Math.Round(Mix(bestX[i-1],bestX[i],t)-dz/length*side*4);
-                    long z=(long)Math.Round(Mix(bestZ[i-1],bestZ[i],t)+dx/length*side*4);
+                    long x=(long)Math.Round(Mix(bestXs[i-1],bestXs[i],t)-dz/segLen*side*4);
+                    long z=(long)Math.Round(Mix(bestZs[i-1],bestZs[i],t)+dx/segLen*side*4);
                     if(PlanHeight(x,z)>Sea+4){valid=false;break;}
                 }
             }
         }
-        return new(bestX??Array.Empty<double>(),bestZ??Array.Empty<double>(),valid);
+        if(!valid)return new(Array.Empty<double>(),Array.Empty<double>(),false);
+        return new(bestXs.ToArray(),bestZs.ToArray(),true);
         Node GetNode(long nx,long nz)
         {
             var plan=shared.Get((nx,nz,5),()=>

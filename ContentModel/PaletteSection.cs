@@ -43,12 +43,31 @@ public sealed class PaletteSection
     internal static PaletteSection FromLegacy(ReadOnlySpan<byte> bytes)
     {
         if(bytes.Length!=CellCount)throw new ArgumentException("Invalid section length.");
-        var result=new PaletteSection(bytes[0]);
-        foreach(byte state in bytes)if(!result._indices.ContainsKey(state))result.Add(state);
-        int bits=result._palette.Count==1?0:32-System.Numerics.BitOperations.LeadingZeroCount((uint)(result._palette.Count-1));
+        Span<int> map=stackalloc int[256];
+        map.Fill(-1);
+        int count=0;
+        for(int i=0;i<bytes.Length;i++)
+        {
+            byte state=bytes[i];
+            if(map[state]<0)map[state]=count++;
+        }
+        var result=new PaletteSection(count,false);
+        for(int s=0;s<256;s++)if(map[s]>=0)result._palette.Add(0);
+        for(int s=0;s<256;s++)
+        {
+            int id=map[s];
+            if(id<0)continue;
+            result._palette[id]=s;
+            result._indices.Add(s,id);
+        }
+        int bits=count<=1?0:32-System.Numerics.BitOperations.LeadingZeroCount((uint)(count-1));
         result.Width(bits);
-        if(bits>0){int per=64/bits;result._words=new ulong[(CellCount+per-1)/per];}
-        for(int i=0;i<bytes.Length;i++)result.Put(i,result._indices[bytes[i]]);
+        if(bits>0)
+        {
+            int per=64/bits;
+            result._words=new ulong[(CellCount+per-1)/per];
+            for(int i=0;i<bytes.Length;i++)result.Put(i,map[bytes[i]]);
+        }
         return result;
     }
     private int Add(int state)

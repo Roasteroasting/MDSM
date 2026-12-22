@@ -50,7 +50,7 @@ public static class MiningRules
         return block switch
         {
             BlockType.Stone=>Items.FromBlock(BlockType.Cobblestone),BlockType.CoalOre=>Items.Coal,BlockType.DiamondOre=>Items.Diamond,BlockType.Clay=>Items.ClayBall,
-            BlockType.FarmlandDry or BlockType.FarmlandWet=>Items.FromBlock(BlockType.Dirt),BlockType.BedHead=>Items.FromBlock(BlockType.Bed),
+            BlockType.Grass or BlockType.FarmlandDry or BlockType.FarmlandWet=>Items.FromBlock(BlockType.Dirt),BlockType.BedHead=>Items.FromBlock(BlockType.Bed),
             BlockType.Gravel when random.Next(10)==0=>Items.Flint,_=>Items.TryFromBlock(block,out var registered)?registered:null
         };
     }

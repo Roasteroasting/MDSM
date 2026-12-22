@@ -34,6 +34,7 @@ public sealed partial class World
     public HouseholdPower Household {get;}
     public IndustrialStructures Industry {get;}
     public VegetationSimulation Vegetation { get; }
+    public GrassSimulation Grass { get; }
     public WorldTime Time { get; } = new();
     public BlockLighting Lighting { get; }
     public BlockParticles Particles { get; }=new();
@@ -86,6 +87,7 @@ public sealed partial class World
         Lighting = new BlockLighting(this);
         Farming=new FarmingSimulation(this);
         Vegetation=new VegetationSimulation(this);
+        Grass=new GrassSimulation(this);
         Containers=new BlockEntities(this);
         Electricity=new(this);Household=new(this);Industry=new(this);
         Fluids = new FluidSimulation(this);
@@ -295,7 +297,11 @@ public sealed partial class World
         if(facing!=0 && Structures.Count>=65536 && !Structures.ContainsKey(cell))return false;
         if(!TryPlaceBlock(cell,block,playerBounds,support,null))return false;
         // Default north-facing cubes and vertical logs need no saved metadata.
-        if(facing!=0)Structures[cell]=new(cell,(byte)facing,false,new(0,-1,0));
+        if(facing!=0)
+        {
+            Structures[cell]=new(cell,(byte)facing,false,new(0,-1,0));
+            if(WoodContent.IsLog(block))DirtyDetail(cell);
+        }
         if(ElectricalNetwork.IsBlock(block)){Electricity.Invalidate();DirtyDetail(cell);}
         if(IndustrialContent.Controller(block))Industry.StateChanged(cell);
         if(WoolMaterials.Block(block))DirtyDetail(cell);

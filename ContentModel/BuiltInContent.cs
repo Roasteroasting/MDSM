@@ -37,7 +37,12 @@ public static class BuiltInContent
     {
         var values=new List<KeyValuePair<string,string>>();
         ContentKey key=RuntimeContent.Key(legacy);
-        if(WoolMaterials.Block(legacy))
+        if(legacy is BlockType.Grass or BlockType.Dirt)
+        {
+            key=new("mdsm:dirt");
+            values.Add(new("grass",legacy==BlockType.Grass?"true":"false"));
+        }
+        else if(WoolMaterials.Block(legacy))
         {
             key=new(legacy==BlockType.Carpet?"mdsm:carpet":"mdsm:wool");
             values.Add(new("color",DyePalette.Name((DyeColor)metadata.Facing).ToLowerInvariant().Replace(' ','_')));

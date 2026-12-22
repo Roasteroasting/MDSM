@@ -12,21 +12,24 @@ namespace MDSM.Worlds.Streaming;
 // Coordinate-owned feature blueprints. Each request writes only its own 16x128x16
 // array, evaluates the same neighboring anchors, and never edits another resident
 // chunk. The bounded base-terrain halo is discarded when the worker completes.
-internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,ChunkAddress address,CancellationToken cancellation,Season? season=null)
+internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,ChunkAddress address,CancellationToken cancellation,Season? season=null,BetaDensityGenerator.FeatureScratch scratch=null)
 {
-    private readonly Dictionary<ChunkAddress,byte[]> _base=new();
-    private readonly List<Point3> _leaves=new();
-    private readonly List<BlockEntityState> _chests=new();
-    private readonly List<LocatedMob> _animals=new();
-    private readonly Dictionary<(long X,long Z),Column> _profiles=new();
-    private readonly Dictionary<(long X,long Z),int> _surfaces=new();
-    private readonly byte[] _chunkBiomes=new byte[256];
-    private readonly Dictionary<(long X,long Z),Biome> _haloBiomes=new();
+    private readonly Dictionary<ChunkAddress,byte[]> _base=scratch?.Base??new();
+    private readonly List<Point3> _leaves=scratch?.Leaves??new();
+    private readonly List<BlockEntityState> _chests=scratch?.Chests??new();
+    private readonly List<LocatedMob> _animals=scratch?.Animals??new();
+    private readonly Dictionary<(long X,long Z),Column> _profiles=scratch?.Profiles??new();
+    private readonly Dictionary<(long X,long Z),int> _surfaces=scratch?.Surfaces??new();
+    private readonly byte[] _chunkBiomes=scratch?.ChunkBiomes??new byte[256];
+    private readonly Dictionary<(long X,long Z),Biome> _haloBiomes=scratch?.HaloBiomes??new();
     private InfiniteWaterTerrain _water;
-    private InfiniteWaterTerrain WaterTerrain=>_water??=new(seed,Surface,terrain.PlanSurface,Raw,terrain.WaterPlans,cancellation,_climate);
+    private InfiniteWaterTerrain WaterTerrain=>_water??=new(seed,Surface,terrain.PlanSurface,Raw,terrain.WaterPlans,cancellation,_climate,terrain.BasinClimate,scratch);
     private byte[] _blocks;
     private byte[] _boundary;
-    private readonly Climate _climate=new(seed){VariedGeneration=true,NoiseBiomes=terrain.GenerationVersion>=5};
+    private readonly Climate _climate=terrain.SurfaceClimate;
+    private readonly List<CellTimer> _caneTimers=scratch?.CaneTimers??new();
+    private static readonly Point3[] DungeonCorners={new(-2,0,-2),new(2,0,2),new(2,0,-2),new(-2,0,2)};
+    private static readonly Point3[] Cardinal4={new(1,0,0),new(-1,0,0),new(0,0,1),new(0,0,-1)};
     private Biome BiomeAt(long wx,long wz)
     {
         long lx=wx-address.BlockX,lz=wz-address.BlockZ;
@@ -74,7 +77,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
         for(int y=127;y>=0;y--)if(Blocks.IsSolid((BlockType)data[Coordinates.Index(lx,y,lz)])){top=y;break;}
         _surfaces.Add((x,z),top);return top;
     }
-    private readonly Dictionary<ChunkAddress,InfiniteCaves> _caves=new();
+    private readonly Dictionary<ChunkAddress,InfiniteCaves> _caves=scratch?.Caves??new();
     private bool Cave(long x,int y,long z)
     {
         if(terrain.GenerationVersion==1)return y>=5&&y<=58&&Raw(x,y+5,z)!=BlockType.Air&&Math.Abs(Noise(seed^0x43415645,x/24.0,y/18.0,z/24.0))<.13&&Math.Abs(Noise(seed^0x54554e4c,x/33.0,y/21.0,z/33.0))<.16;
@@ -84,7 +87,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
         {caves=terrain.CavesForFeatures(at,(px,py,pz)=>TerrainAt(px,py,pz,Profile(px,pz),false),cancellation);_caves.Add(at,caves);}
         return caves.Mask[Coordinates.Index(Coordinates.Mod(x,16),y,Coordinates.Mod(z,16))]!=0;
     }
-    private readonly record struct Column(int Surface,int Bed,int Water,double Edge,int Shore=-1);
+    internal readonly record struct Column(int Surface,int Bed,int Water,double Edge,int Shore=-1);
     private Column Profile(long x,long z)
     {if(!_profiles.TryGetValue((x,z),out var column)){column=ComputeProfile(x,z);_profiles.Add((x,z),column);}return column;}
     private Column ComputeProfile(long x,long z)
@@ -111,7 +114,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
         if(top>level+8||top<level-5)return new(top,top,-1,0);
         return new(top,Math.Min(top,level-depth),level,influence);
     }
-    private readonly Dictionary<(long X,long Z),(long X,long Z,int Level,double Rx,double Rz,bool Valid)> _lakes=new();
+    private readonly Dictionary<(long X,long Z),(long X,long Z,int Level,double Rx,double Rz,bool Valid)> _lakes=scratch?.Lakes??new();
     private Column? LakeColumn(long x,long z,int top)
     {
         long ax=Coordinates.FloorDiv(x,512),az=Coordinates.FloorDiv(z,512);
@@ -239,13 +242,13 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
                 }
             }
         }
-        var caneTimers=new List<CellTimer>();
-        if(terrain.GenerationVersion>=5)Sugarcane(caneTimers,ref treeData);
-        if(terrain.GenerationVersion>=5)DesertFlora(ref treeData,caneTimers);
+        _caneTimers.Clear();
+        if(terrain.GenerationVersion>=5)Sugarcane(_caneTimers,ref treeData);
+        if(terrain.GenerationVersion>=5)DesertFlora(ref treeData,_caneTimers);
         CherryBlossoms(ref treeData);
         FreezeSnowyWater(ref treeData);
-        var metadata=new ChunkGameplay{Vegetation=new(_leaves.ToArray(),Array.Empty<CellTimer>(),caneTimers.ToArray()),Containers=_chests.ToArray(),Passive=_animals.ToArray(),Crops=crops};
-        return new(address,terrain.GenerationVersion,_blocks,Metadata:StreamingJson.Encode(metadata),StateData:treeData);
+        var metadata=new ChunkGameplay{Vegetation=new(_leaves.ToArray(),Array.Empty<CellTimer>(),_caneTimers.ToArray()),Containers=_chests.ToArray(),Passive=_animals.ToArray(),Crops=crops};
+        return new(address,terrain.GenerationVersion,_blocks,Metadata:ChunkGameplay.Encode(metadata),StateData:treeData,DecodedMetadata:metadata);
     }
     private void CherryBlossoms(ref PaletteChunk data)
     {
@@ -410,31 +413,46 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
     {
         // Every vein is owned by one absolute chunk and clips into each neighbor.
         // The same nine owners are evaluated in the same order for either side.
+        Span<Point3> cells=stackalloc Point3[30];
         for(long cz=address.Z-1;cz<=address.Z+1;cz++)for(long cx=address.X-1;cx<=address.X+1;cx++)
         {
             var random=new Random(unchecked((int)Hash(seed^0x53414e44,cx,0,cz)));
             if(random.Next(100)<35)
             {
-                Point3 root=new(cx*16+random.Next(16),random.Next(8,54),cz*16+random.Next(16));var cells=new List<Point3>(30);int target=random.Next(10,31);
-                for(int attempt=0;attempt<180&&cells.Count<target;attempt++)
+                Point3 root=new(cx*16+random.Next(16),random.Next(8,54),cz*16+random.Next(16));
+                int cellCount=0;int target=random.Next(10,31);
+                for(int attempt=0;attempt<180&&cellCount<target;attempt++)
                 {
-                    Point3 p=cells.Count==0?root:cells[random.Next(cells.Count)]+Directions[random.Next(6)];if(p.Y<5||p.Y>56||Math.Abs(p.X-root.X)>5||Math.Abs(p.Z-root.Z)>5||cells.Contains(p)||TerrainAt(p.X,p.Y,p.Z)!=BlockType.Stone)continue;
-                    bool covered=true;for(int y=-1;y<=4;y++)if(!Blocks.IsSolid(TerrainAt(p.X,p.Y+y,p.Z))){covered=false;break;}if(covered)cells.Add(p);
+                    Point3 p=cellCount==0?root:cells[random.Next(cellCount)]+Directions[random.Next(6)];
+                    if(p.Y<5||p.Y>56||Math.Abs(p.X-root.X)>5||Math.Abs(p.Z-root.Z)>5||ContainsPoint(cells,cellCount,p)||TerrainAt(p.X,p.Y,p.Z)!=BlockType.Stone)continue;
+                    bool covered=true;for(int y=-1;y<=4;y++)if(!Blocks.IsSolid(TerrainAt(p.X,p.Y+y,p.Z))){covered=false;break;}
+                    if(covered)cells[cellCount++]=p;
                 }
-                BlockType material=random.Next(2)==0?BlockType.Sand:BlockType.Gravel;if(cells.Count>=10)foreach(var p in cells)Write(p.X,p.Y,p.Z,material);
+                BlockType material=random.Next(2)==0?BlockType.Sand:BlockType.Gravel;
+                if(cellCount>=10)for(int i=0;i<cellCount;i++){var p=cells[i];Write(p.X,p.Y,p.Z,material);}
             }
         }
+        Span<Point3> veinCells=stackalloc Point3[8];
         for(long cz=address.Z-1;cz<=address.Z+1;cz++)for(long cx=address.X-1;cx<=address.X+1;cx++)
         {
             var random=new Random(unchecked((int)Hash(seed^0x4f524553,cx,0,cz)));
             for(int material=0;material<3;material++)for(int vein=0;vein<(material==0?18:material==1?10:1);vein++)
             {
-                int max=material==2?20:60,target=random.Next(2,material==2&&terrain.GenerationVersion>=4?6:9);Point3 root=new(cx*16+random.Next(16),random.Next(4,max+1),cz*16+random.Next(16)),p=root;var cells=new List<Point3>(8);
-                for(int step=0;step<32&&cells.Count<target;step++)
-                {if(p.Y>=4&&p.Y<=max&&Math.Abs(p.X-root.X)<=7&&Math.Abs(p.Z-root.Z)<=7&&TerrainAt(p.X,p.Y,p.Z)==BlockType.Stone&&!cells.Contains(p))cells.Add(p);p=(cells.Count>0?cells[random.Next(cells.Count)]:root)+Directions[random.Next(6)];}
-                if(cells.Count<2)continue;foreach(var point in cells)Write(point.X,point.Y,point.Z,material==0?BlockType.CoalOre:material==1?BlockType.IronOre:BlockType.DiamondOre);
+                int max=material==2?20:60,target=random.Next(2,material==2&&terrain.GenerationVersion>=4?6:9);
+                Point3 root=new(cx*16+random.Next(16),random.Next(4,max+1),cz*16+random.Next(16)),p=root;int cellCount=0;
+                for(int step=0;step<32&&cellCount<target;step++)
+                {
+                    if(p.Y>=4&&p.Y<=max&&Math.Abs(p.X-root.X)<=7&&Math.Abs(p.Z-root.Z)<=7&&TerrainAt(p.X,p.Y,p.Z)==BlockType.Stone&&!ContainsPoint(veinCells,cellCount,p))
+                        veinCells[cellCount++]=p;
+                    p=(cellCount>0?veinCells[random.Next(cellCount)]:root)+Directions[random.Next(6)];
+                }
+                if(cellCount<2)continue;
+                BlockType ore=material==0?BlockType.CoalOre:material==1?BlockType.IronOre:BlockType.DiamondOre;
+                for(int i=0;i<cellCount;i++){var point=veinCells[i];Write(point.X,point.Y,point.Z,ore);}
             }
         }
+        static bool ContainsPoint(ReadOnlySpan<Point3> span,int count,Point3 p)
+        {for(int i=0;i<count;i++)if(span[i]==p)return true;return false;}
     }
     private void Dungeons()
     {
@@ -453,10 +471,10 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
                 bool accessible=false;for(int facing=0;facing<4;facing++){var d=World.FacingDirection(facing);if(TerrainAt(x+d.X*4,y,z+d.Z*4)==BlockType.Air&&TerrainAt(x+d.X*4,y+1,z+d.Z*4)==BlockType.Air){opening=new(d.X*3,0,d.Z*3);accessible=true;break;}}if(!accessible)continue;
                 for(int dy=-1;dy<=5;dy++)for(int dz=-3;dz<=3;dz++)for(int dx=-3;dx<=3;dx++)
                 {bool wall=dy==-1||dy==5||Math.Abs(dx)==3||Math.Abs(dz)==3,door=dx==opening.X&&dz==opening.Z&&dy is 0 or 1;var b=wall&&!door?(random.NextDouble()<.4?BlockType.MossyCobblestone:BlockType.Cobblestone):BlockType.Air;Write(x+dx,y+dy,z+dz,b);}
-                int chests=random.Next(1,4),offset=random.Next(4);Point3[] corners={new(-2,0,-2),new(2,0,2),new(2,0,-2),new(-2,0,2)};
+                int chests=random.Next(1,4),offset=random.Next(4);
                 for(int i=0;i<chests;i++)
                 {
-                    Point3 p=new(x+corners[(offset+i)%4].X,y,z+corners[(offset+i)%4].Z);var slots=new ItemStack[27];int rolls=random.Next(4,9);uint occupied=0;
+                    Point3 p=new(x+DungeonCorners[(offset+i)%4].X,y,z+DungeonCorners[(offset+i)%4].Z);var slots=new ItemStack[27];int rolls=random.Next(4,9);uint occupied=0;
                     for(int roll=0;roll<rolls;roll++)
                     {
                         ItemId item=random.Next(10) switch{0=>Items.Armor(ArmorMaterial.Iron,(ArmorSlot)random.Next(4)),1=>Items.IronIngot,2=>Items.String,3=>Items.Bread,4=>Items.Potato,5=>Items.Carrot,6=>Items.Arrow,7=>Items.Coal,8=>Items.Apple,_=>Items.Stick};
@@ -548,7 +566,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             if(ground<1||ReadState(wx,ground+1,wz)!=BlockType.Air)continue;ulong h=Hash(seed^0x504c414e,wx,0,wz);var biome=BiomeAt(wx,wz);
             if(biome==Biome.Desert&&ReadState(wx,ground,wz)==BlockType.Sand)
             {
-                if(h%450==0&&ground+4<128){int height=2+(int)((h>>8)%3);bool clear=true;for(int y=1;y<=height&&clear;y++)foreach(var d in new[]{new Point3(1,0,0),new(-1,0,0),new(0,0,1),new(0,0,-1)})if(TerrainAt(wx+d.X,ground+y,wz+d.Z)!=BlockType.Air)clear=false;if(clear)for(int y=1;y<=height;y++)WriteState(wx,ground+y,wz,BlockType.Cactus);}
+                if(h%450==0&&ground+4<128){int height=2+(int)((h>>8)%3);bool clear=true;for(int y=1;y<=height&&clear;y++)for(int di=0;di<Cardinal4.Length;di++){var d=Cardinal4[di];if(TerrainAt(wx+d.X,ground+y,wz+d.Z)!=BlockType.Air)clear=false;}if(clear)for(int y=1;y<=height;y++)WriteState(wx,ground+y,wz,BlockType.Cactus);}
                 else if(h%160==0)WriteState(wx,ground+1,wz,BlockType.DeadBush);continue;
             }
             BlockType top=ReadState(wx,ground,wz);

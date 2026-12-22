@@ -92,12 +92,16 @@ VSOutput VSMain(VSInput input)
     if (input.Uv.x >= 1)
     {
         // RGB565 occupies the integer portion, outside the actual atlas UV.
-        // packed.y >= 32 selects luminance-based foliage recoloring (e.g. snowy biome leaves).
+        // packed.y mode = floor(packed.y / 32):
+        //   0 = multiply tint
+        //   1 = 94% luminance-based foliage recolor (snowy leaves, autumn, nuclear winter)
+        //   2 = 26% subtle hoarfrost blend (snowy conifer side/bottom)
+        //   3 = 38% stronger hoarfrost blend (snowy conifer top +Y)
         float2 packed = floor(input.Uv);
         float red = floor((packed.x - 1) / 64);
-        float recolor = step(32, packed.y);
-        float blue = packed.y - recolor * 32;
-        output.Tint = float4(red / 31, (packed.x - 1 - red * 64) / 63, blue / 31, recolor);
+        float mode = floor(packed.y / 32);
+        float blue = packed.y - mode * 32;
+        output.Tint = float4(red / 31, (packed.x - 1 - red * 64) / 63, blue / 31, mode);
         output.Uv = input.Uv - packed;
     }
 
@@ -216,8 +220,18 @@ float4 PSMain(VSOutput input) : COLOR0
     float3 baseTex = tex.rgb;
     if (input.Tint.a > 0.5)
     {
-        float value = saturate(0.72 + max(tex.r, max(tex.g, tex.b)) * 0.42);
-        baseTex = lerp(tex.rgb, input.Tint.rgb * value, 0.94);
+        if (input.Tint.a < 1.5)
+        {
+            float value = saturate(0.72 + max(tex.r, max(tex.g, tex.b)) * 0.42);
+            baseTex = lerp(tex.rgb, input.Tint.rgb * value, 0.94);
+        }
+        else
+        {
+            float frost = input.Tint.a > 2.5 ? 0.38 : 0.26;
+            float luma = dot(tex.rgb, float3(0.299, 0.587, 0.114));
+            float frostLift = saturate(0.78 + luma * 0.34);
+            baseTex = lerp(tex.rgb, input.Tint.rgb * frostLift, frost);
+        }
     }
     else
         baseTex *= input.Tint.rgb;

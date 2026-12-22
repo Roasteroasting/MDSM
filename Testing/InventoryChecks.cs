@@ -167,7 +167,7 @@ internal static class InventoryChecks
             if(block==BlockType.TallGrass){Require(drops.Entities.Count<=before+1 && drops.Entities.Skip(before).All(d=>d.Item==Items.WheatSeeds),"Tall grass produced invalid loot.");continue;}
             if(block==BlockType.DeadBush){Require(drops.Entities.Count<=before+2 && drops.Entities.Skip(before).All(d=>d.Item==Items.Stick),"Dead bush produced invalid loot.");continue;}
             if(block==BlockType.Leaves){Require(drops.Entities.Skip(before).All(d=>d.Item==Items.Sapling || d.Item==Items.Stick || d.Item==Items.Apple),"Leaves bypassed the loot table.");continue;}
-            ItemId expected=block==BlockType.Stone?Items.FromBlock(BlockType.Cobblestone):block==BlockType.CoalOre?Items.Coal:block==BlockType.DiamondOre?Items.Diamond:Items.FromBlock(block);
+            ItemId expected=block==BlockType.Stone?Items.FromBlock(BlockType.Cobblestone):block==BlockType.Grass?Items.FromBlock(BlockType.Dirt):block==BlockType.CoalOre?Items.Coal:block==BlockType.DiamondOre?Items.Diamond:Items.FromBlock(block);
             Require(drops.Entities.Count==before+1 && (drops.Entities[^1].Item==expected || block==BlockType.Gravel && drops.Entities[^1].Item==Items.Flint)
                 && drops.Entities[^1].Count==1,"Harvested block produced an incorrect drop.");
         }

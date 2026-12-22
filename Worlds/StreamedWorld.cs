@@ -118,8 +118,12 @@ public sealed partial class World
     }
     private void Publish(StreamingChunks.Resident resident)
     {
-        ChunkGameplay state=resident.Metadata==null?null:ChunkGameplay.Decode(resident.Metadata);
-        if(state!=null)ChunkGameplay.Validate(resident.Address,state);
+        ChunkGameplay state=resident.DecodedMetadata;
+        if(state==null && resident.Metadata!=null)
+        {
+            state=ChunkGameplay.Decode(resident.Metadata);
+            ChunkGameplay.Validate(resident.Address,state);
+        }
         var chunk=new Chunk(resident.Address.X,resident.Address.Z,resident.Storage);
         if(_slots.Length<ChunkSlotCapacity)Array.Resize(ref _slots,ChunkSlotCapacity);
         chunk.Slot=Array.FindIndex(_slots,c=>c==null);

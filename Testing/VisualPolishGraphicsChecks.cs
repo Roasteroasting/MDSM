@@ -2054,6 +2054,72 @@ internal static class VisualPolishGraphicsChecks
                 Require(MeanLuma(px) > 15.0, "Wood palette showcase shot too dark.");
                 SaveDump("48-wood-palette-showcase.png", px, w, h);
             }
+
+            // 7. 49-frosted-snowy-conifers.png: Real SnowyForest columns so Spruce, Fir, Pine, and Larch show hoarfrost tint
+            {
+                int snowSeed = 1;
+                for (; snowSeed <= 10000; snowSeed++)
+                {
+                    var probe = new Climate(snowSeed) { VariedGeneration = true, NoiseBiomes = false };
+                    if (probe.At(16, 26) == Biome.SnowyForest
+                        && probe.At(52, 26) == Biome.SnowyForest
+                        && probe.At(32, 10) == Biome.SnowyForest
+                        && probe.At(32, 46) == Biome.SnowyForest)
+                        break;
+                }
+                Require(snowSeed <= 10000, "Could not find a seed placing 0..63 inside SnowyForest.");
+                var world = new World(snowSeed, WorldSize.Small, false, SeasonsMode.On);
+                world.Climate.VariedGeneration = true;
+                world.Climate.NoiseBiomes = false;
+                world.Seasons.TryOverride(Season.Summer);
+                world.Time.Restore(220);
+                world.Time.ActiveSeason = SeasonProfile.Summer;
+                world.Time.InitializeSnowBiome(true);
+                for (int z = 0; z < world.Depth; z++)
+                for (int x = 0; x < world.Width; x++)
+                {
+                    world.SetGeneratedBlock(x, 0, z, BlockType.Bedrock);
+                    world.SetGeneratedBlock(x, 1, z, BlockType.Dirt);
+                    world.SetGeneratedBlock(x, 2, z, BlockType.Grass);
+                    world.SetGeneratedBlock(x, 3, z, BlockType.Snow);
+                }
+                world.SetGeneratedBlock(16, 3, 26, BlockType.Air);
+                world.SetGeneratedBlock(27, 3, 26, BlockType.Air);
+                world.SetGeneratedBlock(39, 3, 26, BlockType.Air);
+                world.SetGeneratedBlock(50, 3, 26, BlockType.Air);
+                Require(TreeGenerator.TryPlace(WoodSpecies.Spruce, new Point3(16, 2, 26), 0x6611223344556677UL, world.GetBlock, world.SetGeneratedBlock), "Frosted Spruce failed.");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Fir, new Point3(27, 2, 26), 0x7722334455667788UL, world.GetBlock, world.SetGeneratedBlock), "Frosted Fir failed.");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Pine, new Point3(39, 2, 26), 0x8833445566778899UL, world.GetBlock, world.SetGeneratedBlock), "Frosted Pine failed.");
+                Require(TreeGenerator.TryPlace(WoodSpecies.Larch, new Point3(50, 2, 26), 0x99445566778899aaUL, world.GetBlock, world.SetGeneratedBlock), "Frosted Larch failed.");
+                BeginFixture(world, new Vector3(33.0f, 10.5f, 48.0f), 0f, -0.14f);
+                Session.World.Time.InitializeSnowBiome(true);
+                var px = RenderTargetScene(EnableLive);
+                Require(MeanLuma(px) > 15.0, "Frosted snowy conifers shot too dark.");
+                SaveDump("49-frosted-snowy-conifers.png", px, w, h);
+            }
+
+            // 8. 50-sideways-logs.png: All 9 wood species placed upright (Y), sideways (X), and sideways (Z)
+            {
+                World world = FlatGrassWorld(SeasonsMode.On, Season.Summer, false, 230);
+                var dummyBounds = new Player(new(80, 1, 80)).Bounds;
+                for (int z = 18; z <= 34; z++)
+                for (int x = 14; x <= 42; x++)
+                    world.SetGeneratedBlock(x, 2, z, BlockType.Stone);
+                for (int i = 0; i < WoodContent.Families.Length; i++)
+                {
+                    WoodFamily f = WoodContent.Families[i];
+                    int x = 17 + i * 3;
+                    world.TryPlace(new Point3(x, 3, 21), f.Log, dummyBounds, new(0, -1, 0)); // Y upright
+                    world.TryPlace(new Point3(x, 3, 25), f.Log, dummyBounds, new(-1, 0, 0)); // X sideways
+                    world.TryPlace(new Point3(x, 3, 29), f.Log, dummyBounds, new(0, 0, -1)); // Z sideways
+                    world.TryPlace(new Point3(x + 1, 3, 25), f.Log, dummyBounds, new(-1, 0, 0)); // X beam pair
+                    world.TryPlace(new Point3(x, 3, 30), f.Log, dummyBounds, new(0, 0, -1)); // Z beam pair
+                }
+                BeginFixture(world, new Vector3(29.5f, 9.2f, 39.5f), 0f, -0.52f);
+                var px = RenderTargetScene(EnableLive);
+                Require(MeanLuma(px) > 15.0, "Sideways logs shot too dark.");
+                SaveDump("50-sideways-logs.png", px, w, h);
+            }
         }
 
         private void DumpVideoSettings()

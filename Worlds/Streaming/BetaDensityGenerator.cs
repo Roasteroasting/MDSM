@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace MDSM.Worlds.Streaming;
@@ -40,6 +42,58 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
     }
     internal const int Version=5,SeaLevel=63;
     internal readonly WaterFeaturePlans WaterPlans=new();
+    internal Climate SurfaceClimate {get;}
+    internal Climate BasinClimate {get;}
+    private readonly ConcurrentBag<FeatureScratch> _scratchPool=new();
+    internal FeatureScratch RentScratch()=>_scratchPool.TryTake(out var scratch)?scratch:new FeatureScratch();
+    internal void ReturnScratch(FeatureScratch scratch)
+    {
+        if(scratch==null)return;
+        scratch.Reset();
+        if(_scratchPool.Count<8)_scratchPool.Add(scratch);
+    }
+    internal sealed class FeatureScratch
+    {
+        internal readonly Dictionary<ChunkAddress,byte[]> Base=new();
+        internal readonly List<Point3> Leaves=new();
+        internal readonly List<BlockEntityState> Chests=new();
+        internal readonly List<LocatedMob> Animals=new();
+        internal readonly Dictionary<(long X,long Z),InfiniteFeatures.Column> Profiles=new();
+        internal readonly Dictionary<(long X,long Z),int> Surfaces=new();
+        internal readonly byte[] ChunkBiomes=new byte[256];
+        internal readonly Dictionary<(long X,long Z),Biome> HaloBiomes=new();
+        internal readonly Dictionary<ChunkAddress,InfiniteCaves> Caves=new();
+        internal readonly Dictionary<(long X,long Z),(long X,long Z,int Level,double Rx,double Rz,bool Valid)> Lakes=new();
+        internal readonly Dictionary<(long,long),WaterColumn> WaterColumns=new();
+        internal readonly Dictionary<(long,long),BlockType> WaterMaterials=new();
+        internal readonly Dictionary<(long,long,int),InfiniteWaterTerrain.Basin> WaterBasins=new();
+        internal readonly Dictionary<(long,long,int),InfiniteWaterTerrain.River> WaterRivers=new();
+        internal readonly List<CellTimer> CaneTimers=new();
+        internal void Reset()
+        {
+            bool trimBase=Base.Count>4096;Base.Clear();if(trimBase)Base.TrimExcess(512);
+            Leaves.Clear();
+            Chests.Clear();
+            Animals.Clear();
+            ClearTrim(Profiles);
+            ClearTrim(Surfaces);
+            Array.Clear(ChunkBiomes);
+            ClearTrim(HaloBiomes);
+            Caves.Clear();
+            ClearTrim(Lakes);
+            ClearTrim(WaterColumns);
+            ClearTrim(WaterMaterials);
+            ClearTrim(WaterBasins);
+            ClearTrim(WaterRivers);
+            CaneTimers.Clear();
+        }
+        private static void ClearTrim<TKey,TValue>(Dictionary<TKey,TValue> dict) where TKey:notnull
+        {
+            bool trim=dict.Count>4096;
+            dict.Clear();
+            if(trim)dict.TrimExcess(512);
+        }
+    }
     private readonly System.Collections.Generic.Dictionary<(long,long),double[]> _densityColumns=new();
     private readonly System.Collections.Generic.Queue<(long,long)> _densityOrder=new();
     private double[] DensityColumn(long x,long z)
@@ -77,9 +131,13 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
     private readonly Climate _climate;
     private readonly LegacyOctaves _low,_high,_selector,_elevation,_relief;
     internal BetaDensityGenerator(int seed,int version=Version)
-    {if(version is <1 or >Version)throw new ArgumentOutOfRangeException(nameof(version));GenerationVersion=version;_seed=seed;_climate=new(seed){VariedGeneration=true};var random=new Random(seed);_low=new(random,16);_high=new(random,16);_selector=new(random,8);_elevation=new(random,10);_relief=new(random,8);}
+    {if(version is <1 or >Version)throw new ArgumentOutOfRangeException(nameof(version));GenerationVersion=version;_seed=seed;_climate=new(seed){VariedGeneration=true};BasinClimate=_climate;SurfaceClimate=new(seed){VariedGeneration=true,NoiseBiomes=version>=5};var random=new Random(seed);_low=new(random,16);_high=new(random,16);_selector=new(random,8);_elevation=new(random,10);_relief=new(random,8);}
     internal ChunkSnapshot GenerateComplete(ChunkAddress address,CancellationToken cancellation=default,Season? season=null)
-        =>new InfiniteFeatures(this,_seed,address,cancellation,season).Generate();
+    {
+        var scratch=RentScratch();
+        try{return new InfiniteFeatures(this,_seed,address,cancellation,season,scratch).Generate();}
+        finally{ReturnScratch(scratch);}
+    }
     internal double Density(long x,int y,long z)=>Density(x,y,z,null);
     private double Density(long x,int y,long z,(double Center,double Stretch)? shape)
     {
@@ -134,8 +192,8 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
     internal byte[] Generate(ChunkAddress address,CancellationToken cancellation=default)
     {
         Coordinates.Validate(address);long ox=address.BlockX,oz=address.BlockZ;
-        var samples=new double[5*17*5];
-        var shapes=new (double Center,double Stretch)[25];
+        Span<double> samples=stackalloc double[5*17*5];
+        Span<(double Center,double Stretch)> shapes=stackalloc (double Center,double Stretch)[25];
         if(GenerationVersion==2)for(int z=0;z<=4;z++)for(int x=0;x<=4;x++)shapes[z*5+x]=Shape(ox+x*4,oz+z*4);
         int S(int x,int y,int z)=>(y*5+z)*5+x;
         for(int z=0;z<=4;z++)for(int x=0;x<=4;x++)
@@ -148,9 +206,11 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
         for(int y=0;y<128;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)
         {
             int sx=x/4,sy=y/8,sz=z/4;double fx=x%4/4.0,fy=y%8/8.0,fz=z%4/4.0;
-            double Plane(int dy)=>LegacyPerlin.Lerp(LegacyPerlin.Lerp(samples[S(sx,sy+dy,sz)],samples[S(sx+1,sy+dy,sz)],fx),
-                LegacyPerlin.Lerp(samples[S(sx,sy+dy,sz+1)],samples[S(sx+1,sy+dy,sz+1)],fx),fz);
-            double density=LegacyPerlin.Lerp(Plane(0),Plane(1),fy);
+            double p0=LegacyPerlin.Lerp(LegacyPerlin.Lerp(samples[S(sx,sy,sz)],samples[S(sx+1,sy,sz)],fx),
+                LegacyPerlin.Lerp(samples[S(sx,sy,sz+1)],samples[S(sx+1,sy,sz+1)],fx),fz);
+            double p1=LegacyPerlin.Lerp(LegacyPerlin.Lerp(samples[S(sx,sy+1,sz)],samples[S(sx+1,sy+1,sz)],fx),
+                LegacyPerlin.Lerp(samples[S(sx,sy+1,sz+1)],samples[S(sx+1,sy+1,sz+1)],fx),fz);
+            double density=LegacyPerlin.Lerp(p0,p1,fy);
             blocks[Coordinates.Index(x,y,z)]=(byte)(y==0?BlockType.Bedrock:density>0?BlockType.Stone:y<SeaLevel?BlockType.WaterSource:BlockType.Air);
         }
         // Paint exposed solid surfaces without filling overhangs/caves.

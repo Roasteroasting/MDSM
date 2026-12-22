@@ -26,6 +26,8 @@ internal static class WoodFamilyChecks
         VerifyYearRoundSnowSparkles();
         VerifyCoastalCropsWithRegisteredTrees();
         VerifyInteriorLeafCullingAndShadows();
+        VerifyDisplayNamesAndDirtGrassUnification();
+        VerifySidewaysLogsAllNineSpecies();
     }
 
     private static void VerifyRegistrationAndTiles()
@@ -157,10 +159,12 @@ internal static class WoodFamilyChecks
         Require(foundSnow, "Could not locate SnowyForest column for conifer tint check.");
         var larch = WoodContent.Family(WoodSpecies.Larch);
         var spruceFam = WoodContent.Family(WoodSpecies.Spruce);
+        var firFam = WoodContent.Family(WoodSpecies.Fir);
         var sPalette = new PaletteChunk();
         sPalette[MDSM.Worlds.Streaming.Coordinates.Index(sx, 10, sz)] = BlockStates.Default(BlockType.Leaves);
         sPalette[MDSM.Worlds.Streaming.Coordinates.Index(sx + 1, 10, sz)] = BlockStates.Default(spruceFam.Leaves);
         sPalette[MDSM.Worlds.Streaming.Coordinates.Index(sx + 2, 10, sz)] = BlockStates.Default(larch.Leaves);
+        sPalette[MDSM.Worlds.Streaming.Coordinates.Index(sx + 3, 10, sz)] = BlockStates.Default(firFam.Leaves);
         snowWorld.ApplyRemoteChunk(sAddr, sPalette);
         snowWorld.Seasons.TryOverride(Season.Summer);
         var chunk = snowWorld.GetChunk(sAddr.X, sAddr.Z);
@@ -172,21 +176,40 @@ internal static class WoodFamilyChecks
         int oakTile = Blocks.Get(BlockType.Leaves).SideTile;
         int spruceTile = spruceFam.LeavesTile;
         int larchTile = larch.LeavesTile;
-        bool oakWhite = false, spruceWhite = false, larchWhite = false;
+        int firTile = firFam.LeavesTile;
+        bool oakWhite = false, spruceSideFrost = false, spruceTopFrost = false, larchFrost = false, firFrost = false, larchBadMode = false;
         for (int i = 0; i < mesh.VertexCount; i++)
         {
             var v = mesh.Vertices[i];
-            if (v.TextureCoordinate.X >= 1f && v.TextureCoordinate.Y >= 32f)
+            if (v.TextureCoordinate.X >= 1f)
             {
+                int mode = (int)MathF.Floor(v.TextureCoordinate.Y / 32f);
+                float fracU = v.TextureCoordinate.X - MathF.Floor(v.TextureCoordinate.X);
                 int t = TileOf(v);
-                if (t == oakTile) oakWhite = true;
-                else if (t == spruceTile) spruceWhite = true;
-                else if (t == larchTile) larchWhite = true;
+                if (t == oakTile && mode == 1) oakWhite = true;
+                else if (t == spruceTile)
+                {
+                    if (mode == 2) spruceSideFrost = true;
+                    else if (mode == 3) spruceTopFrost = true;
+                    else larchBadMode = true;
+                }
+                else if (t == larchTile)
+                {
+                    Require(fracU >= 15f / 16f - 0.001f, $"Larch col-15 packed UV wrapped! fracU={fracU}");
+                    if (mode is 2 or 3) larchFrost = true;
+                    else larchBadMode = true;
+                }
+                else if (t == firTile)
+                {
+                    Require(fracU >= 15f / 16f - 0.001f, $"Fir col-15 packed UV wrapped! fracU={fracU}");
+                    if (mode is 2 or 3) firFrost = true;
+                    else larchBadMode = true;
+                }
             }
         }
-        Require(oakWhite, "Expected Oak leaves to remain snowy-white in SnowyForest.");
-        Require(!spruceWhite, "Spruce needles must not be painted white in SnowyForest.");
-        Require(!larchWhite, "Larch needles must not be painted white in SnowyForest Summer.");
+        Require(oakWhite, "Expected Oak leaves to remain snowy-white (mode 1) in SnowyForest.");
+        Require(spruceSideFrost && spruceTopFrost, "Expected Spruce needles to use hoarfrost modes 2 (side) and 3 (top) in SnowyForest.");
+        Require(larchFrost && firFrost && !larchBadMode, "Expected Larch and Fir needles to use hoarfrost modes 2/3 in SnowyForest Summer without UV wrapping.");
         snowWorld.Seasons.TryOverride(Season.Autumn);
         var autSnap = snowWorld.MeshSnapshot(chunk, false);
         var autCenter = autSnap.GetChunk(0L, 0L);
@@ -197,13 +220,13 @@ internal static class WoodFamilyChecks
         for (int i = 0; i < mesh.VertexCount; i++)
         {
             var v = mesh.Vertices[i];
-            if (v.TextureCoordinate.X >= 1f && v.TextureCoordinate.Y >= 32f && TileOf(v) == larchTile)
+            if (v.TextureCoordinate.X >= 1f && v.TextureCoordinate.Y >= 32f && v.TextureCoordinate.Y < 64f && TileOf(v) == larchTile)
             {
                 larchAutumn = true;
                 break;
             }
         }
-        Require(larchAutumn, "Expected Larch needles to turn golden-yellow in Autumn even inside SnowyForest.");
+        Require(larchAutumn, "Expected Larch needles to turn golden-yellow (mode 1 with light frost) in Autumn SnowyForest.");
         static int TileOf(Microsoft.Xna.Framework.Graphics.VertexPositionColorTexture v)
         {
             float tx = v.TextureCoordinate.X >= 1f ? v.TextureCoordinate.X - MathF.Floor(v.TextureCoordinate.X) : v.TextureCoordinate.X;
@@ -443,5 +466,156 @@ internal static class WoodFamilyChecks
             $"Expected Fast < Fancy leaf vertices: fast={fast.VertexCount}, fancy={fancy.VertexCount}.");
         Require(shadowVerts > 0 && shadowVerts < fancy.VertexCount,
             $"Expected internal leaf faces excluded from shadow pass: shadow={shadowVerts}, fancy={fancy.VertexCount}.");
+    }
+
+    private static void VerifyDisplayNamesAndDirtGrassUnification()
+    {
+        // Display-name cleanups with frozen save keys preserved.
+        Require(Blocks.Get(BlockType.WoodLog).Name == "OAK LOG", $"Expected OAK LOG, got {Blocks.Get(BlockType.WoodLog).Name}.");
+        Require(Blocks.Get(BlockType.Leaves).Name == "OAK LEAVES", $"Expected OAK LEAVES, got {Blocks.Get(BlockType.Leaves).Name}.");
+        Require(Blocks.Get(BlockType.Sapling).Name == "OAK SAPLING", $"Expected OAK SAPLING, got {Blocks.Get(BlockType.Sapling).Name}.");
+        Require(Blocks.Get(BlockType.RedFlower).Name == "ROSE", $"Expected ROSE, got {Blocks.Get(BlockType.RedFlower).Name}.");
+        Require(Blocks.Get(BlockType.YellowFlower).Name == "DANDELION", $"Expected DANDELION, got {Blocks.Get(BlockType.YellowFlower).Name}.");
+        Require(BuiltInContent.BlockKey(BlockType.WoodLog).Value == "mdsm:wood_log", "WoodLog save key changed.");
+        Require(BuiltInContent.BlockKey(BlockType.Leaves).Value == "mdsm:leaves", "Leaves save key changed.");
+        Require(BuiltInContent.BlockKey(BlockType.Sapling).Value == "mdsm:sapling", "Sapling save key changed.");
+        Require(BuiltInContent.BlockKey(BlockType.RedFlower).Value == "mdsm:red_flower", "RedFlower save key changed.");
+        Require(BuiltInContent.BlockKey(BlockType.YellowFlower).Value == "mdsm:yellow_flower", "YellowFlower save key changed.");
+        Require(BuiltInContent.BlockKey(BlockType.Grass).Value == "mdsm:grass", "Grass legacy save key changed.");
+        Require(BuiltInContent.BlockKey(BlockType.Dirt).Value == "mdsm:dirt", "Dirt save key changed.");
+
+        // Unified mdsm:dirt[grass=true/false] state migration and validation.
+        var defaultMeta = new StructureState(default, 0, false, new(0, -1, 0));
+        var grassState = BuiltInContent.Migrate(BlockType.Grass, defaultMeta);
+        var dirtState = BuiltInContent.Migrate(BlockType.Dirt, defaultMeta);
+        Require(grassState.Block.Value == "mdsm:dirt" && grassState.Properties["grass"] == "true", "Grass did not migrate to mdsm:dirt[grass=true].");
+        Require(dirtState.Block.Value == "mdsm:dirt" && dirtState.Properties["grass"] == "false", "Dirt did not migrate to mdsm:dirt[grass=false].");
+        Require(BlockStates.Intern(new(new("mdsm:grass"), Array.Empty<KeyValuePair<string, string>>())) == BlockStates.Default(BlockType.Grass),
+            "Legacy mdsm:grass did not intern to Grass handle.");
+        Require(BlockStates.Intern(new(new("mdsm:dirt"), Array.Empty<KeyValuePair<string, string>>())) == BlockStates.Default(BlockType.Dirt),
+            "Bare mdsm:dirt did not intern to Dirt handle.");
+        Require(BlockStates.Get(BlockStates.Default(BlockType.Grass)).State.Equals(grassState), "Grass default handle lost unified state.");
+        Require(BlockStates.Get(BlockStates.Default(BlockType.Dirt)).State.Equals(dirtState), "Dirt default handle lost unified state.");
+        bool invalidThrew = false;
+        try { BlockStates.Intern(new(new("mdsm:dirt"), new[] { new KeyValuePair<string, string>("grass", "maybe") })); }
+        catch (ArgumentException) { invalidThrew = true; }
+        Require(invalidThrew, "Invalid grass property value was accepted.");
+
+        // Strict TallGrass foliage isolation.
+        var tallState = BuiltInContent.Migrate(BlockType.TallGrass, defaultMeta);
+        Require(tallState.Block.Value == "mdsm:tall_grass" && !tallState.Properties.ContainsKey("grass"),
+            "TallGrass must stay completely isolated from mdsm:dirt.");
+        Require(BuiltInContent.BlockKey(BlockType.DoubleTallGrassLower).Value != "mdsm:dirt"
+            && BuiltInContent.BlockKey(BlockType.DoubleTallGrassUpper).Value != "mdsm:dirt",
+            "DoubleTallGrass must stay completely isolated from mdsm:dirt.");
+
+        // Mining drop Dirt + Creative pick-block Grass.
+        Require(MiningRules.Drop(BlockType.Grass, default, new Random(1)) == Items.FromBlock(BlockType.Dirt),
+            "Mining Grass must drop Dirt.");
+        var pickWorld = PigChecks.Flat();
+        pickWorld.SetBlock(10, 1, 10, BlockType.Grass);
+        var inv = new Inventory();
+        Require(ExplorationTools.Pick(pickWorld, inv, true, new BlockHit(new(10, 1, 10), new(0, 1, 0), 2))
+            && inv.Selected.Item == Items.FromBlock(BlockType.Grass), "Creative pick-block on Grass did not select Grass.");
+
+        // GrassSimulation: covered revert, snow persistence, lit spread, dark non-spread.
+        var simWorld = new World(42, WorldSize.Small, false);
+        for (int z = 8; z <= 16; z++)
+        for (int x = 8; x <= 16; x++)
+            simWorld.SetBlock(x, 1, z, BlockType.Dirt);
+        simWorld.Time.Restore(200);
+        // 1) Covered grass reverts to Dirt.
+        simWorld.SetBlock(10, 1, 10, BlockType.Grass);
+        simWorld.SetBlock(10, 2, 10, BlockType.Stone);
+        Require(simWorld.Grass.TickCell(new(10, 1, 10)) && simWorld.GetBlock(10, 1, 10) == BlockType.Dirt,
+            "Covered Grass did not revert to Dirt.");
+        // 2) Snow layer does NOT revert Grass.
+        simWorld.SetBlock(11, 1, 11, BlockType.Grass);
+        simWorld.SetBlock(11, 2, 11, BlockType.Snow);
+        simWorld.Grass.TickCell(new(11, 1, 11));
+        Require(simWorld.GetBlock(11, 1, 11) == BlockType.Grass, "Snow-layered Grass must not revert to Dirt.");
+        // 3) Lit Grass spreads to adjacent open Dirt.
+        var spreadCenter = new Point3(13, 1, 13);
+        simWorld.SetBlock(spreadCenter.X, spreadCenter.Y, spreadCenter.Z, BlockType.Grass);
+        for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+            if (dx != 0 || dz != 0) simWorld.SetBlock(spreadCenter.X + dx, spreadCenter.Y, spreadCenter.Z + dz, BlockType.Dirt);
+        simWorld.Lighting.FlushChanges();
+        bool spread = false;
+        for (int i = 0; i < 16 && !spread; i++) spread = simWorld.Grass.TickCell(spreadCenter);
+        Require(spread, "Lit Grass did not spread to any adjacent open Dirt block.");
+        // 4) Unlit Grass inside a sealed dark chamber does not spread.
+        var darkWorld = new World(43, WorldSize.Small, false);
+        for (int z = 9; z <= 15; z++)
+        for (int x = 9; x <= 15; x++)
+        {
+            darkWorld.SetBlock(x, 0, z, BlockType.Stone);
+            darkWorld.SetBlock(x, 1, z, BlockType.Dirt);
+            darkWorld.SetBlock(x, 4, z, BlockType.Stone);
+            if (x is 9 or 15 || z is 9 or 15)
+            {
+                darkWorld.SetBlock(x, 2, z, BlockType.Stone);
+                darkWorld.SetBlock(x, 3, z, BlockType.Stone);
+            }
+        }
+        darkWorld.Time.Restore(200);
+        darkWorld.SetBlock(12, 1, 12, BlockType.Grass);
+        darkWorld.Lighting.FlushChanges();
+        Require(darkWorld.Lighting.Effective(new Point3(12, 2, 12)) < 9, "Sealed dark chamber was unexpectedly bright.");
+        for (int i = 0; i < 16; i++)
+            Require(!darkWorld.Grass.TickCell(new(12, 1, 12)), "Dark Grass unexpectedly spread.");
+    }
+
+    private static void VerifySidewaysLogsAllNineSpecies()
+    {
+        var away = new Player(new(90, 20, 90)).Bounds;
+        foreach (WoodFamily fam in WoodContent.Families)
+        {
+            var world = PigChecks.Flat();
+            var py = new Point3(16, 1, 16);
+            var px = new Point3(18, 1, 16);
+            var pz = new Point3(20, 1, 16);
+            Require(world.TryPlace(py, fam.Log, away, new(0, -1, 0)), $"{fam.DisplayName} upright log placement failed.");
+            Require(world.TryPlace(px, fam.Log, away, new(-1, 0, 0)), $"{fam.DisplayName} X-axis log placement failed.");
+            Require(world.TryPlace(pz, fam.Log, away, new(0, 0, -1)), $"{fam.DisplayName} Z-axis log placement failed.");
+            Require(world.Structure(py).Facing == 0 && world.Structure(px).Facing == 1 && world.Structure(pz).Facing == 2,
+                $"{fam.DisplayName} log facing metadata mismatch.");
+
+            // Registered state round-trip for axis="y", "x", "z".
+            for (byte f = 0; f <= 2; f++)
+            {
+                var migrated = BuiltInContent.Migrate(fam.Log, new(default, f, false, new(0, -1, 0)));
+                string expectedAxis = f switch { 0 => "y", 1 => "x", _ => "z" };
+                Require(migrated.Properties["axis"] == expectedAxis, $"{fam.DisplayName} axis migration mismatch for facing {f}.");
+                int handle = BlockStates.Intern(migrated);
+                Require(BlockStates.Get(handle).Facing == f && BlockStates.Get(handle).Type == fam.Log,
+                    $"{fam.DisplayName} axis round-trip failed for {expectedAxis}.");
+            }
+
+            // Tree worldgen still produces upright logs (facing 0).
+            var treeWorld = PigChecks.Flat();
+            var root = new Point3(28, 0, 28);
+            treeWorld.SetBlock(root.X, root.Y, root.Z, BlockType.Grass);
+            if (fam.Species != WoodSpecies.Cherry)
+            {
+                Require(TreeGenerator.TryPlace(fam.Species, root, 0x2233445566778899UL, treeWorld.GetBlock, (x, y, z, b) => treeWorld.SetBlock(x, y, z, b)),
+                    $"{fam.DisplayName} tree gen failed.");
+                Require(treeWorld.GetBlock(root.X, root.Y + 1, root.Z) == fam.Log && treeWorld.Structure(new(root.X, root.Y + 1, root.Z)).Facing == 0,
+                    $"{fam.DisplayName} generated non-upright trunk log.");
+            }
+            // Verify mesh UV rotation differs between upright Y and sideways X/Z logs.
+            var singleY = new ChunkMeshBuilder();
+            var singleX = new ChunkMeshBuilder();
+            var singleZ = new ChunkMeshBuilder();
+            singleY.BuildBlock(world, py);
+            singleX.BuildBlock(world, px);
+            singleZ.BuildBlock(world, pz);
+            bool xDiff = false, zDiff = false;
+            for (int i = 0; i < Math.Min(singleY.VertexCount, singleX.VertexCount); i++)
+                if (singleY.Vertices[i].TextureCoordinate != singleX.Vertices[i].TextureCoordinate) { xDiff = true; break; }
+            for (int i = 0; i < Math.Min(singleY.VertexCount, singleZ.VertexCount); i++)
+                if (singleY.Vertices[i].TextureCoordinate != singleZ.Vertices[i].TextureCoordinate) { zDiff = true; break; }
+            Require(xDiff && zDiff, $"{fam.DisplayName} sideways logs did not rotate UVs.");
+        }
     }
 }

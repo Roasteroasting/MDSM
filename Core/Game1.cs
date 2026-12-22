@@ -605,6 +605,7 @@ public partial class Game1 : Game
             world.Containers.Update(dt);
             world.Electricity.Update(dt);
             world.Vegetation.Update(dt,_session.Items);
+            world.Grass.Update(dt,player.Position);
             world.Weather.TickFreezeMelt(dt,player.Position);
             if (IsHosting && _host.PlayerCount > 0)
             {

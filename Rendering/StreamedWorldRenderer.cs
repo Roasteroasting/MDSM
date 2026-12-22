@@ -38,7 +38,7 @@ public sealed partial class WorldRenderer
         Array.Resize(ref _visible, capacity);
         _water.EnsureSlotCapacity(capacity);
     }
-    private void PrepareStreamed(Camera camera,int budget)
+    private void PrepareStreamed(Camera camera,int budget,bool initial)
     {
         EnsureSlotCapacity(_world.ChunkSlotCapacity);
         long started=Stopwatch.GetTimestamp();RebuiltChunks=0;
@@ -49,7 +49,13 @@ public sealed partial class WorldRenderer
                 if(_meshes[i] is ChunkMesh old){_retiring.Enqueue(old);_retiringBytes+=old.BufferBytes;}
                 _meshes[i]=null;_water.Evict(i);
             }
-        for(int i=0;i<MaximumBuildsPerFrame && _retiring.TryDequeue(out var retiring);i++){_retiringBytes-=retiring.BufferBytes;retiring.Dispose();}
+        int retireLimit=initial?MaximumBuildsPerFrame:2;
+        for(int i=0;i<retireLimit && _retiring.TryDequeue(out var retiring);i++)
+        {
+            _retiringBytes-=retiring.BufferBytes;retiring.Dispose();
+            if(!initial && Stopwatch.GetElapsedTime(started).TotalMilliseconds>=2.0)break;
+        }
+        int uploadLimit=initial?budget:Math.Min(budget,1);
         for(int i=_jobs.Count-1;i>=0;i--)
         {
             var job=_jobs[i];if(!job.Task.IsCompleted)continue;
@@ -68,7 +74,7 @@ public sealed partial class WorldRenderer
                     _meshes[slot].UploadPrepared(result.Terrain,job.Revision);
                 }
                 if (waterReady) _water.UploadPrepared(slot,result.Water,job.WaterRevision);
-                RebuiltChunks++;PreparedChunks++;if(RebuiltChunks>=budget)break;
+                RebuiltChunks++;PreparedChunks++;if(RebuiltChunks>=uploadLimit)break;
             }
             finally
             {
@@ -79,7 +85,7 @@ public sealed partial class WorldRenderer
         var camAbs = _world.AbsolutePosition(camera.Position);
         long camCX = MDSM.Worlds.Streaming.Coordinates.FloorDiv((long)Math.Floor(camAbs.X), 16);
         long camCZ = MDSM.Worlds.Streaming.Coordinates.FloorDiv((long)Math.Floor(camAbs.Z), 16);
-        if(_jobs.Count<2)
+        if(_jobs.Count<2 && (initial || Stopwatch.GetElapsedTime(started).TotalMilliseconds<2.0))
         {
             Chunk next=null;float priority=float.MaxValue;
             foreach(int i in _region.Indices)
