@@ -90,7 +90,10 @@ public sealed partial class WorldRenderer
             Chunk next=null;float priority=float.MaxValue;
             foreach(int i in _region.Indices)
             {
-                var chunk=_world.ChunkAtSlot(i);if(chunk==null||_meshes[i]!=null&&!_meshes[i].NeedsBuild&&!_water.NeedsBuild(i))continue;
+                var chunk=_world.ChunkAtSlot(i);
+                if(chunk!=null && _meshes[i]!=null && !_meshes[i].NeedsBuild && Math.Abs(chunk.X-camCX)<=2 && Math.Abs(chunk.Z-camCZ)<=2 && !_world.Lighting.HasPage(chunk.X,chunk.Z))
+                    _meshes[i].Invalidate();
+                if(chunk==null||_meshes[i]!=null&&!_meshes[i].NeedsBuild&&!_water.NeedsBuild(i))continue;
                 bool building=false;foreach(var job in _jobs)if(job.Source==chunk){building=true;break;}if(building)continue;
                 bool nearCamera=Math.Abs(chunk.X-camCX)<=1 && Math.Abs(chunk.Z-camCZ)<=1;
                 bool neighborsReady=lifecycle==null || lifecycle.LoadingCount==0 || AllWantedNeighborsLoaded(chunk,lifecycle);

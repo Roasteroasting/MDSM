@@ -382,11 +382,12 @@ public sealed class PassiveMob
     {
         Point3 cell = world.GlobalCell(localX, y, localZ);
         if (world.SurfaceY(cell.X, cell.Z) <= y) return true;
+        if (!HostilePopulation.HasTrueRoofAbove(world, cell.X, y + 1, cell.Z)) return true;
         byte packed = world.Lighting.PackedForRendering(new Vector3(localX + 0.5f, y + 0.1f, localZ + 0.5f));
-        return (packed >> 4) >= 8;
+        return (packed >> 4) >= 6;
     }
 
-    private bool IsShelteredFromDaylight(World world)
+    internal bool IsShelteredFromDaylight(World world)
     {
         int cx = (int)MathF.Floor(Position.X);
         int cy = (int)MathF.Floor(Position.Y + 0.05f);
@@ -460,7 +461,11 @@ public sealed class PassiveMob
                 return true;
             }
             if (world.IsSolid(cx, y, cz))
+            {
+                if (avoidDaylight && y + 1 < World.Height && IsCellDaylit(world, cx, y + 1, cz))
+                    return false;
                 return true; // Drop distance <= maxDrop.
+            }
         }
         return false; // Drop exceeds maxDrop or void.
     }
@@ -862,6 +867,18 @@ public sealed class PassiveMob
         return !world.IntersectsSolid(probe);
     }
 
+    private static float BeforeFace(float face, float offset)
+    {
+        float position = face - offset;
+        return position + offset > face ? MathF.BitDecrement(position) : position;
+    }
+
+    private static float AfterFace(float face, float offset)
+    {
+        float position = face + offset;
+        return position - offset < face ? MathF.BitIncrement(position) : position;
+    }
+
     private bool MoveAxis(World world, float amount, int axis)
     {
         if (amount == 0) return false;
@@ -880,11 +897,21 @@ public sealed class PassiveMob
             if (!_solidCells[((y - _minY) * _cacheDepth + z - _minZ) * _cacheWidth + x - _minX]) continue;
             int count=world.BlockBoxes(world.GlobalCell(x,y,z),boxes,true);for(int box=0;box<count;box++)
             {
-            BoundingBox obstacle=boxes[box];if(!World.Overlaps(bounds,obstacle))continue;
-            blocked = true;
-            if (axis == 0) next.X = amount > 0 ? Math.Min(next.X, obstacle.Min.X - HalfWidth) : Math.Max(next.X, obstacle.Max.X + HalfWidth);
-            else if (axis == 2) next.Z = amount > 0 ? Math.Min(next.Z, obstacle.Min.Z - HalfWidth) : Math.Max(next.Z, obstacle.Max.Z + HalfWidth);
-            else next.Y = amount > 0 ? Math.Min(next.Y, obstacle.Min.Y - Height) : Math.Max(next.Y, obstacle.Max.Y);
+                BoundingBox obstacle=boxes[box];if(!World.Overlaps(bounds,obstacle))continue;
+                blocked = true;
+                if (axis == 0)
+                    next.X = amount > 0
+                        ? Math.Clamp(BeforeFace(obstacle.Min.X, HalfWidth), Position.X, next.X)
+                        : Math.Clamp(AfterFace(obstacle.Max.X, HalfWidth), next.X, Position.X);
+                else if (axis == 2)
+                    next.Z = amount > 0
+                        ? Math.Clamp(BeforeFace(obstacle.Min.Z, HalfWidth), Position.Z, next.Z)
+                        : Math.Clamp(AfterFace(obstacle.Max.Z, HalfWidth), next.Z, Position.Z);
+                else
+                    next.Y = amount > 0
+                        ? Math.Clamp(BeforeFace(obstacle.Min.Y, Height), Position.Y, next.Y)
+                        : Math.Clamp(obstacle.Max.Y, next.Y, Position.Y);
+                bounds = new(next + new Vector3(-HalfWidth, 0, -HalfWidth), next + new Vector3(HalfWidth, Height, HalfWidth));
             }
         }
         Position = next;

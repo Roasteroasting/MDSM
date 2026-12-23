@@ -89,36 +89,113 @@ public sealed partial class BlockLighting
     public int Effective(Point3 p)
     { byte packed=Packed(p);return Math.Max(packed&15,Math.Max(0,(packed>>4)-(Maximum-_world.Time.SunlightLevel))); }
     public int Effective(Vector3 p)=>Effective(_world.GlobalCell(p));
+    private void Touch(LinkedListNode<Page> node)
+    {
+        if (node != _lru.Last) { _lru.Remove(node); _lru.AddLast(node); }
+    }
+    internal bool HasPage(long cx,long cz)=>_pages.ContainsKey(new(cx,cz));
     internal int ForRendering(Vector3 position)
     {
-        if (!_world.IsInfinite) return Effective(position);
-        Point3 p=_world.GlobalCell(position);
-        if (p.Y>=World.Height) return _world.Time.SunlightLevel;
-        if (p.Y<0) return 0;
+        byte packed=SampleRenderPacked(_world.GlobalCell(position));
+        return Math.Max(packed&15,Math.Max(0,(packed>>4)-(Maximum-_world.Time.SunlightLevel)));
+    }
+    internal byte PackedForRendering(Vector3 position)=>SampleRenderPacked(_world.GlobalCell(position));
+    private byte SampleRenderPacked(Point3 p)
+    {
+        if(p.Y>=World.Height)return 0xe0;
+        if(p.Y<0)return 0;
+        if(!_world.IsInfinite)
+        {
+            byte packed=Packed(p);
+            if(packed==0 && Transmission(_world.GetBlock(p.X,p.Y,p.Z))>=16)
+            {
+                int sky=0,block=0;
+                SampleNeighbor(p.X-1,p.Y,p.Z,ref sky,ref block);
+                SampleNeighbor(p.X+1,p.Y,p.Z,ref sky,ref block);
+                SampleNeighbor(p.X,p.Y,p.Z-1,ref sky,ref block);
+                SampleNeighbor(p.X,p.Y,p.Z+1,ref sky,ref block);
+                SampleNeighbor(p.X,p.Y-1,p.Z,ref sky,ref block);
+                SampleNeighbor(p.X,p.Y+1,p.Z,ref sky,ref block);
+                return (byte)((sky<<4)|block);
+            }
+            return packed;
+        }
         // The renderer publishes fresh pages from its workers. Read the last
         // result while a changed page is dirty to avoid rebuilding it in Draw.
-        if (_pages.TryGetValue(ChunkAddress.At(p.X,p.Z),out var cached))
+        if(_pages.TryGetValue(ChunkAddress.At(p.X,p.Z),out var cached))
         {
-            byte light=cached.Value.At(p.X,p.Y,p.Z);
-            return Math.Max(light&15,Math.Max(0,(light>>4)-(Maximum-_world.Time.SunlightLevel)));
+            Touch(cached);
+            Page page=cached.Value;
+            byte packed=page.At(p.X,p.Y,p.Z);
+            if(packed==0 && Transmission(_world.GetBlock(p.X,p.Y,p.Z))>=16)
+            {
+                int sky=0,block=0;
+                SampleCachedNeighbor(page,p.X-1,p.Y,p.Z,ref sky,ref block);
+                SampleCachedNeighbor(page,p.X+1,p.Y,p.Z,ref sky,ref block);
+                SampleCachedNeighbor(page,p.X,p.Y,p.Z-1,ref sky,ref block);
+                SampleCachedNeighbor(page,p.X,p.Y,p.Z+1,ref sky,ref block);
+                SampleCachedNeighbor(page,p.X,p.Y-1,p.Z,ref sky,ref block);
+                SampleCachedNeighbor(page,p.X,p.Y+1,p.Z,ref sky,ref block);
+                return (byte)((sky<<4)|block);
+            }
+            return packed;
         }
-        return Math.Max(TowerLevel(p),p.Y>_world.SurfaceY(p.X,p.Z)?_world.Time.SunlightLevel:0);
+        int fallbackSky=FallbackSkyLevel(p);
+        int fallbackBlock=Math.Clamp(TowerLevel(p),0,Maximum);
+        return (byte)((fallbackSky<<4)|fallbackBlock);
     }
-    internal byte PackedForRendering(Vector3 position)
+    private void SampleNeighbor(long x,int y,long z,ref int sky,ref int block)
     {
-        if (!_world.IsInfinite) return Packed(_world.GlobalCell(position));
-        Point3 p = _world.GlobalCell(position);
-        if (p.Y >= World.Height) return 0xe0;
-        if (p.Y < 0) return 0;
-        if (_pages.TryGetValue(ChunkAddress.At(p.X, p.Z), out var cached))
-            return cached.Value.At(p.X, p.Y, p.Z);
-        int sky = p.Y > _world.SurfaceY(p.X, p.Z) ? Maximum : 0;
-        int block = Math.Clamp(TowerLevel(p), 0, Maximum);
-        return (byte)((sky << 4) | block);
+        if(!_world.Contains(x,y,z)||Transmission(_world.GetBlock(x,y,z))>=16)return;
+        byte n=Packed(new(x,y,z));
+        int ns=n>>4,nb=n&15;
+        if(ns>sky)sky=ns;
+        if(nb>block)block=nb;
+    }
+    private void SampleCachedNeighbor(Page page,long x,int y,long z,ref int sky,ref int block)
+    {
+        if(Transmission(_world.GetBlock(x,y,z))>=16)return;
+        byte n=page.At(x,y,z);
+        int ns=n>>4,nb=n&15;
+        if(ns>sky)sky=ns;
+        if(nb>block)block=nb;
+    }
+    private int FallbackSkyLevel(Point3 p)
+    {
+        int sky=FallbackColumnSky(p.X,p.Y,p.Z);
+        if(sky==0 && Transmission(_world.GetBlock(p.X,p.Y,p.Z))>=16)
+        {
+            int best=Math.Max(
+                Math.Max(FallbackColumnSky(p.X-1,p.Y,p.Z),FallbackColumnSky(p.X+1,p.Y,p.Z)),
+                Math.Max(FallbackColumnSky(p.X,p.Y,p.Z-1),FallbackColumnSky(p.X,p.Y,p.Z+1)));
+            return Math.Max(0,best-1);
+        }
+        return sky;
+    }
+    private int FallbackColumnSky(long x,int y,long z)
+    {
+        if(!_world.TryGetChunkAt(x,z,out var chunk))return Maximum;
+        int lx=Coordinates.Mod(x,Chunk.Size),lz=Coordinates.Mod(z,Chunk.Size);
+        int top=chunk.SurfaceY(lx,lz);
+        if(y>top)return Maximum;
+        int colOffset=lz*Chunk.Size+lx;
+        int sky=Maximum;
+        for(int cy=Math.Max(0,y);cy<=top;cy++)
+        {
+            BlockType b=chunk.GetLinear(cy*256+colOffset);
+            if(WoodContent.IsLeaves(b)||IceContent.IsIce(b)||Water.IsWater(b))
+                sky=Math.Max(0,sky-1);
+            else if(WoodContent.IsLog(b))
+                sky=Math.Max(0,sky-2);
+            else if(Transmission(b)>=16)
+                return 0;
+        }
+        return sky;
     }
     internal bool CopyReadyPage(long cx,long cz,BlockLighting target)
     {
-        if (!_pages.TryGetValue(new(cx,cz),out var entry) || entry.Value.Dirty) return false;
+        if (!_pages.TryGetValue(new(cx,cz),out var entry) || entry.Value.Dirty || !entry.Value.Complete) return false;
+        Touch(entry);
         target.SetSnapshot(entry.Value.Data);
         return true;
     }
@@ -135,6 +212,7 @@ public sealed partial class BlockLighting
             for(long dx=-1;dx<=1;dx++)
                 if(!_world.TryGetChunkAt((chunkAddr.X+dx)*16,(chunkAddr.Z+dz)*16,out _))
                 {packed=0;return false;}
+            Touch(cached);
             packed=cached.Value.At(p.X,p.Y,p.Z);
             return true;
         }
@@ -154,6 +232,7 @@ public sealed partial class BlockLighting
         if(!_world.IsInfinite){packed=Packed(p);return true;}
         if(!_pages.TryGetValue(ChunkAddress.At(p.X,p.Z),out var cached)||cached.Value.Dirty)
         {packed=0;return false;}
+        Touch(cached);
         packed=cached.Value.At(p.X,p.Y,p.Z);
         return true;
     }
@@ -192,7 +271,7 @@ public sealed partial class BlockLighting
     private Page RentPage(long cx,long cz)
     {
         var key=new ChunkAddress(cx,cz);
-        if(_pages.TryGetValue(key,out var existing))return existing.Value;
+        if(_pages.TryGetValue(key,out var existing)){Touch(existing);return existing.Value;}
         if(_pages.Count>=MaximumCachedChunks)
         {
             var oldest=_lru.First;_pages.Remove(ChunkAddress.At(oldest.Value.X,oldest.Value.Z));_lru.RemoveFirst();

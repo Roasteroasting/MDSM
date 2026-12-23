@@ -20,8 +20,15 @@ public sealed partial class HostilePopulation
     public const double MinimumSpawnSeconds = 2, MaximumSpawnSeconds = 4;
     private enum SpawnRejection { None, OutsideWorld, Distance, NoFloor, Blocked, Fluid, Torch, Occupied }
     private readonly int[] _rejections = new int[8];
+    private static readonly object TripwireLock = new();
+    private static readonly string TripwireLogPath = Path.Combine(AppContext.BaseDirectory, "surface-hostile-tripwire.log");
+    private int _nextMobId;
     private sealed class Brain
     {
+        public int MobId;
+        public double AgeSeconds;
+        public string SpawnSource = "saved";
+        public bool SurfaceLogged;
         public double Attack, Look, Memory, AimClock, Jump;
         public bool Visible;
         public MDSM.Worlds.Streaming.WorldPosition LastSeen, OldAim, CurrentAim;
@@ -47,13 +54,13 @@ public sealed partial class HostilePopulation
     public int LastSpawnAttempts { get; private set; }
     public HostilePopulation(World world,MobState[] saved=null)
     {
-        _world=world;_random=new(unchecked(world.Seed^0x484f5354));if(saved==null)return;if(saved.Length>Maximum)throw new InvalidDataException("Too many hostile mobs.");foreach(var state in saved){Validate(state,world);Add(state);}
+        _world=world;_random=new(unchecked(world.Seed^0x484f5354));if(saved==null)return;if(saved.Length>Maximum)throw new InvalidDataException("Too many hostile mobs.");foreach(var state in saved){Validate(state,world);Add(state,"saved");}
     }
-    private void Add(MobState state){var mob=new PassiveMob(state,_random.Next());mob.Bind(_world);_mobs.Add(mob);var abs=mob.AbsolutePosition;_brains[mob]=new(){LastSeen=abs,OldAim=abs,CurrentAim=abs,StrafeSign=_random.Next(2)==0?1f:-1f,StrafeTimer=2.0+_random.NextDouble()*1.5};}
+    private void Add(MobState state,string spawnSource="saved"){var mob=new PassiveMob(state,_random.Next());mob.Bind(_world);_mobs.Add(mob);var abs=mob.AbsolutePosition;_brains[mob]=new(){MobId=++_nextMobId,AgeSeconds=0.0,SpawnSource=spawnSource,SurfaceLogged=false,LastSeen=abs,OldAim=abs,CurrentAim=abs,StrafeSign=_random.Next(2)==0?1f:-1f,StrafeTimer=2.0+_random.NextDouble()*1.5};}
     internal bool TrySummon(MobSpecies species, Vector3 feet)
     {
         if (species is < MobSpecies.Zombie or > MobSpecies.Spider || _mobs.Count >= Maximum) return false;
-        Add(new(species, feet, 0, MobDefinitions.Get(species).MaximumHealth));
+        Add(new(species, feet, 0, MobDefinitions.Get(species).MaximumHealth), "summon");
         return true;
     }
     internal PassiveMob FindByNetworkId(uint networkId)
@@ -108,18 +115,26 @@ public sealed partial class HostilePopulation
         int effective = Math.Max(blockLight, Math.Max(0, skyLight - (BlockLighting.Maximum - sunlight)));
         if (effective != 0) return SpawnRejection.Torch;
         if (sunlight > 0 && (skyLight != 0 || !HasDaytimeCaveOrIndoorCover(cell))) return SpawnRejection.Torch;
+        if (sunlight > 0 && MobDefinitions.Get(species).Height > 1f && cell.Y + 1 < World.Height)
+        {
+            if (!_world.Lighting.TryPacked(new(cell.X, cell.Y + 1, cell.Z), out byte headPacked) || (headPacked >> 4) != 0)
+                return SpawnRejection.Torch;
+        }
         return SpawnRejection.None;
     }
 
-    private static bool IsTrueRoofBlock(BlockType block) =>
+    internal static bool IsTrueRoofBlock(BlockType block) =>
         Blocks.IsOpaque(block) && !WoodContent.IsLog(block) && !WoodContent.IsLeaves(block);
 
-    private bool IsWallCell(long x, int y, long z) =>
-        IsTrueRoofBlock(_world.GetBlock(x, y, z)) && (y + 1 >= World.Height || IsTrueRoofBlock(_world.GetBlock(x, y + 1, z)));
-
-    private bool HasTrueRoofAbove(long x, int fromY, long z)
+    private bool IsWallCell(long x, int y, long z)
     {
-        if (!_world.TryGetChunkAt(x, z, out var chunk)) return false;
+        if (_world.IsInfinite && !_world.TryGetChunkAt(x, z, out _)) return false;
+        return IsTrueRoofBlock(_world.GetBlock(x, y, z)) && (y + 1 >= World.Height || IsTrueRoofBlock(_world.GetBlock(x, y + 1, z)));
+    }
+
+    internal static bool HasTrueRoofAbove(World world, long x, int fromY, long z)
+    {
+        if (!world.TryGetChunkAt(x, z, out var chunk)) return false;
         int lx = MDSM.Worlds.Streaming.Coordinates.Mod(x, Chunk.Size);
         int lz = MDSM.Worlds.Streaming.Coordinates.Mod(z, Chunk.Size);
         int topSolid = chunk.SurfaceY(lx, lz);
@@ -130,6 +145,8 @@ public sealed partial class HostilePopulation
                 return true;
         return false;
     }
+
+    private bool HasTrueRoofAbove(long x, int fromY, long z) => HasTrueRoofAbove(_world, x, fromY, z);
 
     private bool HasDaytimeCaveOrIndoorCover(Point3 cell)
     {
@@ -199,16 +216,20 @@ public sealed partial class HostilePopulation
                 }
             }
             if(minDistSq>DespawnRadius*DespawnRadius){_brains.Remove(mob);_mobs.RemoveAt(i);continue;}
-            if(minDistSq>ActiveRadius*ActiveRadius){mob.TickLife(elapsed);continue;}
+            if(minDistSq>ActiveRadius*ActiveRadius){_brains[mob].AgeSeconds+=elapsed;mob.TickLife(elapsed);continue;}
             ActiveCount++;
             using var _ = _world.TemporaryOrigin(mobAbs);
             Vector3 separation = ComputeSeparation(i, mob, mobAbs);
             Brain brain=_brains[mob];brain.Attack=Math.Max(0,brain.Attack-elapsed);brain.Memory=Math.Max(0,brain.Memory-elapsed);brain.AimClock+=elapsed;brain.Jump=Math.Max(0,brain.Jump-elapsed);
+            var prevAbs = mob.AbsolutePosition;
+            double ageBefore = brain.AgeSeconds;
             if (target == null || targetDistSq > ActiveRadius * ActiveRadius)
             {
                 brain.Memory = 0; brain.Visible = false; brain.WaypointCount = 0; brain.WaypointIndex = 0;
                 mob.Update(_world, elapsed, steering: null, separation: separation);
                 mob.UpdateHeadTracking(elapsed, null);
+                brain.AgeSeconds += elapsed;
+                CheckSurfaceTripwire(mob, brain, prevAbs, ageBefore, false);
                 continue;
             }
             float distance = (float)targetDistSq;
@@ -218,7 +239,9 @@ public sealed partial class HostilePopulation
             if((brain.Look-=elapsed)<=0)
             {
                 brain.Look=.2;Vector3 eye=mob.Position+Vector3.Up*(mob.Definition.Height*.8f),delta=target.EyePosition-eye;
-                float length=delta.Length();brain.Visible=(BlockRaycaster.Cast(_world,eye,delta,length,true)?.Distance??float.MaxValue)>=length;
+                float length=delta.Length();
+                bool daytimeSheltered = _world.Time.SunlightLevel > 0 && brain.Memory <= 0 && mob.IsShelteredFromDaylight(_world);
+                brain.Visible=(!daytimeSheltered || distance<=400f) && (BlockRaycaster.Cast(_world,eye,delta,length,true)?.Distance??float.MaxValue)>=length;
                 if(brain.Visible)
                 {
                     if(brain.Memory<=0)brain.OldAim=brain.CurrentAim=targetAimAbs;
@@ -332,6 +355,8 @@ public sealed partial class HostilePopulation
                     }
                 }
             }
+            brain.AgeSeconds += elapsed;
+            CheckSurfaceTripwire(mob, brain, prevAbs, ageBefore, brain.Memory > 0);
             if(!brain.Visible || brain.Attack>0 || target.IsDead)continue;
             Vector3 attackEye=mob.Position+Vector3.Up*(mob.Definition.Height*.8f),sight=target.EyePosition-attackEye;
             if((BlockRaycaster.Cast(_world,attackEye,sight,sight.Length(),true)?.Distance??float.MaxValue)<sight.Length())continue;
@@ -432,11 +457,39 @@ public sealed partial class HostilePopulation
                         rejection=SpawnRejection.Distance;
             }
             if(rejection!=SpawnRejection.None){_rejections[(int)rejection]++;continue;}
-            Add(new(species,p,_random.NextSingle()*MathHelper.TwoPi-MathHelper.Pi,MobDefinitions.Get(species).MaximumHealth));
+            Add(new(species,p,_random.NextSingle()*MathHelper.TwoPi-MathHelper.Pi,MobDefinitions.Get(species).MaximumHealth),"natural");
             ActiveCount++;spawned=1;break;
         }
         // Retain the last search, rather than clearing diagnostics on every intervening frame.
         LastSpawnSearch=new(LastSpawnAttempts,floorChecks,spawned,_rejections[1],_rejections[2],_rejections[3],_rejections[4],_rejections[5],_rejections[6],_rejections[7]);
+    }
+    private void CheckSurfaceTripwire(PassiveMob mob, Brain brain, MDSM.Worlds.Streaming.WorldPosition prevAbs, double ageSeconds, bool chasing)
+    {
+        if (brain.SurfaceLogged || _world.Time.SunlightLevel <= 0) return;
+        var currAbs = mob.AbsolutePosition;
+        Point3 cell = World.GlobalCell(currAbs);
+        byte packed = _world.Lighting.PackedForRendering(mob.Position + Vector3.Up * 0.1f);
+        int skyLight = packed >> 4;
+        int blockLight = packed & 15;
+        int effective = Math.Max(blockLight, Math.Max(0, skyLight - (BlockLighting.Maximum - _world.Time.SunlightLevel)));
+        bool hasRoof = HasTrueRoofAbove(_world, cell.X, cell.Y + 1, cell.Z);
+        if (skyLight < 10 && hasRoof) return;
+        brain.SurfaceLogged = true;
+        string state = chasing ? "chasing" : "idle";
+        if (!mob.Grounded && mob.VelocityY > 0.5f) state += "+leaping";
+        if (mob.Burning.Remaining > 0) state += "+burning";
+        if (mob.Species == MobSpecies.Spider && !mob.Grounded && chasing) state += "+climbing";
+        string line = $"[{DateTime.Now:HH:mm:ss.fff}] [SURFACE-HOSTILE] species={mob.Species} mobId={brain.MobId} age={ageSeconds:F2}s prev=({prevAbs.X:F2},{prevAbs.Y:F2},{prevAbs.Z:F2}) -> curr=({currAbs.X:F2},{currAbs.Y:F2},{currAbs.Z:F2}) surfY={_world.SurfaceY(cell.X, cell.Z)} sky={skyLight} eff={effective} roof={hasRoof} src={brain.SpawnSource} state={state}";
+        try
+        {
+            lock (TripwireLock)
+            {
+                File.AppendAllText(TripwireLogPath, line + Environment.NewLine);
+            }
+        }
+        catch
+        {
+        }
     }
     private Vector3 ComputeSeparation(int selfIndex, PassiveMob mob, MDSM.Worlds.Streaming.WorldPosition mobAbs)
     {

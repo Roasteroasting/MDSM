@@ -29,6 +29,7 @@ internal static class LightingChecks
         ("Versioned compressed environment, legacy compatibility, Bed metadata and corruption",Persistence),
         ("Exactly-zero hostile spawning on surfaces/structures, artificial light, Peaceful and settings",SpawningAndSettings),
         ("Daytime surface-spawn guard: streamed Infinite lighting, dense forests, overhangs, caves and night",DaytimeSurfaceSpawnGuard),
+        ("Overlapping trees and low logs stay lit and block daytime hostiles",OverlappingTreesAndLowLogs),
         ("Bounded light-cache eviction, distant edits, local invalidation and allocation-free clocks",Budgets)
     };
     private static void Check(bool ok,string message){if(!ok)throw new InvalidOperationException(message);}
@@ -476,6 +477,169 @@ internal static class LightingChecks
     }
     public static int Run()
     {int fail=0;foreach(var test in All)try{test.Check();Console.WriteLine("PASS: "+test.Name);}catch(Exception e){fail++;Console.Error.WriteLine("FAIL: "+test.Name+": "+e);}Console.WriteLine($"{All.Length-fail}/{All.Length} lighting checks passed.");return fail==0?0:1;}
+    public static void OverlappingTreesAndLowLogs()
+    {
+        BlockType willowLog=WoodContent.Family(WoodSpecies.Willow).Log;
+        BlockType willowLeaves=WoodContent.Family(WoodSpecies.Willow).Leaves;
+        BlockType oakLog=WoodContent.Family(WoodSpecies.Oak).Log;
+        BlockType oakLeaves=WoodContent.Family(WoodSpecies.Oak).Leaves;
+
+        // 1. Finite world: overlapping Willow/Oak canopies (y=64..69) and low horizontal log beam (y=63)
+        // crossing chunk border x=15..16 over open grass (y=60, air at y=61..62).
+        var fw=new World(173,WorldSize.Small,false);
+        for(int z=0;z<64;z++)for(int x=0;x<64;x++)
+        {
+            fw.SetGeneratedBlock(x,59,z,BlockType.Stone);
+            fw.SetGeneratedBlock(x,60,z,BlockType.Grass);
+        }
+        for(int z=13;z<=18;z++)for(int x=12;x<=19;x++)
+            for(int y=64;y<=69;y++)
+                fw.SetGeneratedBlock(x,y,z,((x+y+z)&1)==0?willowLeaves:oakLeaves);
+        for(int x=14;x<=17;x++)
+            fw.SetGeneratedBlock(x,63,15,x<=15?willowLog:oakLog);
+        fw.Time.Restore(50.0);
+
+        for(int z=13;z<=18;z++)for(int x=12;x<=19;x++)for(int y=61;y<=62;y++)
+        {
+            int sky=Sky(fw,x,y,z);
+            int renderLight=fw.Lighting.ForRendering(new Vector3(x+.5f,y+.5f,z+.5f));
+            int renderSky=fw.Lighting.PackedForRendering(new Vector3(x+.5f,y+.5f,z+.5f))>>4;
+            Check(sky>=10,$"Finite tree air cell ({x},{y},{z}) had skyLight={sky} (<10).");
+            Check(renderLight>=10 && renderSky>=10,$"Finite tree render light ({x},{y},{z}) was light={renderLight}, sky={renderSky} (<10).");
+        }
+        // Opaque log cell adjacent to sunlit air must not return pitch-black 0 for hands/mobs.
+        Check(fw.Lighting.ForRendering(new Vector3(15.5f,63.5f,15.5f))>=10,
+            "Finite opaque log cell adjacent to sunlit air returned <10 for rendering.");
+
+        // 2. HostilePopulation.Suitable & Update must reject all daytime tree-shaded surface cells.
+        var fwMobs=new HostilePopulation(fw);
+        var fwArrows=new Projectiles(fw);
+        foreach(var species in new[]{MobSpecies.Zombie,MobSpecies.Skeleton,MobSpecies.Spider})
+        {
+            for(int z=13;z<=18;z++)for(int x=12;x<=19;x++)
+                Check(!fwMobs.Suitable(species,new(x+.5f,61,z+.5f),new(x+30.5f,61,z+.5f)),
+                    $"Daytime {species} allowed to spawn under overlapping trees/log at ({x},61,{z}).");
+        }
+        var fwPlayer=new Player(new(46.5f,61,15.5f)){Settings=new(){GameMode=GameMode.Creative}};
+        for(int i=0;i<20;i++)fwMobs.Update(4.01f,fwPlayer,fwArrows);
+        Check(fwMobs.Entities.Count==0,$"Daytime Update spawned {fwMobs.Entities.Count} surface hostiles under trees.");
+
+        // 3. Cave mouth opening onto tree-shaded grass (SurfaceY > y) must be treated as daylit by avoidDaylight.
+        for(int z=14;z<=16;z++)
+        {
+            for(int x=25;x<=35;x++)
+            {
+                fw.SetGeneratedBlock(x,64,z,BlockType.Stone);
+                fw.SetGeneratedBlock(x,65,z,BlockType.Stone);
+            }
+            for(int y=61;y<=63;y++)
+            {
+                fw.SetGeneratedBlock(25,y,z,BlockType.Stone);
+                fw.SetGeneratedBlock(z==15?35:35,y,z,BlockType.Air);
+            }
+        }
+        for(int z=13;z<=17;z++)for(int x=36;x<=39;x++)
+        {
+            fw.SetGeneratedBlock(x,64,z,willowLeaves);
+            fw.SetGeneratedBlock(x,65,z,oakLeaves);
+        }
+        fw.SetGeneratedBlock(36,63,15,willowLog);
+        fw.Lighting.FlushChanges();
+        var mouthMob=new PassiveMob(new(MobSpecies.Skeleton,new(35.5f,61,15.5f),-MathHelper.PiOver2,20),1);
+        Check(!mouthMob.IsDirectionSafe(fw,Vector3.UnitX,1.5f,allowDeepWater:false,avoidDaylight:true),
+            "Daytime avoidDaylight allowed cave hostile to step onto tree-shaded grass where SurfaceY > y.");
+
+        // 4. Infinite world: streamed MeshSnapshot + AcceptPage, uncached fallback, opaque log edge, LRU, and AttachChunk.
+        var inf=World.OpenRemote(173,render:4);
+        inf.Time.Restore(50.0);
+        for(int cz=-1;cz<=2;cz++)for(int cx=-1;cx<=2;cx++)
+        {
+            var storage=new MDSM.ContentModel.PaletteChunk();
+            for(int z=0;z<16;z++)for(int x=0;x<16;x++)
+            {
+                storage[(59*16+z)*16+x]=MDSM.ContentModel.BlockStates.Default(BlockType.Stone);
+                storage[(60*16+z)*16+x]=MDSM.ContentModel.BlockStates.Default(BlockType.Grass);
+            }
+            inf.ApplyRemoteChunk(new(cx,cz),storage);
+        }
+        // Build overlapping canopy & low cross-border log in chunks (0,0) and (1,0), plus a lighter canopy in (0,1).
+        for(int z=13;z<=18;z++)for(int x=12;x<=19;x++)
+            for(int y=64;y<=69;y++)
+                inf.SetBlock(x,y,z,((x+y+z)&1)==0?willowLeaves:oakLeaves);
+        for(int x=14;x<=17;x++)
+            inf.SetBlock(x,63,15,x<=15?willowLog:oakLog);
+        // Lighter 2-layer canopy + low log in (0,1) for uncached FallbackSkyLevel check.
+        for(int z=20;z<=24;z++)for(int x=6;x<=10;x++)
+            for(int y=64;y<=65;y++)
+                inf.SetBlock(x,y,z,oakLeaves);
+        inf.SetBlock(8,63,22,oakLog);
+        // Enclosed stone cave in (0,1) at y=20..22 under stone roof y=23..26.
+        for(int z=20;z<=26;z++)for(int x=5;x<=11;x++)
+        {
+            inf.SetBlock(x,19,z,BlockType.Stone);
+            for(int y=23;y<=26;y++)inf.SetBlock(x,y,z,BlockType.Stone);
+            bool wall=x==5||x==11||z==20||z==26;
+            for(int y=20;y<=22;y++)inf.SetBlock(x,y,z,wall?BlockType.Stone:BlockType.Air);
+        }
+
+        // Uncached fallback BEFORE AcceptPage: tree-shaded grass stays >= 10 while enclosed stone cave is 0.
+        Check(inf.Lighting.ForRendering(new Vector3(8.5f,61.5f,22.5f))>=10,
+            "Uncached Infinite ForRendering fallback under tree canopy+log returned <10.");
+        Check(inf.Lighting.ForRendering(new Vector3(8.5f,63.5f,22.5f))>=10,
+            "Uncached Infinite ForRendering fallback on opaque log adjacent to sunlit air returned <10.");
+        Check(inf.Lighting.ForRendering(new Vector3(8.5f,21.5f,23.5f))==0,
+            "Uncached Infinite ForRendering fallback inside enclosed stone cave returned >0.");
+
+        // Streamed MeshSnapshot + AcceptPage for (0,0), (1,0), (0,1) and (1,1).
+        foreach(var (cx,cz) in new[]{(0L,0L),(1L,0L),(0L,1L),(1L,1L)})
+        {
+            var snap=inf.MeshSnapshot(inf.GetChunk(cx,cz),false);
+            try
+            {
+                byte[] data=snap.Lighting.GetPage(0,0).Data;
+                inf.Lighting.AcceptPage(cx,cz,data,!snap.HasMissingNeighbors);
+            }
+            finally{snap.Lighting.ReleaseWorkerScratch();}
+        }
+        for(int z=13;z<=18;z++)for(int x=12;x<=19;x++)for(int y=61;y<=62;y++)
+        {
+            Check(inf.Lighting.TryPacked(new(x,y,z),out byte p) && (p>>4)>=10,
+                $"Streamed Infinite tree air cell ({x},{y},{z}) had skyLight={(p>>4)} (<10).");
+            Check(inf.Lighting.ForRendering(new Vector3(x+.5f,y+.5f,z+.5f))>=10,
+                $"Streamed Infinite ForRendering ({x},{y},{z}) returned <10.");
+        }
+        Check(inf.Lighting.ForRendering(new Vector3(15.5f,63.5f,15.5f))>=10,
+            "Cached Infinite opaque log cell adjacent to sunlit air returned <10.");
+
+        // LRU protection: interleaved ForRendering on (0,0) must keep it cached across >MaximumCachedChunks evictions.
+        byte[] dummyPage=new byte[BlockLighting.PageLength];
+        for(int i=0;i<BlockLighting.MaximumCachedChunks+32;i++)
+        {
+            inf.Lighting.AcceptPage(100+i,0,dummyPage,true);
+            if((i&15)==0)Check(inf.Lighting.ForRendering(new Vector3(15.5f,61.5f,15.5f))>=10,"Active tree chunk lost light during LRU pressure.");
+        }
+        Check(inf.Lighting.HasPage(0,0),"Active chunk (0,0) was evicted despite repeated ForRendering access.");
+        Check(inf.Lighting.ForRendering(new Vector3(15.5f,61.5f,15.5f))>=10,"Active chunk (0,0) dropped below sky 10 after LRU pressure.");
+
+        // AttachChunk must NOT resurrect roofless surface Spider/Skeleton under trees during daytime,
+        // while keeping cave Skeletons (stone roof above) in daytime and surface hostiles at night.
+        var infMobs=new HostilePopulation(inf);
+        LocatedMob[] savedDay={
+            new(new MobState(MobSpecies.Spider,Vector3.Zero,0,MobDefinitions.Get(MobSpecies.Spider).MaximumHealth),new(15.5,61,15.5)),
+            new(new MobState(MobSpecies.Skeleton,Vector3.Zero,0,MobDefinitions.Get(MobSpecies.Skeleton).MaximumHealth),new(14.5,61,15.5)),
+            new(new MobState(MobSpecies.Skeleton,Vector3.Zero,0,MobDefinitions.Get(MobSpecies.Skeleton).MaximumHealth),new(8.5,20,23.5))
+        };
+        inf.Time.Restore(50.0);
+        infMobs.AttachChunk(savedDay);
+        Check(infMobs.Entities.Count==1 && infMobs.Entities[0].Species==MobSpecies.Skeleton && Math.Abs(infMobs.Entities[0].Position.Y-20)<0.01f,
+            $"Daytime AttachChunk resurrected wrong hostiles: count={infMobs.Entities.Count}.");
+
+        var nightMobs=new HostilePopulation(inf);
+        inf.Time.Restore(800.0);
+        nightMobs.AttachChunk(savedDay);
+        Check(nightMobs.Entities.Count==3,
+            $"Nighttime AttachChunk failed to restore all saved hostiles: count={nightMobs.Entities.Count}.");
+    }
     public static void Budgets()
     {
         var cache=new World(173,WorldSize.Infinite,false).Lighting;

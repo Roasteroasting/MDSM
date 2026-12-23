@@ -12,7 +12,7 @@ namespace MDSM.Rendering;
 /// </summary>
 internal sealed class FireflyParticles : IDisposable
 {
-    public const int MaxFireflies = 96;
+    public const int MaxFireflies = 24;
     private const float SpawnRadius = 22f;
     private const float MaxDistanceSq = 28f * 28f;
 
@@ -43,8 +43,8 @@ internal sealed class FireflyParticles : IDisposable
             TextureEnabled = false,
             LightingEnabled = false,
             FogEnabled = false,
-            // Drive HDR values cleanly above the 1.22 bloom threshold when post-processing is enabled.
-            DiffuseColor = new Vector3(2.35f, 2.50f, 0.72f),
+            // Drive HDR values gently above the 1.22 bloom threshold when post-processing is enabled.
+            DiffuseColor = new Vector3(1.55f, 1.68f, 0.50f),
         };
     }
 
@@ -94,9 +94,9 @@ internal sealed class FireflyParticles : IDisposable
         if (!duskOrNight || world == null || active >= MaxFireflies) return;
         _spawnTimer -= dt;
         if (_spawnTimer > 0f) return;
-        _spawnTimer = 0.08f;
+        _spawnTimer = 0.22f;
 
-        for (int attempt = 0; attempt < 6 && ActiveCount < MaxFireflies; attempt++)
+        for (int attempt = 0; attempt < 2 && ActiveCount < MaxFireflies; attempt++)
         {
             float dx = (NextFloat() * 2f - 1f) * SpawnRadius;
             float dz = (NextFloat() * 2f - 1f) * SpawnRadius;
@@ -148,11 +148,11 @@ internal sealed class FireflyParticles : IDisposable
             ref readonly Firefly f = ref _pool[i];
             if (!f.Active) continue;
             float lifeFade = MathF.Sin(Math.Clamp(f.Age / f.Lifetime, 0f, 1f) * MathF.PI);
-            float pulse = 0.45f + 0.55f * (0.5f + 0.5f * MathF.Sin(f.Age * 3.8f + f.Phase));
+            float pulse = 0.38f + 0.62f * (0.5f + 0.5f * MathF.Sin(f.Age * 3.1f + f.Phase));
             float alpha = Math.Clamp(lifeFade * pulse, 0f, 1f);
             if (alpha < 0.04f) continue;
 
-            float half = 0.055f * (0.75f + 0.35f * pulse);
+            float half = 0.040f * (0.72f + 0.32f * pulse);
             Vector3 r = right * half;
             Vector3 u = up * half;
             Vector3 p = f.Position;

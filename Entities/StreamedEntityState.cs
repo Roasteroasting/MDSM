@@ -72,7 +72,12 @@ public sealed partial class HostilePopulation
             using var _ = _world.TemporaryOrigin(s.Position);
             var state=s.State with{Position=_world.LocalPosition(s.Position)};
             Validate(state,_world);
-            Add(state);
+            if(_world.Time.SunlightLevel>0)
+            {
+                Point3 cell=World.GlobalCell(s.Position);
+                if(!HasTrueRoofAbove(_world,cell.X,cell.Y+1,cell.Z))continue;
+            }
+            Add(state,"chunk-restore");
             _mobs[^1].SetAbsolute(s.Position);
         }
     }
