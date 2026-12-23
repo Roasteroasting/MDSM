@@ -20,6 +20,10 @@ public sealed class Hud : IDisposable
     private readonly ClassicHudGraphics _graphics;
     private readonly HotbarItemLabel _selectedLabel = new();
     private readonly string[] _debugLines = new string[13];
+    private readonly char[] _profLine0 = new char[64];
+    private readonly char[] _profLine1 = new char[64];
+    private readonly char[] _profLine2 = new char[64];
+    private int _profLen0, _profLen1, _profLen2;
     private double _fpsElapsed;
     private double _debugElapsed;
     private int _frameCount;
@@ -105,12 +109,17 @@ public sealed class Hud : IDisposable
             int panelWidth = 260 * textScale;
             int panelX = Math.Max(8, width - panelWidth - 8);
             int panelY = width >= 900 ? 8 : 56;
-            Fill(new Rectangle(panelX, panelY, panelWidth, (10 + 11 * (_debugLines.Length + extra)) * textScale), Color.Black * 0.65f);
+            int totalRows = _debugLines.Length + 3 + extra;
+            Fill(new Rectangle(panelX, panelY, panelWidth, (10 + 11 * totalRows) * textScale), Color.Black * 0.65f);
             for (int i = 0; i < _debugLines.Length; i++)
                 Text(_debugLines[i], panelX + 6, panelY + 6 + i * 11 * textScale, textScale, Color.White);
+            int profY = panelY + 6 + _debugLines.Length * 11 * textScale;
+            PixelFont.Draw(_sprites, _pixel, _profLine0.AsSpan(0, _profLen0), panelX + 6, profY, textScale, new Color(255, 224, 150));
+            PixelFont.Draw(_sprites, _pixel, _profLine1.AsSpan(0, _profLen1), panelX + 6, profY + 11 * textScale, textScale, new Color(255, 224, 150));
+            PixelFont.Draw(_sprites, _pixel, _profLine2.AsSpan(0, _profLen2), panelX + 6, profY + 22 * textScale, textScale, new Color(170, 225, 255));
             if (extra > 0)
                 Text(PixelFont.Fit(multiplayerDebug, Math.Max(8, (panelWidth - 12) / (6 * textScale))),
-                    panelX + 6, panelY + 6 + _debugLines.Length * 11 * textScale, textScale, new Color(170, 238, 165));
+                    panelX + 6, profY + 33 * textScale, textScale, new Color(170, 238, 165));
         }
 
         if (playerList is { Count: > 0 })
@@ -190,6 +199,54 @@ public sealed class Hud : IDisposable
         _debugLines[10] = $"MOBS {diagnostics?.Mobs ?? 0} ITEMS {diagnostics?.Items ?? 0} FALL {diagnostics?.FallingBlocks ?? 0}";
         _debugLines[11] = $"ALLOC {diagnostics?.AllocatedBytes ?? 0} B WATER {renderer?.Water.CachedFaces ?? 0} FACES";
         _debugLines[12] = $"BIOME {Climate.DisplayName(world.Climate.At((long)Math.Floor(position.X), (long)Math.Floor(position.Z)))}";
+        FormatProfileLines(diagnostics);
+    }
+
+    private void FormatProfileLines(FrameDiagnostics d)
+    {
+        int len = 0;
+        AppendText(_profLine0, ref len, "D SH "); AppendDec1(_profLine0, ref len, d?.ShadowMilliseconds ?? 0);
+        AppendText(_profLine0, ref len, " TR "); AppendDec1(_profLine0, ref len, d?.TerrainMilliseconds ?? 0);
+        AppendText(_profLine0, ref len, " WA "); AppendDec1(_profLine0, ref len, d?.WaterMilliseconds ?? 0);
+        AppendText(_profLine0, ref len, " MB "); AppendDec1(_profLine0, ref len, d?.MobsMilliseconds ?? 0);
+        _profLen0 = len;
+
+        len = 0;
+        AppendText(_profLine1, ref len, "D PT "); AppendDec1(_profLine1, ref len, d?.ParticlesMilliseconds ?? 0);
+        AppendText(_profLine1, ref len, " PP "); AppendDec1(_profLine1, ref len, d?.PostMilliseconds ?? 0);
+        AppendText(_profLine1, ref len, " UI "); AppendDec1(_profLine1, ref len, d?.UiMilliseconds ?? 0);
+        AppendText(_profLine1, ref len, " SHR "); AppendInt(_profLine1, ref len, d?.ShadowRebuildsPerSec ?? 0);
+        AppendText(_profLine1, ref len, "/S");
+        _profLen1 = len;
+
+        len = 0;
+        AppendText(_profLine2, ref len, "CH "); AppendInt(_profLine2, ref len, d?.ChunksDrawn ?? 0);
+        AppendText(_profLine2, ref len, " MOB "); AppendInt(_profLine2, ref len, d?.PassiveMobs ?? 0);
+        AppendText(_profLine2, ref len, "/"); AppendInt(_profLine2, ref len, d?.BirdMobs ?? 0);
+        AppendText(_profLine2, ref len, "/"); AppendInt(_profLine2, ref len, d?.HostileMobs ?? 0);
+        AppendText(_profLine2, ref len, " DRW "); AppendInt(_profLine2, ref len, d?.MobsDrawn ?? 0);
+        AppendText(_profLine2, ref len, " DC "); AppendInt(_profLine2, ref len, d?.MobDrawCalls ?? 0);
+        _profLen2 = len;
+    }
+
+    private static void AppendText(char[] buf, ref int len, string text)
+    {
+        int copy = Math.Min(text.Length, buf.Length - len);
+        if (copy <= 0) return;
+        text.AsSpan(0, copy).CopyTo(buf.AsSpan(len));
+        len += copy;
+    }
+
+    private static void AppendInt(char[] buf, ref int len, int value)
+    {
+        if (value.TryFormat(buf.AsSpan(len), out int written, default, System.Globalization.CultureInfo.InvariantCulture))
+            len += written;
+    }
+
+    private static void AppendDec1(char[] buf, ref int len, double value)
+    {
+        if (value.TryFormat(buf.AsSpan(len), out int written, "0.0", System.Globalization.CultureInfo.InvariantCulture))
+            len += written;
     }
 
     private void Fill(Rectangle rectangle, Color color) => _sprites.Draw(_pixel, rectangle, color);

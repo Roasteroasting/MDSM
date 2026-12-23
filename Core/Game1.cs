@@ -33,6 +33,7 @@ public partial class Game1 : Game
     private readonly GlFramePacer _framePacer = new();
     private readonly SimulationClock _simulationClock = new();
     private readonly FrameDiagnostics _diagnostics = new();
+    private double _lastUiMilliseconds;
     private readonly PresentationInput _presentation = new();
     private readonly ScreenshotCapture _screenshots;
     private bool _pendingJump, _settingsDirty;
@@ -1218,16 +1219,24 @@ public partial class Game1 : Game
                     Boots: _session.Inventory.Equipped((int)ArmorSlot.Boots).Item);
             }
             IReadOnlyList<RemotePlayerVisual> activeRemotes = ActiveRemotePlayers;
+            long tShadow0 = Stopwatch.GetTimestamp();
             _renderer.RenderShadowMap(_session.Camera, _mobRenderer, _session.Mobs, _session.Hostiles, _remotePlayers, localPlayerVisual, activeRemotes);
+            double shadowMs = Stopwatch.GetElapsedTime(tShadow0).TotalMilliseconds;
+            long tPost0 = Stopwatch.GetTimestamp();
             bool usingPost=_postProcess.BeginScene(_settings);
+            double postMs = Stopwatch.GetElapsedTime(tPost0).TotalMilliseconds;
+            double terrainMs = 0, mobsMs = 0, waterMs = 0, particlesMs = 0;
             try
             {
+                long tTerrain0 = Stopwatch.GetTimestamp();
                 GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, WorldAtmosphere.Evaluate(_session.World.Time, _settings.RainAtmosphere).FogColorByte, 1f, 0);
                 float progress = State == GameState.Playing ? (IsMultiplayerClient ? RemoteMiningProgress : _session.Mining.Progress) : 0;
                 Point3? miningCell = State == GameState.Playing
                     ? (IsMultiplayerClient ? (_remoteMiningTarget == _selection?.Cell ? _remoteMiningTarget : null) : (_session.Mining.Target == _selection?.Cell ? _session.Mining.Target : null))
                     : null;
                 _renderer.Draw(_session.Camera, State == GameState.Playing && _presentation.HudVisible ? _selection : null, _session.Items, progress, _fallingInterpolation, miningCell);
+                terrainMs = Stopwatch.GetElapsedTime(tTerrain0).TotalMilliseconds;
+                long tMobs0 = Stopwatch.GetTimestamp();
                 _mobRenderer.Draw(_session.Camera, _session.Mobs,_session.Hostiles,_session.World,_settings.Brightness,
                     _session.Player.Position+new Vector3(0,1.28f,0)+_session.Camera.Right*.22f,_settings.RainAtmosphere);
                 if (localPlayerVisual.HasValue)
@@ -1237,8 +1246,22 @@ public partial class Game1 : Game
                 _projectileRenderer.Draw(_session.Camera,_session.Projectiles,_session.World,_settings.Brightness,_settings.RainAtmosphere);
                 _boatRenderer.Draw(_session.Camera,_session.Boats,_session.World,_settings.Brightness,_settings.RainAtmosphere);
                 _tntRenderer.Draw(_session.Camera,_session.Tnt,_session.World,_settings.Brightness,_settings.RainAtmosphere);
+                mobsMs = Stopwatch.GetElapsedTime(tMobs0).TotalMilliseconds;
                 _renderer.DrawWater(_session.Camera);
-                _diagnostics.Mobs = _session.Mobs.Entities.Count+_session.Hostiles.Entities.Count; _diagnostics.Items = _session.Items.Entities.Count;
+                waterMs = _renderer.LastWaterMilliseconds;
+                particlesMs = _renderer.LastParticlesMilliseconds;
+                int birdCount = 0;
+                var passiveEntities = _session.Mobs.Entities;
+                for (int i = 0; i < passiveEntities.Count; i++)
+                    if (MobDefinitions.IsFlyingBird(passiveEntities[i].Species)) birdCount++;
+                _diagnostics.Mobs = passiveEntities.Count+_session.Hostiles.Entities.Count;
+                _diagnostics.PassiveMobs = passiveEntities.Count;
+                _diagnostics.BirdMobs = birdCount;
+                _diagnostics.HostileMobs = _session.Hostiles.Entities.Count;
+                _diagnostics.MobsDrawn = _mobRenderer.LastDrawnMobs;
+                _diagnostics.MobDrawCalls = _mobRenderer.LastDrawCalls;
+                _diagnostics.ChunksDrawn = _renderer.VisibleChunks;
+                _diagnostics.Items = _session.Items.Entities.Count;
                 _diagnostics.FallingBlocks = _session.World.Gravity.Active.Count;
                 _diagnostics.DynamicBufferBytes = _renderer.DynamicBufferBytes + _mobRenderer.BufferBytes;
                 float bowPower = IsMultiplayerClient ? _remoteBowDraw : _session.Bow.Power;
@@ -1255,12 +1278,22 @@ public partial class Game1 : Game
                         lookSway: _session.Hand.LookSway(_session.Camera, alpha),
                         selectionOverride: _session.Hand.DisplayedSelection(State, _session.Inventory));
                 }
+                long tUw0 = Stopwatch.GetTimestamp();
                 _renderer.DrawUnderwater(_session.Camera);
+                waterMs += Stopwatch.GetElapsedTime(tUw0).TotalMilliseconds;
             }
             finally
             {
-                if (usingPost) _postProcess.EndSceneAndResolve();
+                if (usingPost)
+                {
+                    long tPost1 = Stopwatch.GetTimestamp();
+                    _postProcess.EndSceneAndResolve();
+                    postMs += Stopwatch.GetElapsedTime(tPost1).TotalMilliseconds;
+                }
             }
+            _diagnostics.RecordDrawBreakdown(shadowMs, terrainMs, waterMs, mobsMs, particlesMs, postMs, _lastUiMilliseconds,
+                _renderer.Shadows.RenderedLastFrame, Stopwatch.GetTimestamp());
+            long tUi0 = Stopwatch.GetTimestamp();
             float hudProgress = State == GameState.Playing ? (IsMultiplayerClient ? RemoteMiningProgress : _session.Mining.Progress) : 0;
             float hudBowPower = IsMultiplayerClient ? _remoteBowDraw : _session.Bow.Power;
             _hud.Draw(GraphicsDevice.Viewport, _session.Inventory, State == GameState.Playing, _presentation.DebugEnabled,
@@ -1278,6 +1311,7 @@ public partial class Game1 : Game
             if(State==GameState.Command)_commandBar.Draw(GraphicsDevice.Viewport);
             if(State==GameState.SignEditing)_signEditor.Draw(GraphicsDevice.Viewport);
             if(State==GameState.NametagEditing)_nametagEditor.Draw(GraphicsDevice.Viewport);
+            _lastUiMilliseconds = Stopwatch.GetElapsedTime(tUi0).TotalMilliseconds;
         }
         else
         {

@@ -380,7 +380,28 @@ public sealed partial class WorldRenderer : IDisposable
             DrawSelection(hit, camera, miningProgress);
     }
 
-    public void DrawWater(Camera camera) { _burning.Draw(camera,_world,RainAtmosphere);_water.Brightness=Brightness;_water.EnhancedWater=EnhancedWater;_water.RainAtmosphere=RainAtmosphere;_water.EmissiveBoost=EmissiveBoost;_water.PsxVertexSnap=PsxVertexSnap;_water.Draw(camera);DrawTranslucentChunks(camera);if(!camera.Underwater && !camera.InLava)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics,RainAtmosphere);_particles.Draw(camera,_world,Brightness,RainAtmosphere);if(!camera.Underwater && !camera.InLava)_weather.Draw(camera,_world,RainAtmosphere);long now=Stopwatch.GetTimestamp();float fireflyDt=Math.Clamp((float)Stopwatch.GetElapsedTime(_lastFireflyTicks,now).TotalSeconds,0f,0.1f);_lastFireflyTicks=now;_fireflies.Update(fireflyDt,_world,camera.Position);if(!camera.Underwater && !camera.InLava)_fireflies.Draw(_device,camera); }
+    internal double LastWaterMilliseconds { get; private set; }
+    internal double LastParticlesMilliseconds { get; private set; }
+
+    public void DrawWater(Camera camera)
+    {
+        long t0 = Stopwatch.GetTimestamp();
+        _burning.Draw(camera,_world,RainAtmosphere);
+        long t1 = Stopwatch.GetTimestamp();
+        _water.Brightness=Brightness;_water.EnhancedWater=EnhancedWater;_water.RainAtmosphere=RainAtmosphere;_water.EmissiveBoost=EmissiveBoost;_water.PsxVertexSnap=PsxVertexSnap;_water.Draw(camera);DrawTranslucentChunks(camera);
+        long t2 = Stopwatch.GetTimestamp();
+        if(!camera.Underwater && !camera.InLava)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics,RainAtmosphere);
+        _particles.Draw(camera,_world,Brightness,RainAtmosphere);
+        if(!camera.Underwater && !camera.InLava)_weather.Draw(camera,_world,RainAtmosphere);
+        long now=Stopwatch.GetTimestamp();
+        float fireflyDt=Math.Clamp((float)Stopwatch.GetElapsedTime(_lastFireflyTicks,now).TotalSeconds,0f,0.1f);
+        _lastFireflyTicks=now;
+        _fireflies.Update(fireflyDt,_world,camera.Position);
+        if(!camera.Underwater && !camera.InLava)_fireflies.Draw(_device,camera);
+        long t3 = Stopwatch.GetTimestamp();
+        LastWaterMilliseconds = Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds;
+        LastParticlesMilliseconds = Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds + Stopwatch.GetElapsedTime(t2, t3).TotalMilliseconds;
+    }
     private void DrawTranslucentChunks(Camera camera)
     {
         bool any = false;

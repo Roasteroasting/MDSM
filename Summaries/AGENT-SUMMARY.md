@@ -42,6 +42,11 @@ Detailed milestone/subsystem reports: [INFINITE-WORLD-IMPLEMENTATION.md](./INFIN
 
 ## Recent Updates
 
+- **2026-12-23 — Fixed `WaterRenderer` panning re-sorts & added zero-alloc live F3 CPU Draw breakdown:**
+  - **Audit:** `PassiveMobPopulation`/`StreamedEntityState`/`HostilePopulation`/`FireflyParticles` (`Max=24`)/`MobBreathParticles` (`_timers` capped `512`)/`StreamedWorldRenderer` (`_retiring` bounded) have no unbounded growth. Caught `WaterRenderer.Draw` ([WaterRenderer.cs](../Rendering/WaterRenderer.cs)) frustum-culling individual water chunks before building the shared `_buffer`, causing full `Array.Sort` + vertex copies + `SetData(Discard)` during camera panning once chunks loaded; switched to region-wide batching that only rebuilds/re-sorts when geometry/region changes or camera translates `> 0.5` blocks (`0` sorts/uploads on pure rotation).
+  - **Live F3 breakdown:** Added smoothed per-subsystem Draw ms (`Shadow`, `Terrain`, `Water`, `Mobs`, `Particles`, `Post`, `UI`), rolling `ShadowRebuildsPerSec`, and live counts (`ChunksDrawn`, `PassiveMobs`/`BirdMobs`/`HostileMobs`, `MobsDrawn`, `MobDrawCalls`) in [FrameDiagnostics.cs](../Core/FrameDiagnostics.cs), [WorldRenderer.cs](../Rendering/WorldRenderer.cs), [Game1.cs](../Core/Game1.cs), and zero-alloc preallocated `char[]` buffers via `PixelFont.Draw(ReadOnlySpan<char>)` in [Hud.cs](../UI/Hud.cs).
+  - **Verification:** `dotnet build --nologo` (`0` warnings/`0` errors), `--fast-test` (`275/275`).
+
 - **2026-12-23 — Eliminated camera-panning shadow map rebuilds (`0/30` pan rebuilds):**
   - Centered the directional shadow frustum on `camera.Position` (removed `ForwardBias = 28f`, raised `ShadowRadius` `52f → 64f` for `16.0` texels/block Fancy / `8.0` Fast omnidirectional coverage with `43.5–62.7` b radial fade) in [ShadowMapRenderer.cs](../Rendering/ShadowMapRenderer.cs), preserving light-space double-precision texel snapping, `0.5°` sun quantization, and the `>= 80 ms` mob-only throttle. Audited `SkyRenderer`/`WaterRenderer`/`StreamedWorldRenderer`/`WorldRenderer` — zero other panning-only rebuilds.
   - Strengthened the yaw/pitch panning check in [VisualPolishGraphicsChecks.cs](../Testing/VisualPolishGraphicsChecks.cs) to assert `0` shadow rebuilds and invariant `LightViewProjection` across 8 wide yaw+pitch rotations.

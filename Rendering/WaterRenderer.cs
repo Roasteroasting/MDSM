@@ -109,60 +109,46 @@ internal sealed class WaterRenderer : IDisposable
         }
         if(_originX!=_world.OriginX||_originZ!=_world.OriginZ){_geometryChanged=true;_originX=_world.OriginX;_originZ=_world.OriginZ;}
         Vector3 eye = camera.ViewPosition;
-        bool changed = !_initialized || _geometryChanged || _regionVersion != _region.Version
-            || eye != _lastPosition || viewProjection != _lastViewProjection;
-        if (changed)
+        bool faceSetChanged = !_initialized || _geometryChanged || _regionVersion != _region.Version;
+        bool movedEnough = !_initialized || Vector3.DistanceSquared(eye, _lastPosition) > 0.25f;
+        // Pure camera rotation (yaw/pitch) never changes water face order or visible chunk residency;
+        // only rebuild/sort/upload when geometry/region changes or camera translates >= 0.5 blocks.
+        if (faceSetChanged || movedEnough)
         {
-            bool faceSetChanged = !_initialized || _geometryChanged || _regionVersion != _region.Version;
-            bool upload = faceSetChanged || eye != _lastPosition;
-            _frustum.Matrix = viewProjection; _nextVisible.Clear();
-            foreach (int i in _region.Indices)
+            if (faceSetChanged)
             {
-                if (_chunks[i] == null || _chunks[i].Count == 0 || !_frustum.Intersects(_world.RelativeBounds(_world.ChunkAtSlot(i)))) continue;
-                int index = _nextVisible.Count;
-                if (index >= _visible.Count || _visible[index] != i) faceSetChanged = upload = true;
-                _nextVisible.Add(i);
-            }
-            if (_nextVisible.Count != _visible.Count) faceSetChanged = upload = true;
-            // Rotation does not change distance ordering. Reuse the GPU batch while the
-            // visible chunk set, camera position and geometry are unchanged.
-            if (upload)
-            {
-                if (faceSetChanged)
+                _count = 0;
+                foreach (int index in _region.Indices)
                 {
-                    _count = 0;
-                    foreach (int index in _nextVisible)
+                    if (_chunks[index] == null || _chunks[index].Count == 0) continue;
+                    Vector3 offset = _world.IsInfinite ? new Vector3(_world.ChunkAtSlot(index).OriginX - _world.OriginX, 0, _world.ChunkAtSlot(index).OriginZ - _world.OriginZ) : Vector3.Zero;
+                    foreach (WaterFace face in _chunks[index])
                     {
-                        Vector3 offset = _world.IsInfinite ? new Vector3(_world.ChunkAtSlot(index).OriginX - _world.OriginX, 0, _world.ChunkAtSlot(index).OriginZ - _world.OriginZ) : Vector3.Zero;
-                        foreach (WaterFace face in _chunks[index])
-                        {
-                            if (_count == _faces.Length) Array.Resize(ref _faces, _faces.Length * 2);
-                            _faces[_count++] = face with { A = face.A + offset, B = face.B + offset, C = face.C + offset, D = face.D + offset };
-                        }
+                        if (_count == _faces.Length) Array.Resize(ref _faces, _faces.Length * 2);
+                        _faces[_count++] = face with { A = face.A + offset, B = face.B + offset, C = face.C + offset, D = face.D + offset };
                     }
                 }
-                // Sort compact keys, computing each distance once rather than comparing and
-                // repeatedly copying 52-byte faces/averaging four corners during every comparison.
-                if (_order.Length < _count) Array.Resize(ref _order, _faces.Length);
-                for (int i = 0; i < _count; i++)
-                {
-                    int index = faceSetChanged ? i : _order[i].Index;
-                    _order[i] = new WaterSortKey(index, Vector3.DistanceSquared(_faces[index].Center, eye));
-                }
-                if (faceSetChanged) Array.Sort(_order, 0, _count);
-                else UpdateOrder(_order, _count);
-                if (_vertices.Length < _count * 6) Array.Resize(ref _vertices, Math.Max(_vertices.Length * 2, _count * 6));
-                for (int i = 0; i < _count; i++) _faces[_order[i].Index].CopyTo(_vertices, i * 6);
-                if (_count > 0)
-                {
-                    if (_buffer == null || _buffer.VertexCount < _count * 6)
-                    {
-                        _buffer?.Dispose(); _buffer = new DynamicVertexBuffer(_device, typeof(VertexPositionColorTexture), _vertices.Length, BufferUsage.WriteOnly);
-                    }
-                    _buffer.SetData(_vertices, 0, _count * 6, SetDataOptions.Discard);
-                }
             }
-            (_visible, _nextVisible) = (_nextVisible, _visible);
+            // Sort compact keys, computing each distance once rather than comparing and
+            // repeatedly copying 52-byte faces/averaging four corners during every comparison.
+            if (_order.Length < _count) Array.Resize(ref _order, _faces.Length);
+            for (int i = 0; i < _count; i++)
+            {
+                int index = faceSetChanged ? i : _order[i].Index;
+                _order[i] = new WaterSortKey(index, Vector3.DistanceSquared(_faces[index].Center, eye));
+            }
+            if (faceSetChanged) Array.Sort(_order, 0, _count);
+            else UpdateOrder(_order, _count);
+            if (_vertices.Length < _count * 6) Array.Resize(ref _vertices, Math.Max(_vertices.Length * 2, _count * 6));
+            for (int i = 0; i < _count; i++) _faces[_order[i].Index].CopyTo(_vertices, i * 6);
+            if (_count > 0)
+            {
+                if (_buffer == null || _buffer.VertexCount < _count * 6)
+                {
+                    _buffer?.Dispose(); _buffer = new DynamicVertexBuffer(_device, typeof(VertexPositionColorTexture), _vertices.Length, BufferUsage.WriteOnly);
+                }
+                _buffer.SetData(_vertices, 0, _count * 6, SetDataOptions.Discard);
+            }
             _initialized = true; _geometryChanged = false; _regionVersion = _region.Version;
             _lastPosition = eye; _lastViewProjection = viewProjection;
         }
