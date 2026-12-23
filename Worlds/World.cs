@@ -37,7 +37,7 @@ public sealed partial class World
     public GrassSimulation Grass { get; }
     public WorldTime Time { get; } = new();
     public BlockLighting Lighting { get; }
-    public BlockParticles Particles { get; }=new();
+    public BlockParticles Particles { get; }
     public Climate Climate {get;}
     public Weather Weather {get;}
     public FireSimulation Fire {get;}
@@ -72,6 +72,7 @@ public sealed partial class World
         Seed = seed;
         Size = WorldSize.Infinite;
         _chunks = Array.Empty<Chunk>();
+        _resident = new(9);
         Climate = new(seed) { VariedGeneration = sourceClimate.VariedGeneration, NoiseBiomes = sourceClimate.NoiseBiomes };
         Fire = new(this);
         Lighting = new BlockLighting(this);
@@ -83,6 +84,13 @@ public sealed partial class World
     internal World(int seed, WorldSize size, bool generateTerrain, SeasonsMode seasons=SeasonsMode.Off)
     {
         Seed = seed;
+        _resident = new();
+        _sleeping = new();
+        _changingGeometry = new();
+        Particles = new();
+        Torches = new();
+        CaveOreSites = new();
+        CaveSystemSites = new();
         BindSeasons(seasons);Shelters=new(this);Climate=new(seed);Weather=new(this);Fire=new(this);
         Lighting = new BlockLighting(this);
         Farming=new FarmingSimulation(this);

@@ -64,17 +64,22 @@ public sealed partial class World
     public bool IsSolid(int x,int y,int z)=>IsSolid(OriginX+x,y,OriginZ+z);
     public Chunk GetChunk(int x,int z)=>GetChunk(Streaming.Coordinates.FloorDiv(OriginX,16)+x,Streaming.Coordinates.FloorDiv(OriginZ,16)+z);
     internal bool TryGetLocalChunk(int x,int z,out Chunk chunk)=>TryGetChunkAt(OriginX+(long)x*16,OriginZ+(long)z*16,out chunk);
-    private readonly Dictionary<ChunkAddress,Chunk> _resident=new();
+    private readonly Dictionary<ChunkAddress,Chunk> _resident;
     private Chunk[] _residentChunks=Array.Empty<Chunk>();
+    private int _residentCount;
     private bool _residentsDirty;
     internal int ResidentVersion {get;private set;}
-    private Chunk[] EnsureResidentArray()
+    private ReadOnlySpan<Chunk> EnsureResidentArray()
     {
-        if(!_residentsDirty)return _residentChunks;
-        _residentChunks=_resident.Count==0?Array.Empty<Chunk>():new Chunk[_resident.Count];
-        if(_resident.Count>0)_resident.Values.CopyTo(_residentChunks,0);
-        _residentsDirty=false;
-        return _residentChunks;
+        if(_residentsDirty)
+        {
+            _residentCount=_resident.Count;
+            if(_residentCount>_residentChunks.Length)Array.Resize(ref _residentChunks,Math.Max(_residentCount,_residentChunks.Length==0?64:_residentChunks.Length*2));
+            if(_residentCount>0)_resident.Values.CopyTo(_residentChunks,0);
+            if(_residentCount<_residentChunks.Length)Array.Clear(_residentChunks,_residentCount,_residentChunks.Length-_residentCount);
+            _residentsDirty=false;
+        }
+        return _residentChunks.AsSpan(0,_residentCount);
     }
     internal StreamingChunks ChunkLifecycle {get;private set;}
     public bool IsRemote {get;private set;}
@@ -105,9 +110,11 @@ public sealed partial class World
         world.ChunkLifecycle.Published=world.Publish;
         world.ChunkLifecycle.Retiring=world.Retire;
         world.ChunkLifecycle.Capturing=r=>ChunkGameplay.Encode(world.CaptureGameplay(r.Address));
+        world.ChunkLifecycle.CapturingState=r=>world.CaptureGameplay(r.Address);
         world.ChunkLifecycle.PreparingRetirement=world.PrepareRetirement;
+        world.ChunkLifecycle.PreparingRetirementState=world.PrepareRetirementState;
         world.ChunkLifecycle.IsChunkSimulated=a=>world.IsSimulated(new(a.BlockX,0,a.BlockZ));
-        world.ChunkLifecycle.Resuming=r=>{world.RestoreGameplay(r.Address,ChunkGameplay.Decode(r.FrozenMetadata),true);world.Structures.IndexChunk(world._resident[r.Address]);world.Electricity.Publish(world._resident[r.Address]);};
+        world.ChunkLifecycle.Resuming=r=>{world.RestoreGameplay(r.Address,r.FrozenState??ChunkGameplay.Decode(r.FrozenMetadata),true);world.Structures.IndexChunk(world._resident[r.Address]);world.Electricity.Publish(world._resident[r.Address]);};
         return world;
     }
     public bool IsLoaded(Point3 cell)=>!IsInfinite?Contains(cell.X,cell.Y,cell.Z):TryGetChunkAt(cell.X,cell.Z,out _);
@@ -133,7 +140,7 @@ public sealed partial class World
         if(resident.Caches is Chunk.CacheSummary caches)chunk.ApplyCaches(in caches);else chunk.RebuildCaches();
         _resident.Add(resident.Address,chunk);RefreshResidents();
         Shelters.Invalidate(resident.Address);
-        try{if(state!=null)RestoreGameplay(resident.Address,state,true);Structures.IndexChunk(chunk);Fluids.InitializeChunk(chunk);LavaFlow.InitializeChunk(chunk);Farming.InitializeChunk(chunk);}
+        try{if(state!=null)RestoreGameplay(resident.Address,state,true);Structures.IndexChunk(chunk);Fluids.EnqueueInitialize(chunk);LavaFlow.EnqueueInitialize(chunk);Farming.InitializeChunk(chunk);}
         catch{DetachGameplay(resident.Address,true);_resident.Remove(resident.Address);_slots[chunk.Slot]=null;RefreshResidents();throw;}
         Electricity.Publish(chunk);
         Revision++;

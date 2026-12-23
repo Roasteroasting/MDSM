@@ -53,7 +53,7 @@ public sealed partial class WorldRenderer
         for(int i=0;i<retireLimit && _retiring.TryDequeue(out var retiring);i++)
         {
             _retiringBytes-=retiring.BufferBytes;retiring.Dispose();
-            if(!initial && Stopwatch.GetElapsedTime(started).TotalMilliseconds>=2.0)break;
+            if(!initial && Stopwatch.GetElapsedTime(started).TotalMilliseconds>=1.0)break;
         }
         int uploadLimit=initial?budget:Math.Min(budget,1);
         for(int i=_jobs.Count-1;i>=0;i--)
@@ -85,7 +85,7 @@ public sealed partial class WorldRenderer
         var camAbs = _world.AbsolutePosition(camera.Position);
         long camCX = MDSM.Worlds.Streaming.Coordinates.FloorDiv((long)Math.Floor(camAbs.X), 16);
         long camCZ = MDSM.Worlds.Streaming.Coordinates.FloorDiv((long)Math.Floor(camAbs.Z), 16);
-        if(_jobs.Count<2 && (initial || Stopwatch.GetElapsedTime(started).TotalMilliseconds<2.0))
+        if(_jobs.Count<2 && (initial || (RebuiltChunks==0 && Stopwatch.GetElapsedTime(started).TotalMilliseconds<1.5)))
         {
             Chunk next=null;float priority=float.MaxValue;
             foreach(int i in _region.Indices)

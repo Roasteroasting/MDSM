@@ -8,11 +8,14 @@ namespace MDSM.ContentModel;
 public sealed class PaletteSection
 {
     public const int CellCount=16*16*16;
-    private readonly List<int> _palette=new();
+    private List<int> _palette=new();
     private readonly Dictionary<int,int> _indices=new();
     private ulong[] _words=Array.Empty<ulong>();
     private MDSM.Worlds.BlockType[] _types;
     private int _perWord=64,_wordShift=6;private ulong _mask;
+    private bool _shared;
+    internal bool IsShared => _shared;
+    internal void MarkShared() => _shared = true;
     private void Width(int bits){BitsPerCell=bits;_perWord=bits==0?64:64/bits;_wordShift=System.Numerics.BitOperations.IsPow2((uint)_perWord)?System.Numerics.BitOperations.TrailingZeroCount((uint)_perWord):-1;_mask=bits==0?0:(1UL<<bits)-1;}
     internal MDSM.Worlds.BlockType TypeAt(int cell)
     {
@@ -90,7 +93,9 @@ public sealed class PaletteSection
         get=>_palette[Index(cell)];
         set
         {
-            _=Index(cell);
+            int current=Index(cell);
+            if(_palette[current]==value)return;
+            EnsureWritable();
             if(!_indices.TryGetValue(value,out int id))
             {
                 // Compact stale entries before the local palette can grow without bound.
@@ -116,6 +121,7 @@ public sealed class PaletteSection
     }
     public void Compact()
     {
+        EnsureWritable();
         var states=new int[CellCount];for(int i=0;i<states.Length;i++)states[i]=this[i];
         _palette.Clear();_indices.Clear();_words=Array.Empty<ulong>();Width(0);
         Add(states[0]);for(int i=1;i<states.Length;i++)if(!_indices.ContainsKey(states[i]))Add(states[i]);
@@ -128,6 +134,25 @@ public sealed class PaletteSection
         _palette = new List<int>(capacity);
         _indices = readOnly ? null : new Dictionary<int, int>(capacity);
     }
+    private PaletteSection(List<int> palette, ulong[] words, MDSM.Worlds.BlockType[] types, int bits, int perWord, int wordShift, ulong mask)
+    {
+        _palette = palette;
+        _indices = null;
+        _words = words;
+        _types = types;
+        BitsPerCell = bits;
+        _perWord = perWord;
+        _wordShift = wordShift;
+        _mask = mask;
+        _shared = true;
+    }
+    private void EnsureWritable()
+    {
+        if (!_shared) return;
+        _palette = new List<int>(_palette);
+        _words = _words.Length == 0 ? Array.Empty<ulong>() : (ulong[])_words.Clone();
+        _shared = false;
+    }
     public PaletteSection Clone()
     {
         var copy=new PaletteSection(_palette.Count,false);
@@ -138,8 +163,7 @@ public sealed class PaletteSection
     }
     internal PaletteSection CloneReadOnly()
     {
-        var copy=new PaletteSection(_palette.Count,true);
-        for(int i=0;i<_palette.Count;i++)copy._palette.Add(_palette[i]);
-        copy.Width(BitsPerCell);copy._types=_types;copy._words=_words.Length==0?Array.Empty<ulong>():(ulong[])_words.Clone();return copy;
+        _shared = true;
+        return new PaletteSection(_palette, _words, _types, BitsPerCell, _perWord, _wordShift, _mask);
     }
 }

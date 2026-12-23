@@ -22,13 +22,15 @@ public sealed partial class FluidSimulation
     private readonly bool _lava;
     private readonly PriorityQueue<Point3,(double Due,long Order)> _queue = new();
     private readonly HashSet<Point3> _queued = new();
+    private readonly Queue<Chunk> _pendingInit = new();
+    private readonly HashSet<Streaming.ChunkAddress> _pendingInitSet = new();
     private double _clock;
     private double? _scheduledTime;
     private long _order;
     private double _nextWaterSound;
     private Point3? _audible;
     private float _nearestSound;
-    public int PendingCount => _queue.Count;
+    public int PendingCount => _queued.Count;
     public int LastProcessedCount { get; private set; }
     private double Interval => _lava ? 1.5 : TickSeconds;
     private int DropSearchDistance => _lava ? 2 : 4;
@@ -90,6 +92,31 @@ public sealed partial class FluidSimulation
         foreach (Chunk chunk in _world.Chunks) InitializeChunk(chunk);
     }
 
+    internal void EnqueueInitialize(Chunk chunk)
+    {
+        if (chunk == null) return;
+        if (!_world.IsInfinite) { InitializeChunk(chunk); return; }
+        if (_pendingInitSet.Add(new Streaming.ChunkAddress(chunk.X, chunk.Z)))
+            _pendingInit.Enqueue(chunk);
+    }
+
+    private void ProcessPendingInit(double budgetMs)
+    {
+        if (_pendingInit.Count == 0) return;
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        int done = 0;
+        while (_pendingInit.Count > 0 && done < 2)
+        {
+            var chunk = _pendingInit.Dequeue();
+            var addr = new Streaming.ChunkAddress(chunk.X, chunk.Z);
+            if (!_pendingInitSet.Remove(addr)) continue;
+            if (!_world.TryGetChunkAt(chunk.OriginX, chunk.OriginZ, out var live) || !ReferenceEquals(live, chunk)) continue;
+            InitializeChunk(chunk);
+            done++;
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= budgetMs) break;
+        }
+    }
+
     public void Update(double elapsed)
         => Update(elapsed, _lava ? 512 : MaximumUpdatesPerTick);
 
@@ -97,6 +124,7 @@ public sealed partial class FluidSimulation
     {
         LastProcessedCount=0;
         if (!double.IsFinite(elapsed) || elapsed <= 0) return;
+        ProcessPendingInit(0.5);
         _clock += elapsed;
         if (budget>0) ProcessDue(budget);
     }
@@ -111,7 +139,7 @@ public sealed partial class FluidSimulation
         while (LastProcessedCount < budget && _queue.TryPeek(out Point3 cell,out var next) && next.Due <= _clock+1e-9)
         {
             _queue.Dequeue();
-            _queued.Remove(cell);
+            if (!_queued.Remove(cell)) continue;
             LastProcessedCount++;
             if (!_world.IsSimulated(cell) || !IsFluid(At(cell))) continue;
             // Don't interpret a missing upstream chunk or downhill route as air.

@@ -31,12 +31,12 @@ public sealed partial class World
             Chunk chunk;
             if(TryGetChunkAt(center.OriginX+dx*16,center.OriginZ+dz*16,out var source))
             {
-                chunk=new Chunk(dx,dz,source.Storage.CloneReadOnly());
+                chunk=new Chunk(dx,dz,source.Storage.CloneReadOnly(),allocateSurface:dx==0&&dz==0);
                 if(dx==0 && dz==0) chunk.CopyCachesFrom(source);
             }
             else
             {
-                chunk=new Chunk(dx,dz,MissingBedrockStorage);
+                chunk=new Chunk(dx,dz,MissingBedrockStorage,allocateSurface:false);
                 (copy._meshMissing??=new()).Add(new(dx,dz));
             }
             copy._resident.Add(new(dx,dz),chunk);

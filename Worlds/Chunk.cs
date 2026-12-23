@@ -10,7 +10,7 @@ public sealed partial class Chunk
     public const int BlockCount = Size * World.Height * Size;
 
     internal MDSM.ContentModel.PaletteChunk Storage {get; private set;}
-    private readonly byte[] _solidTops = new byte[Size * Size]; // Y+1; 128 fits in one byte, zero denotes air.
+    private readonly byte[] _solidTops; // Y+1; 128 fits in one byte, zero denotes air.
     public long X { get; }
     public long Z { get; }
     public long OriginX => checked(X * Size);
@@ -37,14 +37,16 @@ public sealed partial class Chunk
         Z = z;
         if(ownedBlocks!=null && ownedBlocks.Length!=BlockCount)throw new ArgumentException("Incorrect owned block length.");
         Storage=ownedBlocks==null?new():MDSM.ContentModel.PaletteChunk.FromLegacy(ownedBlocks);
+        _solidTops = new byte[Size * Size];
         Bounds = new BoundingBox(new Vector3(OriginX, 0, OriginZ),
             new Vector3(OriginX + Size, World.Height, OriginZ + Size));
     }
-    internal Chunk(long x, long z, MDSM.ContentModel.PaletteChunk storage)
+    internal Chunk(long x, long z, MDSM.ContentModel.PaletteChunk storage, bool allocateSurface = true)
     {
         X = x;
         Z = z;
         Storage = storage ?? new();
+        _solidTops = allocateSurface ? new byte[Size * Size] : Array.Empty<byte>();
         Bounds = new BoundingBox(new Vector3(OriginX, 0, OriginZ),
             new Vector3(OriginX + Size, World.Height, OriginZ + Size));
     }
@@ -61,7 +63,7 @@ public sealed partial class Chunk
 
     // Callers validate coordinates. X is contiguous, then Z, then Y.
     internal BlockType GetBlock(int x, int y, int z) => GetLinear((y * Size + z) * Size + x);
-    internal int SurfaceY(int x, int z) => _solidTops[z * Size + x] - 1;
+    internal int SurfaceY(int x, int z) => _solidTops.Length == 0 ? -1 : _solidTops[z * Size + x] - 1;
     internal void SetBlock(int x, int y, int z, BlockType block)
     {
         int index = (y * Size + z) * Size + x;

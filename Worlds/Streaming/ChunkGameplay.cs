@@ -53,17 +53,31 @@ internal sealed record ChunkGameplay
             ||state.Crops==null||state.Hydration==null||state.Fire==null||state.Water==null||state.Lava==null||state.Gravity==null||state.Falling==null||state.Passive==null||state.Hostile==null||state.Drops==null||state.Arrows==null||state.Respawns==null)
             throw new System.IO.InvalidDataException("Missing chunk gameplay sections.");
         if(ReferenceEquals(state, Empty) || state.IsEmpty) return;
-        foreach(var p in state.Structures.Select(s=>s.Cell).Concat(state.Signs.Select(s=>s.Cell)).Concat(state.Containers.Select(s=>s.Cell))
-            .Concat(state.Vegetation.Leaves).Concat(state.Vegetation.Decay.Select(s=>s.Cell)).Concat(state.Vegetation.Saplings.Select(s=>s.Cell))
-            .Concat(state.Crops.Select(s=>s.Cell)).Concat(state.Hydration).Concat(state.Fire.Select(s=>s.Cell)).Concat(state.Water).Concat(state.Lava).Concat(state.Gravity))
-            if(!Owns(a,p)||p.Y<0||p.Y>=128)throw new System.IO.InvalidDataException("Chunk metadata escapes its owner.");
-        foreach(var p in state.Passive.Select(s=>s.Position).Concat(state.Hostile.Select(s=>s.Position)).Concat(state.Drops.Select(s=>s.Position)).Concat(state.Arrows.Select(s=>s.Position)).Concat((state.Boats??Array.Empty<LocatedBoat>()).Select(s=>s.Position)))
-            if(!Owns(a,p)||!double.IsFinite(p.X)||!double.IsFinite(p.Y)||!double.IsFinite(p.Z))throw new System.IO.InvalidDataException("Invalid entity owner/position.");
-        foreach(var falling in state.Falling)if(ChunkAddress.At(falling.X,falling.Z)!=a)throw new System.IO.InvalidDataException("Falling block escapes its owner.");
-        foreach(var pending in state.Respawns)if(pending.Home is not Point3 home||!Owns(a,home))throw new System.IO.InvalidDataException("Replacement escapes its owner.");
+        static void CheckCell(ChunkAddress a,Point3 p){if(!Owns(a,p)||p.Y<0||p.Y>=128)throw new System.IO.InvalidDataException("Chunk metadata escapes its owner.");}
+        static void CheckEntity(ChunkAddress a,WorldPosition p){if(!Owns(a,p)||!double.IsFinite(p.X)||!double.IsFinite(p.Y)||!double.IsFinite(p.Z))throw new System.IO.InvalidDataException("Invalid entity owner/position.");}
+        for(int i=0;i<state.Structures.Length;i++)CheckCell(a,state.Structures[i].Cell);
+        for(int i=0;i<state.Signs.Length;i++)CheckCell(a,state.Signs[i].Cell);
+        for(int i=0;i<state.Containers.Length;i++)CheckCell(a,state.Containers[i].Cell);
+        for(int i=0;i<state.Vegetation.Leaves.Length;i++)CheckCell(a,state.Vegetation.Leaves[i]);
+        for(int i=0;i<state.Vegetation.Decay.Length;i++)CheckCell(a,state.Vegetation.Decay[i].Cell);
+        for(int i=0;i<state.Vegetation.Saplings.Length;i++)CheckCell(a,state.Vegetation.Saplings[i].Cell);
+        for(int i=0;i<state.Crops.Length;i++)CheckCell(a,state.Crops[i].Cell);
+        for(int i=0;i<state.Hydration.Length;i++)CheckCell(a,state.Hydration[i]);
+        for(int i=0;i<state.Fire.Length;i++)CheckCell(a,state.Fire[i].Cell);
+        for(int i=0;i<state.Water.Length;i++)CheckCell(a,state.Water[i]);
+        for(int i=0;i<state.Lava.Length;i++)CheckCell(a,state.Lava[i]);
+        for(int i=0;i<state.Gravity.Length;i++)CheckCell(a,state.Gravity[i]);
+        for(int i=0;i<state.Passive.Length;i++)CheckEntity(a,state.Passive[i].Position);
+        for(int i=0;i<state.Hostile.Length;i++)CheckEntity(a,state.Hostile[i].Position);
+        for(int i=0;i<state.Drops.Length;i++)CheckEntity(a,state.Drops[i].Position);
+        for(int i=0;i<state.Arrows.Length;i++)CheckEntity(a,state.Arrows[i].Position);
+        if(state.Boats!=null)for(int i=0;i<state.Boats.Length;i++)CheckEntity(a,state.Boats[i].Position);
+        for(int i=0;i<state.Falling.Length;i++)if(ChunkAddress.At(state.Falling[i].X,state.Falling[i].Z)!=a)throw new System.IO.InvalidDataException("Falling block escapes its owner.");
+        for(int i=0;i<state.Respawns.Length;i++)if(state.Respawns[i].Home is not Point3 home||!Owns(a,home))throw new System.IO.InvalidDataException("Replacement escapes its owner.");
         System.Collections.Generic.HashSet<Guid> ids=null;
-        foreach(var mob in state.Passive)
+        for(int i=0;i<state.Passive.Length;i++)
         {
+            var mob=state.Passive[i];
             mob.State.Leash.Validate(mob.State.Id);
             if(mob.State.Id!=Guid.Empty && !(ids??=new()).Add(mob.State.Id))
                 throw new System.IO.InvalidDataException("Duplicate passive mob identity in chunk.");

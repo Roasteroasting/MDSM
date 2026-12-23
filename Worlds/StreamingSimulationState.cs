@@ -8,44 +8,120 @@ namespace MDSM.Worlds
     public sealed partial class VegetationSimulation
     {
         internal ChunkVegetation CaptureOwned(ChunkAddress a)
-            =>new(_natural.Count==0?Array.Empty<Point3>():_natural.Where(p=>ChunkGameplay.Owns(a,p)).ToArray(),Timers(_decay,a),Timers(_saplings,a));
-        private CellTimer[] Timers(Dictionary<Point3,double> entries,ChunkAddress a)
-            =>entries.Count==0?Array.Empty<CellTimer>():entries.Where(p=>ChunkGameplay.Owns(a,p.Key)).Select(p=>new CellTimer(p.Key,Math.Max(0,p.Value-_time))).ToArray();
-        internal void RestoreChunk(ChunkVegetation state)
         {
-            foreach(var p in state.Leaves)if(CherryContent.IsAnyLeaves(world.GetBlock(p.X,p.Y,p.Z)))_natural.Add(p);
+            Point3[] leaves=Array.Empty<Point3>();
+            if(_naturalByChunk.TryGetValue(a,out var bucket) && bucket.Count>0)
+            {
+                if(bucket.Compact!=null)leaves=bucket.Compact;
+                else{leaves=new Point3[bucket.Set.Count];bucket.Set.CopyTo(leaves);}
+            }
+            return new(leaves,Timers(_decay,a),Timers(_saplings,a));
+        }
+        private CellTimer[] Timers(Dictionary<Point3,double> entries,ChunkAddress a)
+        {
+            if(entries.Count==0)return Array.Empty<CellTimer>();
+            List<CellTimer> found=null;
+            foreach(var pair in entries)
+                if(ChunkGameplay.Owns(a,pair.Key))(found??=new()).Add(new CellTimer(pair.Key,Math.Max(0,pair.Value-_time)));
+            return found==null?Array.Empty<CellTimer>():found.ToArray();
+        }
+        internal void RestoreChunk(ChunkAddress a,ChunkVegetation state,bool verifyBlocks=true)
+        {
+            if(state.Leaves.Length>0)
+            {
+                if(!_naturalByChunk.ContainsKey(a))
+                {
+                    if(!verifyBlocks)
+                    {
+                        _naturalByChunk[a]=new ChunkLeaves{Compact=state.Leaves};
+                        _naturalCount+=state.Leaves.Length;
+                    }
+                    else
+                    {
+                        bool allValid=true;
+                        for(int i=0;i<state.Leaves.Length;i++)
+                        {
+                            var p=state.Leaves[i];
+                            if(!CherryContent.IsAnyLeaves(world.GetBlock(p.X,p.Y,p.Z))){allValid=false;break;}
+                        }
+                        if(allValid)
+                        {
+                            _naturalByChunk[a]=new ChunkLeaves{Compact=state.Leaves};
+                            _naturalCount+=state.Leaves.Length;
+                        }
+                        else
+                        {
+                            for(int i=0;i<state.Leaves.Length;i++)
+                            {
+                                var p=state.Leaves[i];
+                                if(CherryContent.IsAnyLeaves(world.GetBlock(p.X,p.Y,p.Z)))MarkNatural(p);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    for(int i=0;i<state.Leaves.Length;i++)
+                    {
+                        var p=state.Leaves[i];
+                        if(!verifyBlocks || CherryContent.IsAnyLeaves(world.GetBlock(p.X,p.Y,p.Z)))MarkNatural(p);
+                    }
+                }
+            }
             foreach(var t in state.Decay){if(!double.IsFinite(t.Remaining)||t.Remaining<0||t.Remaining>MaximumDecay)throw new System.IO.InvalidDataException("Invalid decay timer.");Schedule(_decay,_leafQueue,t.Cell,t.Remaining);}
             foreach(var t in state.Saplings){if(!double.IsFinite(t.Remaining)||t.Remaining<0||t.Remaining>MaximumGrowth)throw new System.IO.InvalidDataException("Invalid growth timer.");Schedule(_saplings,_growthQueue,t.Cell,t.Remaining);}
         }
         internal void DetachChunk(ChunkAddress a)
         {
-            if(_natural.Count>0)_natural.RemoveWhere(p=>ChunkGameplay.Owns(a,p));
+            if(_naturalByChunk.Remove(a,out var bucket))_naturalCount-=bucket.Count;
             if(_decay.Count>0)
             {
-                bool removed=false;
-                foreach(var p in _decay.Keys.Where(p=>ChunkGameplay.Owns(a,p)).ToArray()){_decay.Remove(p);removed=true;}
-                if(removed){_leafQueue.Clear();foreach(var p in _decay)_leafQueue.Enqueue(p.Key,p.Value);}
+                _detachScratch.Clear();
+                foreach(var p in _decay.Keys)if(ChunkGameplay.Owns(a,p))_detachScratch.Add(p);
+                if(_detachScratch.Count>0)
+                {
+                    foreach(var p in _detachScratch)_decay.Remove(p);
+                    _leafQueue.Clear();foreach(var p in _decay)_leafQueue.Enqueue(p.Key,p.Value);
+                }
             }
             if(_saplings.Count>0)
             {
-                bool removed=false;
-                foreach(var p in _saplings.Keys.Where(p=>ChunkGameplay.Owns(a,p)).ToArray()){_saplings.Remove(p);removed=true;}
-                if(removed){_growthQueue.Clear();foreach(var p in _saplings)_growthQueue.Enqueue(p.Key,p.Value);}
+                _detachScratch.Clear();
+                foreach(var p in _saplings.Keys)if(ChunkGameplay.Owns(a,p))_detachScratch.Add(p);
+                if(_detachScratch.Count>0)
+                {
+                    foreach(var p in _detachScratch)_saplings.Remove(p);
+                    _growthQueue.Clear();foreach(var p in _saplings)_growthQueue.Enqueue(p.Key,p.Value);
+                }
             }
         }
     }
     public sealed partial class FluidSimulation
     {
-        internal Point3[] CaptureChunk(ChunkAddress a)=>_queue.Count==0?Array.Empty<Point3>():_queue.UnorderedItems.Where(p=>ChunkGameplay.Owns(a,p.Element))
-            .OrderBy(p=>p.Priority).Select(p=>p.Element).ToArray();
+        internal Point3[] CaptureChunk(ChunkAddress a)
+        {
+            if(_queue.Count==0)return Array.Empty<Point3>();
+            List<(Point3 Element,(double Due,long Order) Priority)> found=null;
+            foreach(var item in _queue.UnorderedItems)
+                if(ChunkGameplay.Owns(a,item.Element))(found??=new()).Add(item);
+            if(found==null)return Array.Empty<Point3>();
+            found.Sort((x,y)=>x.Priority.CompareTo(y.Priority));
+            var result=new Point3[found.Count];
+            for(int i=0;i<found.Count;i++)result[i]=found[i].Element;
+            return result;
+        }
         internal void RestoreChunk(Point3[] cells){foreach(var p in cells)Enqueue(p);}
         internal void DetachChunk(ChunkAddress a)
         {
-            if (_queued.Count>0 && _queued.RemoveWhere(p=>ChunkGameplay.Owns(a,p))>0)
+            _pendingInitSet.Remove(a);
+            if (_queued.Count>0 && _queued.RemoveWhere(p=>ChunkGameplay.Owns(a,p))>0
+                && _queue.Count>Math.Max(256,_queued.Count*4))
             {
-                var keep=_queue.UnorderedItems.Where(p=>_queued.Contains(p.Element)).ToArray();
+                var keep=new List<(Point3, (double Due,long Order))>(_queued.Count);
+                foreach(var item in _queue.UnorderedItems)
+                    if(_queued.Contains(item.Element))keep.Add(item);
                 _queue.Clear();
-                _queue.EnqueueRange(keep);
+                for(int i=0;i<keep.Count;i++)_queue.Enqueue(keep[i].Item1,keep[i].Item2);
             }
         }
         private bool SectionHasFluid(MDSM.ContentModel.PaletteSection section)
@@ -66,6 +142,8 @@ namespace MDSM.Worlds
                 {
                     var section=chunk.Storage.Section(s);
                     if (!SectionHasFluid(section)) continue;
+                    var prevSection=s>0?chunk.Storage.Section(s-1):null;
+                    var nextSection=s<7?chunk.Storage.Section(s+1):null;
                     int yBase=s*16;
                     bool uniformSource=section.BitsPerCell==0 && section.TypeAt(0)==Source;
                     for (int ly=0; ly<16; ly++)
@@ -75,17 +153,19 @@ namespace MDSM.Worlds
                         for (int x=0; x<Chunk.Size; x++)
                         {
                             if (uniformSource && x>0 && x<15 && z>0 && z<15 && ly>0 && ly<15) continue;
-                            BlockType b=uniformSource ? Source : section.TypeAt((ly*16+z)*16+x);
+                            int local=(ly*16+z)*16+x;
+                            BlockType b=uniformSource ? Source : section.TypeAt(local);
                             if (!IsFluid(b)) continue;
                             if (x>0 && x<15 && z>0 && z<15 && y>0 && y<World.Height-1)
                             {
+                                BlockType below=ly>0?section.TypeAt(local-256):prevSection.TypeAt((15*16+z)*16+x);
                                 if (!IsSource(b)
-                                    || CanDisplaceBlock(chunk.GetBlock(x,y-1,z))
-                                    || CanDisplaceBlock(chunk.GetBlock(x-1,y,z))
-                                    || CanDisplaceBlock(chunk.GetBlock(x+1,y,z))
-                                    || CanDisplaceBlock(chunk.GetBlock(x,y,z-1))
-                                    || CanDisplaceBlock(chunk.GetBlock(x,y,z+1))
-                                    || (_lava && Water.IsWater(chunk.GetBlock(x,y+1,z))))
+                                    || CanDisplaceBlock(below)
+                                    || CanDisplaceBlock(section.TypeAt(local-1))
+                                    || CanDisplaceBlock(section.TypeAt(local+1))
+                                    || CanDisplaceBlock(section.TypeAt(local-16))
+                                    || CanDisplaceBlock(section.TypeAt(local+16))
+                                    || (_lava && Water.IsWater(ly<15?section.TypeAt(local+256):nextSection.TypeAt(z*16+x))))
                                     Enqueue(new(chunk.OriginX+x,y,chunk.OriginZ+z));
                             }
                             else
@@ -102,8 +182,7 @@ namespace MDSM.Worlds
             foreach (Point3 direction in Horizontal)
             {
                 long x=chunk.OriginX+direction.X*Chunk.Size, z=chunk.OriginZ+direction.Z*Chunk.Size;
-                if (!_world.TryGetChunkAt(x,z,out var neighbor) || (_lava ? neighbor.LavaCount : neighbor.WaterCount)==0
-                    || !_world.IsSimulated(new(x,0,z))) continue;
+                if (!_world.IsSimulated(new(x,0,z)) || !_world.TryGetChunkAt(x,z,out var neighbor) || (_lava ? neighbor.LavaCount : neighbor.WaterCount)==0) continue;
                 for (int s=0; s<8; s++)
                 {
                     var section=neighbor.Storage.Section(s);
@@ -134,8 +213,22 @@ namespace MDSM.Worlds
     }
     public sealed partial class FarmingSimulation
     {
-        internal CropState[] CaptureChunk(ChunkAddress a)=>_crops.Count==0?Array.Empty<CropState>():_crops.Where(p=>ChunkGameplay.Owns(a,p.Key)).Select(p=>new CropState(p.Key,RemainingAt(p.Value,_time),p.Value.Interval)).ToArray();
-        internal Point3[] CaptureHydration(ChunkAddress a)=>_hydration.Count==0?Array.Empty<Point3>():_hydration.Where(p=>ChunkGameplay.Owns(a,p)&&Blocks.Soil(world.GetBlock(p.X,p.Y,p.Z))).ToArray();
+        internal CropState[] CaptureChunk(ChunkAddress a)
+        {
+            if(_crops.Count==0)return Array.Empty<CropState>();
+            List<CropState> found=null;
+            foreach(var p in _crops)
+                if(ChunkGameplay.Owns(a,p.Key))(found??=new()).Add(new CropState(p.Key,RemainingAt(p.Value,_time),p.Value.Interval));
+            return found==null?Array.Empty<CropState>():found.ToArray();
+        }
+        internal Point3[] CaptureHydration(ChunkAddress a)
+        {
+            if(_hydration.Count==0)return Array.Empty<Point3>();
+            List<Point3> found=null;
+            foreach(var p in _hydration)
+                if(ChunkGameplay.Owns(a,p)&&Blocks.Soil(world.GetBlock(p.X,p.Y,p.Z)))(found??=new()).Add(p);
+            return found==null?Array.Empty<Point3>():found.ToArray();
+        }
         internal void DetachChunk(ChunkAddress a)
         {
             if(_crops.Count>0)
@@ -157,7 +250,14 @@ namespace MDSM.Worlds
     }
     public sealed partial class FireSimulation
     {
-        internal FireState[] CaptureChunk(ChunkAddress a)=>_flames.Count==0?Array.Empty<FireState>():_flames.Where(p=>ChunkGameplay.Owns(a,p.Key)).Select(p=>new FireState(p.Key,Math.Max(0,p.Value.Expires-_time),Math.Max(0,p.Value.Due-_time),Attachment(p.Key))).ToArray();
+        internal FireState[] CaptureChunk(ChunkAddress a)
+        {
+            if(_flames.Count==0)return Array.Empty<FireState>();
+            List<FireState> found=null;
+            foreach(var p in _flames)
+                if(ChunkGameplay.Owns(a,p.Key))(found??=new()).Add(new FireState(p.Key,Math.Max(0,p.Value.Expires-_time),Math.Max(0,p.Value.Due-_time),Attachment(p.Key)));
+            return found==null?Array.Empty<FireState>():found.ToArray();
+        }
         internal void DetachChunk(ChunkAddress a)
         {
             if(_flames.Count>0)
@@ -175,8 +275,25 @@ namespace MDSM.Worlds
     }
     public sealed partial class FallingBlockSimulation
     {
-        internal FallingBlockState[] CaptureActive(ChunkAddress a)=>_active.Count==0?Array.Empty<FallingBlockState>():_active.Where(p=>ChunkAddress.At(p.X,p.Z)==a).Select(p=>p.Capture()).ToArray();
-        internal Point3[] CaptureQueued(ChunkAddress a)=>_columns.Count==0?Array.Empty<Point3>():_columns.Where(p=>ChunkGameplay.Owns(a,p)).ToArray();
+        internal FallingBlockState[] CaptureActive(ChunkAddress a)
+        {
+            if(_active.Count==0)return Array.Empty<FallingBlockState>();
+            List<FallingBlockState> found=null;
+            for(int i=0;i<_active.Count;i++)
+            {
+                var p=_active[i];
+                if(ChunkAddress.At(p.X,p.Z)==a)(found??=new()).Add(p.Capture());
+            }
+            return found==null?Array.Empty<FallingBlockState>():found.ToArray();
+        }
+        internal Point3[] CaptureQueued(ChunkAddress a)
+        {
+            if(_columns.Count==0)return Array.Empty<Point3>();
+            List<Point3> found=null;
+            foreach(var p in _columns)
+                if(ChunkGameplay.Owns(a,p))(found??=new()).Add(p);
+            return found==null?Array.Empty<Point3>():found.ToArray();
+        }
         internal void RestoreChunk(Point3[] columns,FallingBlockState[] falling)
         {foreach(var p in columns)Enqueue(p);foreach(var s in falling){if(!Blocks.Falls(s.Block)||!double.IsFinite(s.Y)||s.Y<0||s.Y>127||!double.IsFinite(s.DownwardSpeed)||s.DownwardSpeed<0||s.DownwardSpeed>TerminalSpeed)throw new System.IO.InvalidDataException("Invalid falling block.");Add(s);}}
         internal void DetachChunk(ChunkAddress a)

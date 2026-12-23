@@ -9,7 +9,7 @@ namespace MDSM.Worlds;
 
 public sealed partial class World
 {
-    private readonly Dictionary<ChunkAddress,ChunkGameplay> _sleeping=new();
+    private readonly Dictionary<ChunkAddress,ChunkGameplay> _sleeping;
     private int _simulationResidentVersion=-1;
     private int _simulationCentersRevision=-1;
     internal Projectiles LiveProjectiles {get;set;}
@@ -38,10 +38,21 @@ public sealed partial class World
         var arrows=LiveProjectiles?.CaptureChunk(a)??Array.Empty<LocatedArrow>();
         var boats=LiveBoats?.CaptureChunk(a)??Array.Empty<LocatedBoat>();
         var respawns=LiveMobs?.CapturePending(a)??Array.Empty<MobRespawnState>();
-        var signs=Signs.Count==0?Array.Empty<SignState>():Signs.Where(s=>ChunkGameplay.Owns(a,s.Key)).Select(s=>new SignState(s.Key,s.Value)).ToArray();
-        var containers=Containers.Entries.Count==0 && Containers.Unknown.Count==0
-            ? Array.Empty<BlockEntityState>()
-            : Containers.Entries.Values.Where(c=>ChunkGameplay.Owns(a,c.Cell)).Select(c=>c.Capture()).Concat(Containers.Unknown.Values.Where(c=>ChunkGameplay.Owns(a,c.Cell)&&GetBlock(c.Cell.X,c.Cell.Y,c.Cell.Z)==c.Block)).ToArray();
+        var signs=Array.Empty<SignState>();
+        if(Signs.Count>0)
+        {
+            List<SignState> found=null;
+            foreach(var s in Signs)if(ChunkGameplay.Owns(a,s.Key))(found??=new()).Add(new SignState(s.Key,s.Value));
+            if(found!=null)signs=found.ToArray();
+        }
+        var containers=Array.Empty<BlockEntityState>();
+        if(Containers.Entries.Count>0 || Containers.Unknown.Count>0)
+        {
+            List<BlockEntityState> found=null;
+            foreach(var c in Containers.Entries.Values)if(ChunkGameplay.Owns(a,c.Cell))(found??=new()).Add(c.Capture());
+            foreach(var c in Containers.Unknown.Values)if(ChunkGameplay.Owns(a,c.Cell)&&GetBlock(c.Cell.X,c.Cell.Y,c.Cell.Z)==c.Block)(found??=new()).Add(c);
+            if(found!=null)containers=found.ToArray();
+        }
         bool liveEmpty=veg.Leaves.Length==0 && veg.Decay.Length==0 && veg.Saplings.Length==0
             && crops.Length==0 && hydration.Length==0 && fire.Length==0
             && water.Length==0 && lava.Length==0 && gravity.Length==0 && falling.Length==0
@@ -52,6 +63,7 @@ public sealed partial class World
             if(liveEmpty)
             {
                 if(frozen.IsEmpty)return ChunkGameplay.Empty;
+                if(signs.Length==0 && containers.Length==0 && frozen.Structures.Length==0 && frozen.Signs.Length==0 && frozen.Containers.Length==0)return frozen;
                 return frozen with{Structures=Array.Empty<StructureState>(),Signs=signs,Containers=containers};
             }
             if(frozen.IsEmpty)
@@ -82,10 +94,10 @@ public sealed partial class World
             Signs=signs,Containers=containers
         };
     }
-    internal void RestoreGameplay(ChunkAddress a,ChunkGameplay state,bool statics)
+    internal void RestoreGameplay(ChunkAddress a,ChunkGameplay state,bool statics,bool validate=true)
     {
         if(SavedDifficulty==MDSM.Core.Difficulty.Peaceful && state.Hostile.Length>0)state=state with{Hostile=Array.Empty<LocatedMob>()};
-        ChunkGameplay.Validate(a,state);
+        if(validate)ChunkGameplay.Validate(a,state);
         if(statics && !state.IsEmpty)
         {
             foreach(var s in state.Structures)
@@ -103,7 +115,7 @@ public sealed partial class World
         if(IsInfinite && (LiveMobs==null || !IsSimulated(new(a.BlockX,0,a.BlockZ)))){_sleeping[a]=state;return;}
         if(!state.IsEmpty)
         {
-            Vegetation.RestoreChunk(state.Vegetation);Farming.Restore(state.Crops);Farming.RestoreHydration(state.Hydration);Fire.Restore(state.Fire);
+            Vegetation.RestoreChunk(a,state.Vegetation,verifyBlocks:validate);Farming.Restore(state.Crops);Farming.RestoreHydration(state.Hydration);Fire.Restore(state.Fire);
             Fluids.RestoreChunk(state.Water);LavaFlow.RestoreChunk(state.Lava);Gravity.RestoreChunk(state.Gravity,state.Falling);
             LiveMobs?.AttachChunk(state.Passive,state.Respawns);LiveHostiles?.AttachChunk(state.Hostile);LiveDrops?.AttachChunk(state.Drops);LiveProjectiles?.AttachChunk(state.Arrows);LiveBoats?.AttachChunk(state.Boats);
         }
@@ -137,9 +149,11 @@ public sealed partial class World
         }
     }
     internal FireAttachment DormantFireAttachment(Point3 cell)
-    {if(_sleeping.TryGetValue(ChunkAddress.At(cell.X,cell.Z),out var state))foreach(var flame in state.Fire)if(flame.Cell==cell)return flame.Attachment;return FireAttachment.Automatic;}
+    {if(_sleeping!=null&&_sleeping.TryGetValue(ChunkAddress.At(cell.X,cell.Z),out var state))foreach(var flame in state.Fire)if(flame.Cell==cell)return flame.Attachment;return FireAttachment.Automatic;}
     private byte[] PrepareRetirement(StreamingChunks.Resident resident)
     {var state=CaptureGameplay(resident.Address);DetachGameplay(resident.Address,true);return ChunkGameplay.Encode(state);}
+    private ChunkGameplay PrepareRetirementState(StreamingChunks.Resident resident)
+    {var state=CaptureGameplay(resident.Address);DetachGameplay(resident.Address,true);return state;}
     internal void RefreshSimulationWindow()
     {
         if(!IsInfinite || LiveMobs==null || ChunkLifecycle==null)return;
@@ -151,10 +165,10 @@ public sealed partial class World
         foreach(var chunk in Chunks)
         {
             var a=new ChunkAddress(chunk.X,chunk.Z);
-            if(ChunkLifecycle.TryGet(a,out var resident) && resident.FrozenMetadata!=null)continue;
+            if(ChunkLifecycle.TryGet(a,out var resident) && (resident.FrozenState!=null || resident.FrozenMetadata!=null))continue;
             bool active=IsSimulated(new(chunk.OriginX,0,chunk.OriginZ));
             if(active && _sleeping.ContainsKey(a))
-            {var state=CaptureGameplay(a);DetachGameplay(a,false);_sleeping.Remove(a);RestoreGameplay(a,state,false);Fluids.InitializeChunk(chunk);LavaFlow.InitializeChunk(chunk);}
+            {var state=CaptureGameplay(a);DetachGameplay(a,false);_sleeping.Remove(a);RestoreGameplay(a,state,false,validate:false);Fluids.EnqueueInitialize(chunk);LavaFlow.EnqueueInitialize(chunk);}
             else if(!active && !_sleeping.ContainsKey(a)){var snapshot=CaptureGameplay(a);DetachGameplay(a,false);_sleeping[a]=snapshot;}
         }
     }

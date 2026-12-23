@@ -15,7 +15,7 @@ public sealed partial class WorldRenderer
                 _industrialBuilder.Clear();
                 double angle=s.Rotation+(s.Running?Math.Clamp(_world.Weather.MotionSeconds-s.LastMotion,0,ElectricalBalance.UpdateSeconds)*.8:0);
                 _industrialBuilder.AppendWheel(angle,s.East);
-                DrawModel(center,_world.Lighting.Packed(s.Cell));
+                DrawModel(center,_world.Lighting.PackedForRendering(center));
             }
             if(s.Block==IndustrialContent.TowerBase&&s.Complete&&s.Watts>=IndustrialBalance.Positive(IndustrialBalance.TowerWatts,3000)*.99){
                 var lamp=_world.LocalPosition(s.Lamp);

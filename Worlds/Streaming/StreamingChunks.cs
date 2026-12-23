@@ -59,6 +59,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         internal byte[] Blocks {get{var bytes=new byte[32768];for(int i=0;i<bytes.Length;i++)bytes[i]=checked((byte)MDSM.ContentModel.BlockStates.Get(Storage[i]).Type);return bytes;}}
         internal readonly byte[] Metadata;
         internal readonly ChunkGameplay DecodedMetadata;
+        internal ChunkGameplay FrozenState;
         internal byte[] FrozenMetadata;
         internal byte[] SavedMetadata;
         internal bool Persisted;
@@ -93,8 +94,24 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private ChunkAddress? _center;
     private ChunkAddress[] _centers=Array.Empty<ChunkAddress>();
     private int _centersRevision;
-    private ChunkAddress[] _desired=Array.Empty<ChunkAddress>();
+    private readonly DesiredComparer _desiredComparer=new();
     private HashSet<ChunkAddress> _wanted=new();
+    private sealed class DesiredComparer : IComparer<ChunkAddress>
+    {
+        public ChunkAddress[] Centers=Array.Empty<ChunkAddress>();
+        public int Compare(ChunkAddress a,ChunkAddress b)
+        {
+            double bestA=double.PositiveInfinity,bestB=double.PositiveInfinity;
+            var centers=Centers;
+            for(int c=0;c<centers.Length;c++)
+            {
+                var o=centers[c];
+                double dax=(double)a.X-o.X,daz=(double)a.Z-o.Z,da=dax*dax+daz*daz;if(da<bestA)bestA=da;
+                double dbx=(double)b.X-o.X,dbz=(double)b.Z-o.Z,db=dbx*dbx+dbz*dbz;if(db<bestB)bestB=db;
+            }
+            return bestA.CompareTo(bestB);
+        }
+    }
     private int _residentLimit;
     private bool _disposed;
     private bool _checkpointBusy;
@@ -115,7 +132,9 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal Exception Error {get;private set;}
     internal Action<Resident> Published,Retiring;
     internal Func<Resident,byte[]> Capturing;
+    internal Func<Resident,ChunkGameplay> CapturingState;
     internal Func<Resident,byte[]> PreparingRetirement;
+    internal Func<Resident,ChunkGameplay> PreparingRetirementState;
     internal Func<ChunkAddress,bool> IsChunkSimulated;
     internal Action<Resident> Resuming;
     internal SeasonManager Seasons { get; set; }
@@ -188,19 +207,9 @@ internal sealed class StreamingChunks : IAsyncDisposable
             }
             _desiredScratch.Clear();
             foreach(var a in _wanted)_desiredScratch.Add(a);
-            var centerSnapshot=_centers;
-            _desiredScratch.Sort((a,b)=>{
-                double bestA=double.PositiveInfinity,bestB=double.PositiveInfinity;
-                for(int c=0;c<centerSnapshot.Length;c++)
-                {
-                    var o=centerSnapshot[c];
-                    double dax=(double)a.X-o.X,daz=(double)a.Z-o.Z,da=dax*dax+daz*daz;if(da<bestA)bestA=da;
-                    double dbx=(double)b.X-o.X,dbz=(double)b.Z-o.Z,db=dbx*dbx+dbz*dbz;if(db<bestB)bestB=db;
-                }
-                return bestA.CompareTo(bestB);
-            });
-            _desired=_desiredScratch.ToArray();
-            _residentLimit=centers.Length==1?(2*LoadedDistance+1)*(2*LoadedDistance+1):Math.Max((2*LoadedDistance+1)*(2*LoadedDistance+1),_desired.Length+64);
+            _desiredComparer.Centers=_centers;
+            _desiredScratch.Sort(_desiredComparer);
+            _residentLimit=centers.Length==1?(2*LoadedDistance+1)*(2*LoadedDistance+1):Math.Max((2*LoadedDistance+1)*(2*LoadedDistance+1),_desiredScratch.Count+64);
             _failed.RemoveWhere(a=>!_wanted.Contains(a)&&!_loaded.ContainsKey(a));
             foreach(var job in _loading)if(!_wanted.Contains(job.Address))job.Cancellation.Cancel();
         }
@@ -213,7 +222,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         for(int i=_loading.Count-1;i>=0;i--)
         {
             var job=_loading[i];if(!job.Task.IsCompleted)continue;
-            if(liveStream && publishedCount>0 && (publishedCount>=2 || Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds>=2.0))break;
+            if(liveStream && publishedCount>0 && (publishedCount>=2 || Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds>=1.0))break;
             try
             {
                 var snapshot=job.Task.GetAwaiter().GetResult();
@@ -239,11 +248,18 @@ internal sealed class StreamingChunks : IAsyncDisposable
         {
             if(_wanted.Contains(pair.Key))
             {
-                if(pair.Value.FrozenMetadata!=null){Resuming?.Invoke(pair.Value);pair.Value.FrozenMetadata=null;pair.Value.Revision++;}
+                if(pair.Value.FrozenState!=null || pair.Value.FrozenMetadata!=null){Resuming?.Invoke(pair.Value);pair.Value.FrozenState=null;pair.Value.FrozenMetadata=null;pair.Value.Revision++;}
                 continue;
             }
-            if((PreparingRetirement!=null || Capturing!=null) && pair.Value.FrozenMetadata==null)
-            {if(captures>=captureLimit)continue;pair.Value.FrozenMetadata=PreparingRetirement?.Invoke(pair.Value)??Capturing(pair.Value);pair.Value.Revision++;captures++;}
+            if((PreparingRetirementState!=null || PreparingRetirement!=null || CapturingState!=null || Capturing!=null) && pair.Value.FrozenState==null && pair.Value.FrozenMetadata==null)
+            {
+                if(captures>=captureLimit)continue;
+                if(PreparingRetirementState!=null)pair.Value.FrozenState=PreparingRetirementState(pair.Value);
+                else if(PreparingRetirement!=null)pair.Value.FrozenMetadata=PreparingRetirement(pair.Value);
+                else if(CapturingState!=null)pair.Value.FrozenState=CapturingState(pair.Value);
+                else pair.Value.FrozenMetadata=Capturing(pair.Value);
+                pair.Value.Revision++;captures++;
+            }
             if(pair.Value.Dirty)
             {
                 // Writes must not monopolize the generation/read workers. Flight
@@ -256,10 +272,10 @@ internal sealed class StreamingChunks : IAsyncDisposable
         int evicted=0;
         foreach(var address in _evictions)
         {
-            if(liveStream && !_shrinking && evicted>0 && (evicted>=4 || Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds>=2.0))break;
+            if(liveStream && !_shrinking && evicted>0 && (evicted>=4 || Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds>=1.0))break;
             Retiring?.Invoke(_loaded[address]);_loaded.Remove(address);evicted++;
         }
-        foreach(var address in _desired)
+        foreach(var address in _desiredScratch)
         {
             int activeCount=_shrinking?wantedLoaded:_loaded.Count;
             if(_loading.Count>=MaximumWorkers || activeCount+_loading.Count>=MaximumResident)break;
@@ -298,9 +314,21 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private bool IsLoading(ChunkAddress address){foreach(var job in _loading)if(job.Address==address)return true;return false;}
     private void Save(Resident chunk)
     {
-        var snapshot=new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata,StateData:chunk.Storage.CloneReadOnly());
+        var frozenState=chunk.FrozenState;
+        var frozenMeta=chunk.FrozenMetadata;
+        var fallbackMeta=chunk.Metadata;
+        var capturedState=frozenState==null && frozenMeta==null ? CapturingState?.Invoke(chunk) : null;
+        var capturedMeta=frozenState==null && frozenMeta==null && capturedState==null ? Capturing?.Invoke(chunk) : null;
+        var storage=chunk.Storage.CloneReadOnly();
+        var address=chunk.Address;
+        int generatorVersion=GeneratorVersion;
         long revision=chunk.Revision;
-        _saving.Add(new(chunk,revision,Task.Run(async()=>await _store.WriteAsync(snapshot.Address,snapshot.Encode()).ConfigureAwait(false))));
+        _saving.Add(new(chunk,revision,Task.Run(async()=>
+        {
+            byte[] meta=frozenMeta??(frozenState!=null?ChunkGameplay.Encode(frozenState):capturedMeta??(capturedState!=null?ChunkGameplay.Encode(capturedState):fallbackMeta));
+            var snapshot=new ChunkSnapshot(address,generatorVersion,null,Metadata:meta,StateData:storage);
+            await _store.WriteAsync(snapshot.Address,snapshot.Encode()).ConfigureAwait(false);
+        })));
     }
     private static bool MetadataEqual(byte[] a, byte[] b)
     {
@@ -316,9 +344,9 @@ internal sealed class StreamingChunks : IAsyncDisposable
         var snapshots=new List<ChunkSnapshot>();
         foreach(var r in _loaded.Values)
         {
-            if(!r.Dirty && r.FrozenMetadata==null && IsChunkSimulated!=null && !IsChunkSimulated(r.Address))
+            if(!r.Dirty && r.FrozenState==null && r.FrozenMetadata==null && IsChunkSimulated!=null && !IsChunkSimulated(r.Address))
                 continue;
-            byte[] meta=r.FrozenMetadata??Capturing?.Invoke(r)??r.Metadata;
+            byte[] meta=r.FrozenMetadata??(r.FrozenState!=null?ChunkGameplay.Encode(r.FrozenState):null)??(CapturingState!=null?ChunkGameplay.Encode(CapturingState(r)):null)??Capturing?.Invoke(r)??r.Metadata;
             if(!r.Dirty && MetadataEqual(meta,r.SavedMetadata))
                 continue;
             _checkpointCaptured.Add((r,r.Revision,meta));
@@ -361,10 +389,10 @@ internal sealed class StreamingChunks : IAsyncDisposable
         var pending=new List<(ChunkAddress Address,byte[] Bytes)>();
         foreach(var chunk in _loaded.Values)if(!checkpointIsCurrent)
         {
-            if(!chunk.Dirty && chunk.FrozenMetadata==null && IsChunkSimulated!=null && !IsChunkSimulated(chunk.Address))continue;
+            if(!chunk.Dirty && chunk.FrozenState==null && chunk.FrozenMetadata==null && IsChunkSimulated!=null && !IsChunkSimulated(chunk.Address))continue;
             try
             {
-                byte[] meta=chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata;
+                byte[] meta=chunk.FrozenMetadata??(chunk.FrozenState!=null?ChunkGameplay.Encode(chunk.FrozenState):null)??(CapturingState!=null?ChunkGameplay.Encode(CapturingState(chunk)):null)??Capturing?.Invoke(chunk)??chunk.Metadata;
                 if(!chunk.Dirty && MetadataEqual(meta,chunk.SavedMetadata))continue;
                 pending.Add((chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:meta,StateData:chunk.Storage.CloneReadOnly()).Encode()));
             }

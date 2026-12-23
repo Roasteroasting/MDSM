@@ -54,7 +54,8 @@ public sealed class GrassSimulation
         if (ShouldRevert(cell))
             return _world.SetBlock(cell.X, cell.Y, cell.Z, BlockType.Dirt);
 
-        int aboveLight = cell.Y + 1 < World.Height ? _world.Lighting.Effective(new Point3(cell.X, cell.Y + 1, cell.Z)) : 0;
+        if (cell.Y + 1 >= World.Height) return false;
+        if (!_world.Lighting.TryCachedEffective(new Point3(cell.X, cell.Y + 1, cell.Z), out int aboveLight)) return false;
         if (aboveLight < 9) return false;
 
         for (int attempt = 0; attempt < 4; attempt++)
@@ -68,7 +69,8 @@ public sealed class GrassSimulation
             if (!_world.Contains(target.X, target.Y, target.Z) || !_world.IsLoaded(target)) continue;
             if (_world.GetBlock(target.X, target.Y, target.Z) != BlockType.Dirt) continue;
             if (ShouldRevert(target)) continue;
-            int targetLight = target.Y + 1 < World.Height ? _world.Lighting.Effective(new Point3(target.X, target.Y + 1, target.Z)) : 0;
+            if (target.Y + 1 >= World.Height) continue;
+            if (!_world.Lighting.TryCachedEffective(new Point3(target.X, target.Y + 1, target.Z), out int targetLight)) continue;
             if (targetLight < 4) continue;
             return _world.SetBlock(target.X, target.Y, target.Z, BlockType.Grass);
         }

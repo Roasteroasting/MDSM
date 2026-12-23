@@ -20,6 +20,7 @@ public sealed partial class BlockLighting
     private int Slice=>Side*Side;
     private int Volume=>Slice*World.Height;
     internal const int PageSide=18;
+    internal const int PageLength=PageSide*PageSide*World.Height;
     private readonly World _world;
     private readonly Dictionary<ChunkAddress,LinkedListNode<Page>> _pages=new();
     private readonly LinkedList<Page> _lru=new();
@@ -45,6 +46,7 @@ public sealed partial class BlockLighting
         if(_queue!=null)ArrayPool<int>.Shared.Return(_queue);
         if(_columnOffsets!=null)ArrayPool<int>.Shared.Return(_columnOffsets);
         if(_columns!=null)ArrayPool<Chunk>.Shared.Return(_columns,true);
+        if(_pooledSnapshotData!=null){ArrayPool<byte>.Shared.Return(_pooledSnapshotData);_pooledSnapshotData=null;_snapshotPage=null;}
         _light=_cost=_queued=_direct=null;_queue=_columnOffsets=null;_columns=null;_warming=false;
     }
     private long _warmX,_warmZ,_warmMinX,_warmMaxX,_warmMinZ,_warmMaxZ;
@@ -58,12 +60,14 @@ public sealed partial class BlockLighting
     public long CachedBytes=>(long)_pages.Count*PageSide*PageSide*World.Height+(long)_towerPages.Count*Chunk.BlockCount;
     public int BuiltPages { get; private set; }
     public int IncrementalUpdates {get;private set;}
-    internal sealed class Page(long x,long z)
+    internal sealed class Page
     {
-        internal long X=x,Z=z;
-        internal readonly byte[] Data=new byte[PageSide*PageSide*World.Height];
+        internal long X,Z;
+        internal readonly byte[] Data;
         internal bool Dirty;
         internal bool Complete;
+        internal Page(long x,long z){X=x;Z=z;Data=new byte[PageLength];}
+        internal Page(long x,long z,byte[] data){X=x;Z=z;Data=data;}
         internal byte At(long x,int y,long z)=>y<0?(byte)0:y>=World.Height?(byte)0xe0:Data[checked((int)((y*PageSide+z-Z+1)*PageSide+x-X+1))];
     }
     public BlockLighting(World world)=>_world=world;
@@ -143,6 +147,22 @@ public sealed partial class BlockLighting
         level=Math.Max(packed&15,Math.Max(0,(packed>>4)-(Maximum-_world.Time.SunlightLevel)));
         return true;
     }
+    internal bool TryCachedPacked(Point3 p,out byte packed)
+    {
+        if(p.Y>=World.Height){packed=0xe0;return true;}
+        if(p.Y<0){packed=0;return true;}
+        if(!_world.IsInfinite){packed=Packed(p);return true;}
+        if(!_pages.TryGetValue(ChunkAddress.At(p.X,p.Z),out var cached)||cached.Value.Dirty)
+        {packed=0;return false;}
+        packed=cached.Value.At(p.X,p.Y,p.Z);
+        return true;
+    }
+    internal bool TryCachedEffective(Point3 p,out int level)
+    {
+        if(!TryCachedPacked(p,out byte packed)){level=0;return false;}
+        level=Math.Max(packed&15,Math.Max(0,(packed>>4)-(Maximum-_world.Time.SunlightLevel)));
+        return true;
+    }
     internal Page GetPage(long cx,long cz)
     {
         if(_snapshotPage!=null && cx==0 && cz==0)return _snapshotPage;
@@ -153,7 +173,20 @@ public sealed partial class BlockLighting
         Page page=RentPage(cx,cz);Build(page);return page;
     }
     private Page _snapshotPage;
-    internal void SetSnapshot(byte[] packed){_snapshotPage=new Page(0,0);packed.CopyTo(_snapshotPage.Data,0);}
+    private byte[] _pooledSnapshotData;
+    internal void SetSnapshot(byte[] packed)
+    {
+        if(_workerScratch)
+        {
+            if(_pooledSnapshotData!=null)ArrayPool<byte>.Shared.Return(_pooledSnapshotData);
+            byte[] rented=ArrayPool<byte>.Shared.Rent(PageLength);
+            packed.AsSpan(0,PageLength).CopyTo(rented);
+            _pooledSnapshotData=rented;
+            _snapshotPage=new Page(0,0,rented);
+            return;
+        }
+        _snapshotPage=new Page(0,0);packed.CopyTo(_snapshotPage.Data,0);
+    }
     internal void AcceptPage(long cx,long cz,ReadOnlySpan<byte> packed,bool complete=true)
     {var page=RentPage(cx,cz);packed.CopyTo(page.Data);page.Complete=complete;page.Dirty=false;BuiltPages++;}
     private Page RentPage(long cx,long cz)

@@ -7,7 +7,8 @@ namespace MDSM.ContentModel;
 public sealed class PaletteChunk
 {
     public const int Height=128,CellCount=16*Height*16;
-    private readonly PaletteSection[] _sections=new PaletteSection[Height/16];
+    private PaletteSection[] _sections=new PaletteSection[Height/16];
+    private bool _shared;
     private WeakReference<byte[]> _legacyView;
     public int Revision {get;private set;}
     public PaletteChunk(){for(int i=0;i<_sections.Length;i++)_sections[i]=new();}
@@ -26,7 +27,15 @@ public sealed class PaletteChunk
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get {Validate(cell);return _sections[cell/PaletteSection.CellCount][cell%PaletteSection.CellCount];}
-        set {Validate(cell);_sections[cell/PaletteSection.CellCount][cell%PaletteSection.CellCount]=value;_legacyView=null;Revision++;}
+        set
+        {
+            Validate(cell);
+            int s=cell/PaletteSection.CellCount,local=cell%PaletteSection.CellCount;
+            if(_sections[s][local]==value)return;
+            if(_shared){_sections=(PaletteSection[])_sections.Clone();_shared=false;}
+            if(_sections[s].IsShared)_sections[s]=_sections[s].Clone();
+            _sections[s][local]=value;_legacyView=null;Revision++;
+        }
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Validate(int cell){if((uint)cell>=CellCount)throw new ArgumentOutOfRangeException(nameof(cell));}
@@ -51,9 +60,18 @@ public sealed class PaletteChunk
             return bytes;
         }
     }
-    public void Compact(){foreach(var section in _sections)section.Compact();}
+    public void Compact()
+    {
+        if(_shared){_sections=(PaletteSection[])_sections.Clone();_shared=false;}
+        for(int i=0;i<_sections.Length;i++)
+        {
+            if(_sections[i].IsShared)_sections[i]=_sections[i].Clone();
+            _sections[i].Compact();
+        }
+    }
     internal PaletteSection Section(int index)=>_sections[index];
     private PaletteChunk(bool empty) { }
+    private PaletteChunk(PaletteSection[] sharedSections) { _sections = sharedSections; _shared = true; }
     internal static PaletteChunk Uniform(int state)
     {
         var result=new PaletteChunk(true);
@@ -71,6 +89,8 @@ public sealed class PaletteChunk
     }
     internal PaletteChunk CloneReadOnly()
     {
-        var result=new PaletteChunk(true);for(int i=0;i<_sections.Length;i++)result._sections[i]=_sections[i].CloneReadOnly();return result;
+        _shared = true;
+        for(int i=0;i<_sections.Length;i++)_sections[i].MarkShared();
+        return new PaletteChunk(_sections);
     }
 }

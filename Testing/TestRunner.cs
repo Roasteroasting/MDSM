@@ -44,6 +44,7 @@ internal static class TestRunner
         ["--household-test"] = Wrap(HouseholdChecks.Run),
         ["--household-revision-test"] = Wrap(HouseholdRevisionChecks.Run),
         ["--forest-bench"] = Wrap(WoodFamilyChecks.RunForestBenchmark),
+        ["--stream-hitch-bench"] = Wrap(StreamingRegressionChecks.HitchBenchmark),
         ["--ice-test"] = Wrap(IceChecks.Run),
         ["--industrial-test"] = IndustrialChecks.Run,
         ["--industrial-final-test"] = Wrap(IndustrialFinalChecks.Run),

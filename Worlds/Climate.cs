@@ -243,6 +243,7 @@ public readonly record struct WeatherState(double UntilNext,double Remaining,flo
 public sealed class Weather
 {
     public const int HeatMeltLightThreshold = 11;
+    private static readonly (int X, int Z)[] Cardinal2D = [(1, 0), (-1, 0), (0, 1), (0, -1)];
     private readonly World _world;
     private uint _random;
     private double _next,_remaining,_snowTick,_meltTick,_freezeTick;
@@ -296,7 +297,7 @@ public sealed class Weather
             if(y<0 || y+1>=World.Height || _world.GetBlock(x,y+1,z)!=BlockType.Air)continue;
             BlockType top=_world.GetBlock(x,y,z);
             if(IceContent.IsIce(top) || Lava.Fluid(top))continue;
-            if((_world.Lighting.Packed(new(x,y+1,z))&15)>=HeatMeltLightThreshold)continue;
+            if(!_world.Lighting.TryCachedPacked(new Point3(_world.OriginX+x,y+1,_world.OriginZ+z),out byte snowPacked) || (snowPacked&15)>=HeatMeltLightThreshold)continue;
             _world.SetBlock(x,y+1,z,BlockType.Snow);
         }
     }
@@ -347,7 +348,7 @@ public sealed class Weather
     {
         BlockType b=chunk.GetBlock(lx,y,lz);
         if(b!=BlockType.Snow && !IceContent.IsIce(b))return;
-        if((_world.Lighting.Packed(new(x,y,z))&15)<HeatMeltLightThreshold)return;
+        if(!_world.Lighting.TryCachedPacked(new Point3(_world.OriginX+x,y,_world.OriginZ+z),out byte meltPacked) || (meltPacked&15)<HeatMeltLightThreshold)return;
         _world.SetBlock(x,y,z,b==BlockType.Snow?BlockType.Air:BlockType.WaterSource);
     }
     internal bool TryFreezeColumn(int x,int z,bool requireShoreOrIce=true,bool requireSnowfall=true)
@@ -363,7 +364,7 @@ public sealed class Weather
             BlockType b=chunk.GetBlock(lx,y,lz);
             if(b==BlockType.Air)continue;
             if(b!=BlockType.WaterSource || chunk.GetBlock(lx,y+1,lz)!=BlockType.Air)return false;
-            if((_world.Lighting.Packed(new(x,y,z))&15)>=HeatMeltLightThreshold)return false;
+            if(!_world.Lighting.TryCachedPacked(new Point3(_world.OriginX+x,y,_world.OriginZ+z),out byte freezePacked) || (freezePacked&15)>=HeatMeltLightThreshold)return false;
             float shoreDist=Climate.EstimateShoreDistance((px,py,pz)=>_world.GetBlock(px,py,pz),x,y,z);
             if(!_world.Climate.ShouldFreezeWater(_world.OriginX+x,_world.OriginZ+z,shoreDist,winterSeason:_world.Seasons.Winter))return false;
             bool nearAnchor=IsFreezeAnchor(_world.GetBlock(x+1,y,z))
@@ -392,11 +393,11 @@ public sealed class Weather
         int y=chunk.SurfaceY(lx,lz);
         if(y<1 || y+1>=World.Height)return false;
         if(!IceContent.IsIce(chunk.GetBlock(lx,y,lz)) || chunk.GetBlock(lx,y+1,lz)!=BlockType.Air)return false;
-        if((_world.Lighting.Packed(new(x,y+1,z))>>4)<BlockLighting.Maximum)return false;
+        if(!_world.Lighting.TryCachedPacked(new Point3(_world.OriginX+x,y+1,_world.OriginZ+z),out byte thawPacked) || (thawPacked>>4)<BlockLighting.Maximum)return false;
         int waterAdj=0,landAdj=0;
-        foreach(var d in new[]{(1,0),(-1,0),(0,1),(0,-1)})
+        foreach(var d in Cardinal2D)
         {
-            BlockType n=_world.GetBlock(x+d.Item1,y,z+d.Item2);
+            BlockType n=_world.GetBlock(x+d.X,y,z+d.Z);
             if(Water.IsWater(n))waterAdj++;
             else if(Blocks.IsSolid(n) && !IceContent.IsIce(n))landAdj++;
         }

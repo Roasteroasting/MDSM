@@ -327,6 +327,12 @@ public sealed partial class ElectricalNetwork(World world)
         double dt=_elapsed;_elapsed=0;
         if(world.IsInfinite && _center!=world.ChunkLifecycle?.Center){_center=world.ChunkLifecycle?.Center;_dirty=true;}
         world.Industry.Validate();
+        if(_nodes.Count==0 && _consumers.Count==0 && _loads.Length==0 && _sources.Count==0 && _buses.Count==0 && _gates.Count==0 && _statistics.Count==0)
+        {
+            if(_dirty){_dirty=false;TopologyBuilds++;}
+            world.Lighting.UpdateTowers();
+            return;
+        }
         if(_dirty)Rebuild();
         var production=new double[_sources.Count];
         for(int i=0;i<_sources.Count;i++)
