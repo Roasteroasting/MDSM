@@ -24,16 +24,37 @@ public static class BlockSounds
     public static Vector3 Center(Point3 cell)=>new(cell.X+.5f,cell.Y+.5f,cell.Z+.5f);
     public static BlockType Surface(World world,Vector3 feet)
     {
+        // Snow layers are non-solid overlays, so detect them explicitly at the feet cell.
+        Point3 feetCell=world.GlobalCell((int)MathF.Floor(feet.X),(int)MathF.Floor(feet.Y+.05f),(int)MathF.Floor(feet.Z));
+        if(world.Contains(feetCell.X,feetCell.Y,feetCell.Z) && world.GetBlock(feetCell.X,feetCell.Y,feetCell.Z)==BlockType.Snow)
+            return BlockType.Snow;
         Span<BoundingBox> boxes=stackalloc BoundingBox[9];
-        for(int y=(int)MathF.Floor(feet.Y-.01f);y>=Math.Max(0,(int)MathF.Floor(feet.Y)-2);y--)
-        for(int z=(int)MathF.Floor(feet.Z-.25f);z<=(int)MathF.Floor(feet.Z+.25f);z++)
-        for(int x=(int)MathF.Floor(feet.X-.25f);x<=(int)MathF.Floor(feet.X+.25f);x++)
+        int centerX=(int)MathF.Floor(feet.X),centerZ=(int)MathF.Floor(feet.Z);
+        int minY=Math.Max(0,(int)MathF.Floor(feet.Y)-2),maxY=(int)MathF.Floor(feet.Y-.01f);
+        int minZ=(int)MathF.Floor(feet.Z-.25f),maxZ=(int)MathF.Floor(feet.Z+.25f);
+        int minX=(int)MathF.Floor(feet.X-.25f),maxX=(int)MathF.Floor(feet.X+.25f);
+        for(int y=maxY;y>=minY;y--)
         {
-            Point3 cell=new(x,y,z);int count=world.BlockBoxes(cell,boxes,true);
-            for(int i=0;i<count;i++)if(Math.Abs(boxes[i].Max.Y-feet.Y)<.08f
-                && boxes[i].Min.X<feet.X+.25f && boxes[i].Max.X>feet.X-.25f
-                && boxes[i].Min.Z<feet.Z+.25f && boxes[i].Max.Z>feet.Z-.25f)return world.GetBlock(x,y,z);
+            Point3 centerCell=world.GlobalCell(centerX,y,centerZ);
+            if(Matches(world,centerCell,feet,boxes))return world.GetBlock(centerCell.X,centerCell.Y,centerCell.Z);
+            for(int z=minZ;z<=maxZ;z++)
+            for(int x=minX;x<=maxX;x++)
+            {
+                if(x==centerX && z==centerZ)continue;
+                Point3 cell=world.GlobalCell(x,y,z);
+                if(Matches(world,cell,feet,boxes))return world.GetBlock(cell.X,cell.Y,cell.Z);
+            }
         }
         return BlockType.Stone;
+        static bool Matches(World world,Point3 cell,Vector3 feet,Span<BoundingBox> boxes)
+        {
+            int count=world.BlockBoxes(cell,boxes,true);
+            for(int i=0;i<count;i++)
+                if(Math.Abs(boxes[i].Max.Y-feet.Y)<.08f
+                    && boxes[i].Min.X<feet.X+.25f && boxes[i].Max.X>feet.X-.25f
+                    && boxes[i].Min.Z<feet.Z+.25f && boxes[i].Max.Z>feet.Z-.25f)
+                    return true;
+            return false;
+        }
     }
 }

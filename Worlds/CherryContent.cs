@@ -24,7 +24,7 @@ public static class CherryContent
         Leaves = RuntimeContent.RegisterBlock(
             Key,
             new("CHERRY LEAVES", Solid: true, Opaque: false, Shape: BlockShape.Cube, SideTile: Tile, MiningSeconds: 0.3f),
-            traits: new BlockTraits(Mining: new(MiningCategory.Fragile, 0.2f), Sound: SoundMaterial.Grass));
+            traits: new BlockTraits(Mining: new(MiningCategory.Fragile, 0.2f), Sound: SoundMaterial.Leaves));
         LeavesItem = RuntimeContent.RegisterItem(
             Key,
             new("CHERRY LEAVES", Category: CreativeCategory.NaturalBlocks),

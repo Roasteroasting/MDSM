@@ -278,8 +278,8 @@ public static class WoodContent
         var woodTraits = new BlockTraits(Mining: new(MiningCategory.Wood, 2.0f), Sound: SoundMaterial.Wood);
         var logTraits = new BlockTraits(Mining: new(MiningCategory.Wood, 2.5f / 1.5f), Sound: SoundMaterial.Wood);
         var plankTraits = new BlockTraits(Mining: new(MiningCategory.Wood, 1.5f / 1.5f), Sound: SoundMaterial.Wood);
-        var leafTraits = new BlockTraits(Mining: new(MiningCategory.Fragile, 0.25f), Sound: SoundMaterial.Grass);
-        var saplingTraits = new BlockTraits(Mining: new(MiningCategory.Fragile, 0f), Sound: SoundMaterial.Grass);
+        var leafTraits = new BlockTraits(Mining: new(MiningCategory.Fragile, 0.25f), Sound: SoundMaterial.Leaves);
+        var saplingTraits = new BlockTraits(Mining: new(MiningCategory.Fragile, 0f), Sound: SoundMaterial.Plant);
 
         var axisSchema = new BlockStateSchema(new[] { ("axis", "y", new[] { "y", "x", "z" }) });
         var buildSchema = new BlockStateSchema(new[]

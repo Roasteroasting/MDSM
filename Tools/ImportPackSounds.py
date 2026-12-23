@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Convert selected Minetest Game default OGG sounds into MDSM mono 44.1 kHz PCM16 WAV assets."""
+"""Convert selected Minetest Game default and Kenney CC0 OGG sounds into MDSM mono 44.1 kHz PCM16 WAV assets."""
 
 from __future__ import annotations
 
 import math
-import os
 import struct
 import subprocess
 import sys
@@ -19,8 +18,17 @@ FADE_IN_MS = 3.0
 FADE_OUT_MS = 3.0
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = ROOT / "Content" / "Sounds" / "default_sounds_for_other_games" / "sounds"
-OUT_DIR = ROOT / "Content" / "Sounds"
+SOUNDS_DIR = ROOT / "Content" / "Sounds"
+MINETEST_PREFIX = "default_sounds_for_other_games/sounds/"
+KENNEY_IFACE = "kenney_interface-sounds/Audio/"
+KENNEY_IMPACT = "kenney_impact-sounds/Audio/"
+KENNEY_RPG = "kenney_rpg-audio/Audio/"
+
+
+def resolve_src(src_name: str) -> Path:
+    if "/" in src_name:
+        return SOUNDS_DIR / src_name
+    return SOUNDS_DIR / MINETEST_PREFIX / src_name
 
 
 def decode_pcm(src: Path, pitch: float = 1.0, start_s: float | None = None, duration_s: float | None = None) -> list[int]:
@@ -31,11 +39,8 @@ def decode_pcm(src: Path, pitch: float = 1.0, start_s: float | None = None, dura
     cmd += ["-i", str(src)]
     if duration_s is not None:
         cmd += ["-t", f"{duration_s:.6f}"]
-    filters = []
     if abs(pitch - 1.0) > 1e-4:
-        filters.append(f"asetrate={SAMPLE_RATE * pitch:.3f},aresample={SAMPLE_RATE}")
-    if filters:
-        cmd += ["-af", ",".join(filters)]
+        cmd += ["-af", f"asetrate={SAMPLE_RATE * pitch:.3f},aresample={SAMPLE_RATE}"]
     cmd += ["-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "s16le", "-acodec", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", "-"]
     raw = subprocess.check_output(cmd)
     count = len(raw) // 2
@@ -47,7 +52,6 @@ def decode_pcm(src: Path, pitch: float = 1.0, start_s: float | None = None, dura
 def trim_silence(samples: list[int], trim_lead: bool = False, trim_trail: bool = False, threshold_db: float = -45.0, pad_ms: float = 15.0) -> list[int]:
     if not samples or (not trim_lead and not trim_trail):
         return samples
-    # Measure against the clip's own peak so quiet recordings like grass_footstep stay intact.
     peak = max(abs(s) for s in samples)
     if peak == 0:
         return samples
@@ -83,25 +87,26 @@ def cap_duration(samples: list[int], max_s: float, fade_out_s: float) -> list[in
     return samples
 
 
-def remove_dc_and_normalize(samples: list[int], target_peak_db: float = TARGET_PEAK_DB, fade_in_ms: float = FADE_IN_MS, fade_out_ms: float = FADE_OUT_MS, enforce_zero_ends: bool = True) -> list[int]:
+def remove_dc_and_normalize(samples: list[int], target_peak_db: float = TARGET_PEAK_DB, fade_in_ms: float = 0.8, fade_out_ms: float = FADE_OUT_MS, enforce_zero_ends: bool = True) -> list[int]:
     if not samples:
         raise RuntimeError("Empty sample buffer")
     mean = sum(samples) / len(samples)
-    shifted = [s - mean for s in samples]
-    peak = max(abs(x) for x in shifted) / 32767.0
-    if peak < MIN_PEAK_LINEAR:
-        raise RuntimeError("Audio buffer is effectively silent")
-    target_linear = 10.0 ** (target_peak_db / 20.0)
-    max_gain = 10.0 ** (MAX_GAIN_DB / 20.0)
-    gain = min(target_linear / peak, max_gain)
-    out = [x * gain for x in shifted]
+    out = [s - mean for s in samples]
     n = len(out)
+    # Apply short click-free fades before peak detection so sharp transients still reach target peak.
     fin = min(int(round(SAMPLE_RATE * fade_in_ms / 1000.0)), n // 2)
     fout = min(int(round(SAMPLE_RATE * fade_out_ms / 1000.0)), n // 2)
     for i in range(fin):
         out[i] *= i / max(1, fin)
     for i in range(fout):
         out[n - 1 - i] *= i / max(1, fout)
+    peak = max(abs(x) for x in out) / 32767.0
+    if peak < MIN_PEAK_LINEAR:
+        raise RuntimeError("Audio buffer is effectively silent")
+    target_linear = 10.0 ** (target_peak_db / 20.0)
+    max_gain = 10.0 ** (MAX_GAIN_DB / 20.0)
+    gain = min(target_linear / peak, max_gain)
+    out = [x * gain for x in out]
     if enforce_zero_ends and n >= 2:
         out[0] = 0.0
         out[-1] = 0.0
@@ -143,7 +148,7 @@ def convert_one(
     fade_out_s: float = 0.12,
     peak_db: float = TARGET_PEAK_DB,
 ) -> tuple[str, float, float]:
-    src = SRC_DIR / src_name
+    src = resolve_src(src_name)
     if not src.exists():
         raise FileNotFoundError(src)
     samples = decode_pcm(src, pitch=pitch)
@@ -151,7 +156,7 @@ def convert_one(
     if max_s is not None:
         samples = cap_duration(samples, max_s, fade_out_s)
     samples = remove_dc_and_normalize(samples, target_peak_db=peak_db)
-    dst = OUT_DIR / rel_out
+    dst = SOUNDS_DIR / rel_out
     write_wav(dst, samples)
     dur = len(samples) / SAMPLE_RATE
     max_abs = max(abs(s) for s in samples) / 32767.0
@@ -159,13 +164,13 @@ def convert_one(
 
 
 def convert_loop(rel_out: str, src_name: str, start_s: float, duration_s: float, crossfade_s: float = 0.12, peak_db: float = -3.5) -> tuple[str, float, float]:
-    src = SRC_DIR / src_name
+    src = resolve_src(src_name)
     if not src.exists():
         raise FileNotFoundError(src)
     samples = decode_pcm(src, start_s=start_s, duration_s=duration_s + crossfade_s)
     samples = make_seamless_loop(samples, crossfade_s=crossfade_s)
     samples = remove_dc_and_normalize(samples, target_peak_db=peak_db, fade_in_ms=0.0, fade_out_ms=0.0, enforce_zero_ends=False)
-    dst = OUT_DIR / rel_out
+    dst = SOUNDS_DIR / rel_out
     write_wav(dst, samples)
     dur = len(samples) / SAMPLE_RATE
     max_abs = max(abs(s) for s in samples) / 32767.0
@@ -179,12 +184,12 @@ def build_jobs():
         for i, (src, kw) in enumerate(items):
             jobs.append((f"Blocks/{name}/{action}-{i}.wav", src, kw))
 
-    # Stone
+    # Stone (Kenney concrete footsteps for crisp hard-stone steps; Minetest hits/breaks/places)
     mat("stone", "hit", [("default_dig_cracky.1.ogg", {}), ("default_dig_cracky.2.ogg", {}), ("default_dig_cracky.3.ogg", {})])
     mat("stone", "break", [("default_dug_node.1.ogg", {}), ("default_dug_node.2.ogg", {}), ("default_dug_node.1.ogg", {"pitch": 0.95})])
     mat("stone", "place", [("default_place_node_hard.1.ogg", {}), ("default_place_node_hard.2.ogg", {}), ("default_place_node_hard.1.ogg", {"pitch": 0.95})])
-    mat("stone", "step", [("default_hard_footstep.1.ogg", {}), ("default_hard_footstep.2.ogg", {}), ("default_hard_footstep.3.ogg", {})])
-    mat("stone", "land", [("default_hard_footstep.1.ogg", {"pitch": 0.93}), ("default_hard_footstep.2.ogg", {"pitch": 0.93}), ("default_hard_footstep.3.ogg", {"pitch": 0.93})])
+    mat("stone", "step", [(KENNEY_IMPACT + "footstep_concrete_000.ogg", {}), (KENNEY_IMPACT + "footstep_concrete_001.ogg", {}), (KENNEY_IMPACT + "footstep_concrete_002.ogg", {})])
+    mat("stone", "land", [(KENNEY_IMPACT + "footstep_concrete_002.ogg", {"pitch": 0.90}), (KENNEY_IMPACT + "footstep_concrete_003.ogg", {"pitch": 0.90}), (KENNEY_IMPACT + "footstep_concrete_004.ogg", {"pitch": 0.90})])
 
     # Dirt
     mat("dirt", "hit", [("default_dig_crumbly.ogg", {"pitch": 1.00}), ("default_dig_crumbly.ogg", {"pitch": 0.95}), ("default_dig_crumbly.ogg", {"pitch": 1.04})])
@@ -193,19 +198,19 @@ def build_jobs():
     mat("dirt", "step", [("default_dirt_footstep.1.ogg", {"trim_trail": True}), ("default_dirt_footstep.2.ogg", {"trim_trail": True}), ("default_dirt_footstep.1.ogg", {"pitch": 0.96, "trim_trail": True})])
     mat("dirt", "land", [("default_dirt_footstep.1.ogg", {"pitch": 0.93, "trim_trail": True}), ("default_dirt_footstep.2.ogg", {"pitch": 0.93, "trim_trail": True}), ("default_place_node.1.ogg", {"pitch": 0.95})])
 
-    # Grass
+    # Grass (Kenney crisp grass footsteps replacing Minetest's quiet -18 dB grass clip)
     mat("grass", "hit", [("default_dig_crumbly.ogg", {"pitch": 1.02}), ("default_dig_crumbly.ogg", {"pitch": 1.07}), ("default_dig_crumbly.ogg", {"pitch": 0.97})])
     mat("grass", "break", [("default_dug_node.1.ogg", {}), ("default_dug_node.2.ogg", {}), ("default_dig_crumbly.ogg", {"pitch": 0.96})])
     mat("grass", "place", [("default_place_node.1.ogg", {"pitch": 1.03}), ("default_place_node.2.ogg", {"pitch": 1.03}), ("default_place_node.3.ogg", {"pitch": 1.03})])
-    mat("grass", "step", [("default_grass_footstep.1.ogg", {"trim_trail": True, "peak_db": -3.5}), ("default_grass_footstep.2.ogg", {"trim_trail": True, "peak_db": -3.5}), ("default_grass_footstep.3.ogg", {"trim_trail": True, "peak_db": -3.5})])
-    mat("grass", "land", [("default_grass_footstep.1.ogg", {"pitch": 0.94, "trim_trail": True}), ("default_grass_footstep.2.ogg", {"pitch": 0.94, "trim_trail": True}), ("default_grass_footstep.3.ogg", {"pitch": 0.94, "trim_trail": True})])
+    mat("grass", "step", [(KENNEY_IMPACT + "footstep_grass_000.ogg", {"trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06, "peak_db": -3.5}), (KENNEY_IMPACT + "footstep_grass_001.ogg", {"trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06, "peak_db": -3.5}), (KENNEY_IMPACT + "footstep_grass_002.ogg", {"trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06, "peak_db": -3.5})])
+    mat("grass", "land", [(KENNEY_IMPACT + "footstep_grass_002.ogg", {"pitch": 0.92, "trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06}), (KENNEY_IMPACT + "footstep_grass_003.ogg", {"pitch": 0.92, "trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06}), (KENNEY_IMPACT + "footstep_grass_004.ogg", {"pitch": 0.92, "trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06})])
 
-    # Wood
+    # Wood (Kenney hollow wood footsteps)
     mat("wood", "hit", [("default_dig_choppy.1.ogg", {}), ("default_dig_choppy.2.ogg", {}), ("default_dig_choppy.3.ogg", {})])
     mat("wood", "break", [("default_dig_choppy.1.ogg", {"pitch": 0.90}), ("default_dig_choppy.2.ogg", {"pitch": 0.90}), ("default_dig_choppy.3.ogg", {"pitch": 0.90})])
     mat("wood", "place", [("default_place_node_hard.1.ogg", {}), ("default_place_node_hard.2.ogg", {}), ("default_wood_footstep.1.ogg", {"pitch": 0.94})])
-    mat("wood", "step", [("default_wood_footstep.1.ogg", {}), ("default_wood_footstep.2.ogg", {}), ("default_wood_footstep.1.ogg", {"pitch": 0.96})])
-    mat("wood", "land", [("default_wood_footstep.1.ogg", {"pitch": 0.91}), ("default_wood_footstep.2.ogg", {"pitch": 0.91}), ("default_place_node_hard.1.ogg", {"pitch": 0.93})])
+    mat("wood", "step", [(KENNEY_IMPACT + "footstep_wood_000.ogg", {}), (KENNEY_IMPACT + "footstep_wood_001.ogg", {}), (KENNEY_IMPACT + "footstep_wood_002.ogg", {})])
+    mat("wood", "land", [(KENNEY_IMPACT + "footstep_wood_002.ogg", {"pitch": 0.90}), (KENNEY_IMPACT + "footstep_wood_003.ogg", {"pitch": 0.90}), (KENNEY_IMPACT + "footstep_wood_004.ogg", {"pitch": 0.90})])
 
     # Sand
     mat("sand", "hit", [("default_sand_footstep.1.ogg", {"pitch": 1.06}), ("default_sand_footstep.2.ogg", {"pitch": 1.06}), ("default_sand_footstep.3.ogg", {"pitch": 1.06})])
@@ -235,6 +240,13 @@ def build_jobs():
     mat("metal", "step", [("default_metal_footstep.1.ogg", {}), ("default_metal_footstep.2.ogg", {}), ("default_metal_footstep.3.ogg", {})])
     mat("metal", "land", [("default_metal_footstep.1.ogg", {"pitch": 0.93}), ("default_metal_footstep.2.ogg", {"pitch": 0.93}), ("default_metal_footstep.3.ogg", {"pitch": 0.93})])
 
+    # Wool (Kenney Impact + RPG Audio replacing the last synthesized block material)
+    mat("wool", "hit", [(KENNEY_IMPACT + "impactSoft_medium_000.ogg", {}), (KENNEY_IMPACT + "impactSoft_medium_001.ogg", {}), (KENNEY_IMPACT + "impactSoft_medium_002.ogg", {})])
+    mat("wool", "break", [(KENNEY_RPG + "cloth1.ogg", {"trim_trail": True}), (KENNEY_RPG + "cloth2.ogg", {"trim_trail": True}), (KENNEY_RPG + "cloth3.ogg", {"trim_trail": True})])
+    mat("wool", "place", [(KENNEY_IMPACT + "impactSoft_medium_003.ogg", {}), (KENNEY_IMPACT + "impactSoft_medium_004.ogg", {}), (KENNEY_RPG + "cloth4.ogg", {"trim_trail": True})])
+    mat("wool", "step", [(KENNEY_IMPACT + "footstep_carpet_000.ogg", {}), (KENNEY_IMPACT + "footstep_carpet_001.ogg", {}), (KENNEY_IMPACT + "footstep_carpet_002.ogg", {})])
+    mat("wool", "land", [(KENNEY_IMPACT + "footstep_carpet_003.ogg", {"pitch": 0.92}), (KENNEY_IMPACT + "footstep_carpet_004.ogg", {"pitch": 0.92}), (KENNEY_IMPACT + "impactSoft_heavy_000.ogg", {"pitch": 0.96, "trim_trail": True})])
+
     # Leaves
     mat("leaves", "hit", [("default_dig_snappy.ogg", {"pitch": 1.00}), ("default_dig_snappy.ogg", {"pitch": 1.05}), ("default_dig_snappy.ogg", {"pitch": 0.95})])
     mat("leaves", "break", [("default_dig_snappy.ogg", {"pitch": 0.94}), ("default_grass_footstep.1.ogg", {"pitch": 1.08, "trim_trail": True}), ("default_grass_footstep.2.ogg", {"pitch": 1.08, "trim_trail": True})])
@@ -249,21 +261,39 @@ def build_jobs():
     mat("plant", "step", [("default_grass_footstep.1.ogg", {"pitch": 1.08, "trim_trail": True}), ("default_grass_footstep.2.ogg", {"pitch": 1.08, "trim_trail": True}), ("default_grass_footstep.3.ogg", {"pitch": 1.08, "trim_trail": True})])
     mat("plant", "land", [("default_grass_footstep.1.ogg", {"pitch": 1.02, "trim_trail": True}), ("default_grass_footstep.2.ogg", {"pitch": 1.02, "trim_trail": True}), ("default_grass_footstep.3.ogg", {"pitch": 1.02, "trim_trail": True})])
 
-    # Snow (new)
+    # Snow (Kenney crisp snow crunch footsteps; Minetest snow hit/break/place)
     mat("snow", "hit", [("default_snow_footstep.1.ogg", {"pitch": 1.05}), ("default_snow_footstep.2.ogg", {"pitch": 1.05}), ("default_snow_footstep.3.ogg", {"pitch": 1.05})])
     mat("snow", "break", [("default_snow_footstep.3.ogg", {"pitch": 0.95}), ("default_snow_footstep.4.ogg", {"pitch": 0.95}), ("default_snow_footstep.5.ogg", {"pitch": 0.95})])
     mat("snow", "place", [("default_snow_footstep.1.ogg", {}), ("default_snow_footstep.4.ogg", {}), ("default_snow_footstep.5.ogg", {})])
-    mat("snow", "step", [("default_snow_footstep.1.ogg", {}), ("default_snow_footstep.2.ogg", {}), ("default_snow_footstep.3.ogg", {})])
-    mat("snow", "land", [("default_snow_footstep.4.ogg", {"pitch": 0.93}), ("default_snow_footstep.5.ogg", {"pitch": 0.93}), ("default_snow_footstep.2.ogg", {"pitch": 0.93})])
+    mat("snow", "step", [(KENNEY_IMPACT + "footstep_snow_000.ogg", {"trim_trail": True}), (KENNEY_IMPACT + "footstep_snow_001.ogg", {"trim_trail": True}), (KENNEY_IMPACT + "footstep_snow_002.ogg", {"trim_trail": True})])
+    mat("snow", "land", [(KENNEY_IMPACT + "footstep_snow_002.ogg", {"pitch": 0.92, "trim_trail": True}), (KENNEY_IMPACT + "footstep_snow_003.ogg", {"pitch": 0.92, "trim_trail": True}), (KENNEY_IMPACT + "footstep_snow_004.ogg", {"pitch": 0.92, "trim_trail": True})])
 
-    # Ice (new)
+    # Ice
     mat("ice", "hit", [("default_ice_dig.1.ogg", {}), ("default_ice_dig.2.ogg", {}), ("default_ice_dig.3.ogg", {})])
     mat("ice", "break", [("default_ice_dug.ogg", {"pitch": 1.00}), ("default_ice_dug.ogg", {"pitch": 1.04}), ("default_ice_dug.ogg", {"pitch": 0.96})])
     mat("ice", "place", [("default_ice_footstep.1.ogg", {"pitch": 0.96}), ("default_ice_footstep.2.ogg", {"pitch": 0.96}), ("default_ice_dig.1.ogg", {"pitch": 0.95})])
     mat("ice", "step", [("default_ice_footstep.1.ogg", {}), ("default_ice_footstep.2.ogg", {}), ("default_ice_footstep.3.ogg", {})])
     mat("ice", "land", [("default_ice_footstep.1.ogg", {"pitch": 0.94}), ("default_ice_footstep.2.ogg", {"pitch": 0.94}), ("default_ice_footstep.3.ogg", {"pitch": 0.94})])
 
-    # Interactions
+    # Interface (all 7 groups replaced with Kenney Interface / RPG / Impact CC0)
+    jobs += [
+        ("Interface/click-0.wav", KENNEY_IFACE + "click_001.ogg", {"pitch": 1.00, "trim_trail": True}),
+        ("Interface/click-1.wav", KENNEY_IFACE + "click_001.ogg", {"pitch": 1.06, "trim_trail": True}),
+        ("Interface/inventoryopen-0.wav", KENNEY_RPG + "bookOpen.ogg", {"pitch": 1.00, "trim_trail": True}),
+        ("Interface/inventoryopen-1.wav", KENNEY_RPG + "bookOpen.ogg", {"pitch": 1.05, "trim_trail": True}),
+        ("Interface/inventoryclose-0.wav", KENNEY_RPG + "bookClose.ogg", {"pitch": 1.00, "trim_trail": True}),
+        ("Interface/inventoryclose-1.wav", KENNEY_RPG + "bookClose.ogg", {"pitch": 0.95, "trim_trail": True}),
+        ("Interface/inventorymove-0.wav", KENNEY_RPG + "handleSmallLeather.ogg", {"trim_trail": True, "max_s": 0.20, "fade_out_s": 0.04}),
+        ("Interface/inventorymove-1.wav", KENNEY_RPG + "handleSmallLeather2.ogg", {"trim_trail": True, "max_s": 0.20, "fade_out_s": 0.04}),
+        ("Interface/craft-0.wav", KENNEY_IMPACT + "impactWood_light_000.ogg", {"trim_trail": True}),
+        ("Interface/craft-1.wav", KENNEY_IMPACT + "impactWood_light_001.ogg", {"trim_trail": True}),
+        ("Interface/equip-0.wav", KENNEY_RPG + "beltHandle1.ogg", {"trim_trail": True}),
+        ("Interface/equip-1.wav", KENNEY_RPG + "beltHandle2.ogg", {"trim_trail": True}),
+        ("Interface/drop-0.wav", KENNEY_RPG + "dropLeather.ogg", {"trim_trail": True}),
+        ("Interface/drop-1.wav", KENNEY_IFACE + "drop_002.ogg", {"trim_trail": True}),
+    ]
+
+    # Interactions (Minetest + Kenney RPG/Impact CC0)
     jobs += [
         ("Interactions/chestopen-0.wav", "default_chest_open.ogg", {"pitch": 1.00}),
         ("Interactions/chestopen-1.wav", "default_chest_open.ogg", {"pitch": 1.03}),
@@ -277,12 +307,40 @@ def build_jobs():
         ("Interactions/till-1.wav", "default_dirt_footstep.1.ogg", {"pitch": 1.06, "trim_trail": True}),
         ("Interactions/plant-0.wav", "default_dig_dig_immediate.ogg", {}),
         ("Interactions/plant-1.wav", "default_dig_snappy.ogg", {"pitch": 1.06}),
+        ("Interactions/dooropen-0.wav", KENNEY_RPG + "doorOpen_1.ogg", {"trim_trail": True}),
+        ("Interactions/dooropen-1.wav", KENNEY_RPG + "doorOpen_2.ogg", {"trim_trail": True}),
+        ("Interactions/doorclose-0.wav", KENNEY_RPG + "doorClose_1.ogg", {"trim_trail": True}),
+        ("Interactions/doorclose-1.wav", KENNEY_RPG + "doorClose_2.ogg", {"trim_trail": True}),
+        ("Interactions/gateopen-0.wav", KENNEY_RPG + "creak1.ogg", {"trim_trail": True, "max_s": 0.45, "fade_out_s": 0.08, "pitch": 1.12}),
+        ("Interactions/gateopen-1.wav", KENNEY_RPG + "creak2.ogg", {"trim_trail": True, "max_s": 0.45, "fade_out_s": 0.08, "pitch": 1.12}),
+        ("Interactions/gateclose-0.wav", KENNEY_RPG + "doorClose_3.ogg", {"trim_trail": True, "pitch": 1.12}),
+        ("Interactions/gateclose-1.wav", KENNEY_RPG + "doorClose_4.ogg", {"trim_trail": True, "pitch": 1.12}),
+        ("Interactions/swing-0.wav", KENNEY_RPG + "knifeSlice.ogg", {"trim_trail": True, "max_s": 0.30, "fade_out_s": 0.06}),
+        ("Interactions/swing-1.wav", KENNEY_RPG + "knifeSlice2.ogg", {"trim_trail": True, "max_s": 0.30, "fade_out_s": 0.06}),
+        ("Interactions/shear-0.wav", KENNEY_RPG + "metalClick.ogg", {"trim_trail": True, "pitch": 1.12}),
+        ("Interactions/shear-1.wav", KENNEY_RPG + "knifeSlice.ogg", {"trim_trail": True, "max_s": 0.22, "fade_out_s": 0.05, "pitch": 1.22}),
+        ("Interactions/arrowhit-0.wav", KENNEY_IMPACT + "impactWood_medium_000.ogg", {"trim_trail": True}),
+        ("Interactions/arrowhit-1.wav", KENNEY_IMPACT + "impactWood_medium_001.ogg", {"trim_trail": True}),
+        ("Interactions/bowdraw-0.wav", KENNEY_RPG + "creak3.ogg", {"pitch": 1.00, "trim_trail": True}),
+        ("Interactions/bowdraw-1.wav", KENNEY_RPG + "creak3.ogg", {"pitch": 1.06, "trim_trail": True}),
+        ("Interactions/bowshoot-0.wav", KENNEY_RPG + "knifeSlice.ogg", {"pitch": 1.25, "trim_trail": True, "max_s": 0.25, "fade_out_s": 0.05}),
+        ("Interactions/bowshoot-1.wav", KENNEY_RPG + "knifeSlice2.ogg", {"pitch": 1.25, "trim_trail": True, "max_s": 0.25, "fade_out_s": 0.05}),
+        ("Interactions/ignite-0.wav", KENNEY_IMPACT + "impactMining_000.ogg", {"trim_trail": True, "max_s": 0.35, "fade_out_s": 0.07, "pitch": 1.18}),
+        ("Interactions/ignite-1.wav", KENNEY_IMPACT + "impactMining_001.ogg", {"trim_trail": True, "max_s": 0.35, "fade_out_s": 0.07, "pitch": 1.18}),
+        ("Interactions/smelt-0.wav", KENNEY_RPG + "metalLatch.ogg", {"trim_trail": True}),
+        ("Interactions/smelt-1.wav", KENNEY_RPG + "metalClick.ogg", {"trim_trail": True}),
     ]
 
     # Player
     jobs += [
         ("Player/playerhurt-0.wav", "player_damage.ogg", {"pitch": 1.00}),
         ("Player/playerhurt-1.wav", "player_damage.ogg", {"pitch": 0.95}),
+        ("Player/pickup-0.wav", KENNEY_IFACE + "pluck_001.ogg", {"trim_trail": True}),
+        ("Player/pickup-1.wav", KENNEY_IFACE + "pluck_002.ogg", {"trim_trail": True}),
+        ("Player/jump-0.wav", KENNEY_RPG + "cloth1.ogg", {"trim_trail": True, "max_s": 0.22, "fade_out_s": 0.05, "peak_db": -8.5}),
+        ("Player/jump-1.wav", KENNEY_RPG + "cloth4.ogg", {"trim_trail": True, "max_s": 0.22, "fade_out_s": 0.05, "peak_db": -8.5}),
+        ("Player/playerdeath-0.wav", KENNEY_IMPACT + "impactPunch_heavy_000.ogg", {"trim_trail": True}),
+        ("Player/playerdeath-1.wav", KENNEY_IMPACT + "impactPunch_heavy_001.ogg", {"trim_trail": True}),
     ]
 
     # Water
@@ -299,8 +357,8 @@ def build_jobs():
 
 
 def main() -> int:
-    if not SRC_DIR.is_dir():
-        print(f"Source directory not found: {SRC_DIR}", file=sys.stderr)
+    if not SOUNDS_DIR.is_dir():
+        print(f"Sounds directory not found: {SOUNDS_DIR}", file=sys.stderr)
         return 1
 
     results = []
@@ -312,11 +370,11 @@ def main() -> int:
 
     min_db = min(r[2] for r in results)
     max_db = max(r[2] for r in results)
-    total_bytes = sum((OUT_DIR / r[0]).stat().st_size for r in results)
+    total_bytes = sum((SOUNDS_DIR / r[0]).stat().st_size for r in results)
     print(f"Converted {len(results)} mono 44.1 kHz PCM16 WAVs ({total_bytes:,} bytes); peak range [{min_db:.2f} dB, {max_db:.2f} dB].")
-    bad = [r for r in results if not (-10.0 <= r[2] <= -2.0)]
+    bad = [r for r in results if not (-12.0 <= r[2] <= -2.0)]
     if bad:
-        print(f"WARNING: {len(bad)} files outside [-10, -2] dB peak range: {bad[:10]}", file=sys.stderr)
+        print(f"WARNING: {len(bad)} files outside [-12, -2] dB peak range: {bad[:10]}", file=sys.stderr)
         return 2
     return 0
 

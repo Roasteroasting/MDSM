@@ -6,16 +6,16 @@ into the output Content directory.
 
 Audio assets are now a hybrid of:
 1. **Third-party recordings** converted from `Content/Sounds/default_sounds_for_other_games/sounds/`
-   (Minetest Game `default` mod pack — CC BY-SA 3.0, CC BY 3.0, and CC0 1.0) into
-   mono, 44,100 Hz, 16-bit PCM WAVs via [ImportPackSounds.py](../../Tools/ImportPackSounds.py)
-   and FFmpeg (**202** WAVs: Stone, Dirt, Grass, Wood, Sand, Gravel, Glass, Metal,
-   Leaves, Plant, Snow, Ice, Chest, Tool Break, Fizz, Till, Plant action, Player Hurt,
-   Water Enter/Exit/Swim, and looping Fire Crackle). See full copyright, license,
+   (Minetest Game `default` mod pack — CC BY-SA 3.0, CC BY 3.0, and CC0 1.0) and the three
+   Kenney CC0 1.0 packs (`kenney_interface-sounds`, `kenney_impact-sounds`, `kenney_rpg-audio`)
+   into mono, 44,100 Hz, 16-bit PCM WAVs via [ImportPackSounds.py](../../Tools/ImportPackSounds.py)
+   and FFmpeg (**259** WAVs covering all 13 block materials, all 7 UI groups, 17 interaction
+   groups, 4 player groups, 3 water groups, and looping fire crackle). See full copyright, license,
    and modification notices in [THIRD-PARTY-LICENSES.md](../../THIRD-PARTY-LICENSES.md).
-2. **Existing recordings** in `Mobs/`, `Music/`, and `Ambient/Rain-Thunder-Ambience.ogg`.
-3. **Original synthesized effects** for remaining unmapped groups (`Blocks/wool/`,
-   `Interface/`, and unmapped `Interactions/`, `Player/`, `Water/` clips), generated
-   at 22,050 Hz mono PCM16 by `Tools/SoundGenerator`.
+2. **Existing recordings** in `Mobs/` (**42** WAVs), `Music/`, and `Ambient/Rain-Thunder-Ambience.ogg`.
+3. **Original synthesized effects** for the **10** remaining unmapped clips (`Player/eat`,
+   `Water/pour`, `Water/scoop`, `Water/waterflow`, `Interactions/feed`), generated at
+   22,050 Hz mono PCM16 by `Tools/SoundGenerator`.
 
 There are **311** catalog WAVs in **123** groups (plus ambient rain and music OGGs):
 

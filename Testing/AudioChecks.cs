@@ -25,6 +25,7 @@ internal static class AudioChecks
         ("Successful mining/placement, paired structures, health, mobs, pickup and weapon sound triggers",Triggers),
         ("Natural leaf decay is silent while player leaf mining retains break audio",LeafDecay),
         ("Distance-based footsteps, wall/air silence, jump/landing, swimming and FPS independence",Movement),
+        ("Shifted-origin footstep surface detection, snow overlays and material traits",FootstepMaterials),
         ("Persistent audio volumes, old/invalid settings, responsive Sounds sliders and save isolation",Settings)
     };
     private static void Check(bool condition,string message){if(!condition)throw new InvalidOperationException(message);}
@@ -223,6 +224,55 @@ internal static class AudioChecks
         for(int tick=0;tick<240;tick++){enter.Update(surface.World,Vector3.Left,false,1f/120);enterAudio.Update(enter,surface.World);}
         var exit=Drain(surface.Sounds).Where(e=>SoundCatalog.Groups[e.Group].Kind==SoundKind.WaterExit).ToArray();
         Check(exit.Length==1&&exit[0].Gain==.35f,"Genuine water exit is missing or too loud.");
+    }
+    public static void FootstepMaterials()
+    {
+        // Verify material trait assignments for leaves, saplings, cherry leaves and iron blocks.
+        foreach(WoodFamily f in WoodContent.Families)
+        {
+            Check(BlockSounds.Material(f.Leaves)==SoundMaterial.Leaves,$"{f.DisplayName} leaves should use SoundMaterial.Leaves.");
+            Check(BlockSounds.Material(f.Sapling)==SoundMaterial.Plant,$"{f.DisplayName} sapling should use SoundMaterial.Plant.");
+        }
+        Check(BlockSounds.Material(CherryContent.Leaves)==SoundMaterial.Leaves,"Cherry leaves should use SoundMaterial.Leaves.");
+        Check(BlockSounds.Material(MaterialBlocks.Iron)==SoundMaterial.Metal,"Iron block should use SoundMaterial.Metal.");
+        Check(BlockSounds.Material(BlockType.Snow)==SoundMaterial.Snow,"Snow should use SoundMaterial.Snow.");
+        Check(BlockSounds.Material(IceContent.Block)==SoundMaterial.Ice,"Ice should use SoundMaterial.Ice.");
+
+        // Shifted-origin Infinite world: verify BlockSounds.Surface never misses blocks or falls back to Stone.
+        var inf=World.OpenRemote(173,render:2);
+        long ox=1024,oz=-2048;
+        var palette=new MDSM.ContentModel.PaletteChunk();
+        (BlockType Block,SoundMaterial Expected)[] samples=
+        {
+            (BlockType.Grass,SoundMaterial.Grass),
+            (BlockType.Dirt,SoundMaterial.Dirt),
+            (BlockType.Stone,SoundMaterial.Stone),
+            (BlockType.WoodLog,SoundMaterial.Wood),
+            (BlockType.Sand,SoundMaterial.Sand),
+            (BlockType.Gravel,SoundMaterial.Gravel),
+            (BlockType.Glass,SoundMaterial.Glass),
+            (BlockType.CopperBlock,SoundMaterial.Metal),
+            (BlockType.WhiteWool,SoundMaterial.Wool),
+            (BlockType.Leaves,SoundMaterial.Leaves),
+            (IceContent.Block,SoundMaterial.Ice),
+        };
+        for(int i=0;i<samples.Length;i++)
+            palette[MDSM.Worlds.Streaming.Coordinates.Index(2+i,10,4)]=MDSM.ContentModel.BlockStates.Default(samples[i].Block);
+        // Snow overlay sitting on top of Grass at local (4,11,8) with Grass at (4,10,8).
+        palette[MDSM.Worlds.Streaming.Coordinates.Index(4,10,8)]=MDSM.ContentModel.BlockStates.Default(BlockType.Grass);
+        palette[MDSM.Worlds.Streaming.Coordinates.Index(4,11,8)]=MDSM.ContentModel.BlockStates.Default(BlockType.Snow);
+        inf.ApplyRemoteChunk(new(ox/16,oz/16),palette);
+        inf.SetOrigin(ox,oz);
+        for(int i=0;i<samples.Length;i++)
+        {
+            var feet=new Vector3(2+i+0.5f,11f,4.5f);
+            BlockType detected=BlockSounds.Surface(inf,feet);
+            Check(detected==samples[i].Block && BlockSounds.Material(detected)==samples[i].Expected,
+                $"Shifted-origin surface mismatch at index {i}: expected {samples[i].Block}/{samples[i].Expected}, got {detected}/{BlockSounds.Material(detected)}.");
+        }
+        BlockType snowDetected=BlockSounds.Surface(inf,new Vector3(4.5f,11.1875f,8.5f));
+        Check(snowDetected==BlockType.Snow && BlockSounds.Material(snowDetected)==SoundMaterial.Snow,
+            $"Shifted-origin snow overlay failed: got {snowDetected}/{BlockSounds.Material(snowDetected)}.");
     }
     public static void Settings()
     {
