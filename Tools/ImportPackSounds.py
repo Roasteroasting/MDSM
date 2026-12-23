@@ -23,6 +23,7 @@ MINETEST_PREFIX = "default_sounds_for_other_games/sounds/"
 KENNEY_IFACE = "kenney_interface-sounds/Audio/"
 KENNEY_IMPACT = "kenney_impact-sounds/Audio/"
 KENNEY_RPG = "kenney_rpg-audio/Audio/"
+BONES_RATTLE = "bones_rattle/"
 
 
 def resolve_src(src_name: str) -> Path:
@@ -184,31 +185,31 @@ def build_jobs():
         for i, (src, kw) in enumerate(items):
             jobs.append((f"Blocks/{name}/{action}-{i}.wav", src, kw))
 
-    # Stone (Kenney concrete footsteps for crisp hard-stone steps; Minetest hits/breaks/places)
+    # Stone (Kenney concrete footsteps/placement; deeper default_dig_cracky fractures for break)
     mat("stone", "hit", [("default_dig_cracky.1.ogg", {}), ("default_dig_cracky.2.ogg", {}), ("default_dig_cracky.3.ogg", {})])
-    mat("stone", "break", [("default_dug_node.1.ogg", {}), ("default_dug_node.2.ogg", {}), ("default_dug_node.1.ogg", {"pitch": 0.95})])
-    mat("stone", "place", [("default_place_node_hard.1.ogg", {}), ("default_place_node_hard.2.ogg", {}), ("default_place_node_hard.1.ogg", {"pitch": 0.95})])
+    mat("stone", "break", [("default_dig_cracky.1.ogg", {"pitch": 0.84}), ("default_dig_cracky.2.ogg", {"pitch": 0.88}), ("default_dig_cracky.3.ogg", {"pitch": 0.80})])
+    mat("stone", "place", [(KENNEY_IMPACT + "footstep_concrete_003.ogg", {"pitch": 0.94}), (KENNEY_IMPACT + "footstep_concrete_004.ogg", {"pitch": 0.98}), (KENNEY_IMPACT + "footstep_concrete_001.ogg", {"pitch": 0.88})])
     mat("stone", "step", [(KENNEY_IMPACT + "footstep_concrete_000.ogg", {}), (KENNEY_IMPACT + "footstep_concrete_001.ogg", {}), (KENNEY_IMPACT + "footstep_concrete_002.ogg", {})])
     mat("stone", "land", [(KENNEY_IMPACT + "footstep_concrete_002.ogg", {"pitch": 0.90}), (KENNEY_IMPACT + "footstep_concrete_003.ogg", {"pitch": 0.90}), (KENNEY_IMPACT + "footstep_concrete_004.ogg", {"pitch": 0.90})])
 
-    # Dirt
+    # Dirt (cohesive earthy crumbly/dirt-footstep variations; no generic node thuds)
     mat("dirt", "hit", [("default_dig_crumbly.ogg", {"pitch": 1.00}), ("default_dig_crumbly.ogg", {"pitch": 0.95}), ("default_dig_crumbly.ogg", {"pitch": 1.04})])
-    mat("dirt", "break", [("default_dug_node.1.ogg", {}), ("default_dug_node.2.ogg", {}), ("default_dig_crumbly.ogg", {"pitch": 0.93})])
-    mat("dirt", "place", [("default_place_node.1.ogg", {}), ("default_place_node.2.ogg", {}), ("default_place_node.3.ogg", {})])
+    mat("dirt", "break", [("default_dig_crumbly.ogg", {"pitch": 0.88}), ("default_dig_crumbly.ogg", {"pitch": 0.93}), ("default_dig_crumbly.ogg", {"pitch": 0.84})])
+    mat("dirt", "place", [("default_dirt_footstep.1.ogg", {"pitch": 0.94, "trim_trail": True}), ("default_dirt_footstep.2.ogg", {"pitch": 0.94, "trim_trail": True}), ("default_dig_crumbly.ogg", {"pitch": 0.92})])
     mat("dirt", "step", [("default_dirt_footstep.1.ogg", {"trim_trail": True}), ("default_dirt_footstep.2.ogg", {"trim_trail": True}), ("default_dirt_footstep.1.ogg", {"pitch": 0.96, "trim_trail": True})])
-    mat("dirt", "land", [("default_dirt_footstep.1.ogg", {"pitch": 0.93, "trim_trail": True}), ("default_dirt_footstep.2.ogg", {"pitch": 0.93, "trim_trail": True}), ("default_place_node.1.ogg", {"pitch": 0.95})])
+    mat("dirt", "land", [("default_dirt_footstep.1.ogg", {"pitch": 0.93, "trim_trail": True}), ("default_dirt_footstep.2.ogg", {"pitch": 0.93, "trim_trail": True}), ("default_dirt_footstep.1.ogg", {"pitch": 0.89, "trim_trail": True})])
 
-    # Grass (Kenney crisp grass footsteps replacing Minetest's quiet -18 dB grass clip)
+    # Grass (cohesive crumbly turf break + crisp Kenney grass footsteps/placement)
     mat("grass", "hit", [("default_dig_crumbly.ogg", {"pitch": 1.02}), ("default_dig_crumbly.ogg", {"pitch": 1.07}), ("default_dig_crumbly.ogg", {"pitch": 0.97})])
-    mat("grass", "break", [("default_dug_node.1.ogg", {}), ("default_dug_node.2.ogg", {}), ("default_dig_crumbly.ogg", {"pitch": 0.96})])
-    mat("grass", "place", [("default_place_node.1.ogg", {"pitch": 1.03}), ("default_place_node.2.ogg", {"pitch": 1.03}), ("default_place_node.3.ogg", {"pitch": 1.03})])
+    mat("grass", "break", [("default_dig_crumbly.ogg", {"pitch": 0.91}), ("default_dig_crumbly.ogg", {"pitch": 0.96}), ("default_dig_crumbly.ogg", {"pitch": 0.87})])
+    mat("grass", "place", [(KENNEY_IMPACT + "footstep_grass_000.ogg", {"pitch": 0.96, "trim_trail": True, "max_s": 0.30, "fade_out_s": 0.06}), (KENNEY_IMPACT + "footstep_grass_001.ogg", {"pitch": 1.00, "trim_trail": True, "max_s": 0.30, "fade_out_s": 0.06}), (KENNEY_IMPACT + "footstep_grass_002.ogg", {"pitch": 0.92, "trim_trail": True, "max_s": 0.30, "fade_out_s": 0.06})])
     mat("grass", "step", [(KENNEY_IMPACT + "footstep_grass_000.ogg", {"trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06, "peak_db": -3.5}), (KENNEY_IMPACT + "footstep_grass_001.ogg", {"trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06, "peak_db": -3.5}), (KENNEY_IMPACT + "footstep_grass_002.ogg", {"trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06, "peak_db": -3.5})])
     mat("grass", "land", [(KENNEY_IMPACT + "footstep_grass_002.ogg", {"pitch": 0.92, "trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06}), (KENNEY_IMPACT + "footstep_grass_003.ogg", {"pitch": 0.92, "trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06}), (KENNEY_IMPACT + "footstep_grass_004.ogg", {"pitch": 0.92, "trim_trail": True, "max_s": 0.35, "fade_out_s": 0.06})])
 
-    # Wood (Kenney hollow wood footsteps)
+    # Wood (Kenney solid wood placement + hollow wood footsteps)
     mat("wood", "hit", [("default_dig_choppy.1.ogg", {}), ("default_dig_choppy.2.ogg", {}), ("default_dig_choppy.3.ogg", {})])
     mat("wood", "break", [("default_dig_choppy.1.ogg", {"pitch": 0.90}), ("default_dig_choppy.2.ogg", {"pitch": 0.90}), ("default_dig_choppy.3.ogg", {"pitch": 0.90})])
-    mat("wood", "place", [("default_place_node_hard.1.ogg", {}), ("default_place_node_hard.2.ogg", {}), ("default_wood_footstep.1.ogg", {"pitch": 0.94})])
+    mat("wood", "place", [(KENNEY_IMPACT + "impactWood_light_002.ogg", {"pitch": 0.96, "trim_trail": True}), (KENNEY_IMPACT + "impactWood_light_003.ogg", {"pitch": 1.00, "trim_trail": True}), (KENNEY_IMPACT + "impactWood_light_004.ogg", {"pitch": 0.92, "trim_trail": True})])
     mat("wood", "step", [(KENNEY_IMPACT + "footstep_wood_000.ogg", {}), (KENNEY_IMPACT + "footstep_wood_001.ogg", {}), (KENNEY_IMPACT + "footstep_wood_002.ogg", {})])
     mat("wood", "land", [(KENNEY_IMPACT + "footstep_wood_002.ogg", {"pitch": 0.90}), (KENNEY_IMPACT + "footstep_wood_003.ogg", {"pitch": 0.90}), (KENNEY_IMPACT + "footstep_wood_004.ogg", {"pitch": 0.90})])
 
@@ -229,7 +230,7 @@ def build_jobs():
     # Glass
     mat("glass", "hit", [("default_glass_footstep.ogg", {"pitch": 1.05}), ("default_glass_footstep.ogg", {"pitch": 1.00}), ("default_glass_footstep.ogg", {"pitch": 0.95})])
     mat("glass", "break", [("default_break_glass.1.ogg", {}), ("default_break_glass.2.ogg", {}), ("default_break_glass.3.ogg", {})])
-    mat("glass", "place", [("default_place_node_hard.1.ogg", {"pitch": 1.12}), ("default_place_node_hard.2.ogg", {"pitch": 1.12}), ("default_glass_footstep.ogg", {"pitch": 1.00})])
+    mat("glass", "place", [(KENNEY_IMPACT + "impactGlass_light_000.ogg", {"trim_trail": True}), (KENNEY_IMPACT + "impactGlass_light_001.ogg", {"trim_trail": True}), (KENNEY_IMPACT + "impactGlass_light_002.ogg", {"trim_trail": True})])
     mat("glass", "step", [("default_glass_footstep.ogg", {"pitch": 1.00}), ("default_glass_footstep.ogg", {"pitch": 1.04}), ("default_glass_footstep.ogg", {"pitch": 0.96})])
     mat("glass", "land", [("default_glass_footstep.ogg", {"pitch": 0.93}), ("default_glass_footstep.ogg", {"pitch": 0.97}), ("default_glass_footstep.ogg", {"pitch": 0.90})])
 
@@ -247,19 +248,19 @@ def build_jobs():
     mat("wool", "step", [(KENNEY_IMPACT + "footstep_carpet_000.ogg", {}), (KENNEY_IMPACT + "footstep_carpet_001.ogg", {}), (KENNEY_IMPACT + "footstep_carpet_002.ogg", {})])
     mat("wool", "land", [(KENNEY_IMPACT + "footstep_carpet_003.ogg", {"pitch": 0.92}), (KENNEY_IMPACT + "footstep_carpet_004.ogg", {"pitch": 0.92}), (KENNEY_IMPACT + "impactSoft_heavy_000.ogg", {"pitch": 0.96, "trim_trail": True})])
 
-    # Leaves
+    # Leaves (cohesive snappy foliage + crisp Kenney grass footsteps)
     mat("leaves", "hit", [("default_dig_snappy.ogg", {"pitch": 1.00}), ("default_dig_snappy.ogg", {"pitch": 1.05}), ("default_dig_snappy.ogg", {"pitch": 0.95})])
-    mat("leaves", "break", [("default_dig_snappy.ogg", {"pitch": 0.94}), ("default_grass_footstep.1.ogg", {"pitch": 1.08, "trim_trail": True}), ("default_grass_footstep.2.ogg", {"pitch": 1.08, "trim_trail": True})])
-    mat("leaves", "place", [("default_grass_footstep.1.ogg", {"pitch": 1.06, "trim_trail": True}), ("default_grass_footstep.2.ogg", {"pitch": 1.06, "trim_trail": True}), ("default_grass_footstep.3.ogg", {"pitch": 1.06, "trim_trail": True})])
-    mat("leaves", "step", [("default_grass_footstep.1.ogg", {"pitch": 1.05, "trim_trail": True}), ("default_grass_footstep.2.ogg", {"pitch": 1.05, "trim_trail": True}), ("default_grass_footstep.3.ogg", {"pitch": 1.05, "trim_trail": True})])
-    mat("leaves", "land", [("default_grass_footstep.1.ogg", {"pitch": 0.98, "trim_trail": True}), ("default_grass_footstep.2.ogg", {"pitch": 0.98, "trim_trail": True}), ("default_grass_footstep.3.ogg", {"pitch": 0.98, "trim_trail": True})])
+    mat("leaves", "break", [("default_dig_snappy.ogg", {"pitch": 0.94}), ("default_dig_snappy.ogg", {"pitch": 0.90}), ("default_dig_snappy.ogg", {"pitch": 0.98})])
+    mat("leaves", "place", [("default_dig_snappy.ogg", {"pitch": 1.04}), ("default_dig_snappy.ogg", {"pitch": 1.08}), ("default_dig_snappy.ogg", {"pitch": 0.99})])
+    mat("leaves", "step", [(KENNEY_IMPACT + "footstep_grass_000.ogg", {"pitch": 1.10, "trim_trail": True, "max_s": 0.30, "fade_out_s": 0.06, "peak_db": -3.5}), (KENNEY_IMPACT + "footstep_grass_001.ogg", {"pitch": 1.10, "trim_trail": True, "max_s": 0.30, "fade_out_s": 0.06, "peak_db": -3.5}), (KENNEY_IMPACT + "footstep_grass_002.ogg", {"pitch": 1.10, "trim_trail": True, "max_s": 0.30, "fade_out_s": 0.06, "peak_db": -3.5})])
+    mat("leaves", "land", [(KENNEY_IMPACT + "footstep_grass_002.ogg", {"pitch": 1.02, "trim_trail": True, "max_s": 0.30, "fade_out_s": 0.06}), (KENNEY_IMPACT + "footstep_grass_003.ogg", {"pitch": 1.02, "trim_trail": True, "max_s": 0.30, "fade_out_s": 0.06}), (KENNEY_IMPACT + "footstep_grass_004.ogg", {"pitch": 1.02, "trim_trail": True, "max_s": 0.30, "fade_out_s": 0.06})])
 
-    # Plant
+    # Plant (cohesive snappy plant break/place + crisp Kenney grass footsteps)
     mat("plant", "hit", [("default_dig_snappy.ogg", {"pitch": 1.06}), ("default_dig_snappy.ogg", {"pitch": 1.00}), ("default_dig_snappy.ogg", {"pitch": 0.96})])
-    mat("plant", "break", [("default_dig_dig_immediate.ogg", {}), ("default_dig_snappy.ogg", {}), ("default_dig_oddly_breakable_by_hand.ogg", {})])
-    mat("plant", "place", [("default_place_node.1.ogg", {"pitch": 1.08}), ("default_place_node.2.ogg", {"pitch": 1.08}), ("default_dig_dig_immediate.ogg", {"pitch": 1.05})])
-    mat("plant", "step", [("default_grass_footstep.1.ogg", {"pitch": 1.08, "trim_trail": True}), ("default_grass_footstep.2.ogg", {"pitch": 1.08, "trim_trail": True}), ("default_grass_footstep.3.ogg", {"pitch": 1.08, "trim_trail": True})])
-    mat("plant", "land", [("default_grass_footstep.1.ogg", {"pitch": 1.02, "trim_trail": True}), ("default_grass_footstep.2.ogg", {"pitch": 1.02, "trim_trail": True}), ("default_grass_footstep.3.ogg", {"pitch": 1.02, "trim_trail": True})])
+    mat("plant", "break", [("default_dig_snappy.ogg", {"pitch": 0.96}), ("default_dig_snappy.ogg", {"pitch": 1.00}), ("default_dig_snappy.ogg", {"pitch": 1.06})])
+    mat("plant", "place", [("default_dig_snappy.ogg", {"pitch": 1.08}), ("default_dig_snappy.ogg", {"pitch": 1.12}), ("default_dig_snappy.ogg", {"pitch": 1.03})])
+    mat("plant", "step", [(KENNEY_IMPACT + "footstep_grass_000.ogg", {"pitch": 1.14, "trim_trail": True, "max_s": 0.28, "fade_out_s": 0.06, "peak_db": -3.8}), (KENNEY_IMPACT + "footstep_grass_001.ogg", {"pitch": 1.14, "trim_trail": True, "max_s": 0.28, "fade_out_s": 0.06, "peak_db": -3.8}), (KENNEY_IMPACT + "footstep_grass_002.ogg", {"pitch": 1.14, "trim_trail": True, "max_s": 0.28, "fade_out_s": 0.06, "peak_db": -3.8})])
+    mat("plant", "land", [(KENNEY_IMPACT + "footstep_grass_002.ogg", {"pitch": 1.06, "trim_trail": True, "max_s": 0.28, "fade_out_s": 0.06}), (KENNEY_IMPACT + "footstep_grass_003.ogg", {"pitch": 1.06, "trim_trail": True, "max_s": 0.28, "fade_out_s": 0.06}), (KENNEY_IMPACT + "footstep_grass_004.ogg", {"pitch": 1.06, "trim_trail": True, "max_s": 0.28, "fade_out_s": 0.06})])
 
     # Snow (Kenney crisp snow crunch footsteps; Minetest snow hit/break/place)
     mat("snow", "hit", [("default_snow_footstep.1.ogg", {"pitch": 1.05}), ("default_snow_footstep.2.ogg", {"pitch": 1.05}), ("default_snow_footstep.3.ogg", {"pitch": 1.05})])
@@ -305,8 +306,8 @@ def build_jobs():
         ("Interactions/fizz-1.wav", "default_cool_lava.2.ogg", {}),
         ("Interactions/till-0.wav", "default_dig_crumbly.ogg", {"pitch": 0.96}),
         ("Interactions/till-1.wav", "default_dirt_footstep.1.ogg", {"pitch": 1.06, "trim_trail": True}),
-        ("Interactions/plant-0.wav", "default_dig_dig_immediate.ogg", {}),
-        ("Interactions/plant-1.wav", "default_dig_snappy.ogg", {"pitch": 1.06}),
+        ("Interactions/plant-0.wav", "default_dig_snappy.ogg", {"pitch": 1.04}),
+        ("Interactions/plant-1.wav", "default_dig_snappy.ogg", {"pitch": 1.10}),
         ("Interactions/dooropen-0.wav", KENNEY_RPG + "doorOpen_1.ogg", {"trim_trail": True}),
         ("Interactions/dooropen-1.wav", KENNEY_RPG + "doorOpen_2.ogg", {"trim_trail": True}),
         ("Interactions/doorclose-0.wav", KENNEY_RPG + "doorClose_1.ogg", {"trim_trail": True}),
@@ -351,6 +352,16 @@ def build_jobs():
         ("Water/waterexit-1.wav", "default_water_footstep.2.ogg", {"trim_lead": True, "max_s": 0.55, "fade_out_s": 0.15, "pitch": 1.06}),
         ("Water/swim-0.wav", "default_water_footstep.1.ogg", {"trim_lead": True, "max_s": 0.40, "fade_out_s": 0.12, "pitch": 1.03}),
         ("Water/swim-1.wav", "default_water_footstep.3.ogg", {"trim_lead": True, "max_s": 0.40, "fade_out_s": 0.12, "pitch": 1.03}),
+    ]
+
+    # Skeleton (bones_rattle CC0 by congusbongus: normal pitch idles, pitched-up hurts, pitched-down deaths)
+    jobs += [
+        ("Mobs/skeleton/idle-0.wav", BONES_RATTLE + "6.ogg", {"pitch": 1.00, "trim_trail": True}),
+        ("Mobs/skeleton/idle-1.wav", BONES_RATTLE + "0.ogg", {"pitch": 1.00, "trim_trail": True}),
+        ("Mobs/skeleton/hurt-0.wav", BONES_RATTLE + "6.ogg", {"pitch": 1.24, "trim_trail": True}),
+        ("Mobs/skeleton/hurt-1.wav", BONES_RATTLE + "0.ogg", {"pitch": 1.22, "trim_trail": True}),
+        ("Mobs/skeleton/death-0.wav", BONES_RATTLE + "6.ogg", {"pitch": 0.72, "trim_trail": True}),
+        ("Mobs/skeleton/death-1.wav", BONES_RATTLE + "0.ogg", {"pitch": 0.74, "trim_trail": True}),
     ]
 
     return jobs

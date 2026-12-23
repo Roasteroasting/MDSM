@@ -6,13 +6,15 @@ into the output Content directory.
 
 Audio assets are now a hybrid of:
 1. **Third-party recordings** converted from `Content/Sounds/default_sounds_for_other_games/sounds/`
-   (Minetest Game `default` mod pack — CC BY-SA 3.0, CC BY 3.0, and CC0 1.0) and the three
-   Kenney CC0 1.0 packs (`kenney_interface-sounds`, `kenney_impact-sounds`, `kenney_rpg-audio`)
-   into mono, 44,100 Hz, 16-bit PCM WAVs via [ImportPackSounds.py](../../Tools/ImportPackSounds.py)
-   and FFmpeg (**259** WAVs covering all 13 block materials, all 7 UI groups, 17 interaction
-   groups, 4 player groups, 3 water groups, and looping fire crackle). See full copyright, license,
-   and modification notices in [THIRD-PARTY-LICENSES.md](../../THIRD-PARTY-LICENSES.md).
-2. **Existing recordings** in `Mobs/` (**42** WAVs), `Music/`, and `Ambient/Rain-Thunder-Ambience.ogg`.
+   (Minetest Game `default` mod pack — CC BY-SA 3.0, CC BY 3.0, and CC0 1.0), the three
+   Kenney CC0 1.0 packs (`kenney_interface-sounds`, `kenney_impact-sounds`, `kenney_rpg-audio`),
+   and `Content/Sounds/bones_rattle/` (congusbongus — CC0 1.0) into mono, 44,100 Hz, 16-bit PCM
+   WAVs via [ImportPackSounds.py](../../Tools/ImportPackSounds.py) and FFmpeg (**265** WAVs
+   covering all 13 block materials, Skeleton mob sounds, all 7 UI groups, 17 interaction groups,
+   4 player groups, 3 water groups, and looping fire crackle). See full copyright, license, and
+   modification notices in [THIRD-PARTY-LICENSES.md](../../THIRD-PARTY-LICENSES.md).
+2. **Existing CC0 1.0 recordings** in `Mobs/` (**36** WAVs), `Music/` (**5** OGGs), and
+   `Ambient/Rain-Thunder-Ambience.ogg`.
 3. **Original synthesized effects** for the **10** remaining unmapped clips (`Player/eat`,
    `Water/pour`, `Water/scoop`, `Water/waterflow`, `Interactions/feed`), generated at
    22,050 Hz mono PCM16 by `Tools/SoundGenerator`.

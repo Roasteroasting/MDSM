@@ -18,5 +18,6 @@ Eventually, I intend to add even more: new mobs, new gameplay mechanics, new ore
 ## Credits
 * Mark Arnold (me) for design, planning, art, code
 * Mojang for original inspiration
+* Many, many sound effect artists; see [THIRD-PARTY-LICENSES.md](./THIRD-PARTY-LICENSES.md)
 # Legal stuff
 While MDSM shares some design/feature/visual similarities with Minecraft, MDSM is purposefully and evidently distinct; none of Mojang's assets or intellectual property have been taken, distributed, or otherwise misused at any point during MDSM's development and publishing. It is not an official Mojang or Minecraft product, nor have Mojang or Microsoft reviewed or approved any of its content. All MDSM assets and code are purely original works.
