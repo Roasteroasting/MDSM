@@ -31,6 +31,7 @@ internal static class WildlifeAndSlimeChecks
         CreativeModeIgnoreChecks();
         MultiBlockPeltRugChecks();
         Ecosystem11Checks();
+        BirdPerchAndFlightQualityChecks();
         ZeroAllocationHotLoops();
     }
 
@@ -712,18 +713,20 @@ internal static class WildlifeAndSlimeChecks
         var birdWorld = FlatWorld();
         birdWorld.SetBlock(22, 4, 12, BlockType.WoodLog);
         birdWorld.SetBlock(22, 5, 12, BlockType.WoodLog);
-        birdWorld.SetBlock(22, 6, 12, BlockType.Leaves);
+        for (int dx = -1; dx <= 1; dx++)
+        for (int dz = -1; dz <= 1; dz++)
+            birdWorld.SetBlock(22 + dx, 6, 12 + dz, BlockType.Leaves);
         var robin = new PassiveMob(new MobState(MobSpecies.Robin, new Vector3(12.5f, 4f, 12.5f), 0f, 4), 11);
         robin.StartleToFlight(Vector3.UnitX, birdWorld);
         Check(robin.FlightState == BirdFlightState.Flying, "Robin did not enter Flying state on startle.");
         bool leftStart = false, reachedPerchOrGround = false;
-        for (int i = 0; i < 200; i++)
+        for (int i = 0; i < 300; i++)
         {
             robin.Update(birdWorld, 0.05f);
             if (robin.Position.Y > 4.5f) leftStart = true;
-            if (i > 5 && robin.FlightState is BirdFlightState.Perched or BirdFlightState.Ground) { reachedPerchOrGround = true; break; }
+            if (i > 5 && robin.FlightState == BirdFlightState.Perched) { reachedPerchOrGround = true; break; }
         }
-        Check(leftStart && reachedPerchOrGround, $"Robin flight/perch cycle failed (leftStart={leftStart}, settled={reachedPerchOrGround}).");
+        Check(leftStart && reachedPerchOrGround, $"Robin flight/perch cycle failed (leftStart={leftStart}, settled={reachedPerchOrGround}, pos={robin.Position}, state={robin.FlightState}).");
 
         var pheasant = new PassiveMob(new MobState(MobSpecies.Pheasant, new Vector3(12.5f, 4f, 18.5f), 0f, 6), 13);
         pheasant.StartFlutterGlide(Vector3.UnitX);
@@ -871,6 +874,76 @@ internal static class WildlifeAndSlimeChecks
         var snowyOwl = new MobState(MobSpecies.Owl, new Vector3(7.5f, 6f, 7.5f), -0.2f, 8, Bred: true, CoatVariant: 1);
         var decoded = StreamingJson.Decode<MobState[]>(StreamingJson.Encode(new[] { sandRabbit, snowyOwl }));
         Check(decoded[0].CoatVariant == 2 && decoded[1].CoatVariant == 1, "MobState.CoatVariant JSON round-trip failed.");
+    }
+
+    private static void BirdPerchAndFlightQualityChecks()
+    {
+        // 1. Open-top perch validation rejects enclosed leaf pockets and accepts open canopy crowns.
+        var perchWorld = FlatWorld();
+        // Enclosed pocket at (10, 6, 10): leaf seat with leaves blocking 3 cardinal neighbors at y+1.
+        perchWorld.SetBlock(10, 6, 10, BlockType.Leaves);
+        perchWorld.SetBlock(11, 7, 10, BlockType.Leaves);
+        perchWorld.SetBlock(9, 7, 10, BlockType.Leaves);
+        perchWorld.SetBlock(10, 7, 11, BlockType.Leaves);
+        Check(!PassiveMob.IsValidOpenPerch(perchWorld, 10, 6, 10, 5f), "Leaf pocket with only 1 open cardinal neighbor must be rejected.");
+        // Open one more side -> 2 open neighbors -> accepted!
+        perchWorld.SetBlock(10, 7, 11, BlockType.Air);
+        Check(PassiveMob.IsValidOpenPerch(perchWorld, 10, 6, 10, 5f), "Perch with 2 open cardinal neighbors and 2 air above must be accepted.");
+        // Block y+2 directly above -> rejected!
+        perchWorld.SetBlock(10, 8, 10, BlockType.Leaves);
+        Check(!PassiveMob.IsValidOpenPerch(perchWorld, 10, 6, 10, 5f), "Perch with leaf at y+2 must be rejected.");
+
+        // 2. Bird placed inside a dense multi-layer canopy escapes upward into clear air without getting wedged.
+        var canopyWorld = FlatWorld();
+        for (int dx = -2; dx <= 2; dx++)
+        for (int dz = -2; dz <= 2; dz++)
+        for (int y = 6; y <= 9; y++)
+            canopyWorld.SetBlock(16 + dx, y, 16 + dz, BlockType.Leaves);
+        var trappedBird = new PassiveMob(new MobState(MobSpecies.Cardinal, new Vector3(16.5f, 7.2f, 16.5f), 0f, 4), 101);
+        trappedBird.FlightState = BirdFlightState.Flying;
+        for (int i = 0; i < 120; i++)
+            trappedBird.Update(canopyWorld, 0.05f);
+        int bx = (int)MathF.Floor(trappedBird.Position.X);
+        int by = (int)MathF.Floor(trappedBird.Position.Y + 0.05f);
+        int bz = (int)MathF.Floor(trappedBird.Position.Z);
+        Check(!WoodContent.IsLeaves(canopyWorld.GetBlock(bx, by, bz)) && !canopyWorld.IsSolid(bx, by, bz),
+            $"Bird remained stuck inside leaves/solid at ({bx},{by},{bz}) pos={trappedBird.Position}.");
+        Check(trappedBird.Position.Y >= 9.9f, $"Bird did not climb above dense canopy (Y={trappedBird.Position.Y}).");
+
+        // 3. Songbirds, Corvids, and Owls in a forested world spend the vast majority of time perched or flying.
+        var forestWorld = FlatWorld();
+        forestWorld.Time.Restore(300); // Daytime
+        int[] treeXs = { 12, 22, 32, 16, 28 };
+        int[] treeZs = { 12, 14, 16, 28, 30 };
+        for (int t = 0; t < treeXs.Length; t++)
+        {
+            int tx = treeXs[t], tz = treeZs[t];
+            for (int y = 4; y <= 8; y++) forestWorld.SetBlock(tx, y, tz, BlockType.WoodLog);
+            for (int dx = -2; dx <= 2; dx++)
+            for (int dz = -2; dz <= 2; dz++)
+            {
+                forestWorld.SetBlock(tx + dx, 8, tz + dz, BlockType.Leaves);
+                if (Math.Abs(dx) <= 1 && Math.Abs(dz) <= 1) forestWorld.SetBlock(tx + dx, 9, tz + dz, BlockType.Leaves);
+            }
+        }
+        MobSpecies[] flyers = { MobSpecies.Robin, MobSpecies.Cardinal, MobSpecies.BlueJay, MobSpecies.Goldfinch, MobSpecies.Crow, MobSpecies.Raven, MobSpecies.Owl };
+        for (int s = 0; s < flyers.Length; s++)
+        {
+            MobSpecies sp = flyers[s];
+            int startX = treeXs[s % treeXs.Length];
+            int startZ = treeZs[s % treeZs.Length];
+            var bird = new PassiveMob(new MobState(sp, new Vector3(startX + 0.5f, 10.0f, startZ + 0.5f), 0f, MobDefinitions.Get(sp).MaximumHealth), 200 + s * 31);
+            int airOrPerch = 0;
+            const int ticks = 600; // 30s
+            for (int i = 0; i < ticks; i++)
+            {
+                bird.Update(forestWorld, 0.05f);
+                if (bird.FlightState is BirdFlightState.Perched or BirdFlightState.Flying) airOrPerch++;
+            }
+            double ratio = airOrPerch / (double)ticks;
+            double minRatio = sp is MobSpecies.Raven or MobSpecies.Owl ? 0.90 : 0.75;
+            Check(ratio >= minRatio, $"{sp} spent only {ratio:P0} perched/flying (expected >= {minRatio:P0}).");
+        }
     }
 
     private static void ZeroAllocationHotLoops()

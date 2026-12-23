@@ -156,6 +156,7 @@ internal static class AudioChecks
             var population=passive?new PassiveMobPopulation(w,new[]{state}):null;
             var hostiles=!passive?new HostilePopulation(w,new[]{state}):null;
             var target=population?.Entities[0]??hostiles.Entities[0];var drops=new DroppedItems(w);
+            w.Sounds.SetListener(target.Position+Vector3.Up*(definition.Height*.7f));
             bool Hit(int damage)=>population!=null?population.Hit(target,damage,Vector3.Zero,drops):hostiles.Hit(target,damage,Vector3.Zero,drops);
             Check(Hit(1) && Count(w.Sounds,SoundKind.MobHurt)==1,"Species hurt sound missing.");
             if(species==MobSpecies.Slime)Check(!Hit(100),"Split Slime should ignore hits.");

@@ -113,6 +113,7 @@ internal static class TestRunner
         ["--menu-style-test"] = MenuStyleChecks.Run,
         ["--menu-update-test"] = MenuUpdateChecks.Run,
         ["--mob-movement-graphics-test"] = () => GraphicsTestSuite.Run("mobs", "pigs"),
+        ["--mob-draw-bench-test"] = MobDrawBenchmark.Run,
         ["--overnight-graphics-test"] = OvernightGraphicsChecks.Run,
         ["--placement-drop-cloud-test"] = PlacementDropCloudChecks.Run,
         ["--registered-benchmark-graphics-test"] = RegisteredBenchmarkChecks.Run,

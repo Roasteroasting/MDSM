@@ -63,7 +63,8 @@ internal sealed class CuboidModelBuilder(int textureWidth, int textureHeight)
         Matrix transform,
         Matrix shadeRotation,
         Color tint,
-        BlockbenchFaceUvs? faceOverrides = null)
+        BlockbenchFaceUvs? faceOverrides = null,
+        bool unshaded = false)
     {
         if (Count + 36 > Vertices.Length) Array.Resize(ref Vertices, Vertices.Length * 2);
 
@@ -112,9 +113,13 @@ internal sealed class CuboidModelBuilder(int textureWidth, int textureHeight)
 
         Color FaceShade(Vector3 localNormal)
         {
-            Vector3 n = Vector3.TransformNormal(localNormal, shadeRotation);
-            float lenSq = n.LengthSquared();
-            if (lenSq > 1e-6f) n /= MathF.Sqrt(lenSq);
+            if (unshaded) return tint;
+            Vector3 n = shadeRotation == Matrix.Identity ? localNormal : Vector3.TransformNormal(localNormal, shadeRotation);
+            if (shadeRotation != Matrix.Identity)
+            {
+                float lenSq = n.LengthSquared();
+                if (lenSq > 1e-6f) n /= MathF.Sqrt(lenSq);
+            }
             float shade = Math.Clamp((n.Y >= 0f ? 0.84f + 0.16f * n.Y : 0.84f + 0.30f * n.Y) - 0.06f * MathF.Abs(n.X), 0.52f, 1.0f);
             return new Color(tintVec * shade);
         }

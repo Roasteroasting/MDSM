@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MDSM.Entities;
@@ -11,8 +12,7 @@ namespace MDSM.Rendering;
 
 internal sealed class ShadowMapRenderer : IDisposable
 {
-    private const float ShadowRadius = 52f;
-    private const float ForwardBias = 28f;
+    private const float ShadowRadius = 64f;
     private const float ShadowNear = 1f;
     private const float ShadowFar = 260f;
     private const float LightDistance = 130f;
@@ -34,6 +34,7 @@ internal sealed class ShadowMapRenderer : IDisposable
     private long _lastOriginX = long.MinValue, _lastOriginZ;
     private int _lastRevisionHash;
     private int _lastMobHash;
+    private long _lastMobShadowTicks;
     private int _lastPlayerHash;
     private int _lastVisibleCount;
     private bool _lastFancy;
@@ -109,14 +110,8 @@ internal sealed class ShadowMapRenderer : IDisposable
         Matrix lightProj = Matrix.CreateOrthographic(ShadowRadius * 2f, ShadowRadius * 2f, ShadowNear, ShadowFar);
         double worldUnitsPerTexel = (2.0 * ShadowRadius) / _resolution;
 
-        // Shift shadow center forward along horizontal look direction to extend forward reach.
-        Vector3 horizForward = camera.HorizontalForward;
-        if (horizForward.LengthSquared() > 1e-6f) horizForward.Normalize();
-        else horizForward = Vector3.Forward;
-        Vector3 focus = new(
-            camera.Position.X + horizForward.X * ForwardBias,
-            camera.Position.Y,
-            camera.Position.Z + horizForward.Z * ForwardBias);
+        // Center shadow frustum on camera.Position so pure yaw/pitch panning never invalidates the shadow cache.
+        Vector3 focus = camera.Position;
 
         // Anchor texel snapping strictly in light-view space using double-precision world-absolute coordinates.
         var lightRight = new Vector3(lightViewBase.M11, lightViewBase.M21, lightViewBase.M31);
@@ -152,24 +147,30 @@ internal sealed class ShadowMapRenderer : IDisposable
         Matrix lightVp = lightView * lightProj;
         _lightFrustum.Matrix = lightVp;
 
-        int mobHash = mobs != null ? mobs.ComputeShadowPoseHash(_lightFrustum, passive, hostiles) : 0;
+        int mobHash = mobs != null ? mobs.ComputeShadowPoseHash(_lightFrustum, camera.Position, passive, hostiles) : 0;
         int playerHash = playerRenderer != null ? playerRenderer.ComputeShadowPoseHash(_lightFrustum, localPlayer, remotePlayers, world) : 0;
 
+        bool staticChanged = !_valid
+            || snapX != _lastSnapX
+            || snapY != _lastSnapY
+            || snapZ != _lastSnapZ
+            || sunStep != _lastSunStep
+            || world.OriginX != _lastOriginX
+            || world.OriginZ != _lastOriginZ
+            || revHash != _lastRevisionHash
+            || playerHash != _lastPlayerHash
+            || meshCount != _lastVisibleCount
+            || fancy != _lastFancy
+            || seasonProfile != _lastSeason
+            || desiredRes != _resolution;
+
+        long nowTicks = Stopwatch.GetTimestamp();
+        bool mobChanged = mobHash != _lastMobHash;
+        bool mobThrottleReady = (nowTicks - _lastMobShadowTicks) >= Stopwatch.Frequency * 80 / 1000;
+
         // Cache hit: preserve the EXACT _lightViewProjection that rendered _shadowTarget.
-        if (_valid
-            && snapX == _lastSnapX
-            && snapY == _lastSnapY
-            && snapZ == _lastSnapZ
-            && sunStep == _lastSunStep
-            && world.OriginX == _lastOriginX
-            && world.OriginZ == _lastOriginZ
-            && revHash == _lastRevisionHash
-            && mobHash == _lastMobHash
-            && playerHash == _lastPlayerHash
-            && meshCount == _lastVisibleCount
-            && fancy == _lastFancy
-            && seasonProfile == _lastSeason
-            && desiredRes == _resolution)
+        // Throttle mob-only shadow map rebuilds to ~12 Hz so flying birds never thrash the 2048x2048 terrain shadow pass.
+        if (!staticChanged && (!mobChanged || !mobThrottleReady))
         {
             return;
         }
@@ -183,6 +184,7 @@ internal sealed class ShadowMapRenderer : IDisposable
         _lastOriginZ = world.OriginZ;
         _lastRevisionHash = revHash;
         _lastMobHash = mobHash;
+        _lastMobShadowTicks = nowTicks;
         _lastPlayerHash = playerHash;
         _lastVisibleCount = meshCount;
         _lastFancy = fancy;
@@ -273,7 +275,7 @@ internal sealed class ShadowMapRenderer : IDisposable
 
                 if (mobs != null)
                 {
-                    mobs.DrawShadows(_effect, pass, _lightFrustum, passive, hostiles);
+                    mobs.DrawShadows(_effect, pass, _lightFrustum, camera.Position, passive, hostiles);
                     _textureParam.SetValue(terrainTexture);
                     _chunkOffsetParam.SetValue(Vector3.Zero);
                     pass.Apply();

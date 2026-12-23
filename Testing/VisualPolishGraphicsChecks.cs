@@ -2997,20 +2997,20 @@ internal static class VisualPolishGraphicsChecks
             }
             Require(rerenders == 0, $"Expected 0 shadow map re-renders during 10 frames at 165 FPS, got {rerenders}");
 
-            // Slow camera yaw panning check: tiny 0.005 rad pan stays rock-solid with zero wobble/mismatch.
+            // Camera yaw & pitch panning check: full rotation in place must produce 0 shadow map rebuilds and keep LightViewProjection identical.
             Session.World.Time.Restore(120);
             Session.Camera.RestoreOrientation(0f, -0.55f);
             RenderTargetScene(() => { Renderer.ShadowsEnabled = true; Renderer.FancyGraphics = true; });
             Matrix panVp0 = Renderer.Shadows.LightViewProjection;
-            for (int p = 1; p <= 5; p++)
+            int panRerenders = 0;
+            for (int p = 1; p <= 8; p++)
             {
-                Session.Camera.RestoreOrientation(p * 0.005f, -0.55f);
+                Session.Camera.RestoreOrientation(p * 0.25f, -0.55f + (p - 4) * 0.1f);
                 RenderTargetScene(() => { Renderer.ShadowsEnabled = true; Renderer.FancyGraphics = true; });
-                if (!Renderer.Shadows.RenderedLastFrame)
-                    Require(Renderer.Shadows.LightViewProjection == panVp0, "Cache hit mutated LightViewProjection while panning.");
-                else
-                    panVp0 = Renderer.Shadows.LightViewProjection;
+                if (Renderer.Shadows.RenderedLastFrame) panRerenders++;
+                Require(Renderer.Shadows.LightViewProjection == panVp0, "LightViewProjection changed during pure camera panning.");
             }
+            Require(panRerenders == 0, $"Expected 0 shadow map rebuilds during camera panning, got {panRerenders}.");
             Session.Camera.RestoreOrientation(0f, -0.55f);
 
             // Cross-quad flora (tall grass & flowers) must NOT cast shadows, while leaves DO cast shadows.

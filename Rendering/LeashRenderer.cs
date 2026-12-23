@@ -22,8 +22,10 @@ internal sealed class LeashRenderer(GraphicsDevice device) : IDisposable
     {
         _count=0;_knots.Clear();
         var atmo=world!=null?WorldAtmosphere.Evaluate(world.Time,rainAtmosphere):default;
-        foreach(var mob in population.Entities)
+        var mobs=population.Entities;
+        for(int idx=0;idx<mobs.Count;idx++)
         {
+            var mob=mobs[idx];
             if(!mob.Leash.Active || mob.IsDead)continue;
             Vector3 anchor;
             if(mob.Leash.Anchor==LeashAnchor.Fence)

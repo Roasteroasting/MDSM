@@ -857,8 +857,32 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             };
             if(!validGround)continue;
             bool clear=true;for(int dy=1;dy<=2;dy++)if(Blocks.IsSolid(ReadCell(data,x,y+dy,z))||Lava.Fluid(ReadCell(data,x,y+dy,z)))clear=false;if(!clear)continue;
+            int spawnY = y + 1;
+            if (MobDefinitions.IsFlyingBird(species))
+            {
+                bool foundPerch = false;
+                int topY = Math.Min(124, y + 28);
+                for (int py = topY; py >= y; py--)
+                {
+                    BlockType b = ReadCell(data, x, py, z);
+                    if (!WoodContent.IsLeaves(b) && !WoodContent.IsLog(b)) continue;
+                    if (ReadCell(data, x, py + 1, z) != BlockType.Air || ReadCell(data, x, py + 2, z) != BlockType.Air) continue;
+                    int open = 0;
+                    if (x - address.BlockX + 1 < 15 && ReadCell(data, x + 1, py + 1, z) == BlockType.Air) open++;
+                    if (x - address.BlockX - 1 >= 0 && ReadCell(data, x - 1, py + 1, z) == BlockType.Air) open++;
+                    if (z - address.BlockZ + 1 < 15 && ReadCell(data, x, py + 1, z + 1) == BlockType.Air) open++;
+                    if (z - address.BlockZ - 1 >= 0 && ReadCell(data, x, py + 1, z - 1) == BlockType.Air) open++;
+                    if (open >= 2) { spawnY = py + 1; foundPerch = true; break; }
+                }
+                if (!foundPerch)
+                {
+                    int airY = Math.Min(122, y + 5 + random.Next(5));
+                    if (ReadCell(data, x, airY, z) == BlockType.Air && ReadCell(data, x, airY + 1, z) == BlockType.Air)
+                        spawnY = airY;
+                }
+            }
             byte coatVariant=PassiveMobPopulation.SelectCoatVariant(species,biome);
-            _animals.Add(new(new(species,Vector3.Zero,random.NextSingle()*MathHelper.TwoPi-MathHelper.Pi,def.MaximumHealth,SlimeColor:slimeColor,CoatVariant:coatVariant),new(x+.5,y+1,z+.5)));break;
+            _animals.Add(new(new(species,Vector3.Zero,random.NextSingle()*MathHelper.TwoPi-MathHelper.Pi,def.MaximumHealth,SlimeColor:slimeColor,CoatVariant:coatVariant),new(x+.5,spawnY,z+.5)));break;
         }
     }
     private static MobSpecies SelectBiomeSpecies(Biome biome,ulong roll) => biome switch

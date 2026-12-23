@@ -55,7 +55,7 @@ internal static class PassiveMobModels
 
     public static BlockbenchModel GetModel(MobSpecies species) => Models.Value[(int)species];
 
-    public static void Append(CuboidModelBuilder mesh, PassiveMob mob, Dictionary<string, Matrix> outBoneMatrices = null, Func<string, Color> cubeTint = null, Vector3? positionOverride = null, float scaleOverride = 1f)
+    public static void Append(CuboidModelBuilder mesh, PassiveMob mob, Dictionary<string, Matrix> outBoneMatrices = null, Func<string, Color> cubeTint = null, Vector3? positionOverride = null, float scaleOverride = 1f, bool unshaded = false)
     {
         BlockbenchModel model = GetModel(mob.Species);
         mesh.SetTextureSize(model.TextureWidth, model.TextureHeight);
@@ -74,7 +74,7 @@ internal static class PassiveMobModels
             float flicker = 0.84f + 0.16f * MathF.Sin(mob.AnimTime * 19f + (mob.AnimSeed & 0xFF) * 0.13f);
             tint = new Color((byte)255, (byte)Math.Clamp(185f * flicker + 28f, 0f, 255f), (byte)Math.Clamp(115f * flicker + 18f, 0f, 255f));
         }
-        model.AppendTo(mesh, world, tint, pose, outBoneMatrices, cubeTint: cubeTint);
+        model.AppendTo(mesh, world, tint, pose, outBoneMatrices, cubeTint: cubeTint, unshaded: unshaded);
     }
 
     internal static void AppendBow(CuboidModelBuilder mesh, PassiveMob mob, Matrix? gripBoneMatrix = null)

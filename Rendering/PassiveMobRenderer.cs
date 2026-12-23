@@ -12,9 +12,14 @@ namespace MDSM.Rendering;
 internal sealed class PassiveMobRenderer : IDisposable
 {
     private readonly GraphicsDevice _device;
+    private const int TextureSlotCount = MobDefinitions.TotalSpeciesCount + 3;
+    private readonly record struct DrawSpan(int Slot, int Start, int Count);
     private readonly Texture2D[] _textures = new Texture2D[MobDefinitions.TotalSpeciesCount];
-    private readonly Texture2D[] _rabbitVariants = new Texture2D[3];
-    private readonly Texture2D[] _owlVariants = new Texture2D[2];
+    private readonly Texture2D[] _slotTextures = new Texture2D[TextureSlotCount];
+    private readonly System.Collections.Generic.List<PassiveMob>[] _buckets = new System.Collections.Generic.List<PassiveMob>[TextureSlotCount];
+    private readonly System.Collections.Generic.List<PassiveMob>[] _shadowBuckets = new System.Collections.Generic.List<PassiveMob>[MobDefinitions.TotalSpeciesCount];
+    private readonly DrawSpan[] _spans = new DrawSpan[TextureSlotCount];
+    private readonly DrawSpan[] _shadowSpans = new DrawSpan[MobDefinitions.TotalSpeciesCount];
     private readonly Texture2D _bowAtlas;
     private readonly LeashRenderer _leashes;
     private readonly MobBreathParticles _breath;
@@ -37,10 +42,44 @@ internal sealed class PassiveMobRenderer : IDisposable
     private readonly System.Collections.Generic.List<PassiveMob> _slimesToDraw = new(16);
     private Color ResolveSlimeCubeTint(string cubeName) => cubeName is "face_awake_c" or "face_sleepy_c" ? Color.White : _currentSlimeTint;
 
+    internal int LastDrawCalls { get; private set; }
+    internal int LastVbUploads { get; private set; }
+    internal int LastDrawnMobs { get; private set; }
+    internal int LastShadowMobs { get; private set; }
     internal long BufferBytes =>
         ((long)(_buffer?.VertexCount ?? 0) + (long)(_shadowBuffer?.VertexCount ?? 0))
         * VertexPositionColorTexture.VertexDeclaration.VertexStride;
     internal int LastBreathParticleCount => _breath.ActiveCount;
+
+    private static int TextureSlot(PassiveMob mob) => mob.Species switch
+    {
+        MobSpecies.Rabbit => (mob.CoatVariant % 3) switch { 1 => MobDefinitions.TotalSpeciesCount, 2 => MobDefinitions.TotalSpeciesCount + 1, _ => (int)MobSpecies.Rabbit },
+        MobSpecies.Owl => (mob.CoatVariant % 2) == 1 ? MobDefinitions.TotalSpeciesCount + 2 : (int)MobSpecies.Owl,
+        _ => (int)mob.Species
+    };
+
+    private static float MaxDrawDistanceSq(MobSpecies species, float fogEnd)
+    {
+        float d = species switch
+        {
+            MobSpecies.Robin or MobSpecies.Cardinal or MobSpecies.BlueJay or MobSpecies.Goldfinch or MobSpecies.MarshFrog or MobSpecies.Rabbit => MathF.Min(48f, fogEnd + 4f),
+            MobSpecies.Chicken or MobSpecies.Pheasant or MobSpecies.Crow or MobSpecies.Owl => MathF.Min(80f, fogEnd + 6f),
+            _ => MathF.Min(128f, fogEnd + 8f)
+        };
+        return d * d;
+    }
+
+    private static float MaxShadowDistanceSq(PassiveMob mob)
+    {
+        float d = mob.Species switch
+        {
+            MobSpecies.Robin or MobSpecies.Cardinal or MobSpecies.BlueJay or MobSpecies.Goldfinch or MobSpecies.MarshFrog or MobSpecies.Rabbit => 20f,
+            MobSpecies.Chicken or MobSpecies.Pheasant or MobSpecies.Crow or MobSpecies.Owl => mob.FlightState == BirdFlightState.Flying ? 24f : 30f,
+            MobSpecies.Raven when mob.FlightState == BirdFlightState.Flying => 32f,
+            _ => 52f
+        };
+        return d * d;
+    }
 
     public PassiveMobRenderer(GraphicsDevice device, ContentManager content)
     {
@@ -56,12 +95,14 @@ internal sealed class PassiveMobRenderer : IDisposable
             if (source.Width != model.TextureWidth || source.Height != model.TextureHeight)
                 throw new ContentLoadException($"{name}.png must be {model.TextureWidth}x{model.TextureHeight} to match its .bbmodel resolution.");
             _textures[i] = source;
+            _slotTextures[i] = source;
+            _shadowBuckets[i] = new System.Collections.Generic.List<PassiveMob>(8);
         }
-        _rabbitVariants[0] = _textures[(int)MobSpecies.Rabbit];
-        _rabbitVariants[1] = content.Load<Texture2D>("Mobs/rabbit_snow");
-        _rabbitVariants[2] = content.Load<Texture2D>("Mobs/rabbit_sand");
-        _owlVariants[0] = _textures[(int)MobSpecies.Owl];
-        _owlVariants[1] = content.Load<Texture2D>("Mobs/owl_snowy");
+        for (int i = 0; i < TextureSlotCount; i++)
+            _buckets[i] = new System.Collections.Generic.List<PassiveMob>(8);
+        _slotTextures[MobDefinitions.TotalSpeciesCount] = content.Load<Texture2D>("Mobs/rabbit_snow");
+        _slotTextures[MobDefinitions.TotalSpeciesCount + 1] = content.Load<Texture2D>("Mobs/rabbit_sand");
+        _slotTextures[MobDefinitions.TotalSpeciesCount + 2] = content.Load<Texture2D>("Mobs/owl_snowy");
         _bowAtlas = content.Load<Texture2D>("Items/items");
         _effect = new AlphaTestEffect(device)
         {
@@ -99,26 +140,30 @@ internal sealed class PassiveMobRenderer : IDisposable
         _manualBreathTicked = true;
     }
 
-    internal int ComputeShadowPoseHash(BoundingFrustum lightFrustum, PassiveMobPopulation population, HostilePopulation hostiles)
+    internal int ComputeShadowPoseHash(BoundingFrustum lightFrustum, Vector3 cameraPosition, PassiveMobPopulation population, HostilePopulation hostiles)
     {
         int hash = 17;
         int count = 0;
         if (population != null)
         {
-            for (int i = 0; i < population.Entities.Count; i++)
+            var entities = population.Entities;
+            for (int i = 0; i < entities.Count; i++)
             {
-                PassiveMob mob = population.Entities[i];
-                if (mob.IsDead || !lightFrustum.Intersects(mob.RenderBounds)) continue;
+                PassiveMob mob = entities[i];
+                if (mob.IsDead || Vector3.DistanceSquared(mob.Position, cameraPosition) > MaxShadowDistanceSq(mob)) continue;
+                if (!lightFrustum.Intersects(mob.RenderBounds)) continue;
                 hash = HashMob(hash, mob);
                 count++;
             }
         }
         if (hostiles != null)
         {
-            for (int i = 0; i < hostiles.Entities.Count; i++)
+            var entities = hostiles.Entities;
+            for (int i = 0; i < entities.Count; i++)
             {
-                PassiveMob mob = hostiles.Entities[i];
-                if (mob.IsDead || !lightFrustum.Intersects(mob.RenderBounds)) continue;
+                PassiveMob mob = entities[i];
+                if (mob.IsDead || Vector3.DistanceSquared(mob.Position, cameraPosition) > MaxShadowDistanceSq(mob)) continue;
+                if (!lightFrustum.Intersects(mob.RenderBounds)) continue;
                 hash = HashMob(hash, mob);
                 count++;
             }
@@ -130,11 +175,11 @@ internal sealed class PassiveMobRenderer : IDisposable
             unchecked
             {
                 h = h * 31 + (int)mob.Species;
-                h = h * 31 + (int)MathF.Round(mob.Position.X * 16f);
-                h = h * 31 + (int)MathF.Round(mob.Position.Y * 16f);
-                h = h * 31 + (int)MathF.Round(mob.Position.Z * 16f);
-                h = h * 31 + (int)MathF.Round(mob.Yaw * 20f);
-                h = h * 31 + (mob.Walking ? (int)MathF.Round(mob.WalkPhase * 4f) : 0);
+                h = h * 31 + (int)MathF.Round(mob.Position.X * 4f);
+                h = h * 31 + (int)MathF.Round(mob.Position.Y * 4f);
+                h = h * 31 + (int)MathF.Round(mob.Position.Z * 4f);
+                h = h * 31 + (int)MathF.Round(mob.Yaw * 8f);
+                h = h * 31 + (mob.Walking ? (int)MathF.Round(mob.WalkPhase * 2f) : 0);
                 h = h * 31 + (mob.Sheared ? 1 : 0) + (mob.Baby ? 2 : 0);
                 return h;
             }
@@ -145,49 +190,75 @@ internal sealed class PassiveMobRenderer : IDisposable
         Effect shadowEffect,
         EffectPass pass,
         BoundingFrustum lightFrustum,
+        Vector3 cameraPosition,
         PassiveMobPopulation population,
         HostilePopulation hostiles)
     {
+        for (int s = 0; s < _shadowBuckets.Length; s++)
+            _shadowBuckets[s].Clear();
+
+        int shadowCount = 0;
+        if (population != null)
+        {
+            var entities = population.Entities;
+            for (int i = 0; i < entities.Count; i++)
+            {
+                PassiveMob mob = entities[i];
+                if (mob.IsDead || Vector3.DistanceSquared(mob.Position, cameraPosition) > MaxShadowDistanceSq(mob)) continue;
+                if (!lightFrustum.Intersects(mob.RenderBounds)) continue;
+                _shadowBuckets[(int)mob.Species].Add(mob);
+                shadowCount++;
+            }
+        }
+        if (hostiles != null)
+        {
+            var entities = hostiles.Entities;
+            for (int i = 0; i < entities.Count; i++)
+            {
+                PassiveMob mob = entities[i];
+                if (mob.IsDead || Vector3.DistanceSquared(mob.Position, cameraPosition) > MaxShadowDistanceSq(mob)) continue;
+                if (!lightFrustum.Intersects(mob.RenderBounds)) continue;
+                _shadowBuckets[(int)mob.Species].Add(mob);
+                shadowCount++;
+            }
+        }
+        LastShadowMobs = shadowCount;
+        if (shadowCount == 0) return;
+
+        _shadowBuilder.Clear();
+        int spanCount = 0;
+        for (int s = 0; s < _shadowBuckets.Length; s++)
+        {
+            var bucket = _shadowBuckets[s];
+            if (bucket.Count == 0) continue;
+            int start = _shadowBuilder.Count;
+            for (int i = 0; i < bucket.Count; i++)
+                PassiveMobModels.Append(_shadowBuilder, bucket[i], unshaded: true);
+            int count = _shadowBuilder.Count - start;
+            if (count > 0) _shadowSpans[spanCount++] = new DrawSpan(s, start, count);
+        }
+        if (_shadowBuilder.Count == 0) return;
+
+        if (_shadowBuffer == null || _shadowBuffer.VertexCount < _shadowBuilder.Count)
+        {
+            int capacity = 4096;
+            while (capacity < _shadowBuilder.Count) capacity *= 2;
+            _shadowBuffer?.Dispose();
+            _shadowBuffer = new DynamicVertexBuffer(_device, typeof(VertexPositionColorTexture), capacity, BufferUsage.WriteOnly);
+        }
+
+        _shadowBuffer.SetData(_shadowBuilder.Vertices, 0, _shadowBuilder.Count, SetDataOptions.Discard);
+        _device.SetVertexBuffer(_shadowBuffer);
+
         EffectParameter texParam = shadowEffect.Parameters["Texture"];
         EffectParameter offsetParam = shadowEffect.Parameters["ChunkOffset"];
         offsetParam.SetValue(Vector3.Zero);
-
-        for (int species = 0; species < _textures.Length; species++)
+        for (int i = 0; i < spanCount; i++)
         {
-            _shadowBuilder.Clear();
-            if (population != null)
-            {
-                for (int i = 0; i < population.Entities.Count; i++)
-                {
-                    PassiveMob mob = population.Entities[i];
-                    if ((int)mob.Species == species && !mob.IsDead && lightFrustum.Intersects(mob.RenderBounds))
-                        PassiveMobModels.Append(_shadowBuilder, mob);
-                }
-            }
-            if (hostiles != null)
-            {
-                for (int i = 0; i < hostiles.Entities.Count; i++)
-                {
-                    PassiveMob mob = hostiles.Entities[i];
-                    if ((int)mob.Species == species && !mob.IsDead && lightFrustum.Intersects(mob.RenderBounds))
-                        PassiveMobModels.Append(_shadowBuilder, mob);
-                }
-            }
-            if (_shadowBuilder.Count == 0) continue;
-
-            if (_shadowBuffer == null || _shadowBuffer.VertexCount < _shadowBuilder.Count)
-            {
-                int capacity = 4096;
-                while (capacity < _shadowBuilder.Count) capacity *= 2;
-                _shadowBuffer?.Dispose();
-                _shadowBuffer = new DynamicVertexBuffer(_device, typeof(VertexPositionColorTexture), capacity, BufferUsage.WriteOnly);
-            }
-
-            _shadowBuffer.SetData(_shadowBuilder.Vertices, 0, _shadowBuilder.Count, SetDataOptions.Discard);
-            _device.SetVertexBuffer(_shadowBuffer);
-            texParam.SetValue(_textures[species]);
+            DrawSpan span = _shadowSpans[i];
+            texParam.SetValue(_textures[span.Slot]);
             pass.Apply();
-            _device.DrawPrimitives(PrimitiveType.TriangleList, 0, _shadowBuilder.Count / 3);
+            _device.DrawPrimitives(PrimitiveType.TriangleList, span.Start, span.Count / 3);
         }
     }
 
@@ -217,6 +288,57 @@ internal sealed class PassiveMobRenderer : IDisposable
         try
         {
             _bows.Clear();
+            _slimesToDraw.Clear();
+            for (int b = 0; b < TextureSlotCount; b++)
+                _buckets[b].Clear();
+
+            Vector3 camPos = camera.Position;
+            float fogEnd = world != null ? atmo.FogEnd(camera) : WorldRenderer.FogEnd;
+            int drawnMobs = 0;
+            if (population != null)
+            {
+                var entities = population.Entities;
+                for (int i = 0; i < entities.Count; i++)
+                {
+                    PassiveMob mob = entities[i];
+                    if (mob.IsDead) continue;
+                    if (Vector3.DistanceSquared(mob.Position, camPos) > MaxDrawDistanceSq(mob.Species, fogEnd)) continue;
+                    if (!_frustum.Intersects(mob.RenderBounds)) continue;
+                    if (mob.Species == MobSpecies.Slime) _slimesToDraw.Add(mob);
+                    else _buckets[TextureSlot(mob)].Add(mob);
+                    drawnMobs++;
+                }
+            }
+            if (hostiles != null)
+            {
+                var entities = hostiles.Entities;
+                for (int i = 0; i < entities.Count; i++)
+                {
+                    PassiveMob mob = entities[i];
+                    if (mob.IsDead) continue;
+                    if (Vector3.DistanceSquared(mob.Position, camPos) > MaxDrawDistanceSq(mob.Species, fogEnd)) continue;
+                    if (!_frustum.Intersects(mob.RenderBounds)) continue;
+                    _buckets[TextureSlot(mob)].Add(mob);
+                    drawnMobs++;
+                }
+            }
+            LastDrawnMobs = drawnMobs;
+            LastDrawCalls = 0;
+            LastVbUploads = 0;
+
+            _builder.Clear();
+            int spanCount = 0;
+            for (int slot = 0; slot < TextureSlotCount; slot++)
+            {
+                var bucket = _buckets[slot];
+                if (bucket.Count == 0) continue;
+                int start = _builder.Count;
+                for (int i = 0; i < bucket.Count; i++)
+                    Append(bucket[i]);
+                int count = _builder.Count - start;
+                if (count > 0) _spans[spanCount++] = new DrawSpan(slot, start, count);
+            }
+
             _device.BlendState = BlendState.Opaque;
             _device.DepthStencilState = DepthStencilState.Default;
             _device.RasterizerState = RasterizerState.CullCounterClockwise;
@@ -225,66 +347,35 @@ internal sealed class PassiveMobRenderer : IDisposable
             _effect.Projection = camera.Projection(_device.Viewport.AspectRatio);
             if (world != null) UnderwaterView.Fog(_effect, camera, in atmo);
 
-            _slimesToDraw.Clear();
-            for (int species = 0; species < _textures.Length; species++)
+            if (_builder.Count > 0)
             {
-                if (species == (int)MobSpecies.Slime)
+                if (_buffer == null || _buffer.VertexCount < _builder.Count)
                 {
-                    for (int i = 0; i < population.Entities.Count; i++)
-                    {
-                        PassiveMob mob = population.Entities[i];
-                        if (mob.Species == MobSpecies.Slime && !mob.IsDead && _frustum.Intersects(mob.RenderBounds))
-                            _slimesToDraw.Add(mob);
-                    }
-                    continue;
+                    int capacity = 4096;
+                    while (capacity < _builder.Count) capacity *= 2;
+                    _buffer?.Dispose();
+                    _buffer = new DynamicVertexBuffer(_device, typeof(VertexPositionColorTexture), capacity, BufferUsage.WriteOnly);
                 }
-                if (species == (int)MobSpecies.Rabbit)
+                _buffer.SetData(_builder.Vertices, 0, _builder.Count, SetDataOptions.Discard);
+                _device.SetVertexBuffer(_buffer);
+                LastVbUploads++;
+
+                EffectPass pass = _effect.CurrentTechnique.Passes[0];
+                for (int i = 0; i < spanCount; i++)
                 {
-                    for (int v = 0; v < _rabbitVariants.Length; v++)
-                    {
-                        _builder.Clear();
-                        for (int i = 0; i < population.Entities.Count; i++)
-                        {
-                            PassiveMob mob = population.Entities[i];
-                            if (mob.Species == MobSpecies.Rabbit && (mob.CoatVariant % _rabbitVariants.Length) == v && !mob.IsDead && _frustum.Intersects(mob.RenderBounds))
-                                Append(mob);
-                        }
-                        DrawBatch(_builder, _rabbitVariants[v]);
-                    }
-                    continue;
+                    DrawSpan span = _spans[i];
+                    _effect.Texture = _slotTextures[span.Slot];
+                    pass.Apply();
+                    _device.DrawPrimitives(PrimitiveType.TriangleList, span.Start, span.Count / 3);
+                    LastDrawCalls++;
                 }
-                if (species == (int)MobSpecies.Owl)
-                {
-                    for (int v = 0; v < _owlVariants.Length; v++)
-                    {
-                        _builder.Clear();
-                        for (int i = 0; i < population.Entities.Count; i++)
-                        {
-                            PassiveMob mob = population.Entities[i];
-                            if (mob.Species == MobSpecies.Owl && (mob.CoatVariant % _owlVariants.Length) == v && !mob.IsDead && _frustum.Intersects(mob.RenderBounds))
-                                Append(mob);
-                        }
-                        DrawBatch(_builder, _owlVariants[v]);
-                    }
-                    continue;
-                }
-                _builder.Clear();
-                for (int i = 0; i < population.Entities.Count; i++)
-                {
-                    PassiveMob mob = population.Entities[i];
-                    if ((int)mob.Species == species && !mob.IsDead && _frustum.Intersects(mob.RenderBounds)) Append(mob);
-                }
-                if (hostiles != null)
-                {
-                    for (int i = 0; i < hostiles.Entities.Count; i++)
-                    {
-                        PassiveMob mob = hostiles.Entities[i];
-                        if ((int)mob.Species == species && !mob.IsDead && _frustum.Intersects(mob.RenderBounds)) Append(mob);
-                    }
-                }
-                DrawBatch(_builder, _textures[species]);
             }
-            DrawBatch(_bows, _bowAtlas);
+            if (_bows.Count > 0)
+            {
+                DrawBatch(_bows, _bowAtlas);
+                LastVbUploads++;
+                LastDrawCalls++;
+            }
             if (_slimesToDraw.Count > 0)
             {
                 DrawSlimes(camera, world, brightness, rainAtmosphere, in atmo);

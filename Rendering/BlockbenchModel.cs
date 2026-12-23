@@ -215,7 +215,8 @@ internal sealed class BlockbenchModel
         MobPose pose = null,
         Dictionary<string, Matrix> outBoneMatrices = null,
         string filterBoneSubtree = null,
-        Func<string, Color> cubeTint = null)
+        Func<string, Color> cubeTint = null,
+        bool unshaded = false)
     {
         Matrix rootLocal = Matrix.Identity;
         Matrix rootModelRot = Matrix.Identity;
@@ -236,7 +237,7 @@ internal sealed class BlockbenchModel
         Matrix startWorld = rootLocal * entityWorld;
         bool insideFilter = filterBoneSubtree == null;
         for (int i = 0; i < RootBones.Count; i++)
-            EmitBone(RootBones[i], startWorld, rootModelRot, builder, tint, pose, outBoneMatrices, filterBoneSubtree, insideFilter, cubeTint);
+            EmitBone(RootBones[i], startWorld, rootModelRot, builder, tint, pose, outBoneMatrices, filterBoneSubtree, insideFilter, cubeTint, unshaded);
     }
 
     public void EvaluateBoneMatrices(
@@ -291,7 +292,8 @@ internal sealed class BlockbenchModel
         Dictionary<string, Matrix> outBoneMatrices,
         string filterBoneSubtree,
         bool insideFilter,
-        Func<string, Color> cubeTint)
+        Func<string, Color> cubeTint,
+        bool unshaded)
     {
         BonePose p = BonePose.Identity;
         if (pose != null && pose.TryGet(bone.Name, out BonePose bp))
@@ -339,12 +341,12 @@ internal sealed class BlockbenchModel
                         (int)tint.A * local.A / 255);
                 }
 
-                builder.CuboidBoxUv(min, max, cube.RawSizeUnits, cube.UvOffset, cubeWorld, cubeModelRot, finalTint, cube.BoxUv ? null : cube.Faces);
+                builder.CuboidBoxUv(min, max, cube.RawSizeUnits, cube.UvOffset, cubeWorld, cubeModelRot, finalTint, cube.BoxUv ? null : cube.Faces, unshaded);
             }
         }
 
         for (int i = 0; i < bone.Children.Count; i++)
-            EmitBone(bone.Children[i], boneWorld, boneModelRot, builder, tint, pose, outBoneMatrices, filterBoneSubtree, emitHere, cubeTint);
+            EmitBone(bone.Children[i], boneWorld, boneModelRot, builder, tint, pose, outBoneMatrices, filterBoneSubtree, emitHere, cubeTint, unshaded);
     }
 
     private static Matrix ComputeBoneLocal(BlockbenchBone bone, in BonePose p, out Matrix rotMatrix)

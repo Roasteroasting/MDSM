@@ -110,8 +110,11 @@ internal sealed class MobBreathParticles : IDisposable
 
     private void TickMob(PassiveMob mob, float dt, World world, Vector3 cameraPosition)
     {
-        if (!CanEmitBreath(mob, world)) return;
+        if (mob == null || mob.IsDead) return;
+        if (mob.Species is MobSpecies.Zombie or MobSpecies.Skeleton or MobSpecies.Spider or MobSpecies.MarshFrog or MobSpecies.Slime)
+            return;
         if (Vector3.DistanceSquared(mob.Position, cameraPosition) > MaxDistanceSq) return;
+        if (!CanEmitBreath(mob, world)) return;
 
         uint key = mob.AnimSeed;
         if (!_timers.TryGetValue(key, out float remaining))
