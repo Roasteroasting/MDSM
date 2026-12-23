@@ -313,12 +313,9 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             if(!fen && Hash(seed^0x43414e46,Coordinates.FloorDiv(wx,12),0,Coordinates.FloorDiv(wz,12))%6!=0)continue;
             int y=WaterTerrain.Column(wx,wz).Floor;
             ulong h=Hash(seed^0x43414e45,wx,y,wz);
-            if(h%(fen?4UL:14UL)!=0||y<1||y>124)continue;
+            if(h%(fen?3UL:14UL)!=0||y<1||y>124)continue;
             BlockType soil=ReadCell(data,wx,y,wz);
-            bool validSoil=fen
-                ? soil is (BlockType.Grass or BlockType.Dirt or BlockType.Clay or BlockType.Sand)
-                : soil is (BlockType.Grass or BlockType.Sand);
-            if(!validSoil)continue;
+            if(!Blocks.IsSolid(soil)||!Blocks.SupportsPlant(soil,CoastalContent.Sugarcane))continue;
             bool water=false;for(int i=0;i<4;i++){var d=World.FacingDirection(i);water|=Water.IsWater(ReadCell(data,wx+d.X,y,wz+d.Z));}if(!water)continue;
             int height=2+(int)((h>>8)&1);bool clear=true;for(int dy=1;dy<=height;dy++)clear&=ReadCell(data,wx,y+dy,wz)==BlockType.Air;if(!clear)continue;
             for(int dy=1;dy<=height;dy++)WriteCell(ref data,wx,y+dy,wz,CoastalContent.Sugarcane);

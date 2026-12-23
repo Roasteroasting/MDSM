@@ -3,7 +3,15 @@ using MDSM.Worlds;
 
 namespace MDSM.Inventories;
 
-public readonly record struct CraftingIngredient(ItemId Item, int Count = 1);
+public readonly record struct CraftingIngredient(ItemId Item, int Count = 1, bool AnyPlanks = false, bool AnyLog = false)
+{
+    internal bool MatchesItem(ItemId actual)
+    {
+        if (AnyPlanks) return Items.TryGetBlock(actual, out BlockType pb) && WoodContent.IsPlanks(pb);
+        if (AnyLog) return Items.TryGetBlock(actual, out BlockType lb) && WoodContent.IsLog(lb);
+        return actual == Item;
+    }
+}
 public enum CraftingStation { Standard, Metalworking, Mortar }
 
 // Patterns are never implicitly mirrored/rotated. Empty cells and all cells outside
@@ -40,13 +48,13 @@ public sealed class ShapedRecipe
             for(int slot=0;slot<grid.SlotCount;slot++)
             {
                 var actual=grid[slot];if(actual.IsEmpty)continue;bool known=false;
-                foreach(var need in _ingredients)known|=need.Item==actual.Item;if(!known)return false;
+                foreach(var need in _ingredients)known|=need.MatchesItem(actual.Item);if(!known)return false;
             }
             foreach(var need in _ingredients)
             {
                 if(need==default)continue;int total=0,required=0;
-                foreach(var ingredient in _ingredients)if(ingredient.Item==need.Item)required+=ingredient.Count;
-                for(int slot=0;slot<grid.SlotCount;slot++)if(grid[slot].Item==need.Item)total+=grid[slot].Count;
+                foreach(var ingredient in _ingredients)if(ingredient.Item==need.Item&&ingredient.AnyPlanks==need.AnyPlanks&&ingredient.AnyLog==need.AnyLog)required+=ingredient.Count;
+                for(int slot=0;slot<grid.SlotCount;slot++)if(need.MatchesItem(grid[slot].Item))total+=grid[slot].Count;
                 if(total<required)return false;
             }
             return true;
@@ -56,7 +64,7 @@ public sealed class ShapedRecipe
             int px = x - offsetX, py = y - offsetY;
             CraftingIngredient need = px >= 0 && px < Width && py >= 0 && py < Height ? _ingredients[py * Width + px] : default;
             ItemStack actual = grid[y * grid.Width + x];
-            if (need == default ? !actual.IsEmpty : actual.IsEmpty || actual.Item != need.Item || actual.Count < need.Count) return false;
+            if (need == default ? !actual.IsEmpty : actual.IsEmpty || !need.MatchesItem(actual.Item) || actual.Count < need.Count) return false;
         }
         return true;
     }
@@ -67,7 +75,7 @@ public sealed class ShapedRecipe
             foreach(var need in _ingredients)
             {
                 int left=need.Count;
-                for(int slot=0;slot<grid.SlotCount && left>0;slot++)if(grid[slot].Item==need.Item)
+                for(int slot=0;slot<grid.SlotCount && left>0;slot++)if(need.MatchesItem(grid[slot].Item))
                 {int n=Math.Min(left,grid[slot].Count);grid.SetSlot(slot,grid[slot].WithCount(grid[slot].Count-n));left-=n;}
             }
             return;
@@ -94,7 +102,13 @@ public static class CraftingRecipes
             var pattern=new CraftingIngredient[cells.Length];for(int i=0;i<cells.Length;i++)if(cells[i].Value!=0)pattern[i]=new(cells[i]);
             recipes.Add(new(w,h,pattern,new ItemStack(output,count)));
         }
-        Add(2,2,Items.FromBlock(BlockType.CraftingTable),1,P,P,P,P);
+        void AddAnyWood(int w,int h,ItemId output,int count,params ItemId[] cells)
+        {
+            var pattern=new CraftingIngredient[cells.Length];
+            for(int i=0;i<cells.Length;i++)if(cells[i].Value!=0)pattern[i]=new(cells[i],AnyPlanks:cells[i]==P,AnyLog:cells[i]==Items.FromBlock(BlockType.WoodLog));
+            recipes.Add(new(w,h,pattern,new ItemStack(output,count)));
+        }
+        AddAnyWood(2,2,Items.FromBlock(BlockType.CraftingTable),1,P,P,P,P);
         Add(3,3,Items.RunningBoots,1,Items.Feather,default,Items.Feather,
             Items.Leather,default,Items.Leather,Items.IronIngot,default,Items.IronIngot);
         ItemId sand=Items.FromBlock(BlockType.Sand);
@@ -110,8 +124,8 @@ public static class CraftingRecipes
         Add(1,1,CoastalContent.Sugar,1,CoastalContent.Cane);
         foreach(var material in new[]{(BlockType.Stone,StoneMaterials.StoneSlab,StoneMaterials.StoneStairs),(StoneMaterials.SmoothStone,StoneMaterials.SmoothSlab,StoneMaterials.SmoothStairs)}){var m=Items.FromBlock(material.Item1);Add(3,1,Items.FromBlock(material.Item2),6,m,m,m);Add(2,2,Items.FromBlock(material.Item3),4,m,default,m,m);Add(2,2,Items.FromBlock(material.Item3),4,default,m,m,m);}
         Add(1,1,P,4,Items.FromBlock(BlockType.WoodLog));
-        Add(1,2,S,4,P,P);
-        Add(3,3,Items.FromBlock(BlockType.Chest),1,P,P,P,P,default,P,P,P,P);
+        AddAnyWood(1,2,S,4,P,P);
+        AddAnyWood(3,3,Items.FromBlock(BlockType.Chest),1,P,P,P,P,default,P,P,P,P);
         Add(3,3,Items.FromBlock(BlockType.Furnace),1,C,C,C,C,default,C,C,C,C);
         Add(1,3,Items.Arrow,4,Items.Flint,S,Items.Feather);
         Add(3,3,Items.Lead,1,Items.Leather,Items.Leather,default,Items.Leather,T,default,default,default,T);
@@ -123,11 +137,22 @@ public static class CraftingRecipes
         for(int tier=1;tier<=4;tier++)
         {
             ItemId M=tier==1?P:tier==2?C:tier==3?Items.IronIngot:Items.Diamond;
-            Add(3,3,Items.Tool((ToolTier)tier,ToolKind.Pickaxe),1,M,M,M,default,S,default,default,S,default);
-            Add(2,3,Items.Tool((ToolTier)tier,ToolKind.Axe),1,M,M,M,S,default,S);
-            Add(2,3,Items.Tool((ToolTier)tier,ToolKind.Axe),1,M,M,S,M,S,default);
-            Add(1,3,Items.Tool((ToolTier)tier,ToolKind.Sword),1,M,M,S);
-            Add(1,3,Items.Tool((ToolTier)tier,ToolKind.Shovel),1,M,S,S);
+            if(tier==1)
+            {
+                AddAnyWood(3,3,Items.Tool((ToolTier)tier,ToolKind.Pickaxe),1,M,M,M,default,S,default,default,S,default);
+                AddAnyWood(2,3,Items.Tool((ToolTier)tier,ToolKind.Axe),1,M,M,M,S,default,S);
+                AddAnyWood(2,3,Items.Tool((ToolTier)tier,ToolKind.Axe),1,M,M,S,M,S,default);
+                AddAnyWood(1,3,Items.Tool((ToolTier)tier,ToolKind.Sword),1,M,M,S);
+                AddAnyWood(1,3,Items.Tool((ToolTier)tier,ToolKind.Shovel),1,M,S,S);
+            }
+            else
+            {
+                Add(3,3,Items.Tool((ToolTier)tier,ToolKind.Pickaxe),1,M,M,M,default,S,default,default,S,default);
+                Add(2,3,Items.Tool((ToolTier)tier,ToolKind.Axe),1,M,M,M,S,default,S);
+                Add(2,3,Items.Tool((ToolTier)tier,ToolKind.Axe),1,M,M,S,M,S,default);
+                Add(1,3,Items.Tool((ToolTier)tier,ToolKind.Sword),1,M,M,S);
+                Add(1,3,Items.Tool((ToolTier)tier,ToolKind.Shovel),1,M,S,S);
+            }
         }
         ItemId O=Items.FromBlock(BlockType.Obsidian),L=Items.FromBlock(BlockType.WoodLog),F=Items.FromBlock(BlockType.Furnace),I=Items.IronIngot;
         Add(3,1,Items.Bread,1,Items.Wheat,Items.Wheat,Items.Wheat);
@@ -137,15 +162,15 @@ public static class CraftingRecipes
         ItemId glass=Items.FromBlock(BlockType.Glass);
         Add(3,2,Items.FromBlock(BlockType.GlassPane),16,glass,glass,glass,glass,glass,glass);
         ItemId wool=Items.FromBlock(BlockType.WhiteWool);
-        Add(3,2,Items.FromBlock(BlockType.Bed),1,wool,wool,wool,P,P,P);
+        AddAnyWood(3,2,Items.FromBlock(BlockType.Bed),1,wool,wool,wool,P,P,P);
         Add(1,2,Items.FromBlock(BlockType.Torch),4,Items.Coal,S);Add(1,2,Items.FromBlock(BlockType.Torch),4,Items.Charcoal,S);
         Add(3,2,Items.Bucket,1,I,default,I,default,I,default);
-        Add(3,3,Items.FromBlock(BlockType.Smoker),1,default,L,default,L,F,L,default,L,default);
+        AddAnyWood(3,3,Items.FromBlock(BlockType.Smoker),1,default,L,default,L,F,L,default,L,default);
         Add(3,3,Items.FromBlock(BlockType.BlastFurnace),1,I,I,I,I,F,I,C,C,C);
         void MaterialRecipe(int w,int h,ItemId output,ItemId material,params char[] cells)
         {
             var pattern=new CraftingIngredient[cells.Length];
-            for(int j=0;j<cells.Length;j++)if(cells[j]!='.')pattern[j]=new(cells[j]=='S'?S:material,cells[j]=='S'?1:material==O?6:1);
+            for(int j=0;j<cells.Length;j++)if(cells[j]!='.')pattern[j]=new(cells[j]=='S'?S:material,cells[j]=='S'?1:material==O?6:1,AnyPlanks:cells[j]!='S'&&material==P);
             recipes.Add(new(w,h,pattern,new ItemStack(output,1)));
         }
         for(int tier=1;tier<=5;tier++)

@@ -24,6 +24,37 @@ public sealed class Climate(int seed)
     internal bool NoiseBiomes { get; set; }
     internal long OriginX,OriginZ;
     public Biome At(int x,int z)=>At(OriginX+x,OriginZ+z);
+    public static readonly string[] BiomeKeys =
+    {
+        "temperate", "desert", "snowy_forest", "wildflower_meadows",
+        "willow_fen", "alpine_highlands", "ice_flats", "dry_scrublands"
+    };
+    public static bool TryParseBiome(string token, out Biome biome)
+    {
+        if (string.IsNullOrWhiteSpace(token)) { biome = default; return false; }
+        switch (token.Trim().ToLowerInvariant())
+        {
+            case "temperate": biome = Biome.Temperate; return true;
+            case "desert": biome = Biome.Desert; return true;
+            case "snowy_forest":
+            case "snowyforest": biome = Biome.SnowyForest; return true;
+            case "wildflower_meadows":
+            case "wildflowermeadows":
+            case "meadows": biome = Biome.WildflowerMeadows; return true;
+            case "willow_fen":
+            case "willowfen":
+            case "fen": biome = Biome.WillowFen; return true;
+            case "alpine_highlands":
+            case "alpinehighlands":
+            case "alpine": biome = Biome.AlpineHighlands; return true;
+            case "ice_flats":
+            case "iceflats": biome = Biome.IceFlats; return true;
+            case "dry_scrublands":
+            case "dryscrublands":
+            case "scrublands": biome = Biome.DryScrublands; return true;
+            default: biome = default; return false;
+        }
+    }
     public static string DisplayName(Biome biome) => biome switch
     {
         Biome.Desert => "DESERT",

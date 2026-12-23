@@ -22,7 +22,7 @@ internal sealed class WorldCommands
     private const string HelpUsage = "/help [give|spawn|kill|time|weather|season|gamemode|locate|tp|op|deop|precision|items [page]|mobs]";
     private const string WeatherUsage = "/weather [clear|rain]";
     private const string SeasonUsage = "/season <spring|summer|autumn|winter|auto>";
-    private const string Overview = HelpUsage + "\n/give <@p|@a|player> <item> [quantity]\n/spawn <mob> [quantity]\n/kill <@p|@a|player> OR /kill @e [type=<entity>]\n/time set <0-23999|day|noon|sunset|night|midnight|sunrise>\n/time query\n" + WeatherUsage + "\n" + SeasonUsage + "\n/gamemode <survival|creative> [player|@a]\n/locate dungeon\n/tp [source] <targetPlayer|x y z>\n/op <player>  /deop <player>\n/precision <modern|legacy>\nTip: Put quotes around names with spaces, e.g. /op \"wd gaster\".";
+    private const string Overview = HelpUsage + "\n/give <@p|@a|player> <item> [quantity]\n/spawn <mob> [quantity]\n/kill <@p|@a|player> OR /kill @e [type=<entity>]\n/time set <0-23999|day|noon|sunset|night|midnight|sunrise>\n/time query\n" + WeatherUsage + "\n" + SeasonUsage + "\n/gamemode <survival|creative> [player|@a]\n/locate <dungeon|biome <name>>\n/tp [source] <targetPlayer|x y z>\n/op <player>  /deop <player>\n/precision <modern|legacy>\nTip: Put quotes around names with spaces, e.g. /op \"wd gaster\".";
     private static CommandResult Error(string text) => new(false, text);
 
     internal static bool TryTokenize(string text, out string[] tokens, out string error)
@@ -109,13 +109,29 @@ internal sealed class WorldCommands
                 settings.LegacyVisualPrecision=args[1].Equals("legacy",StringComparison.OrdinalIgnoreCase);
                 return new(true,settings.LegacyVisualPrecision?"Legacy visual camera snapping enabled. Physics and targeting remain precise.":"Modern precise rendering enabled.",true);
             case "/locate":
-                if(args.Length!=2 || !args[1].Equals("dungeon",StringComparison.OrdinalIgnoreCase))return Error("Usage: /locate dungeon");
-                using (session.World.TemporaryOrigin(senderPlayer.AbsolutePosition))
+                if (args.Length == 2 && args[1].Equals("dungeon", StringComparison.OrdinalIgnoreCase))
                 {
-                    var room=ExplorationTools.NearestDungeon(session.World,senderPlayer.Position);
-                    if(room is not Point3 p)return Error("No intact chest-bearing dungeon found in this world.");
-                    return new(true,FormattableString.Invariant($"Nearest dungeon: {p.X+.5} {p.Y} {p.Z+.5}\n/tp @p {p.X+.5} {p.Y} {p.Z+.5}"));
+                    using (session.World.TemporaryOrigin(senderPlayer.AbsolutePosition))
+                    {
+                        var room = ExplorationTools.NearestDungeon(session.World, senderPlayer.Position);
+                        if (room is not Point3 p) return Error("No intact chest-bearing dungeon found in this world.");
+                        return new(true, FormattableString.Invariant($"Nearest dungeon: {p.X + .5} {p.Y} {p.Z + .5}\n/tp @p {p.X + .5} {p.Y} {p.Z + .5}"));
+                    }
                 }
+                if (args.Length >= 2 && args[1].Equals("biome", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (args.Length != 3 || !Climate.TryParseBiome(args[2], out Biome targetBiome))
+                        return Error("Usage: /locate biome <" + string.Join("|", Climate.BiomeKeys) + ">");
+                    if (!ExplorationTools.NearestBiome(session.World, senderPlayer.AbsolutePosition, targetBiome, out long bx, out long bz, out int dist))
+                        return Error($"Biome {Climate.DisplayName(targetBiome)} was not found within search range in this world.");
+                    int tpY = 96;
+                    if (session.World.IsInfinite && session.World.TryGetChunkAt(bx, bz, out var chunk))
+                        tpY = Math.Max(64, chunk.SurfaceY(Coordinates.Mod(bx, 16), Coordinates.Mod(bz, 16)) + 1);
+                    else if (!session.World.IsInfinite && session.World.Contains(bx, 0, bz))
+                        tpY = Math.Max(1, session.World.SurfaceY((int)bx, (int)bz) + 1);
+                    return new(true, FormattableString.Invariant($"Nearest {Climate.DisplayName(targetBiome)}: {bx} ~ {bz} ({dist} blocks away)\n/tp @p {bx} {tpY} {bz}"));
+                }
+                return Error("Usage: /locate dungeon OR /locate biome <" + string.Join("|", Climate.BiomeKeys) + ">");
             case "/tp": return Teleport(args, session, settings, host, resolvedHostName, senderPeer);
             case "/give": return Give(args, session, settings, host, resolvedHostName, senderPeer);
             case "/spawn":
@@ -555,7 +571,7 @@ internal sealed class WorldCommands
         {
             "give" => new(true, "/give <@p|@a|player> <item name_or_ID> [quantity 1-2304]\nExample: /give @p stone 64\nUse underscores in names, e.g. diamond_pickaxe.\nAll items must fit. Equipment arrives at full durability."),
             "precision" => new(true,"/precision <modern|legacy>\nOptional visual camera snapping at large coordinates.\nModern is the default. Physics, targeting, saves and Far Lands noise are unchanged."),
-            "locate" => new(true,"/locate dungeon\nFind the nearest intact chest-bearing dungeon, including in older saves.\nReports floor-center coordinates and a /tp command. Does not teleport you."),
+            "locate" => new(true,"/locate dungeon - Find nearest intact chest-bearing dungeon.\n/locate biome <name> - Find nearest biome and print a /tp command.\nBiomes: " + string.Join(", ", Climate.BiomeKeys)),
             "tp" => new(true,"/tp <player> - Teleport yourself to another player.\n/tp <source|@a> <target> - Teleport player(s) to target.\n/tp [target|@a] <x> <y> <z> - Teleport to coordinates (~ relative).\nUses feet coordinates; preserves health, inventory and facing."),
             "op" => new(true,"/op <player>\nGrant operator permissions to a multiplayer player so they can run commands.\nWrap names containing spaces in quotes, e.g. /op \"wd gaster\"."),
             "deop" => new(true,"/deop <player>\nRevoke operator permissions from a multiplayer player.\nWrap names containing spaces in quotes, e.g. /deop \"wd gaster\"."),

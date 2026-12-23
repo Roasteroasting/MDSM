@@ -153,16 +153,22 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
             if(!result.Wet||result.Floor>Sea-3)ApplyRivers();
             if(!result.Wet && top>=Sea && top<=Sea+4 && (surfaceClimate??_climate).At(x,z)==Biome.WillowFen)
             {
-                double marsh=Noise(seed^0x46454e50,x/18.0,z/18.0)*0.65+Noise(seed^0x46454e44,x/7.5,z/7.5)*0.35;
-                if(marsh>0.22 && top<=Sea+3)
+                Climate fenClimate=surfaceClimate??_climate;
+                double fenEdge=Smooth((fenClimate.SampleMoisture(x,z)-0.18)/0.08)*Smooth((0.12-fenClimate.SampleElevation(x,z))/0.06);
+                if(fenEdge>0.05)
                 {
-                    int bed=marsh>0.44?Sea-2:Sea-1;
-                    Merge(bed,Sea,NaturalWater.Pond);
-                }
-                else if(marsh>0.08 && top<=Sea+3)
-                {
-                    int bank=Math.Min(result.Floor,Sea+(marsh>0.16?0:1));
-                    if(bank<result.Floor)result=new(top,bank,-1,NaturalWater.Pond);
+                    double topFade=1.0-Smooth((top-Sea)/3.0);
+                    double marsh=(Noise(seed^0x46454e50,x/18.0,z/18.0)*0.65+Noise(seed^0x46454e44,x/7.5,z/7.5)*0.35)*fenEdge*topFade;
+                    if(marsh>0.22 && top<=Sea+3)
+                    {
+                        int bed=marsh>0.44?Sea-2:Sea-1;
+                        Merge(bed,Sea,NaturalWater.Pond);
+                    }
+                    else if(marsh>0.08 && top<=Sea+3)
+                    {
+                        int bank=Math.Min(result.Floor,Sea+(marsh>0.16?0:1));
+                        if(bank<result.Floor)result=new(top,bank,-1,NaturalWater.Pond);
+                    }
                 }
             }
             if(result.Floor<top && (!Blocks.IsSolid(raw(x,result.Floor,z))||!Blocks.IsSolid(raw(x,result.Floor-1,z))))
@@ -193,20 +199,20 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
                 // Smoothly taper basin excavation into rising hills so shorelines
                 // descend naturally instead of shearing into vertical stone walls.
                 if(top>basin.Level+11)continue;
-                double hillWeight=1.0-Smooth((top-(basin.Level+2))/9.0);
+                double hillWeight=1.0-Smooth((top-(basin.Level+1))/10.0);
                 double dx=(x-cx)/rx,dz=(z-cz)/rz;
                 double q=1-dx*dx-dz*dz+.14*Noise(seed^0x53484f52,x/(kind==3?24.0:10),z/(kind==3?24.0:10));
-                if(q<-.5)continue;
+                if(q<-.6)continue;
                 if(q<=0)
                 {
                     if(!result.Wet && (result.Level<0||result.Level==basin.Level))
                     {
-                        int bank=(int)Math.Round(Mix(top,basin.Level+1,Smooth((q+.5)/.5)*hillWeight));
+                        int bank=(int)Math.Round(Mix(top,basin.Level,Smooth((q+.6)/.6)*hillWeight));
                         if(bank<=result.Floor)result=new(top,bank,basin.Level,kind==3?NaturalWater.Lake:NaturalWater.Pond);
                     }
                     continue;
                 }
-                int targetBed=basin.Level-1-(int)Math.Round((basin.Depth-1)*Smooth(q));
+                int targetBed=basin.Level-(int)Math.Round(basin.Depth*Smooth(q));
                 int blended=(int)Math.Round(Mix(top,targetBed,hillWeight));
                 if(blended<basin.Level)
                     Merge(blended,basin.Level,kind==3?NaturalWater.Lake:NaturalWater.Pond);
@@ -231,8 +237,8 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
                     double px=x-river.X[i-1]-t*dx,pz=z-river.Z[i-1]-t*dz;distance=Math.Min(distance,Math.Sqrt(px*px+pz*pz));
                 }
                 double width=3.2+1.0*Noise(seed^0x57494454,x/48.0,z/48.0);
-                if(distance>width+6||top>Sea+10)continue;
-                double hillWeight=1.0-Smooth((top-(Sea+2))/8.0);
+                if(distance>width+9||top>Sea+10)continue;
+                double hillWeight=1.0-Smooth((top-(Sea+1))/9.0);
                 if(distance<width)
                 {
                     int targetBed=Sea-1-(int)Math.Round(2*Smooth(1-distance/width));
@@ -242,7 +248,7 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
                 }
                 else if(!result.Wet)
                 {
-                    int bank=(int)Math.Round(Mix(top,Sea+1,(1.0-Smooth((distance-width)/6.0))*hillWeight));
+                    int bank=(int)Math.Round(Mix(top,Sea+1,(1.0-Smooth((distance-width)/9.0))*hillWeight));
                     if(bank<result.Floor)result=new(top,bank,-1,NaturalWater.River);
                 }
             }
@@ -339,7 +345,7 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
         {
             Biome highBiome=(surfaceClimate??_climate).At(x,z);
             if(highBiome==Biome.AlpineHighlands && top>96 && y>=top-3 && original is (BlockType.Grass or BlockType.Dirt))
-                return Noise(seed^0x414c5053,x/14.0,z/14.0)>0.25?BlockType.Gravel:BlockType.Stone;
+                return Noise(seed^0x414c5053,x/14.0,z/14.0)>0.55?BlockType.Gravel:BlockType.Stone;
             if(highBiome!=Biome.Desert)return original;
             if(raw(x,top,z) is not (BlockType.Grass or BlockType.Dirt))return original;
             if(y>=top-2 && original is (BlockType.Grass or BlockType.Dirt))return BlockType.Sand;
@@ -365,11 +371,12 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
     private BlockType Material(long x,long z,WaterColumn c)
     {
         int slope=0,nearWater3=-1;
+        bool nearRiver=c.Kind==NaturalWater.River;
         for(int i=0;i<4;i++)
         {
             int dx=i==0?1:i==1?-1:0,dz=i==2?1:i==3?-1:0;
             var n=Column(x+dx*3,z+dz*3);slope=Math.Max(slope,Math.Abs(n.Floor-c.Floor));
-            if(n.Wet)nearWater3=Math.Max(nearWater3,n.Level);
+            if(n.Wet){nearWater3=Math.Max(nearWater3,n.Level);if(n.Kind==NaturalWater.River)nearRiver=true;}
         }
         int nearWater6=-1,nearWater9=-1;
         if(!c.Wet && (c.Floor<=Sea+4 || c.Kind!=NaturalWater.None))
@@ -377,8 +384,8 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
             for(int i=0;i<4;i++)
             {
                 int dx=i==0?1:i==1?-1:0,dz=i==2?1:i==3?-1:0;
-                var n6=Column(x+dx*6,z+dz*6);if(n6.Wet)nearWater6=Math.Max(nearWater6,n6.Level);
-                var n9=Column(x+dx*9,z+dz*9);if(n9.Wet)nearWater9=Math.Max(nearWater9,n9.Level);
+                var n6=Column(x+dx*6,z+dz*6);if(n6.Wet){nearWater6=Math.Max(nearWater6,n6.Level);if(n6.Kind==NaturalWater.River)nearRiver=true;}
+                var n9=Column(x+dx*9,z+dz*9);if(n9.Wet){nearWater9=Math.Max(nearWater9,n9.Level);if(n9.Kind==NaturalWater.River)nearRiver=true;}
             }
         }
         Biome biome=(surfaceClimate??_climate).At(x,z);
@@ -388,8 +395,8 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
         {
             int snowline=(surfaceClimate??_climate).AlpineSnowline(x,z);
             if(c.Wet)return slope>=5?BlockType.Stone:BlockType.Gravel;
-            if(slope>=3 || c.Floor>=snowline-2)return sediment>0.20?BlockType.Gravel:BlockType.Stone;
-            return sediment>0.38?BlockType.Gravel:BlockType.Grass;
+            if(slope>=4 || c.Floor>=snowline-1)return sediment>0.48 && slope<=5?BlockType.Gravel:BlockType.Stone;
+            return BlockType.Grass;
         }
         if(biome==Biome.DryScrublands)
         {
@@ -420,7 +427,8 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
             int depth=c.Level-c.Floor;
             if(snowy)return sediment>-0.15?BlockType.Gravel:BlockType.Dirt;
             if(desert)return depth<=4 && slope<=3?BlockType.Sand:sediment>.05?BlockType.Gravel:BlockType.Dirt;
-            if(depth<=4 && slope<=3 && (c.Kind!=NaturalWater.River||sediment>.25) && (coastType>-0.25 || (depth<=2 && sediment>-0.20)))
+            if(c.Kind==NaturalWater.River)return sediment>0.05?BlockType.Gravel:BlockType.Dirt;
+            if(depth<=4 && slope<=3 && (coastType>-0.25 || (depth<=2 && sediment>-0.20)))
                 return BlockType.Sand;
             return sediment>.05?BlockType.Gravel:BlockType.Dirt;
         }
@@ -435,13 +443,10 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
         // riverbanks stay mostly grassy with gravel bars, and open shores alternate
         // between wide organic sandy beaches/coves, grassy banks, and gravel/stone shores.
         if(slope>=4)return BlockType.Grass;
-        if(c.Kind==NaturalWater.River)
+        if(nearRiver)
         {
-            if(nearWater3>=0 && c.Floor<=nearWater3+1)
-            {
-                if(coastType<-0.20)return BlockType.Gravel;
-                if(slope<=2 && coastType>0.35 && beachDetail>0.15)return BlockType.Sand;
-            }
+            if(nearWater3>=0 && c.Floor<=nearWater3+1 && slope<=3 && sediment>0.35)
+                return BlockType.Gravel;
             return BlockType.Grass;
         }
         if(coastType>0.05)

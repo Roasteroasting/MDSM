@@ -26,9 +26,9 @@ string BlockName(BlockType block)
         return state=="Source" ? liquid + " Source" : liquid + (state.StartsWith("Flow") ? " Flow " + state[4..] : " Falling " + (state.Length==7 ? "0" : state[7..]));
     }
     if (Blocks.Crop(block)) return $"{Name(Blocks.Get(block).Name)} (Stage {Blocks.CropStage(block)+1})";
+    if (WoodContent.IsDoorUpper(block)) return $"{Name(Blocks.Get(block).Name)} (Upper Half)";
     return block switch
     {
-        BlockType.DoorUpper => "Wooden Door (Upper Half)",
         BlockType.BedHead => "Bed (Head)",
         BlockType.DoubleTallGrassLower => "Double Tall Grass (Lower Half)",
         BlockType.DoubleTallGrassUpper => "Double Tall Grass (Upper Half)",

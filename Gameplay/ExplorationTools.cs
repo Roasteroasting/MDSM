@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework;
 using MDSM.Inventories;
 using MDSM.Persistence;
 using MDSM.Worlds;
+using MDSM.Worlds.Streaming;
 
 namespace MDSM.Gameplay;
 
@@ -74,6 +75,77 @@ internal static class ExplorationTools
         return true;
     }
     private static bool Masonry(BlockType block)=>block is BlockType.Cobblestone or BlockType.MossyCobblestone;
+
+    internal static bool NearestBiome(World world, WorldPosition origin, Biome target, out long foundX, out long foundZ, out int distance)
+    {
+        foundX = foundZ = 0;
+        distance = 0;
+        if (!world.Climate.VariedGeneration && target != Biome.Temperate) return false;
+        if (!world.Climate.NoiseBiomes && target is not (Biome.Temperate or Biome.Desert or Biome.SnowyForest)) return false;
+
+        long ox = (long)Math.Floor(origin.X);
+        long oz = (long)Math.Floor(origin.Z);
+        if (world.Climate.At(ox, oz) == target)
+        {
+            foundX = ox;
+            foundZ = oz;
+            distance = 0;
+            return true;
+        }
+
+        long minX = world.IsInfinite ? -MDSM.Worlds.Streaming.Coordinates.MaximumBlock + 16 : 0;
+        long maxX = world.IsInfinite ? MDSM.Worlds.Streaming.Coordinates.MaximumBlock - 16 : world.Width - 1;
+        long minZ = world.IsInfinite ? -MDSM.Worlds.Streaming.Coordinates.MaximumBlock + 16 : 0;
+        long maxZ = world.IsInfinite ? MDSM.Worlds.Streaming.Coordinates.MaximumBlock - 16 : world.Depth - 1;
+
+        (int MaxRadius, int Step)[] bands = { (1024, 16), (8192, 32), (24576, 64) };
+        int startRadius = 0;
+        foreach (var (maxRadius, step) in bands)
+        {
+            for (int r = startRadius + step; r <= maxRadius; r += step)
+            {
+                bool found = false;
+                double bestDistSq = double.MaxValue;
+                long bestX = 0, bestZ = 0;
+
+                void Check(long wx, long wz)
+                {
+                    if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) return;
+                    if (world.Climate.At(wx, wz) != target) return;
+                    double dx = wx - ox, dz = wz - oz;
+                    double distSq = dx * dx + dz * dz;
+                    if (distSq < bestDistSq)
+                    {
+                        bestDistSq = distSq;
+                        bestX = wx;
+                        bestZ = wz;
+                        found = true;
+                    }
+                }
+
+                for (int d = -r; d <= r; d += step)
+                {
+                    Check(ox + d, oz - r);
+                    Check(ox + d, oz + r);
+                }
+                for (int d = -r + step; d <= r - step; d += step)
+                {
+                    Check(ox - r, oz + d);
+                    Check(ox + r, oz + d);
+                }
+
+                if (found)
+                {
+                    foundX = bestX;
+                    foundZ = bestZ;
+                    distance = (int)Math.Round(Math.Sqrt(bestDistSq));
+                    return true;
+                }
+            }
+            startRadius = maxRadius;
+        }
+        return false;
+    }
 
     internal static bool Teleport(GameSession session,Vector3 destination,bool allowFluid=false)
     {

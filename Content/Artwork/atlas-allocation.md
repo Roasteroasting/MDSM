@@ -215,7 +215,8 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 | 188–195 | 12,11–3,12 | `192,176`–`63,207` | Mixed | Fir wood family | `188` Log Side (fissured bark), `189` Log Top, `190` Planks (warm golden-tan), `191` Needles (cutout; Fast backing `#162C1A`), `192` Door Lower, `193` Door Upper (cutout), `194` Trapdoor (cutout), `195` Sapling (cutout). |
 | 196–203 | 4,12–11,12 | `64,192`–`191,207` | Mixed | Pine wood family | `196` Log Side (puzzle bark), `197` Log Top, `198` Planks (warm amber), `199` Needles (tufted, cutout; Fast backing `#2A3C18`), `200` Door Lower, `201` Door Upper (cutout), `202` Trapdoor (cutout), `203` Sapling (cutout). |
 | 204–211 | 12,12–3,13 | `192,192`–`63,223` | Mixed | Larch wood family | `204` Log Side (furrowed reddish bark), `205` Log Top, `206` Planks (reddish-brown), `207` Needles (cutout; Fast backing `#30561C`, golden in Autumn), `208` Door Lower, `209` Door Upper (cutout), `210` Trapdoor (cutout), `211` Sapling (cutout). |
-| 212–255 | 4,13–15,15 | `64,208`–`255,255` | Vacant | *(unused / transparent)* | **44 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
+| 212 | 4,13 | `64,208`–`79,223` | Cutout | Grass side fringe overlay | Grayscale grass-fringe cutout extracted from tile `1` (`luminance = clamp(0.72 + maxRGB * 0.42)`), overlaid onto untinted Dirt (`2`) for biome-tinted non-snowy `Grass` sides (`Blocks.GrassSideOverlayTile`). |
+| 213–255 | 5,13–15,15 | `80,208`–`255,255` | Vacant | *(unused / transparent)* | **43 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
 
 ---
 
@@ -228,7 +229,7 @@ Blocks whose faces do not all share `SideTile`:
 
 | Block | Side | Top | Bottom | Front (`normal.Z < 0`) | Back (`normal.Z > 0`) / Dynamic Overrides |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| `Grass` | `1` | `0` | `2` | `1` | Side swaps to **`84`** when `Snow` sits at `y+1`. |
+| `Grass` | `1` *(or `2` + `212`)* | `0` | `2` | `1` | Side swaps to **`84`** when `Snow` sits at `y+1`. In biome-tinted non-snowy columns, emits untinted Dirt (`2`) + biome-tinted grayscale fringe overlay (`212`, `tintMode = 0`) sharing the top face's exact biome tint. |
 | `WoodLog` | `4` | `5` | `5` | `4` | Corners & UVs rotate with placement axis (`RotateCube`). |
 | `CraftingTable` | `17` | `16` | `7` | `17` | Top rotates with facing (`FrontTile=17`). |
 | `Furnace` | `23` | `22` | `22` | `24` | Rotates with facing. |

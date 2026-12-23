@@ -40,6 +40,22 @@ function describeBlock(block) {
     ? "A tinted, solid pane that connects to nearby panes and full solid blocks. Craft it from matching stained blocks or dye clear panes. Ordinary mining drops nothing."
     : "A tinted glass block made by surrounding dye with clear glass. Craft matching panes, or shape it in an electric glass kiln into slabs, stairs, panes, vases. Ordinary mining drops nothing.";
   if (block.stage) return `Growth stage ${block.stage} of 7. This crop grows on hydrated farmland. ${block.stage === 7 ? "Harvest it for mature produce." : "Wait for maturity for a better harvest."}`;
+  if (/^(Maple|Sycamore|Willow|Cherry|Spruce|Fir|Pine|Larch) /.test(block.name)) {
+    const species = block.name.split(" ")[0];
+    if (block.name.endsWith("Log")) return `${species} tree trunk and branch block. Places upright or sideways depending on the clicked face. Crafts into four ${species.toLowerCase()} planks or smelts into charcoal.`;
+    if (block.name.endsWith("Leaves")) return `${species} foliage that decays when disconnected from logs. Shears collect the block; breaking or decay can drop ${species.toLowerCase()} saplings, sticks or apples.`;
+    if (block.name.endsWith("Planks")) return `${species} building planks. Use for matching ${species.toLowerCase()} slabs, stairs, doors, trapdoors, fences, gates and signs, or mix with any wood planks in shared crafting recipes.`;
+    if (block.name.endsWith("Double Slab") || block.name.endsWith("Slab") && block.name.startsWith("Double ")) return `Two joined ${species.toLowerCase()} slabs occupying a full block. Breaking it returns both slabs.`;
+    if (block.name.endsWith("Slab")) return `A half-block of ${species.toLowerCase()} planks. Place lower or upper; two matching slabs join into a full block.`;
+    if (block.name.endsWith("Stairs")) return `${species} steps supporting upright, upside-down and corner placement.`;
+    if (block.name.endsWith("Fence Gate")) return `A hinged ${species.toLowerCase()} gate matching fence-height collision. Right-click to open or close.`;
+    if (block.name.endsWith("Fence")) return `A ${species.toLowerCase()} fence connecting to adjacent fences, gates and solid blocks. Forms a 1.5-block barrier and anchors leads.`;
+    if (block.name.endsWith("Door (Upper Half)")) return `The upper half of a placed ${species.toLowerCase()} door. Shares interaction and drops with the lower half.`;
+    if (block.name.endsWith("Door")) return `A two-block hinged ${species.toLowerCase()} door crafted from six ${species.toLowerCase()} planks. Right-click to open or close.`;
+    if (block.name.endsWith("Trapdoor")) return `A solid ${species.toLowerCase()} hatch crafted from six ${species.toLowerCase()} planks. Place lower or upper and right-click to toggle.`;
+    if (block.name.endsWith("Sign")) return `A ${species.toLowerCase()} sign that mounts on floors (with diagonal placement) or walls. Right-click to edit its text.`;
+    if (block.name.endsWith("Sapling")) return `Plant on grass or dirt to grow a ${species.toLowerCase()} tree after a randomized delay.`;
+  }
   if (/Flower|Cornflower|Peony|Violet|Daisy|Marigold/.test(block.key)) {
     const grinding = data.recipes.find(r => r.station === "Mortar" && r.cells.some(c => c.id === block.id));
     const season = /Peony|Violet/.test(block.key) ? " It generates in temperate terrain during spring." : " It can generate in temperate flower patches.";
@@ -212,8 +228,8 @@ const referencePages = [
   {name:"Desert flora and prickly pear",url:"guide.html#desert-flora",words:"desert brittlebush marigold prickly pear tuna fruit harvest cactus dye"},
   {name:"Swimming and wooden boats",url:"guide.html#water-and-boats",words:"water swim swimming lava current boat wooden boat ride sail paddle crash"},
   {name:"Multiplayer",url:"guide.html#multiplayer",words:"multiplayer lan host join server ip port chat tab op deop pvp players avatar"},
-  {name:"Terrain generation",url:"world.html",words:"biomes caves ores clay dungeons far lands seas rivers desert snowy"},
-  {name:"Gameplay guide",url:"guide.html",words:"controls commands farming lighting mobs survival seasons multiplayer"}
+  {name:"Terrain generation",url:"world.html",words:"biomes caves ores clay dungeons far lands seas rivers desert snowy wildflower meadows willow fen alpine highlands ice flats dry scrublands locate"},
+  {name:"Gameplay guide",url:"guide.html",words:"controls commands farming lighting mobs survival seasons multiplayer shaders blockbench f5 third person wood families"}
 ];
 navigationSearch.addEventListener("input",()=>{
   const q=normalized(navigationSearch.value);

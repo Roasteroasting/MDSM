@@ -277,7 +277,7 @@ internal static class BiomeExpansionChecks
         var scrubAtmo = WorldAtmosphere.Evaluate(wt, true);
         Require(scrubAtmo.SnowSparkle < 0.01f, "DryScrublands Summer must not sparkle with snow.");
 
-        // Verify ChunkMeshBuilder packs RGB565 grass top (mode 1) and side (mode 0) cleanly without recoloring brown side dirt.
+        // Verify ChunkMeshBuilder packs RGB565 grass top (mode 1) and two-layer side (untinted dirt tile 2 + tinted overlay tile 212 mode 0).
         var climate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
         ChunkAddress scrubAddr = FindBiomeChunk(climate, Biome.DryScrublands, 200, requireAllCorners: true);
         var remote = World.OpenRemote(173, render: 2, seasons: SeasonsMode.On);
@@ -291,11 +291,11 @@ internal static class BiomeExpansionChecks
         center.RebuildCaches();
         var mesh = new ChunkMeshBuilder { FoliageProfile = SeasonProfile.Summer };
         mesh.Build(snap, center);
-        bool sawTopMode1 = false, sawSideMode0 = false, badSideMode1 = false;
+        bool sawTopMode1 = false, sawDirtBase = false, sawOverlayMode0 = false, badOverlayMode = false;
+        int topPackedX = -1, topBlue = -1, overlayPackedX = -1, overlayBlue = -1;
         for (int i = 0; i + 5 < mesh.VertexCount; i += 6)
         {
             var v0 = mesh.Vertices[i];
-            if (v0.TextureCoordinate.X < 1f) continue;
             float avgU = 0f, avgV = 0f;
             for (int k = 0; k < 6; k++)
             {
@@ -306,15 +306,26 @@ internal static class BiomeExpansionChecks
             avgU /= 6f;
             avgV /= 6f;
             int tile = (int)(avgV * 16f) * 16 + (int)(avgU * 16f);
-            int mode = (int)MathF.Floor(v0.TextureCoordinate.Y / 32f);
-            if (tile == 0 && mode == 1) sawTopMode1 = true;
-            if (tile == 1 && mode == 0) sawSideMode0 = true;
-            if (tile == 1 && mode != 0) badSideMode1 = true;
+            if (tile == 2 && v0.TextureCoordinate.X < 1f) sawDirtBase = true;
+            if (v0.TextureCoordinate.X < 1f) continue;
+            int packedX = (int)MathF.Floor(v0.TextureCoordinate.X);
+            int packedY = (int)MathF.Floor(v0.TextureCoordinate.Y);
+            int rawMode = packedY / 32;
+            int tintMode = rawMode & 3;
+            int blue = packedY - rawMode * 32;
+            if (tile == 0 && tintMode == 1) { sawTopMode1 = true; topPackedX = packedX; topBlue = blue; }
+            if (tile == Blocks.GrassSideOverlayTile)
+            {
+                if (tintMode == 0) { sawOverlayMode0 = true; overlayPackedX = packedX; overlayBlue = blue; }
+                else badOverlayMode = true;
+            }
         }
-        Require(sawTopMode1 && sawSideMode0 && !badSideMode1,
-            $"DryScrublands grass tint modes wrong: topMode1={sawTopMode1}, sideMode0={sawSideMode0}, badSideMode1={badSideMode1}.");
+        Require(sawTopMode1 && sawDirtBase && sawOverlayMode0 && !badOverlayMode,
+            $"DryScrublands two-layer grass side wrong: topMode1={sawTopMode1}, dirtBase={sawDirtBase}, overlayMode0={sawOverlayMode0}, badOverlayMode={badOverlayMode}.");
+        Require(topPackedX == overlayPackedX && topBlue == overlayBlue,
+            $"DryScrublands grass side overlay tint mismatch vs top: top=({topPackedX},{topBlue}), overlay=({overlayPackedX},{overlayBlue}).");
 
-        // Alpine Autumn Larch golden recolor check.
+        // Alpine Autumn Larch golden recolor check (verifies tintMode == 1 and noPuddle bit set).
         ChunkAddress alpineAddr = FindBiomeChunk(climate, Biome.AlpineHighlands, 240, requireAllCorners: true);
         var larch = WoodContent.Family(WoodSpecies.Larch);
         var aPal = new PaletteChunk();
@@ -326,14 +337,87 @@ internal static class BiomeExpansionChecks
         aCenter.RebuildCaches();
         mesh.FoliageProfile = SeasonProfile.Autumn;
         mesh.Build(aSnap, aCenter);
-        bool larchAutumn = false;
+        bool larchAutumn = false, larchNoPuddle = false;
         for (int i = 0; i < mesh.VertexCount; i++)
         {
             var v = mesh.Vertices[i];
-            if (v.TextureCoordinate.X >= 1f && v.TextureCoordinate.Y >= 32f && v.TextureCoordinate.Y < 64f)
-            { larchAutumn = true; break; }
+            if (v.TextureCoordinate.X >= 1f)
+            {
+                int rawMode = (int)MathF.Floor(v.TextureCoordinate.Y / 32f);
+                if ((rawMode & 3) == 1) larchAutumn = true;
+                if ((rawMode & 4) != 0) larchNoPuddle = true;
+            }
         }
-        Require(larchAutumn, "Expected AlpineHighlands Larch leaves to turn golden-yellow in Autumn.");
+        Require(larchAutumn && larchNoPuddle, $"Expected AlpineHighlands Larch leaves golden (mode 1) + noPuddle: autumn={larchAutumn}, noPuddle={larchNoPuddle}.");
+
+        // Alpine conifer frost consistency check: tall column spanning across snowline must never slice mid-tree.
+        var pine = WoodContent.Family(WoodSpecies.Pine);
+        var pPal = new PaletteChunk();
+        pPal[Coordinates.Index(8, 70, 8)] = BlockStates.Default(BlockType.Grass);
+        for (int ly = 75; ly <= 92; ly++)
+            pPal[Coordinates.Index(8, ly, 8)] = BlockStates.Default(pine.Leaves);
+        remote.ApplyRemoteChunk(alpineAddr, pPal);
+        remote.Seasons.TryOverride(Season.Summer);
+        var pSnap = remote.MeshSnapshot(remote.GetChunk(alpineAddr.X, alpineAddr.Z), false);
+        var pCenter = pSnap.GetChunk(0L, 0L);
+        pCenter.RebuildCaches();
+        mesh.FoliageProfile = SeasonProfile.Summer;
+        mesh.Build(pSnap, pCenter);
+        int pineSideModes = 0;
+        for (int i = 0; i + 5 < mesh.VertexCount; i += 6)
+        {
+            var v0 = mesh.Vertices[i];
+            if (v0.TextureCoordinate.X < 1f) continue;
+            float u = v0.TextureCoordinate.X - MathF.Floor(v0.TextureCoordinate.X);
+            float v = v0.TextureCoordinate.Y - MathF.Floor(v0.TextureCoordinate.Y);
+            int tile = (int)(v * 16f) * 16 + (int)(u * 16f);
+            if (tile != pine.LeavesTile) continue;
+            int rawMode = (int)MathF.Floor(v0.TextureCoordinate.Y / 32f);
+            Require((rawMode & 4) != 0, "Expected noPuddle bit on Alpine Pine leaves.");
+            int tintMode = rawMode & 3;
+            if (tintMode == 2) pineSideModes |= 1;
+            else if (tintMode == 0) pineSideModes |= 2;
+        }
+        Require(pineSideModes == 1, $"Expected uniform frosted mode across Alpine Pine spanning snowline, got mask {pineSideModes}.");
+
+        // WillowFen sugarcane validity check: zero dropped items from invalid soil.
+        var fenAddr = FindBiomeChunk(climate, Biome.WillowFen, 240);
+        var fenGen = new BetaDensityGenerator(173);
+        int caneTotal = 0;
+        for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            var addr = new ChunkAddress(fenAddr.X + dx, fenAddr.Z + dz);
+            var fSnap = fenGen.GenerateComplete(addr);
+            var sd = fSnap.StateData ?? PaletteChunk.FromLegacy(fSnap.Blocks);
+            for (int y = 1; y < 127; y++)
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 16; x++)
+            {
+                if (sd.TypeAt(Coordinates.Index(x, y, z)) != CoastalContent.Sugarcane) continue;
+                caneTotal++;
+                BlockType below = sd.TypeAt(Coordinates.Index(x, y - 1, z));
+                Require(Blocks.SupportsPlant(below, CoastalContent.Sugarcane),
+                    $"WillowFen sugarcane at {addr} ({x},{y},{z}) rests on invalid soil {below}!");
+            }
+        }
+        // Also verify /locate biome works for all 8 biomes and tab-completion lists them.
+        var cmdWorld = World.OpenRemote(173, render: 2, seasons: SeasonsMode.On);
+        cmdWorld.AllowCheats = true;
+        var cmdSession = new MDSM.Persistence.GameSession("locate-biome", new MDSM.Persistence.WorldSave(cmdWorld, "Locate", new(16.5f, 10f, 16.5f), 0, 0));
+        var commands = new MDSM.Gameplay.WorldCommands();
+        var cmdSettings = new MDSM.Core.GameSettings();
+        foreach (string key in Climate.BiomeKeys)
+        {
+            Require(Climate.TryParseBiome(key, out Biome parsed), $"TryParseBiome failed for {key}.");
+            var res = commands.Execute($"/locate biome {key}", cmdSession, cmdSettings);
+            Require(res.Success && res.Message.Contains(Climate.DisplayName(parsed)), $"/locate biome {key} failed: {res.Message}");
+        }
+        Require(!commands.Execute("/locate biome nonexistent_biome", cmdSession, cmdSettings).Success, "Invalid /locate biome should fail.");
+        var loc1 = MDSM.Input.CommandCompletion.Candidates("/locate b", 9, out _, out _);
+        Require(loc1.Contains("biome"), "CommandCompletion missing 'biome' after /locate.");
+        var loc2 = MDSM.Input.CommandCompletion.Candidates("/locate biome w", 15, out _, out _);
+        Require(loc2.Contains("wildflower_meadows") && loc2.Contains("willow_fen"), "CommandCompletion missing meadow/fen after /locate biome w.");
     }
 
     private static void VerifyChunkSaveRoundTrip()

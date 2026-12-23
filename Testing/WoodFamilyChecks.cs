@@ -60,6 +60,18 @@ internal static class WoodFamilyChecks
             Require(WoodContent.SaplingForLeaves(f.Leaves) == f.SaplingItem, $"Leaf->sapling mismatch for {f.DisplayName}.");
             Require(WoodContent.SpeciesForSapling(f.Sapling) == f.Species, $"Sapling->species mismatch for {f.DisplayName}.");
         }
+        // Verify finalized Oak display names while preserving save keys.
+        Require(Blocks.Get(BlockType.WoodenPlanks).Name == "OAK PLANKS", "Expected OAK PLANKS display name.");
+        Require(Blocks.Get(BlockType.WoodenStairs).Name == "OAK STAIRS", "Expected OAK STAIRS display name.");
+        Require(Blocks.Get(BlockType.WoodenSlab).Name == "OAK SLAB", "Expected OAK SLAB display name.");
+        Require(Blocks.Get(BlockType.DoubleWoodenSlab).Name == "DOUBLE OAK SLAB", "Expected DOUBLE OAK SLAB display name.");
+        Require(Blocks.Get(BlockType.Door).Name == "OAK DOOR" && Blocks.Get(BlockType.DoorUpper).Name == "OAK DOOR", "Expected OAK DOOR display name.");
+        Require(Blocks.Get(BlockType.Sign).Name == "OAK SIGN", "Expected OAK SIGN display name.");
+        Require(Blocks.Get(BlockType.Fence).Name == "OAK FENCE", "Expected OAK FENCE display name.");
+        Require(Blocks.Get(BlockType.FenceGate).Name == "OAK FENCE GATE", "Expected OAK FENCE GATE display name.");
+        Require(Blocks.Get(WoodenTrapdoors.Block).Name == "OAK TRAPDOOR" && Items.Get(Items.FromBlock(WoodenTrapdoors.Block)).Name == "OAK TRAPDOOR", "Expected OAK TRAPDOOR display name.");
+        Require(RuntimeContent.Key(BlockType.WoodenPlanks).Value == "mdsm:wooden_planks", "Oak planks save key changed!");
+        Require(RuntimeContent.Key(WoodenTrapdoors.Block).Value == "mdsm:wooden_trapdoor", "Oak trapdoor save key changed!");
     }
 
     private static void VerifyRecipesAndFuel()
@@ -92,11 +104,66 @@ internal static class WoodFamilyChecks
             for (int i = 0; i < 3; i++) gSlab.SetSlot(i, new ItemStack(f.PlanksItem, 1));
             Require(gSlab.Preview.Item == f.SlabItem && gSlab.Preview.Count == 6, $"{f.DisplayName} slab recipe missing.");
 
+            // Both 2x2 L-shapes -> 4 Stairs
+            var gStairL = new CraftingGrid(2);
+            gStairL.SetSlot(0, new ItemStack(f.PlanksItem, 1));
+            gStairL.SetSlot(2, new ItemStack(f.PlanksItem, 1));
+            gStairL.SetSlot(3, new ItemStack(f.PlanksItem, 1));
+            Require(gStairL.Preview.Item == f.StairsItem && gStairL.Preview.Count == 4, $"{f.DisplayName} stairs (L) recipe missing.");
+            var gStairR = new CraftingGrid(2);
+            gStairR.SetSlot(1, new ItemStack(f.PlanksItem, 1));
+            gStairR.SetSlot(2, new ItemStack(f.PlanksItem, 1));
+            gStairR.SetSlot(3, new ItemStack(f.PlanksItem, 1));
+            Require(gStairR.Preview.Item == f.StairsItem && gStairR.Preview.Count == 4, $"{f.DisplayName} stairs (R) recipe missing.");
+
+            // 6 Planks + Stick -> 3 Signs
+            var gSign = new CraftingGrid(3);
+            for (int i = 0; i < 6; i++) gSign.SetSlot(i, new ItemStack(f.PlanksItem, 1));
+            gSign.SetSlot(7, new ItemStack(Items.Stick, 1));
+            Require(gSign.Preview.Item == f.SignItem && gSign.Preview.Count == 3, $"{f.DisplayName} sign recipe missing.");
+
+            // P S P / P S P -> 3 Fences
+            var gFence = new CraftingGrid(3);
+            gFence.SetSlot(0, new ItemStack(f.PlanksItem, 1)); gFence.SetSlot(1, new ItemStack(Items.Stick, 1)); gFence.SetSlot(2, new ItemStack(f.PlanksItem, 1));
+            gFence.SetSlot(3, new ItemStack(f.PlanksItem, 1)); gFence.SetSlot(4, new ItemStack(Items.Stick, 1)); gFence.SetSlot(5, new ItemStack(f.PlanksItem, 1));
+            Require(gFence.Preview.Item == f.FenceItem && gFence.Preview.Count == 3, $"{f.DisplayName} fence recipe missing.");
+
+            // S P S / S P S -> 1 Fence Gate
+            var gGate = new CraftingGrid(3);
+            gGate.SetSlot(0, new ItemStack(Items.Stick, 1)); gGate.SetSlot(1, new ItemStack(f.PlanksItem, 1)); gGate.SetSlot(2, new ItemStack(Items.Stick, 1));
+            gGate.SetSlot(3, new ItemStack(Items.Stick, 1)); gGate.SetSlot(4, new ItemStack(f.PlanksItem, 1)); gGate.SetSlot(5, new ItemStack(Items.Stick, 1));
+            Require(gGate.Preview.Item == f.FenceGateItem && gGate.Preview.Count == 1, $"{f.DisplayName} fence gate recipe missing.");
+
             // 2x2 Planks -> Crafting Table
             var gTable = new CraftingGrid(2);
             for (int i = 0; i < 4; i++) gTable.SetSlot(i, new ItemStack(f.PlanksItem, 1));
             Require(gTable.Preview.Item == Items.FromBlock(BlockType.CraftingTable), $"{f.DisplayName} crafting table recipe missing.");
         }
+        // Mixed wood planks/logs work in generic wooden recipes (sticks, chest, boat, bowl, crafting table, smoker).
+        ItemId oakP = WoodContent.Family(WoodSpecies.Oak).PlanksItem;
+        ItemId mapleP = WoodContent.Family(WoodSpecies.Maple).PlanksItem;
+        ItemId pineP = WoodContent.Family(WoodSpecies.Pine).PlanksItem;
+        var gMixStick = new CraftingGrid(2);
+        gMixStick.SetSlot(0, new ItemStack(oakP, 1)); gMixStick.SetSlot(2, new ItemStack(mapleP, 1));
+        Require(gMixStick.Preview.Item == Items.Stick && gMixStick.Preview.Count == 4, "Mixed planks failed to craft sticks.");
+        var gMixTable = new CraftingGrid(2);
+        gMixTable.SetSlot(0, new ItemStack(oakP, 1)); gMixTable.SetSlot(1, new ItemStack(mapleP, 1));
+        gMixTable.SetSlot(2, new ItemStack(pineP, 1)); gMixTable.SetSlot(3, new ItemStack(mapleP, 1));
+        Require(gMixTable.Preview.Item == Items.FromBlock(BlockType.CraftingTable), "Mixed planks failed to craft crafting table.");
+        var gMixBowl = new CraftingGrid(3);
+        gMixBowl.SetSlot(0, new ItemStack(oakP, 1)); gMixBowl.SetSlot(2, new ItemStack(mapleP, 1)); gMixBowl.SetSlot(4, new ItemStack(pineP, 1));
+        Require(gMixBowl.Preview.Item == PotatoContent.Bowl && gMixBowl.Preview.Count == 3, "Mixed planks failed to craft bowls.");
+        var gMixBoat = new CraftingGrid(3);
+        gMixBoat.SetSlot(0, new ItemStack(oakP, 1)); gMixBoat.SetSlot(2, new ItemStack(mapleP, 1));
+        gMixBoat.SetSlot(3, new ItemStack(pineP, 1)); gMixBoat.SetSlot(4, new ItemStack(oakP, 1)); gMixBoat.SetSlot(5, new ItemStack(mapleP, 1));
+        Require(gMixBoat.Preview.Item == MDSM.Entities.BoatContent.WoodenBoat, "Mixed planks failed to craft wooden boat.");
+        var gMixSmoker = new CraftingGrid(3);
+        gMixSmoker.SetSlot(1, new ItemStack(WoodContent.Family(WoodSpecies.Oak).LogItem, 1));
+        gMixSmoker.SetSlot(3, new ItemStack(WoodContent.Family(WoodSpecies.Maple).LogItem, 1));
+        gMixSmoker.SetSlot(4, new ItemStack(Items.FromBlock(BlockType.Furnace), 1));
+        gMixSmoker.SetSlot(5, new ItemStack(WoodContent.Family(WoodSpecies.Pine).LogItem, 1));
+        gMixSmoker.SetSlot(7, new ItemStack(WoodContent.Family(WoodSpecies.Spruce).LogItem, 1));
+        Require(gMixSmoker.Preview.Item == Items.FromBlock(BlockType.Smoker), "Mixed logs failed to craft smoker.");
     }
 
     private static void VerifyPlacementInteractionsAndDrops()
@@ -183,9 +250,11 @@ internal static class WoodFamilyChecks
             var v = mesh.Vertices[i];
             if (v.TextureCoordinate.X >= 1f)
             {
-                int mode = (int)MathF.Floor(v.TextureCoordinate.Y / 32f);
+                int rawMode = (int)MathF.Floor(v.TextureCoordinate.Y / 32f);
+                int mode = rawMode & 3;
                 float fracU = v.TextureCoordinate.X - MathF.Floor(v.TextureCoordinate.X);
                 int t = TileOf(v);
+                Require((rawMode & 4) != 0, $"Expected noPuddle bit set on leaf tile {t}.");
                 if (t == oakTile && mode == 1) oakWhite = true;
                 else if (t == spruceTile)
                 {
@@ -220,10 +289,14 @@ internal static class WoodFamilyChecks
         for (int i = 0; i < mesh.VertexCount; i++)
         {
             var v = mesh.Vertices[i];
-            if (v.TextureCoordinate.X >= 1f && v.TextureCoordinate.Y >= 32f && v.TextureCoordinate.Y < 64f && TileOf(v) == larchTile)
+            if (v.TextureCoordinate.X >= 1f)
             {
-                larchAutumn = true;
-                break;
+                int rawMode = (int)MathF.Floor(v.TextureCoordinate.Y / 32f);
+                if ((rawMode & 3) == 1 && (rawMode & 4) != 0 && TileOf(v) == larchTile)
+                {
+                    larchAutumn = true;
+                    break;
+                }
             }
         }
         Require(larchAutumn, "Expected Larch needles to turn golden-yellow (mode 1 with light frost) in Autumn SnowyForest.");

@@ -30,13 +30,18 @@ internal static class IndustrialRecipes
         Shape(2,1,Items.FromBlock(HouseholdElectrical.Cable),8,CraftingStation.Standard,Items.CopperWire,Items.FromBlock(BlockType.WhiteWool));
         Shape(2,2,Items.FromBlock(HouseholdElectrical.LightSwitch),2,CraftingStation.Standard,fixtureCopper,fixtureIron,Items.CeramicPot,Items.CopperWire);
         ItemId bricks=Items.FromBlock(BlockType.BrickBlock), planks=Items.FromBlock(BlockType.WoodenPlanks);
+        void ShapeAnyPlanks(int width,int height,ItemId result,int quantity,CraftingStation station,params ItemId[] cells)
+        {
+            var ingredients=Array.ConvertAll(cells,item=>item==default ? default : new CraftingIngredient(item,AnyPlanks:item==planks));
+            recipes.Add(new(width,height,ingredients,new(result,quantity),station:station));
+        }
         Shape(3,2,Items.FromBlock(WoodenTrapdoors.Block),2,CraftingStation.Standard,planks,planks,planks,planks,planks,planks);
-        Shape(3,2,MDSM.Entities.BoatContent.WoodenBoat,1,CraftingStation.Standard,planks,default,planks,planks,planks,planks);
-        Shape(3,2,PotatoContent.Bowl,3,CraftingStation.Standard,planks,default,planks,default,planks,default);
+        ShapeAnyPlanks(3,2,MDSM.Entities.BoatContent.WoodenBoat,1,CraftingStation.Standard,planks,default,planks,planks,planks,planks);
+        ShapeAnyPlanks(3,2,PotatoContent.Bowl,3,CraftingStation.Standard,planks,default,planks,default,planks,default);
         Shape(2,2,bricks,1,CraftingStation.Standard,Items.Brick,Items.Brick,Items.Brick,Items.Brick);
         Shape(3,3,Items.FromBlock(BlockType.BrickKiln),1,CraftingStation.Standard,
             bricks,bricks,bricks,bricks,default,bricks,bricks,bricks,bricks);
-        Shape(3,2,Items.FromBlock(BlockType.MetalworkingBench),1,CraftingStation.Standard,
+        ShapeAnyPlanks(3,2,Items.FromBlock(BlockType.MetalworkingBench),1,CraftingStation.Standard,
             Items.IronIngot,Items.FromBlock(BlockType.CraftingTable),Items.IronIngot,planks,planks,planks);
         Shape(3,2,Items.MortarAndPestle,1,CraftingStation.Standard,
             Items.Brick,default,Items.Brick,default,Items.Brick,default);
@@ -56,7 +61,7 @@ internal static class IndustrialRecipes
 
         ItemId iron=Items.IronIngot, wire=Items.CopperWire, glass=Items.FromBlock(BlockType.Glass);
         var steel=IndustrialContent.SteelIngot;var girder=Items.FromBlock(IndustrialContent.SteelSupport);
-        Shape(3,3,Items.FromBlock(IndustrialContent.Axle),1,CraftingStation.Standard,planks,iron,planks,planks,wire,planks,planks,iron,planks);
+        ShapeAnyPlanks(3,3,Items.FromBlock(IndustrialContent.Axle),1,CraftingStation.Standard,planks,iron,planks,planks,wire,planks,planks,iron,planks);
         Shape(3,3,Items.FromBlock(IndustrialContent.Battery),1,CraftingStation.Metalworking,iron,wire,iron,Items.CopperIngot,Items.CeramicPot,Items.CopperIngot,iron,Items.Coal,iron);
         Shape(3,2,Items.FromBlock(IndustrialContent.BatteryPanel),1,CraftingStation.Metalworking,iron,Items.FromBlock(BlockType.OutputPanel),iron,wire,Items.CopperIngot,wire);
         Shape(3,2,girder,4,CraftingStation.Metalworking,steel,default,steel,steel,steel,steel);

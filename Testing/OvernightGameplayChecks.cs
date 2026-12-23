@@ -196,7 +196,7 @@ internal static class OvernightGameplayChecks
         C(w.GetBlock(snowyX,3,snowyZ)==BlockType.Air,"Removing leaf below snow left floating snow.");
         w.SetBlock(tempX,2,tempZ,BlockType.Leaves);
         leafMesh.Build(w,w.GetChunk(tempX/16,tempZ/16));
-        C(!leafMesh.Vertices.Take(leafMesh.VertexCount).Any(v=>v.TextureCoordinate.Y>=32f),
+        C(!leafMesh.Vertices.Take(leafMesh.VertexCount).Any(v=>v.TextureCoordinate.X>=1f && ((int)MathF.Floor(v.TextureCoordinate.Y/32f)&3)!=0),
             "Temperate leaves were erroneously recolored as snowy.");
     }
     public static void Snowballs()

@@ -2330,9 +2330,10 @@ internal static class VisualPolishGraphicsChecks
 
                 int centerY = world.SurfaceY(8, 8);
                 if (centerY < spec.MinElevation - 10) centerY = 64;
+                int camGroundY = world.SurfaceY(8, 26);
                 // Keep camera inside chunk (chosen.X, chosen.Z + 1) so its 3x3 halo is fully resident in -2..2.
                 Vector3 targetPos = new(8f, Math.Max(63f, centerY), 0f);
-                Vector3 camPos = new(8f, Math.Max(78f, centerY + 14f), 26f);
+                Vector3 camPos = new(8f, Math.Max(78f, Math.Max(centerY, camGroundY) + 14f), 26f);
 
                 var atlas = Field<TextureAtlas>("_atlas");
                 using var biomeRenderer = new WorldRenderer(GraphicsDevice, atlas, world)

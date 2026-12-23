@@ -165,9 +165,14 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
             if(vertical<0)vertical*=4;
             result=terrain-vertical;
         }
-        // Top clearance is a separate shaping term, not a density clamp. Far
-        // Lands values may overwhelm it, including near the upper world edge.
-        if(y>112)result-=(y-112)*8;
+        // Top clearance is a separate shaping term, not a density clamp. Smooth
+        // cubic taper rounds tall mountain peaks below the ceiling instead of
+        // slicing flat plateaus at Y=113. Far Lands values still overwhelm it.
+        if(y>92)
+        {
+            double t=(y-92)/36.0;
+            result-=t*t*t*64.0;
+        }
         if(!double.IsFinite(result))throw new ArithmeticException("Non-finite density.");return result;
     }
     private (double Center,double Stretch) Shape(long x,long z)

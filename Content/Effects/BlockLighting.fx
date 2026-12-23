@@ -93,10 +93,12 @@ VSOutput VSMain(VSInput input)
     {
         // RGB565 occupies the integer portion, outside the actual atlas UV.
         // packed.y mode = floor(packed.y / 32):
-        //   0 = multiply tint
-        //   1 = 94% luminance-based foliage recolor (snowy leaves, autumn, nuclear winter)
-        //   2 = 26% subtle hoarfrost blend (snowy conifer side/bottom)
-        //   3 = 38% stronger hoarfrost blend (snowy conifer top +Y)
+        //   bits 0..1 (tintMode = mode & 3):
+        //     0 = multiply tint
+        //     1 = 94% luminance-based foliage recolor (snowy leaves, autumn, nuclear winter)
+        //     2 = 26% subtle hoarfrost blend (snowy conifer side/bottom)
+        //     3 = 38% stronger hoarfrost blend (snowy conifer top +Y)
+        //   bit 2 (+4, i.e. +128 in packed.y): noPuddle flag (leaves, foliage, cacti, IceFlats grass)
         float2 packed = floor(input.Uv);
         float red = floor((packed.x - 1) / 64);
         float mode = floor(packed.y / 32);
@@ -218,16 +220,18 @@ float4 PSMain(VSOutput input) : COLOR0
     float4 tex = tex2D(TextureSampler, input.Uv);
     clip(tex.a * input.Color.a - AlphaCutoff);
     float3 baseTex = tex.rgb;
-    if (input.Tint.a > 0.5)
+    float noPuddle = step(3.5, input.Tint.a);
+    float tintMode = input.Tint.a - noPuddle * 4.0;
+    if (tintMode > 0.5)
     {
-        if (input.Tint.a < 1.5)
+        if (tintMode < 1.5)
         {
             float value = saturate(0.72 + max(tex.r, max(tex.g, tex.b)) * 0.42);
             baseTex = lerp(tex.rgb, input.Tint.rgb * value, 0.94);
         }
         else
         {
-            float frost = input.Tint.a > 2.5 ? 0.38 : 0.26;
+            float frost = tintMode > 2.5 ? 0.38 : 0.26;
             float luma = dot(tex.rgb, float3(0.299, 0.587, 0.114));
             float frostLift = saturate(0.78 + luma * 0.34);
             baseTex = lerp(tex.rgb, input.Tint.rgb * frostLift, frost);
@@ -329,8 +333,8 @@ float4 PSMain(VSOutput input) : COLOR0
             // BlockLighting.Maximum == 14: requiring ~13.65..13.95 guarantees overhangs, canopies, roofs & caves stay dry.
             float openSky = smoothstep(13.65, 13.95, skyLevel);
             float dryNearEmissive = 1.0 - smoothstep(10.0, 13.5, blockLevel);
-            // Exclude snow leaves (Tint.a > 0.5) and translucent Ice pass (AlphaCutoff < 0.25).
-            float notSnowLeavesOrIce = (1.0 - step(0.5, input.Tint.a)) * step(0.25, AlphaCutoff);
+            // Exclude leaves/foliage/IceFlats grass (noPuddle bit) and translucent Ice pass (AlphaCutoff < 0.25).
+            float notSnowLeavesOrIce = (1.0 - noPuddle) * step(0.25, AlphaCutoff);
             float puddleDistFade = 1.0 - smoothstep(28.0, 56.0, camDist);
             float puddleMask = isFlatTop * openSky * dryNearEmissive * notSnowLeavesOrIce * puddleDistFade * RainCover;
             if (puddleMask > 0.001)

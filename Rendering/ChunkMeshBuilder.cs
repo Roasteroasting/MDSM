@@ -39,6 +39,7 @@ internal sealed partial class ChunkMeshBuilder
     private int _sectionY;
     private bool _sectionEmpty, _sectionUniformOpaque;
     private readonly byte[] _columnBiomes = new byte[Chunk.Size * Chunk.Size];
+    private readonly sbyte[] _columnGroundY = new sbyte[Chunk.Size * Chunk.Size];
     internal static readonly Color SnowyLeafTint = new(248, 250, 255);
     internal static readonly Color ConiferFrostSideTint = new(226, 240, 255);
     internal static readonly Color ConiferFrostTopTint = new(236, 246, 255);
@@ -49,6 +50,7 @@ internal sealed partial class ChunkMeshBuilder
     private bool _seasonalRecolor;
     private Color _grassTopTint, _grassSideTint;
     private bool _grassTopRecolor;
+    private bool _noPuddleGrass;
     private Color _surfaceWoolTint=Color.White,_constructionTint=Color.White;
     private int _buildY,_buildZ;
     private Point3? _singleBlock;
@@ -208,6 +210,7 @@ internal sealed partial class ChunkMeshBuilder
         _sectionY=-1;_sectionEmpty=_sectionUniformOpaque=false;
         _hasRims=world.Industry.HasAnyRims;
         Array.Clear(_columnBiomes);
+        Array.Fill(_columnGroundY, (sbyte)-1);
         _haloOriginX=chunk.OriginX;_haloOriginZ=chunk.OriginZ;_haloMissingMask=0;
         _atCoordinateEdge=world.IsInfinite && (!MDSM.Worlds.Streaming.Coordinates.Valid(chunk.OriginX-16,chunk.OriginZ-16) || !MDSM.Worlds.Streaming.Coordinates.Valid(chunk.OriginX+31,chunk.OriginZ+31));
         for(int dz=-1;dz<=1;dz++)
@@ -260,6 +263,21 @@ internal sealed partial class ChunkMeshBuilder
         Biome b=_world.Climate.At(_world.MeshOriginX+worldX,_world.MeshOriginZ+worldZ);
         _columnBiomes[idx]=(byte)((int)b+1);
         return b;
+    }
+    private int ColumnTerrainGroundY(int x,int z)
+    {
+        int idx=z*Chunk.Size+x;
+        sbyte cached=_columnGroundY[idx];
+        if(cached>=0)return cached;
+        int ground=0;
+        for(int gy=World.Height-1;gy>=0;gy--)
+        {
+            BlockType b=_buildingChunk.GetBlock(x,gy,z);
+            if(Blocks.IsOpaque(b)&&!WoodContent.IsLog(b)&&!WoodContent.IsLeaves(b))
+            {ground=gy;break;}
+        }
+        _columnGroundY[idx]=(sbyte)ground;
+        return ground;
     }
     internal bool AdvanceBuild(long deadline)
     {
@@ -326,6 +344,7 @@ internal sealed partial class ChunkMeshBuilder
             _grassTopTint = default;
             _grassSideTint = default;
             _grassTopRecolor = false;
+            _noPuddleGrass = false;
             if (isLeaf)
             {
                 if (CherryContent.IsLeaves(block))
@@ -347,7 +366,7 @@ internal sealed partial class ChunkMeshBuilder
                     bool isConifer = leafFamily is { Species: WoodSpecies.Spruce or WoodSpecies.Fir or WoodSpecies.Pine or WoodSpecies.Larch };
                     Biome leafBiome = ColumnBiome(x, z, worldX, worldZ);
                     bool snowyCol = leafBiome is Biome.SnowyForest or Biome.IceFlats
-                        || (leafBiome == Biome.AlpineHighlands && y >= world.Climate.AlpineSnowline(world.MeshOriginX + worldX, world.MeshOriginZ + worldZ) - 2);
+                        || (leafBiome == Biome.AlpineHighlands && (isConifer || ColumnTerrainGroundY(x, z) >= world.Climate.AlpineSnowline(world.MeshOriginX + worldX, world.MeshOriginZ + worldZ) - 2));
                     _snowyLeaves = !isConifer && snowyCol;
                     _frostedConifer = isConifer && snowyCol && activeProfile != SeasonProfile.NuclearWinter;
                     if (activeProfile == SeasonProfile.Autumn && leafFamily != null && !_snowyLeaves)
@@ -405,6 +424,7 @@ internal sealed partial class ChunkMeshBuilder
             else if (block == BlockType.Grass && activeProfile != SeasonProfile.NuclearWinter)
             {
                 Biome grassBiome = ColumnBiome(x, z, worldX, worldZ);
+                _noPuddleGrass = grassBiome == Biome.IceFlats;
                 if (TryBiomeGrassTint(grassBiome, activeProfile, out Color topTint, out Color sideTint))
                 {
                     _grassTopTint = topTint;
@@ -584,6 +604,15 @@ internal sealed partial class ChunkMeshBuilder
                 if(block==BlockType.PowerSwitch && face.Normal.Z<0 && world.Structure(new(worldX,y,worldZ)).Open)tile=110;
                 if(ElectricalNetwork.IsGate(block) && face.Normal.Z>0)tile=111;
                 bool skipShadow = isLeaf && isNeighborLeaf;
+                // Two-layer Grass side rendering for biome-tinted non-snowy columns:
+                // untinted Dirt base (tile 2) + grayscale fringe overlay (tile 212) sharing identical vertices and top biome tint.
+                if(isGrass && face.Normal.Y==0 && !snowyGrass && _grassTopTint.A>0 && orientation==0)
+                {
+                    Color faceShade=new(new Vector3(face.Shade));
+                    AddQuad(position+face.A,position+face.B,position+face.C,position+face.D,2,faceShade,false,translucent:false,noShadow:false);
+                    AddQuad(position+face.A,position+face.B,position+face.C,position+face.D,Blocks.GrassSideOverlayTile,faceShade,false,translucent:false,noShadow:true);
+                    continue;
+                }
                 // Shading changes RGB only: reducing vertex alpha would discard dark leaf faces.
                 if(orientation==0)
                     AddQuad(position+face.A,position+face.B,position+face.C,position+face.D,tile,new(new Vector3(face.Shade)),false,translucent:isTranslucentIce,noShadow:skipShadow);
@@ -821,6 +850,8 @@ internal sealed partial class ChunkMeshBuilder
             {
                 if(tile==0 && _grassTopTint.A>0)
                     tintOffset=new(1+(_grassTopTint.R>>3)*64+(_grassTopTint.G>>2),(_grassTopRecolor?32:0)+(_grassTopTint.B>>3));
+                else if(tile==Blocks.GrassSideOverlayTile && _grassTopTint.A>0)
+                    tintOffset=new(1+(_grassTopTint.R>>3)*64+(_grassTopTint.G>>2),_grassTopTint.B>>3);
                 else if(tile==1 && _grassSideTint.A>0)
                     tintOffset=new(1+(_grassSideTint.R>>3)*64+(_grassSideTint.G>>2),_grassSideTint.B>>3);
             }
@@ -832,6 +863,14 @@ internal sealed partial class ChunkMeshBuilder
             {
                 Color tint=_surfaceBlock==StoneMaterials.Concrete?_surfaceWoolTint:WoolMaterials.Block(_surfaceBlock)?_surfaceWoolTint:GlassConstruction.Shape(_surfaceBlock)?_constructionTint:DyePalette.Tint(_surfaceBlock);
                 if(tint!=Color.White)tintOffset=new(1+(tint.R>>3)*64+(tint.G>>2),tint.B>>3);
+            }
+            bool noPuddle = WoodContent.IsLeaves(_surfaceBlock)
+                || Blocks.Get(_surfaceBlock).Shape == BlockShape.Cactus
+                || (_surfaceBlock == BlockType.Grass && _noPuddleGrass);
+            if(noPuddle)
+            {
+                if(tintOffset==default)tintOffset=new(2048,159); // White multiply (RGB565 31,63,31) + mode bit 2 (128).
+                else tintOffset.Y+=128;
             }
         }
         Vector2 Uv(float u,float v)
@@ -929,27 +968,32 @@ internal sealed partial class ChunkMeshBuilder
         switch (biome)
         {
             case Biome.DryScrublands:
-                if (profile == SeasonProfile.Autumn) { topTint = new(186, 142, 66); sideTint = new(252, 184, 118); }
-                else if (profile == SeasonProfile.Winter) { topTint = new(156, 146, 104); sideTint = new(224, 212, 180); }
-                else { topTint = new(176, 158, 76); sideTint = new(255, 196, 128); }
+                if (profile == SeasonProfile.Autumn) { topTint = new(192, 134, 48); }
+                else if (profile == SeasonProfile.Winter) { topTint = new(158, 144, 92); }
+                else { topTint = new(184, 152, 60); }
+                sideTint = topTint;
                 return true;
             case Biome.IceFlats:
-                topTint = new(148, 174, 166); sideTint = new(216, 228, 232);
+                topTint = new(132, 168, 156);
+                sideTint = topTint;
                 return true;
             case Biome.WillowFen:
-                if (profile == SeasonProfile.Autumn) { topTint = new(142, 134, 62); sideTint = new(224, 218, 178); return true; }
+                if (profile == SeasonProfile.Autumn) { topTint = new(138, 128, 48); sideTint = topTint; return true; }
                 if (profile == SeasonProfile.Winter) { topTint = default; sideTint = default; return false; }
-                topTint = new(62, 128, 66); sideTint = new(198, 232, 204);
+                topTint = new(54, 126, 62);
+                sideTint = topTint;
                 return true;
             case Biome.WildflowerMeadows:
-                if (profile == SeasonProfile.Autumn) { topTint = new(194, 152, 64); sideTint = new(246, 226, 174); return true; }
+                if (profile == SeasonProfile.Autumn) { topTint = new(198, 148, 48); sideTint = topTint; return true; }
                 if (profile == SeasonProfile.Winter) { topTint = default; sideTint = default; return false; }
-                topTint = new(112, 194, 66); sideTint = new(224, 250, 198);
+                topTint = new(104, 196, 54);
+                sideTint = topTint;
                 return true;
             case Biome.AlpineHighlands:
-                if (profile == SeasonProfile.Autumn) { topTint = new(158, 138, 72); sideTint = new(230, 218, 184); return true; }
+                if (profile == SeasonProfile.Autumn) { topTint = new(158, 134, 58); sideTint = topTint; return true; }
                 if (profile == SeasonProfile.Winter) { topTint = default; sideTint = default; return false; }
-                topTint = new(98, 148, 84); sideTint = new(212, 230, 206);
+                topTint = new(88, 148, 76);
+                sideTint = topTint;
                 return true;
             default:
                 topTint = default; sideTint = default;

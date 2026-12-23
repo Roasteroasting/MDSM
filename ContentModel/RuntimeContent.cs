@@ -65,6 +65,7 @@ public static class RuntimeContent
         IceContent.Register();
         CherryContent.Register();
         WoodContent.Register();
+        TextureRegistries.Terrain.Alias(new("mdsm:block/grass_side_overlay"),Blocks.GrassSideOverlayTile);
         MDSM.Entities.BoatContent.Register();
         PowderContent.Register();
         PotatoContent.Register();

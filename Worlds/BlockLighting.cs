@@ -194,7 +194,7 @@ public sealed partial class BlockLighting
         {_world.TryGetChunkAt(x*16,z*16,out var source);if(_warmSources[i]!=source||_warmRevisions[i++]!=(source?.BlockRevision??-1))return false;}
         return true;
     }
-    private int CellTransmission(Point3 p,BlockType block)=>block==BlockType.WoodenPlanks&&_world.Industry.HiddenRim(p)?0:Transmission(block);
+    private int CellTransmission(Point3 p,BlockType block)=>WoodContent.IsPlanks(block)&&_world.Industry.HiddenRim(p)?0:Transmission(block);
     internal void Changed(Point3 p,BlockType previous,BlockType next)
     { if((Transmission(previous)>=16)!=(Transmission(next)>=16))TowerTerrainChanged();if(Transmission(previous)!=Transmission(next) || Emission(p,previous)!=Emission(p,next))Invalidate(p); }
     internal void Invalidate(Point3 p)
@@ -380,7 +380,7 @@ public sealed partial class BlockLighting
             {
                 int index=layer+column;Chunk chunk=_columns[column];
                 BlockType block=chunk==null?(_world.IsInfinite?BlockType.Bedrock:BlockType.Air):chunk.GetLinear(chunkLayer+_columnOffsets[column]);
-                int cost=block==BlockType.WoodenPlanks?CellTransmission(new(_fieldOriginX+column%Side,y,_fieldOriginZ+column/Side),block):Transmission(block),sky=_direct[column];_cost[index]=(byte)cost;
+                int cost=WoodContent.IsPlanks(block)?CellTransmission(new(_fieldOriginX+column%Side,y,_fieldOriginZ+column/Side),block):Transmission(block),sky=_direct[column];_cost[index]=(byte)cost;
                 sky=Math.Max(0,sky-cost);
                 _direct[column]=(byte)sky;
                 int emit=block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14:Smelting.Machine(block)||block==BlockType.CoalGenerator||HouseholdElectrical.IsFixture(block)||block==IndustrialContent.ArcLamp?Emission(new(_fieldOriginX+column%Side,y,_fieldOriginZ+column/Side),block):0;

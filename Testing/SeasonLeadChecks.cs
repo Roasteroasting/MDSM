@@ -381,12 +381,12 @@ internal static class SeasonLeadChecks
         leafWorld.Seasons.TryOverride(Season.Summer);
         var builder = new ChunkMeshBuilder();
         builder.Build(leafWorld, leafWorld.GetChunk(1, 1));
-        Require(builder.VertexCount > 0 && !builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.Y >= 32f),
+        Require(builder.VertexCount > 0 && !builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.X >= 1f && ((int)MathF.Floor(v.TextureCoordinate.Y / 32f) & 3) != 0),
             "Summer temperate leaves should not emit foliage recolor UVs.");
 
         leafWorld.Seasons.TryOverride(Season.Autumn);
         builder.Build(leafWorld, leafWorld.GetChunk(1, 1));
-        Require(builder.VertexCount > 0 && builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.Y >= 32f),
+        Require(builder.VertexCount > 0 && builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.X >= 1f && ((int)MathF.Floor(v.TextureCoordinate.Y / 32f) & 3) == 1),
             "Autumn temperate leaves should emit foliage recolor UVs.");
 
         // Sample AutumnLeafColor across wide world coordinates to confirm crimson, orange, and gold variety.
@@ -620,13 +620,13 @@ internal static class SeasonLeadChecks
         cherryMeshWorld.SetGeneratedBlock(20, 5, 20, CherryContent.Leaves);
         cherryMeshWorld.Seasons.TryOverride(Season.Spring);
         builder.Build(cherryMeshWorld, cherryMeshWorld.GetChunk(1, 1));
-        Require(builder.VertexCount > 0 && builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.X >= 1f && v.TextureCoordinate.Y < 32f),
+        Require(builder.VertexCount > 0 && builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.X >= 1f && ((int)MathF.Floor(v.TextureCoordinate.Y / 32f) & 3) == 0 && ((int)MathF.Floor(v.TextureCoordinate.Y / 32f) & 4) != 0),
             "Spring CherryLeaves should emit multiplicative sakura tint UVs.");
 
         var nwCherry = Flat(SeasonsMode.NuclearWinter);
         nwCherry.SetGeneratedBlock(20, 5, 20, CherryContent.Leaves);
         builder.Build(nwCherry, nwCherry.GetChunk(1, 1));
-        Require(builder.VertexCount > 0 && builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.Y >= 32f),
+        Require(builder.VertexCount > 0 && builder.Vertices.Take(builder.VertexCount).Any(v => v.TextureCoordinate.X >= 1f && ((int)MathF.Floor(v.TextureCoordinate.Y / 32f) & 3) == 1),
             "NuclearWinter CherryLeaves should emit withered recolor UVs.");
     }
 

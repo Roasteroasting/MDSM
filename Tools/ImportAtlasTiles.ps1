@@ -94,7 +94,8 @@ function Invoke-TileImport {
     $atlas = $orig.Clone([System.Drawing.Rectangle]::new(0, 0, $orig.Width, $orig.Height), [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $orig.Dispose()
 
-    $gridded = (($atlas.Width - 1) % 17 -eq 0) -and (($atlas.Height - 1) % 17 -eq 0) -and ($atlas.Width -gt 1) -and ($atlas.Height -gt 1)
+    # Note: 256 satisfies (256-1)%17==0 (15*17=255), so exclude packed 16px-multiple atlases explicitly.
+    $gridded = ($atlas.Width % 16 -ne 0) -and (($atlas.Width - 1) % 17 -eq 0) -and (($atlas.Height - 1) % 17 -eq 0) -and ($atlas.Width -gt 1) -and ($atlas.Height -gt 1)
     if ($gridded) {
         $margin = 1
         $stride = 17

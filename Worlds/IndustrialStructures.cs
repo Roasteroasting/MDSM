@@ -132,12 +132,12 @@ public sealed class IndustrialStructures(World world)
             bool loaded=true,complete=true;
             bool Check(Point3 q,BlockType b){Watch(s,q);if(!world.Contains(q.X,q.Y,q.Z)||!world.IsLoaded(q)){loaded=false;return false;}return world.GetBlock(q.X,q.Y,q.Z)==b;}
             if(s.Block==IndustrialContent.Axle){
-                int Planks(bool east){int n=0;for(int yy=-1;yy<=1;yy++)for(int t=-1;t<=1;t++)if(yy!=0||t!=0){var q=p+(east?new Point3(0,yy,t):new Point3(t,yy,0));Watch(s,q);if(world.IsLoaded(q)&&world.GetBlock(q.X,q.Y,q.Z)==BlockType.WoodenPlanks)n++;}return n;}
+                int Planks(bool east){int n=0;for(int yy=-1;yy<=1;yy++)for(int t=-1;t<=1;t++)if(yy!=0||t!=0){var q=p+(east?new Point3(0,yy,t):new Point3(t,yy,0));Watch(s,q);if(world.IsLoaded(q)&&WoodContent.IsPlanks(world.GetBlock(q.X,q.Y,q.Z)))n++;}return n;}
                 int current=Planks(s.East),opposite=Planks(!s.East);
                 if(current<8&&opposite==8){
                     s.East=!s.East;world.SetBlockState(p,new(MDSM.ContentModel.RuntimeContent.Key(IndustrialContent.Axle),new[]{new KeyValuePair<string,string>("facing",s.East?"east":"north")}));
                 }
-                for(int y=-1;y<=1;y++)for(int t=-1;t<=1;t++)if(y!=0||t!=0){var q=Offset(s,t,y,0);if(!Check(q,BlockType.WoodenPlanks))complete=false;else s.Rim.Add(q);}
+                for(int y=-1;y<=1;y++)for(int t=-1;t<=1;t++)if(y!=0||t!=0){var q=Offset(s,t,y,0);Watch(s,q);if(!world.Contains(q.X,q.Y,q.Z)||!world.IsLoaded(q)){loaded=false;complete=false;}else if(!WoodContent.IsPlanks(world.GetBlock(q.X,q.Y,q.Z)))complete=false;else s.Rim.Add(q);}
                 bool overlap=false;
                 for(int dy=-2;dy<=2;dy++)for(int dz=-2;dz<=2;dz++)for(int dx=-2;dx<=2;dx++){
                     if(!_structures.TryGetValue(p+new Point3(dx,dy,dz),out var other)||ReferenceEquals(other,s)||other.Block!=IndustrialContent.Axle)continue;

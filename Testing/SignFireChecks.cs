@@ -22,7 +22,11 @@ internal static class SignFireChecks
     {int failed=0;foreach(var check in All)try{check.Check();Console.WriteLine("PASS: "+check.Name);}catch(Exception e){failed++;Console.Error.WriteLine("FAIL: "+check.Name+": "+e);}return failed==0?0:1;}
     private static void C(bool ok,string message)=>OvernightChecks.Check(ok,message);
     internal static int Tile(Microsoft.Xna.Framework.Graphics.VertexPositionColorTexture vertex)
-        =>(int)(vertex.TextureCoordinate.Y*16)*16+(int)(vertex.TextureCoordinate.X*16);
+    {
+        float u = vertex.TextureCoordinate.X >= 1f ? vertex.TextureCoordinate.X - MathF.Floor(vertex.TextureCoordinate.X) : vertex.TextureCoordinate.X;
+        float v = vertex.TextureCoordinate.X >= 1f ? vertex.TextureCoordinate.Y - MathF.Floor(vertex.TextureCoordinate.Y) : vertex.TextureCoordinate.Y;
+        return (int)(v * 16) * 16 + (int)(u * 16);
+    }
     private static void TextGeometry()
     {
         var w=PigChecks.Flat();Point3 p=new(20,1,20);var player=new Player(new(50,1,50));

@@ -72,6 +72,7 @@ public readonly record struct BlockDefinition(string Name, bool Solid, bool Opaq
 public static class Blocks
 {
     internal const int SnowyGrassTile=84;
+    internal const int GrassSideOverlayTile=212;
     private static readonly BlockDefinition WaterDefinition = new("WATER", false, false, BlockShape.Fluid, 0, Placeable: false, MiningSeconds: -1);
     private static readonly BlockDefinition LavaDefinition = new("LAVA", false, false, BlockShape.Fluid, 50, Placeable: false, MiningSeconds: -1);
     private static readonly BlockDefinition[] Definitions = CreateDefinitions();
@@ -85,7 +86,7 @@ public static class Blocks
         new("STONE", true, true, BlockShape.Cube, 3, MiningSeconds: 3),
         new("OAK LOG", true, true, BlockShape.Cube, 4, 5, 5, MiningSeconds: 2.5f),
         new("OAK LEAVES", true, false, BlockShape.Cube, 6, MiningSeconds: 0.4f),
-        new("WOODEN PLANKS", true, true, BlockShape.Cube, 7, MiningSeconds: 1.5f),
+        new("OAK PLANKS", true, true, BlockShape.Cube, 7, MiningSeconds: 1.5f),
         new("COBBLESTONE", true, true, BlockShape.Cube, 8, MiningSeconds: 3),
         new("SAND", true, true, BlockShape.Cube, 9, MiningSeconds: 1),
         new("GRAVEL", true, true, BlockShape.Cube, 10, MiningSeconds: 1),
@@ -122,10 +123,10 @@ public static class Blocks
         new("WHEAT",false,false,BlockShape.Crop,36,Placeable:false,MiningSeconds:0),
         new("WHEAT",false,false,BlockShape.Crop,37,Placeable:false,MiningSeconds:0),
         new("WHEAT",false,false,BlockShape.Crop,38,Placeable:false,MiningSeconds:0),
-        new("FENCE",true,false,BlockShape.Fence,39,MiningSeconds:2),
-        new("FENCE GATE",true,false,BlockShape.Gate,40,MiningSeconds:2),
-        new("WOODEN DOOR",true,false,BlockShape.Door,41,MiningSeconds:3),
-        new("WOODEN DOOR",true,false,BlockShape.Door,42,Placeable:false,MiningSeconds:3),
+        new("OAK FENCE",true,false,BlockShape.Fence,39,MiningSeconds:2),
+        new("OAK FENCE GATE",true,false,BlockShape.Gate,40,MiningSeconds:2),
+        new("OAK DOOR",true,false,BlockShape.Door,41,MiningSeconds:3),
+        new("OAK DOOR",true,false,BlockShape.Door,42,Placeable:false,MiningSeconds:3),
         new("TORCH",false,false,BlockShape.Torch,43,MiningSeconds:0),
         new("SMOKER",true,true,BlockShape.Cube,45,44,44,MiningSeconds:5.25f,FrontTile:46),
         new("BLAST FURNACE",true,true,BlockShape.Cube,48,47,47,MiningSeconds:5.25f,FrontTile:49),
@@ -143,12 +144,12 @@ public static class Blocks
         new("GLASS PANE",true,false,BlockShape.Pane,18,MiningSeconds:.45f),
         new("BED",true,false,BlockShape.Bed,56,54,59,MiningSeconds:.4f),
         new("BED",true,false,BlockShape.Bed,55,53,59,Placeable:false,MiningSeconds:.4f),
-        new("WOODEN SLAB",true,false,BlockShape.Slab,7,MiningSeconds:1.5f),
+        new("OAK SLAB",true,false,BlockShape.Slab,7,MiningSeconds:1.5f),
         new("COBBLESTONE SLAB",true,false,BlockShape.Slab,8,MiningSeconds:3),
-        new("WOODEN STAIRS",true,false,BlockShape.Stairs,7,MiningSeconds:1.5f),
+        new("OAK STAIRS",true,false,BlockShape.Stairs,7,MiningSeconds:1.5f),
         new("COBBLESTONE STAIRS",true,false,BlockShape.Stairs,8,MiningSeconds:3),
-        new("SIGN",false,false,BlockShape.Sign,7,MiningSeconds:1.5f),
-        new("DOUBLE WOODEN SLAB",true,true,BlockShape.Cube,7,Placeable:false,MiningSeconds:1.5f),
+        new("OAK SIGN",false,false,BlockShape.Sign,7,MiningSeconds:1.5f),
+        new("DOUBLE OAK SLAB",true,true,BlockShape.Cube,7,Placeable:false,MiningSeconds:1.5f),
         new("DOUBLE COBBLESTONE SLAB",true,true,BlockShape.Cube,8,Placeable:false,MiningSeconds:3),
         new("MOSSY COBBLESTONE",true,true,BlockShape.Cube,60,MiningSeconds:3),
         new("CARROTS",false,false,BlockShape.Crop,63,Placeable:false,MiningSeconds:0),
