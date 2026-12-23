@@ -20,8 +20,19 @@ public sealed partial class HostilePopulation
     public const double MinimumSpawnSeconds = 2, MaximumSpawnSeconds = 4;
     private enum SpawnRejection { None, OutsideWorld, Distance, NoFloor, Blocked, Fluid, Torch, Occupied }
     private readonly int[] _rejections = new int[8];
-    private sealed class Brain { public double Attack,Look,Memory,AimClock,Jump;public bool Visible;public MDSM.Worlds.Streaming.WorldPosition LastSeen,OldAim,CurrentAim; }
+    private sealed class Brain
+    {
+        public double Attack, Look, Memory, AimClock, Jump;
+        public bool Visible;
+        public MDSM.Worlds.Streaming.WorldPosition LastSeen, OldAim, CurrentAim;
+        public readonly MDSM.Worlds.Streaming.WorldPosition[] Waypoints = new MDSM.Worlds.Streaming.WorldPosition[32];
+        public int WaypointCount, WaypointIndex;
+        public double PathCooldown, StrafeTimer;
+        public float StrafeSign = 1f;
+        public Point3 LastGoalCell;
+    }
     private readonly World _world;private readonly List<PassiveMob> _mobs=new();private readonly Dictionary<PassiveMob,Brain> _brains=new();
+    private readonly MobPathfinder _pathfinder = new();
     private readonly Random _random;private double _spawn=5;private int _spawnPlayerIndex;
     public IReadOnlyList<PassiveMob> Entities=>_mobs;
     public int ActiveCount { get; private set; }
@@ -38,7 +49,7 @@ public sealed partial class HostilePopulation
     {
         _world=world;_random=new(unchecked(world.Seed^0x484f5354));if(saved==null)return;if(saved.Length>Maximum)throw new InvalidDataException("Too many hostile mobs.");foreach(var state in saved){Validate(state,world);Add(state);}
     }
-    private void Add(MobState state){var mob=new PassiveMob(state,_random.Next());mob.Bind(_world);_mobs.Add(mob);var abs=mob.AbsolutePosition;_brains[mob]=new(){LastSeen=abs,OldAim=abs,CurrentAim=abs};}
+    private void Add(MobState state){var mob=new PassiveMob(state,_random.Next());mob.Bind(_world);_mobs.Add(mob);var abs=mob.AbsolutePosition;_brains[mob]=new(){LastSeen=abs,OldAim=abs,CurrentAim=abs,StrafeSign=_random.Next(2)==0?1f:-1f,StrafeTimer=2.0+_random.NextDouble()*1.5};}
     internal bool TrySummon(MobSpecies species, Vector3 feet)
     {
         if (species is < MobSpecies.Zombie or > MobSpecies.Spider || _mobs.Count >= Maximum) return false;
@@ -66,7 +77,7 @@ public sealed partial class HostilePopulation
         mob.Bind(_world);
         mob.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, false, false, health, snap: true);
         _mobs.Add(mob);
-        _brains[mob] = new() { LastSeen = position, OldAim = position, CurrentAim = position };
+        _brains[mob] = new() { LastSeen = position, OldAim = position, CurrentAim = position, StrafeSign = _random.Next(2) == 0 ? 1f : -1f, StrafeTimer = 2.0 };
     }
     internal void TickRemoteInterpolation(float elapsed)
     {
@@ -126,9 +137,15 @@ public sealed partial class HostilePopulation
             if(minDistSq>ActiveRadius*ActiveRadius){mob.TickLife(elapsed);continue;}
             ActiveCount++;
             using var _ = _world.TemporaryOrigin(mobAbs);
+            Vector3 separation = ComputeSeparation(i, mob, mobAbs);
             Brain brain=_brains[mob];brain.Attack=Math.Max(0,brain.Attack-elapsed);brain.Memory=Math.Max(0,brain.Memory-elapsed);brain.AimClock+=elapsed;brain.Jump=Math.Max(0,brain.Jump-elapsed);
             if (target == null || targetDistSq > ActiveRadius * ActiveRadius)
-            { brain.Memory = 0; brain.Visible = false; mob.Update(_world, elapsed, Vector3.Zero); continue; }
+            {
+                brain.Memory = 0; brain.Visible = false; brain.WaypointCount = 0; brain.WaypointIndex = 0;
+                mob.Update(_world, elapsed, steering: null, separation: separation);
+                mob.UpdateHeadTracking(elapsed, null);
+                continue;
+            }
             float distance = (float)targetDistSq;
             var targetAbs = target.AbsolutePosition;
             var targetAimAbs = new MDSM.Worlds.Streaming.WorldPosition(targetAbs.X, targetAbs.Y + 1.0, targetAbs.Z);
@@ -137,19 +154,119 @@ public sealed partial class HostilePopulation
             {
                 brain.Look=.2;Vector3 eye=mob.Position+Vector3.Up*(mob.Definition.Height*.8f),delta=target.EyePosition-eye;
                 float length=delta.Length();brain.Visible=(BlockRaycaster.Cast(_world,eye,delta,length,true)?.Distance??float.MaxValue)>=length;
-                if(brain.Visible){if(brain.Memory<=0)brain.OldAim=brain.CurrentAim=targetAimAbs;brain.Memory=3;brain.LastSeen=targetAbs;}
+                if(brain.Visible)
+                {
+                    if(brain.Memory<=0)brain.OldAim=brain.CurrentAim=targetAimAbs;
+                    brain.Memory=mob.Species==MobSpecies.Zombie?7.0:5.0;
+                    brain.LastSeen=targetAbs;
+                }
             }
-            Vector3 direction=Vector3.Zero;
+            Vector3? steering = null;
+            float speedMultiplier = 1f;
+            bool allowDeepWater = false;
             Vector3 lastSeenLocal=_world.LocalPosition(brain.LastSeen);
             if(brain.Memory>0)
             {
-                direction=lastSeenLocal-mob.Position;direction.Y=0;if(direction.LengthSquared()>.001f)direction.Normalize();
-                if(mob.Species==MobSpecies.Skeleton){if(distance<36)direction=-direction;else if(distance<144)direction=Vector3.Zero;}
+                Vector3 toTarget = lastSeenLocal - mob.Position;
+                toTarget.Y = 0;
+                float toLenSq = toTarget.LengthSquared();
+                if (toLenSq > 0.001f) toTarget /= MathF.Sqrt(toLenSq);
+                else toTarget = Vector3.Zero;
+
+                if (mob.Species == MobSpecies.Skeleton)
+                {
+                    brain.StrafeTimer -= elapsed;
+                    if (brain.StrafeTimer <= 0)
+                    {
+                        brain.StrafeSign = -brain.StrafeSign;
+                        brain.StrafeTimer = 2.0 + _random.NextDouble() * 1.5;
+                    }
+                    if (!brain.Visible)
+                    {
+                        steering = FollowPath(mob, brain, lastSeenLocal, elapsed, canClimb: false);
+                        allowDeepWater = true;
+                    }
+                    else
+                    {
+                        Vector3 right = new(-toTarget.Z, 0, toTarget.X);
+                        if (distance < 36)
+                        {
+                            float probe = mob.EffectiveHalfWidth + 0.7f;
+                            float wallProbe = mob.EffectiveHalfWidth + 0.35f;
+                            Vector3 retreat = -toTarget + right * (brain.StrafeSign * 0.35f);
+                            if (retreat.LengthSquared() > 0.001f) retreat.Normalize();
+                            if (mob.IsDirectionSafe(_world, retreat, probe, false) && !mob.IsHorizontallyBlocked(_world, retreat, wallProbe))
+                                steering = retreat;
+                            else if (mob.IsDirectionSafe(_world, -toTarget, probe, false) && !mob.IsHorizontallyBlocked(_world, -toTarget, wallProbe))
+                                steering = -toTarget;
+                            else
+                            {
+                                Vector3 side = right * brain.StrafeSign;
+                                Vector3 opp = -side;
+                                if (mob.IsDirectionSafe(_world, side, probe, false) && !mob.IsHorizontallyBlocked(_world, side, wallProbe))
+                                    steering = side;
+                                else if (mob.IsDirectionSafe(_world, opp, probe, false) && !mob.IsHorizontallyBlocked(_world, opp, wallProbe))
+                                { brain.StrafeSign = -brain.StrafeSign; steering = opp; }
+                                else steering = Vector3.Zero;
+                            }
+                        }
+                        else if (distance < 144)
+                        {
+                            float probe = mob.EffectiveHalfWidth + 0.6f;
+                            float wallProbe = mob.EffectiveHalfWidth + 0.35f;
+                            Vector3 side = right * brain.StrafeSign;
+                            Vector3 opp = -side;
+                            if (mob.IsDirectionSafe(_world, side, probe, false) && !mob.IsHorizontallyBlocked(_world, side, wallProbe))
+                                steering = side * 0.65f;
+                            else if (mob.IsDirectionSafe(_world, opp, probe, false) && !mob.IsHorizontallyBlocked(_world, opp, wallProbe))
+                            { brain.StrafeSign = -brain.StrafeSign; steering = opp * 0.65f; }
+                            else steering = Vector3.Zero;
+                        }
+                        else
+                        {
+                            steering = FollowPath(mob, brain, lastSeenLocal, elapsed, canClimb: false);
+                            allowDeepWater = true;
+                        }
+                    }
+                }
+                else if (mob.Species == MobSpecies.Spider)
+                {
+                    steering = FollowPath(mob, brain, lastSeenLocal, elapsed, canClimb: true);
+                    allowDeepWater = true;
+                }
+                else
+                {
+                    steering = FollowPath(mob, brain, lastSeenLocal, elapsed, canClimb: false);
+                    speedMultiplier = 1.25f;
+                    allowDeepWater = true;
+                }
             }
-            mob.Update(_world,elapsed,direction);
+            else
+            {
+                brain.WaypointCount = 0;
+                brain.WaypointIndex = 0;
+            }
+            mob.Update(_world, elapsed, steering, separation: separation, speedMultiplier: speedMultiplier, allowDeepWater: allowDeepWater);
             mob.UpdateHeadTracking(elapsed, brain.Visible && target != null ? target.EyePosition : null);
             if(mob.Species==MobSpecies.Skeleton && brain.Memory>0)mob.Face(lastSeenLocal-mob.Position);
-            if(mob.Species==MobSpecies.Spider && brain.Memory>0 && distance<36 && brain.Jump==0){mob.Lunge(direction);brain.Jump=2;}
+            if(mob.Species==MobSpecies.Spider && brain.Visible && brain.Jump<=0 && mob.Grounded && distance>=4.5f && distance<36f)
+            {
+                Vector3 lungeDir = lastSeenLocal - mob.Position;
+                lungeDir.Y = 0;
+                float horizDist = lungeDir.Length();
+                if (horizDist > 0.01f)
+                {
+                    lungeDir /= horizDist;
+                    Vector3 lowEye = mob.Position + Vector3.Up * 0.45f;
+                    float clearDist = BlockRaycaster.Cast(_world, lowEye, lungeDir, horizDist, true)?.Distance ?? float.MaxValue;
+                    float landProbe = MathF.Min(2.4f, horizDist * 0.55f);
+                    if (clearDist >= horizDist - 0.35f && mob.IsDirectionSafe(_world, lungeDir, landProbe, allowDeepWater: true))
+                    {
+                        mob.Lunge(lungeDir);
+                        brain.Jump = 2.0;
+                    }
+                }
+            }
             if(!brain.Visible || brain.Attack>0 || target.IsDead)continue;
             Vector3 attackEye=mob.Position+Vector3.Up*(mob.Definition.Height*.8f),sight=target.EyePosition-attackEye;
             if((BlockRaycaster.Cast(_world,attackEye,sight,sight.Length(),true)?.Distance??float.MaxValue)<sight.Length())continue;
@@ -195,6 +312,94 @@ public sealed partial class HostilePopulation
         // Retain the last search, rather than clearing diagnostics on every intervening frame.
         LastSpawnSearch=new(LastSpawnAttempts,floorChecks,spawned,_rejections[1],_rejections[2],_rejections[3],_rejections[4],_rejections[5],_rejections[6],_rejections[7]);
     }
+    private Vector3 ComputeSeparation(int selfIndex, PassiveMob mob, MDSM.Worlds.Streaming.WorldPosition mobAbs)
+    {
+        Vector3 sep = Vector3.Zero;
+        for (int j = 0; j < _mobs.Count; j++)
+        {
+            if (j == selfIndex) continue;
+            PassiveMob other = _mobs[j];
+            var otherAbs = other.AbsolutePosition;
+            double dy = otherAbs.Y - mobAbs.Y;
+            if (Math.Abs(dy) > 1.5) continue;
+            double dx = mobAbs.X - otherAbs.X;
+            double dz = mobAbs.Z - otherAbs.Z;
+            double horizSq = dx * dx + dz * dz;
+            float sepDist = (mob.EffectiveHalfWidth + other.EffectiveHalfWidth) * 1.45f;
+            if (horizSq < sepDist * sepDist)
+            {
+                if (horizSq > 0.000001)
+                {
+                    float dist = (float)Math.Sqrt(horizSq);
+                    float push = (1f - dist / sepDist) * 0.55f;
+                    sep.X += (float)(dx / dist) * push;
+                    sep.Z += (float)(dz / dist) * push;
+                }
+                else
+                {
+                    float angle = ((selfIndex * 37 + j * 17) & 63) * (MathHelper.TwoPi / 64f);
+                    sep.X += MathF.Cos(angle) * 0.45f;
+                    sep.Z += MathF.Sin(angle) * 0.45f;
+                }
+            }
+        }
+        float lenSq = sep.LengthSquared();
+        if (lenSq > 0.60f * 0.60f) sep *= 0.60f / MathF.Sqrt(lenSq);
+        return sep;
+    }
+
+    private Vector3 FollowPath(PassiveMob mob, Brain brain, Vector3 goalLocal, double elapsed, bool canClimb)
+    {
+        Vector3 toGoal = goalLocal - mob.Position;
+        toGoal.Y = 0;
+        float distSq = toGoal.LengthSquared();
+        if (distSq < 0.0001f) return Vector3.Zero;
+        float dist = MathF.Sqrt(distSq);
+        Vector3 directDir = toGoal / dist;
+
+        if (dist < 3.0f && brain.Visible
+            && !mob.IsHorizontallyBlocked(_world, directDir, mob.EffectiveHalfWidth + 0.45f)
+            && mob.IsDirectionSafe(_world, directDir, mob.EffectiveHalfWidth + 0.55f, allowDeepWater: true))
+        {
+            brain.WaypointCount = 0;
+            brain.WaypointIndex = 0;
+            return directDir;
+        }
+
+        Point3 goalCell = _world.GlobalCell(goalLocal);
+        bool goalMoved = Math.Abs(goalCell.X - brain.LastGoalCell.X) + Math.Abs(goalCell.Z - brain.LastGoalCell.Z) > 2;
+        brain.PathCooldown -= elapsed;
+        if (brain.PathCooldown <= 0 || brain.WaypointIndex >= brain.WaypointCount || goalMoved)
+        {
+            brain.PathCooldown = 0.35 + _random.NextDouble() * 0.15;
+            brain.LastGoalCell = goalCell;
+            brain.WaypointCount = _pathfinder.FindPath(_world, mob.Position, goalLocal, mob.EffectiveHeight, mob.EffectiveHalfWidth, canClimb, brain.Waypoints);
+            brain.WaypointIndex = 0;
+        }
+
+        while (brain.WaypointIndex < brain.WaypointCount)
+        {
+            Vector3 wpLocal = _world.LocalPosition(brain.Waypoints[brain.WaypointIndex]);
+            float wdx = wpLocal.X - mob.Position.X;
+            float wdz = wpLocal.Z - mob.Position.Z;
+            float wdy = MathF.Abs(wpLocal.Y - mob.Position.Y);
+            if (wdx * wdx + wdz * wdz < 0.55f * 0.55f && wdy < 1.5f)
+            {
+                brain.WaypointIndex++;
+                continue;
+            }
+            Vector3 dir = new(wdx, 0, wdz);
+            if (dir.LengthSquared() > 0.0001f)
+            {
+                dir.Normalize();
+                return dir;
+            }
+            brain.WaypointIndex++;
+        }
+
+        return directDir;
+    }
+
     private SpawnRejection FindFloor(MobSpecies species,int x,int z,Vector3 player,PassiveMobPopulation passive,ref int checks,out Vector3 feet)
     {
         feet=default;

@@ -21,6 +21,7 @@ public sealed partial class PassiveMobPopulation
     private readonly int[] _living = new int[MobDefinitions.SpeciesCount];
     private readonly int[] _targets = new int[MobDefinitions.SpeciesCount];
     private readonly List<MobRespawnState> _pending = new();
+    private readonly List<PassiveMob> _activeMobs = new(64);
     private readonly Dictionary<Point3,List<PassiveMob>> _breedingCells=new();
     private bool _breedingActive;
     public IReadOnlyList<PassiveMob> Entities => _mobs;
@@ -158,39 +159,103 @@ public sealed partial class PassiveMobPopulation
         MDSM.Worlds.Streaming.WorldPosition? hostAbs = playerPosition.HasValue ? _world.AbsolutePosition(playerPosition.Value) : null;
         static double DistSq(MDSM.Worlds.Streaming.WorldPosition a, MDSM.Worlds.Streaming.WorldPosition b)
         { double dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z; return dx * dx + dy * dy + dz * dz; }
-        foreach (PassiveMob mob in _mobs)
+        _activeMobs.Clear();
+        bool hasAnyPlayer = hostAbs.HasValue || (extraPlayers != null && extraPlayers.Count > 0);
+        for (int i = 0; i < _mobs.Count; i++)
         {
+            PassiveMob mob = _mobs[i];
             var mobAbs = mob.AbsolutePosition;
-            if(!_world.IsSimulated(World.GlobalCell(mobAbs)))continue;
+            if (!_world.IsSimulated(World.GlobalCell(mobAbs))) continue;
+            if (hasAnyPlayer && !mob.Leash.Active)
+            {
+                double minDistSq = hostAbs.HasValue ? DistSq(mobAbs, hostAbs.Value) : double.PositiveInfinity;
+                if (extraPlayers != null)
+                {
+                    for (int p = 0; p < extraPlayers.Count; p++)
+                    {
+                        double d = DistSq(mobAbs, extraPlayers[p].Position);
+                        if (d < minDistSq) minDistSq = d;
+                    }
+                }
+                if (minDistSq > 32 * 32)
+                {
+                    mob.TickLife(elapsed);
+                    mob.LayEgg(elapsed, items);
+                    continue;
+                }
+            }
+            _activeMobs.Add(mob);
+        }
+        for (int i = 0; i < _activeMobs.Count; i++)
+        {
+            PassiveMob mob = _activeMobs[i];
+            var mobAbs = mob.AbsolutePosition;
             double nearestDistSq=hostAbs.HasValue?DistSq(mobAbs,hostAbs.Value):double.PositiveInfinity;
             MDSM.Worlds.Streaming.WorldPosition? nearestPlayerAbs=hostAbs;
-            MDSM.Worlds.Streaming.WorldPosition? wheatTargetAbs=hostAbs.HasValue&&heldItem==Items.Wheat&&nearestDistSq<=WheatFollowRange*WheatFollowRange?hostAbs:null;
-            double wheatDistSq=wheatTargetAbs.HasValue?nearestDistSq:double.PositiveInfinity;
+            bool hostAttracts = hostAbs.HasValue && BreedingFood(mob.Species, heldItem) && nearestDistSq <= WheatFollowRange * WheatFollowRange;
+            MDSM.Worlds.Streaming.WorldPosition? foodTargetAbs=hostAttracts?hostAbs:null;
+            double foodDistSq=hostAttracts?nearestDistSq:double.PositiveInfinity;
             if(extraPlayers!=null)
             {
                 for(int p=0;p<extraPlayers.Count;p++)
                 {
                     double d=DistSq(mobAbs,extraPlayers[p].Position);
                     if(d<nearestDistSq){nearestDistSq=d;nearestPlayerAbs=extraPlayers[p].Position;}
-                    if(extraPlayers[p].HeldItem==Items.Wheat&&d<=WheatFollowRange*WheatFollowRange&&d<wheatDistSq)
-                    {wheatDistSq=d;wheatTargetAbs=extraPlayers[p].Position;}
+                    if(BreedingFood(mob.Species,extraPlayers[p].HeldItem)&&d<=WheatFollowRange*WheatFollowRange&&d<foodDistSq)
+                    {foodDistSq=d;foodTargetAbs=extraPlayers[p].Position;}
                 }
             }
-            if(hostAbs.HasValue || (extraPlayers!=null && extraPlayers.Count>0))
+            Vector3 separation = Vector3.Zero;
+            PassiveMob glanceMate = null;
+            double glanceMateDistSq = 36.0;
+            bool checkMateGlance = !nearestPlayerAbs.HasValue || nearestDistSq > 8.5 * 8.5;
+            for (int j = 0; j < _activeMobs.Count; j++)
             {
-                if(nearestDistSq>32*32 && !mob.Leash.Active)
+                if (j == i) continue;
+                PassiveMob other = _activeMobs[j];
+                var otherAbs = other.AbsolutePosition;
+                double dy = otherAbs.Y - mobAbs.Y;
+                if (Math.Abs(dy) > 1.5) continue;
+                double dx = mobAbs.X - otherAbs.X;
+                double dz = mobAbs.Z - otherAbs.Z;
+                double horizSq = dx * dx + dz * dz;
+                bool breedingPair = mob.LoveSeconds > 0 && other.LoveSeconds > 0
+                    && mob.Species == other.Species && !mob.Baby && !other.Baby;
+                if (!breedingPair)
                 {
-                    mob.TickLife(elapsed);
-                    mob.LayEgg(elapsed,items);
-                    continue;
+                    float sepDist = (mob.EffectiveHalfWidth + other.EffectiveHalfWidth) * 1.45f;
+                    if (horizSq < sepDist * sepDist)
+                    {
+                        if (horizSq > 0.000001)
+                        {
+                            float dist = (float)Math.Sqrt(horizSq);
+                            float push = (1f - dist / sepDist) * 0.55f;
+                            separation.X += (float)(dx / dist) * push;
+                            separation.Z += (float)(dz / dist) * push;
+                        }
+                        else
+                        {
+                            float angle = ((i * 37 + j * 17) & 63) * (MathHelper.TwoPi / 64f);
+                            separation.X += MathF.Cos(angle) * 0.45f;
+                            separation.Z += MathF.Sin(angle) * 0.45f;
+                        }
+                    }
+                }
+                if (checkMateGlance && horizSq > 0.25 && horizSq < glanceMateDistSq)
+                {
+                    glanceMateDistSq = horizSq;
+                    glanceMate = other;
                 }
             }
+            float sepLenSq = separation.LengthSquared();
+            if (sepLenSq > 0.65f * 0.65f) separation *= 0.65f / MathF.Sqrt(sepLenSq);
+
             using var _ = _world.TemporaryOrigin(mobAbs);
             Vector3? hostLocal = hostAbs.HasValue ? _world.LocalPosition(hostAbs.Value) : null;
             Vector3? direction=LeashSteering(mob,hostLocal,items,extraPlayers);
-            if(!direction.HasValue && wheatTargetAbs.HasValue)
+            if(!direction.HasValue && !mob.IsPanicking && foodTargetAbs.HasValue)
             {
-                Vector3 toward=_world.LocalPosition(wheatTargetAbs.Value)-mob.Position;toward.Y=0;
+                Vector3 toward=_world.LocalPosition(foodTargetAbs.Value)-mob.Position;toward.Y=0;
                 if(toward.LengthSquared()>WheatStopDistance*WheatStopDistance)
                 {
                     float distance=toward.Length(),step=mob.Definition.WalkSpeed*Math.Min(elapsed,.1f);
@@ -199,12 +264,20 @@ public sealed partial class PassiveMobPopulation
                 else toward=Vector3.Zero;
                 direction=toward; // Overrides wandering, including standing still near the player.
             }
-            else if(!direction.HasValue && mob.LoveSeconds>0)
+            else if(!direction.HasValue && !mob.IsPanicking && mob.LoveSeconds>0)
             {
                 PassiveMob partner=Partner(mob);if(partner!=null)direction=partner.Position-mob.Position;
             }
-            mob.Update(_world,elapsed,direction);
-            Vector3? lookEye = nearestPlayerAbs.HasValue ? _world.LocalPosition(nearestPlayerAbs.Value) + Vector3.Up * MDSM.Gameplay.Player.StandingEyeHeight : null;
+            mob.Update(_world,elapsed,direction,separation:separation);
+            Vector3? lookEye = null;
+            if (nearestPlayerAbs.HasValue && nearestDistSq <= 8.5 * 8.5)
+                lookEye = _world.LocalPosition(nearestPlayerAbs.Value) + Vector3.Up * MDSM.Gameplay.Player.StandingEyeHeight;
+            else if (glanceMate != null)
+            {
+                float seed = (mob.AnimSeed & 0xFFFF) * 0.00413f;
+                if (MathF.Sin(mob.AnimTime * 0.42f + seed) > 0.35f)
+                    lookEye = _world.LocalPosition(glanceMate.AbsolutePosition) + Vector3.Up * (glanceMate.EffectiveHeight * 0.78f);
+            }
             mob.UpdateHeadTracking(elapsed, lookEye);
             mob.LayEgg(elapsed,items);
         }

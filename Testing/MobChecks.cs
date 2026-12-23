@@ -39,11 +39,13 @@ internal static class MobChecks
             }
             Require(walked && idle && mob.Health == definition.MaximumHealth && mob.Grounded && mob.Position.Y == 1, "Missing passive motion/landing.");
             var damaged = new PassiveMob(State(species, new Vector3(50, 1, 50)), 321);
-            var control = new PassiveMob(damaged.CaptureState(), 321); damaged.Damage(2, Vector3.Right); damaged.Update(world, Dt);
-            control.Update(world, Dt);
-            Require(damaged.Health == definition.MaximumHealth - 2 && damaged.HurtSeconds > 0 && damaged.Position.X > 50 && damaged.Position.Y > 1,
-                "Missing health loss, flash, or knockback.");
-            for (int i = 0; i < 1440; i++) { damaged.Update(world, Dt); control.Update(world, Dt); Require(damaged.Yaw == control.Yaw, "Damage changed passive AI decisions."); }
+            damaged.Damage(2, Vector3.Right); damaged.Update(world, Dt);
+            Require(damaged.Health == definition.MaximumHealth - 2 && damaged.HurtSeconds > 0 && damaged.IsPanicking && damaged.Position.X > 50 && damaged.Position.Y > 1,
+                "Missing health loss, flash, panic, or knockback.");
+            for (int i = 0; i < 240; i++) damaged.Update(world, Dt);
+            Require(damaged.IsPanicking && damaged.Position.X > 52, "Passive species did not flee after taking damage.");
+            for (int i = 0; i < 600; i++) damaged.Update(world, Dt);
+            Require(!damaged.IsPanicking, "Passive species panic state never ended.");
             damaged.Damage(int.MaxValue, Vector3.Zero); damaged.Damage(2, Vector3.Zero); Require(damaged.IsDead && damaged.Health == 0, "Death health did not clamp.");
             for (int y = 1; y < 6; y++) for (int z = 17; z < 24; z++) world.SetBlock(22, y, z, BlockType.Stone);
             var wall = new PassiveMob(State(species), 123); wall.Damage(1, Vector3.Right);

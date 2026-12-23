@@ -13,7 +13,7 @@ internal static class MobMovementChecks
 {
     internal static readonly (string Name,Action Check)[] All =
     {
-        ("All mob walking speeds are measured at 1.5 blocks per second", Speeds),
+        ("All mob walking speeds match distinct per-species registry values", Speeds),
         ("Passive wandering makes varied one-block jump/turn decisions without penetration", Obstacles),
         ("Passive wandering respects tall walls, low ceilings, fences and finite edges", Clearance),
         ("Obstacle decisions and motion remain deterministic across render rates", FrameRates)
@@ -40,11 +40,18 @@ internal static class MobMovementChecks
         foreach(MobSpecies species in Enum.GetValues<MobSpecies>())
         {
             float speed=MobDefinitions.Get(species).WalkSpeed;
-            Check(speed==1.5f && speed<Player.MoveSpeed,"Mob walking speed is not the requested 1.5 blocks/second: "+species);
+            Check(speed>0.5f && speed<Player.MoveSpeed,"Mob walking speed is out of valid range: "+species);
             var mob=Walker(species,17,new Vector3(60,1,60));
             for(int i=0;i<120;i++)mob.Update(world,Dt,Vector3.Right);
             Check(MathF.Abs(mob.Position.X-60-speed)<.002f && MathF.Abs(mob.Position.Z-60)<.0001f,"Actual velocity differs from registry speed: "+species);
         }
+        Check(MobDefinitions.Get(MobSpecies.Cow).WalkSpeed < MobDefinitions.Get(MobSpecies.Sheep).WalkSpeed
+            && MobDefinitions.Get(MobSpecies.Sheep).WalkSpeed < MobDefinitions.Get(MobSpecies.Pig).WalkSpeed
+            && MobDefinitions.Get(MobSpecies.Pig).WalkSpeed < MobDefinitions.Get(MobSpecies.Chicken).WalkSpeed,
+            "Passive species speeds are not differentiated.");
+        Check(MobDefinitions.Get(MobSpecies.Zombie).WalkSpeed < MobDefinitions.Get(MobSpecies.Skeleton).WalkSpeed
+            && MobDefinitions.Get(MobSpecies.Skeleton).WalkSpeed < MobDefinitions.Get(MobSpecies.Spider).WalkSpeed,
+            "Hostile species speeds are not differentiated.");
     }
     public static void Obstacles()
     {

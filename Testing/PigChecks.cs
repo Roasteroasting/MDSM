@@ -59,31 +59,30 @@ internal static class PigChecks
             Require(!world.IntersectsSolid(pig.Bounds), "Wandering pig entered solid terrain.");
         }
         Require(walked && idled && pig.WalkPhase > 0, "Idle/wander alternation or walking animation missing.");
-        var damaged = new PassiveMob(State().ToMobState(), 123); var undamaged = new PassiveMob(State().ToMobState(), 123);
+        var damaged = new PassiveMob(State().ToMobState(), 123);
         damaged.Damage(2, Vector3.Right);
-        Require(damaged.Health == 8 && damaged.HurtSeconds > 0 && damaged.Yaw == undamaged.Yaw, "Damage changed AI facing, health, or flash failed.");
+        Require(damaged.Health == 8 && damaged.HurtSeconds > 0 && damaged.IsPanicking, "Damage health loss, flash, or panic failed.");
         damaged.Update(world, Dt);
         Require(damaged.Position.X > 10.5f && damaged.Position.Y > 1, "Missing backward/upward knockback.");
         for (int i = 0; i < 100; i++) damaged.Update(world, Dt);
         Require(damaged.HurtSeconds == 0, "Hurt flash never cleared.");
-        var passive = new PassiveMob(State(50, 1, 50).ToMobState(), 321); var control = new PassiveMob(State(50, 1, 50).ToMobState(), 321);
+        var passive = new PassiveMob(State(50, 1, 50).ToMobState(), 321);
         passive.Damage(1, Vector3.Right);
-        for (int i = 0; i < 1440; i++)
-        {
-            passive.Update(world, Dt); control.Update(world, Dt);
-            Require(passive.Yaw == control.Yaw && control.Health == 10, "Damage triggered fleeing, pursuit, or an AI decision change.");
-        }
+        for (int i = 0; i < 240; i++) passive.Update(world, Dt);
+        Require(passive.IsPanicking && passive.Position.X > 52.5f, "Damaged pig did not flee away from attacker.");
+        for (int i = 0; i < 600; i++) passive.Update(world, Dt);
+        Require(!passive.IsPanicking, "Passive panic state never expired.");
         damaged.Damage(int.MaxValue, Vector3.Zero); damaged.Damage(2, Vector3.Zero);
         Require(damaged.Health == 0 && damaged.IsDead, "Pig health escaped 0-10 or dead pig received repeated damage.");
         var wallPig = new PassiveMob(State().ToMobState(), 123);
         for (int z = 8; z <= 12; z++) for (int y = 1; y < 4; y++) world.SetBlock(12, y, z, BlockType.Stone);
         wallPig.Damage(1, Vector3.Right);
         for (int i = 0; i < 120; i++) wallPig.Update(world, Dt);
-        Require(wallPig.Position.X <= 12 - 0.8f + 0.0001f && !world.IntersectsSolid(wallPig.Bounds), "Pig tunneled through a wall.");
+        Require(wallPig.Position.X <= 12 - wallPig.Definition.HalfWidth + 0.0001f && !world.IntersectsSolid(wallPig.Bounds), "Pig tunneled through a wall.");
         var edge = new PassiveMob(State(world.Width - 0.8f).ToMobState(), 12); edge.Damage(1, Vector3.Right);
         for (int i = 0; i < 500; i++) edge.Update(world, Dt);
-        Require(edge.Position.X <= world.Width - 0.8f && edge.Position.X >= 0.8f
-            && edge.Position.Z >= 0.8f && edge.Position.Z <= world.Depth - 0.8f, "Pig left finite world bounds.");
+        Require(edge.Position.X <= world.Width - edge.Definition.HalfWidth + 0.0001f && edge.Position.X >= edge.Definition.HalfWidth - 0.0001f
+            && edge.Position.Z >= edge.Definition.HalfWidth - 0.0001f && edge.Position.Z <= world.Depth - edge.Definition.HalfWidth + 0.0001f, "Pig left finite world bounds.");
         Vector3? reference = null;
         foreach (int fps in new[] { 5, 30, 60, 144, 240, 360, 997 })
         {

@@ -17,6 +17,12 @@ public sealed class PassiveMob
     public MobDefinition Definition { get; }
     private float HalfWidth => !Baby?Definition.HalfWidth:Species switch{MobSpecies.Cow=>.32f,MobSpecies.Chicken=>.2f,_=>.3f};
     private float Height => !Baby?Definition.Height:Species switch{MobSpecies.Pig=>.8f,MobSpecies.Cow=>1.2f,MobSpecies.Sheep=>.95f,_=>.65f};
+    internal float EffectiveHalfWidth => HalfWidth;
+    internal float EffectiveHeight => Height;
+    public bool IsPanicking => _panicSeconds > 0f;
+    private static readonly float[] SafeAngleOffsets = { 0.61f, -0.61f, 1.22f, -1.22f, 1.83f, -1.83f, 2.44f, -2.44f, MathHelper.Pi };
+    private static readonly float[] AwayAngleOffsets = { 1.13f, -1.13f, 2.18f, -2.18f, 2.62f, -2.62f, MathHelper.Pi };
+    private static readonly float[] SteerDeflectOffsets = { 0.61f, -0.61f, 1.22f, -1.22f, 1.83f, -1.83f };
     private FramedPosition _pose;
     private MDSM.Worlds.Streaming.WorldPosition _remoteTarget;
     private float _remoteTargetYaw;
@@ -67,6 +73,9 @@ public sealed class PassiveMob
     private bool _wandering;
     private bool _wanderHopping;
     private float _obstacleChoiceSeconds;
+    private float _panicSeconds;
+    private float _panicTurnCooldown;
+    private Vector3 _panicDirection;
     private float _idleSoundSeconds,_stepSoundDistance;
     private uint _soundSeed;
     // Tiny local voxel cache, not a simulation throttle: all AI/physics still run at 120 Hz.
@@ -146,7 +155,17 @@ public sealed class PassiveMob
         away.Y = 0;
         if (away.LengthSquared() > 0.000001f) away.Normalize();
         if(knockback)_velocity = away * 2.5f + Vector3.Up * 4;
-        // Neither the idle/wander decision nor facing changes in response to damage.
+        if (!IsDead && Species < MobSpecies.Zombie)
+        {
+            _panicSeconds = 3.5f + _random.NextSingle() * 1.5f;
+            _panicTurnCooldown = 0f;
+            _wandering = true;
+            float baseYaw = away.LengthSquared() > 0.000001f
+                ? MathF.Atan2(-away.X, -away.Z) + (_random.NextSingle() - 0.5f) * 0.5f
+                : _random.NextSingle() * MathHelper.TwoPi - MathHelper.Pi;
+            _panicDirection = new Vector3(-MathF.Sin(baseYaw), 0, -MathF.Cos(baseYaw));
+            Yaw = MathHelper.WrapAngle(baseYaw);
+        }
     }
     internal void Knockback(Vector3 attacker)
     {
@@ -231,13 +250,158 @@ public sealed class PassiveMob
             float glance = MathF.Sin(AnimTime * 0.48f + seed);
             if (MathF.Abs(glance) > 0.72f)
                 desiredYaw = MathF.Sign(glance) * (MathF.Abs(glance) - 0.72f) * 1.1f;
+            if (Grounded && !Walking && Species is MobSpecies.Cow or MobSpecies.Sheep or MobSpecies.Pig)
+            {
+                float graze = MathF.Sin(AnimTime * 0.31f + seed * 1.7f);
+                if (graze > 0.55f)
+                {
+                    float t = Math.Clamp((graze - 0.55f) / 0.30f, 0f, 1f);
+                    desiredPitch = -0.28f * t;
+                }
+            }
         }
         float smooth = 1f - MathF.Exp(-7f * dt);
         HeadYawOffset += (desiredYaw - HeadYawOffset) * smooth;
         HeadPitch += (desiredPitch - HeadPitch) * smooth;
     }
 
-    internal void Update(World world, float elapsed,Vector3? steering=null,bool life=true)
+    internal bool IsDirectionSafe(World world, Vector3 direction, float lookAhead, bool allowDeepWater)
+    {
+        direction.Y = 0;
+        float lenSq = direction.LengthSquared();
+        if (lenSq < 0.000001f) return true;
+        direction /= MathF.Sqrt(lenSq);
+
+        float nearProbe = HalfWidth + 0.25f;
+        if (!IsProbeSafe(world, Position + direction * nearProbe, allowDeepWater)) return false;
+        if (lookAhead > nearProbe + 0.05f)
+        {
+            float distance = nearProbe + 0.5f;
+            while (distance < lookAhead - 0.05f)
+            {
+                if (!IsProbeSafe(world, Position + direction * distance, allowDeepWater)) return false;
+                distance += 0.5f;
+            }
+            if (!IsProbeSafe(world, Position + direction * lookAhead, allowDeepWater)) return false;
+        }
+        return true;
+    }
+
+    private bool IsProbeSafe(World world, Vector3 probe, bool allowDeepWater)
+    {
+        if (probe.X < world.LocalMinX || probe.X >= world.LocalMaxX || probe.Z < world.LocalMinZ || probe.Z >= world.LocalMaxZ)
+            return false;
+
+        int cx = (int)MathF.Floor(probe.X);
+        int cz = (int)MathF.Floor(probe.Z);
+        int feetY = (int)MathF.Floor(Position.Y + 0.05f);
+        if (feetY < 0 || feetY >= World.Height) return false;
+
+        BlockType atFeet = world.GetBlock(cx, feetY, cz);
+        if (atFeet == BlockType.Fire || Lava.IsLava(atFeet)) return false;
+        if (feetY + 1 < World.Height)
+        {
+            BlockType atHead = world.GetBlock(cx, feetY + 1, cz);
+            if (atHead == BlockType.Fire || Lava.IsLava(atHead)) return false;
+        }
+
+        // A solid cell at feet height is a step-up or wall (blocked separately by obstacle logic),
+        // safe unless topped with fire or lava.
+        if (world.IsSolid(cx, feetY, cz)) return true;
+
+        int minDropY = Math.Max(0, feetY - 4);
+        for (int y = feetY - 1; y >= minDropY; y--)
+        {
+            BlockType block = world.GetBlock(cx, y, cz);
+            if (block == BlockType.Fire || Lava.IsLava(block)) return false;
+            if (Water.IsWater(block))
+            {
+                if (!allowDeepWater && y > 0 && Water.IsWater(world.GetBlock(cx, y - 1, cz)))
+                    return false;
+                return true;
+            }
+            if (world.IsSolid(cx, y, cz))
+                return true; // Drop distance feetY - (y + 1) <= 3.
+        }
+        return false; // Drop exceeds 3 blocks or void.
+    }
+
+    internal bool IsHorizontallyBlocked(World world, Vector3 direction, float probeDistance, bool includeOneBlock = false)
+    {
+        direction.Y = 0;
+        float lenSq = direction.LengthSquared();
+        if (lenSq < 0.000001f) return false;
+        direction /= MathF.Sqrt(lenSq);
+
+        Vector3 next = Position + direction * probeDistance;
+        if (next.X - HalfWidth < world.LocalMinX || next.X + HalfWidth > world.LocalMaxX
+            || next.Z - HalfWidth < world.LocalMinZ || next.Z + HalfWidth > world.LocalMaxZ)
+            return true;
+
+        BoundingBox probe = new(next + new Vector3(-HalfWidth, 0, -HalfWidth), next + new Vector3(HalfWidth, Height, HalfWidth));
+        Span<BoundingBox> boxes = stackalloc BoundingBox[9];
+        int minX = Math.Max(world.LocalMinX, (int)MathF.Floor(probe.Min.X));
+        int maxX = Math.Min(world.LocalMaxX - 1, (int)MathF.Floor(probe.Max.X));
+        int minY = Math.Max(0, (int)MathF.Floor(probe.Min.Y));
+        int maxY = Math.Min(World.Height - 1, (int)MathF.Floor(probe.Max.Y));
+        int minZ = Math.Max(world.LocalMinZ, (int)MathF.Floor(probe.Min.Z));
+        int maxZ = Math.Min(world.LocalMaxZ - 1, (int)MathF.Floor(probe.Max.Z));
+        for (int x = minX; x <= maxX; x++)
+        for (int y = minY; y <= maxY; y++)
+        for (int z = minZ; z <= maxZ; z++)
+        {
+            if (!world.IsSolid(x, y, z)) continue;
+            int count = world.BlockBoxes(world.GlobalCell(x, y, z), boxes, true);
+            for (int i = 0; i < count; i++)
+                if (World.Overlaps(probe, boxes[i]) && (includeOneBlock || boxes[i].Max.Y > Position.Y + 1.001f))
+                    return true;
+        }
+        return false;
+    }
+
+    private bool IsInDangerCell(World world)
+    {
+        int cx = (int)MathF.Floor(Position.X);
+        int cz = (int)MathF.Floor(Position.Z);
+        int feetY = (int)MathF.Floor(Position.Y + 0.05f);
+        if (feetY < 0 || feetY >= World.Height) return false;
+        BlockType feet = world.GetBlock(cx, feetY, cz);
+        if (feet == BlockType.Fire || Lava.IsLava(feet)) return true;
+        if (feetY + 1 < World.Height)
+        {
+            BlockType head = world.GetBlock(cx, feetY + 1, cz);
+            if (head == BlockType.Fire || Lava.IsLava(head)) return true;
+        }
+        return false;
+    }
+
+    private bool TryChooseSafeDirection(World world, Vector3 preferred, float lookAhead, bool allowDeepWater, out Vector3 safeDir, bool requireAway = false)
+    {
+        preferred.Y = 0;
+        if (preferred.LengthSquared() < 0.000001f)
+        {
+            preferred = new Vector3(-MathF.Sin(Yaw), 0, -MathF.Cos(Yaw));
+        }
+        float baseYaw = MathF.Atan2(-preferred.X, -preferred.Z);
+        float sign = _random.Next(2) == 0 ? 1f : -1f;
+        float[] offsets = requireAway ? AwayAngleOffsets : SafeAngleOffsets;
+        for (int i = 0; i < offsets.Length; i++)
+        {
+            float angle = baseYaw + offsets[i] * sign;
+            Vector3 candidate = new(-MathF.Sin(angle), 0, -MathF.Cos(angle));
+            if (requireAway && MathF.Abs(offsets[i]) < MathHelper.PiOver2
+                && IsHorizontallyBlocked(world, candidate, HalfWidth + 0.5f, includeOneBlock: true))
+                continue;
+            if (!IsDirectionSafe(world, candidate, lookAhead, allowDeepWater))
+                continue;
+            safeDir = candidate;
+            return true;
+        }
+        safeDir = Vector3.Zero;
+        return false;
+    }
+
+    internal void Update(World world, float elapsed,Vector3? steering=null,bool life=true,Vector3 separation=default,float speedMultiplier=1f,bool allowDeepWater=false)
     {
         if (IsDead || !float.IsFinite(elapsed) || elapsed <= 0) return;
         float dt = Math.Min(elapsed, 0.1f);
@@ -251,20 +415,109 @@ public sealed class PassiveMob
         if(life)TickLife(elapsed);
         _shoreHopSeconds = Math.Max(0, _shoreHopSeconds - dt);
         _obstacleChoiceSeconds = Math.Max(0, _obstacleChoiceSeconds - dt);
+        _panicTurnCooldown = Math.Max(0, _panicTurnCooldown - dt);
+        if (_panicSeconds > 0f) _panicSeconds = Math.Max(0f, _panicSeconds - dt);
+
+        bool swimming = Water.Intersects(world, Bounds, out Vector3 current);
+        bool inDanger = IsInDangerCell(world);
+        bool allowWaterForMove = swimming || allowDeepWater;
+
         if ((_decisionSeconds -= dt) <= 0)
         {
             _wandering = !_wandering;
             _decisionSeconds = 1 + _random.NextSingle() * (_wandering ? 4 : 3);
-            if (_wandering) Yaw = _random.NextSingle() * MathHelper.TwoPi - MathHelper.Pi;
+            if (_wandering && _panicSeconds <= 0f)
+            {
+                float chosenYaw = _random.NextSingle() * MathHelper.TwoPi - MathHelper.Pi;
+                for (int attempt = 0; attempt < 4; attempt++)
+                {
+                    float candidateYaw = attempt == 0 ? chosenYaw : _random.NextSingle() * MathHelper.TwoPi - MathHelper.Pi;
+                    Vector3 candidateDir = new(-MathF.Sin(candidateYaw), 0, -MathF.Cos(candidateYaw));
+                    if (inDanger || !Grounded || IsDirectionSafe(world, candidateDir, HalfWidth + 0.6f, swimming))
+                    { chosenYaw = candidateYaw; break; }
+                }
+                Yaw = chosenYaw;
+            }
         }
         Vector3 before = Position;
-        Vector3 walking = _wandering ? new Vector3(-MathF.Sin(Yaw), 0, -MathF.Cos(Yaw)) * Definition.WalkSpeed : Vector3.Zero;
-        if(steering.HasValue)
+        Vector3 walking = Vector3.Zero;
+        bool panickingNow = _panicSeconds > 0f && !steering.HasValue;
+        if (panickingNow)
         {
-            Vector3 desired=steering.Value;desired.Y=0;if(desired.LengthSquared()>1)desired.Normalize();walking=desired*Definition.WalkSpeed;
-            if(desired.LengthSquared()>.001f)Yaw=MathF.Atan2(-desired.X,-desired.Z);
+            Vector3 fleeDir = _panicDirection;
+            fleeDir.Y = 0;
+            if (fleeDir.LengthSquared() < 0.000001f)
+                fleeDir = new Vector3(-MathF.Sin(Yaw), 0, -MathF.Cos(Yaw));
+            else fleeDir.Normalize();
+            if (Grounded && !inDanger && !IsDirectionSafe(world, fleeDir, HalfWidth + 0.6f, swimming))
+            {
+                if (TryChooseSafeDirection(world, fleeDir, HalfWidth + 0.6f, swimming, out Vector3 safeFlee))
+                {
+                    fleeDir = safeFlee;
+                    _panicDirection = safeFlee;
+                }
+                else fleeDir = Vector3.Zero;
+            }
+            walking = fleeDir * (Definition.WalkSpeed * 1.60f);
+            if (fleeDir.LengthSquared() > 0.001f) Yaw = MathF.Atan2(-fleeDir.X, -fleeDir.Z);
         }
-        bool swimming = Water.Intersects(world, Bounds, out Vector3 current);
+        else if (steering.HasValue)
+        {
+            Vector3 desired = steering.Value; desired.Y = 0;
+            float mag = desired.Length();
+            if (mag > 1f) desired /= mag;
+            if (mag > 0.001f)
+            {
+                Yaw = MathF.Atan2(-desired.X, -desired.Z);
+                if (Grounded && !inDanger && !IsDirectionSafe(world, desired, HalfWidth + 0.55f, allowWaterForMove))
+                {
+                    float baseYaw = MathF.Atan2(-desired.X, -desired.Z);
+                    float speedFactor = Math.Min(1f, mag);
+                    bool found = false;
+                    for (int i = 0; i < SteerDeflectOffsets.Length; i++)
+                    {
+                        float angle = baseYaw + SteerDeflectOffsets[i];
+                        Vector3 alt = new(-MathF.Sin(angle), 0, -MathF.Cos(angle));
+                        if (IsDirectionSafe(world, alt, HalfWidth + 0.55f, allowWaterForMove))
+                        {
+                            desired = alt * speedFactor;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) desired = Vector3.Zero;
+                }
+            }
+            walking = desired * (Definition.WalkSpeed * speedMultiplier);
+        }
+        else if (_wandering)
+        {
+            Vector3 wanderDir = new(-MathF.Sin(Yaw), 0, -MathF.Cos(Yaw));
+            if (Grounded && !inDanger && !IsDirectionSafe(world, wanderDir, HalfWidth + 0.6f, swimming))
+            {
+                if (TryChooseSafeDirection(world, wanderDir, HalfWidth + 0.6f, swimming, out Vector3 safeWander))
+                {
+                    wanderDir = safeWander;
+                    Yaw = MathF.Atan2(-safeWander.X, -safeWander.Z);
+                }
+                else
+                {
+                    wanderDir = Vector3.Zero;
+                    _wandering = false;
+                    _decisionSeconds = 0.75f;
+                }
+            }
+            walking = wanderDir * Definition.WalkSpeed;
+        }
+        separation.Y = 0;
+        float sepLenSq = separation.LengthSquared();
+        if (sepLenSq > 0.0001f)
+        {
+            float sepLen = MathF.Sqrt(sepLenSq);
+            if (sepLen > 0.65f) separation *= 0.65f / sepLen;
+            if (!Grounded || inDanger || IsDirectionSafe(world, separation, HalfWidth + 0.55f, allowWaterForMove))
+                walking += separation * Definition.WalkSpeed;
+        }
         if (swimming)
         {
             walking *= 0.45f;
@@ -289,13 +542,37 @@ public sealed class PassiveMob
             }
         }
         if (Grounded || steering.HasValue || swimming) _wanderHopping = false;
-        if(blocked && steering.HasValue && Grounded)_velocity.Y=Species==MobSpecies.Spider?5:JumpSpeed;
-        if(blocked && Species==MobSpecies.Spider && steering.HasValue)_velocity.Y=3;
-        if (blocked && _wandering && !steering.HasValue)
+        if (blocked && steering.HasValue)
         {
-            // A small swimming hop lets wandering pigs leave a one-block shore instead of getting trapped.
+            if (Species == MobSpecies.Spider)
+                _velocity.Y = Grounded && CanWanderHop(world, walking) ? 5.5f : 3.8f;
+            else if (Grounded)
+                _velocity.Y = JumpSpeed;
+        }
+        if (blocked && (_wandering || panickingNow) && !steering.HasValue)
+        {
+            // A small swimming hop lets wandering mobs leave a one-block shore instead of getting trapped.
             if (swimming) { _velocity.Y = Math.Max(_velocity.Y, 4.5f); _shoreHopSeconds = 0.7f; }
-            else if (_shoreHopSeconds == 0 && Species < MobSpecies.Zombie)
+            else if (panickingNow)
+            {
+                if (Grounded && _panicTurnCooldown <= 0f)
+                {
+                    _panicTurnCooldown = 0.35f;
+                    if (CanWanderHop(world, walking))
+                        _velocity.Y = JumpSpeed;
+                    else if (TryChooseSafeDirection(world, walking, HalfWidth + 0.6f, swimming, out Vector3 safeEscape, requireAway: true))
+                    {
+                        _panicDirection = safeEscape;
+                        Yaw = MathF.Atan2(-safeEscape.X, -safeEscape.Z);
+                    }
+                    else
+                    {
+                        Yaw = MathHelper.WrapAngle(Yaw + MathHelper.Pi + (_random.NextSingle() - 0.5f) * MathHelper.PiOver2);
+                        _panicDirection = new Vector3(-MathF.Sin(Yaw), 0, -MathF.Cos(Yaw));
+                    }
+                }
+            }
+            else if (_shoreHopSeconds == 0)
             {
                 // Decide once at a grounded encounter, not once per blocked frame.
                 // Keep the chosen heading throughout the airborne part of a hop.
@@ -304,6 +581,11 @@ public sealed class PassiveMob
                     _obstacleChoiceSeconds = .5f; // Bounded retries if enclosed or caught at a corner.
                     if (CanWanderHop(world, walking) && _random.Next(2) == 0)
                     { _velocity.Y = JumpSpeed; _wanderHopping = true; _decisionSeconds = Math.Max(_decisionSeconds, .9f); }
+                    else if (TryChooseSafeDirection(world, walking, HalfWidth + 0.6f, swimming, out Vector3 safeTurn, requireAway: true))
+                    {
+                        Yaw = MathF.Atan2(-safeTurn.X, -safeTurn.Z);
+                        _decisionSeconds = Math.Max(_decisionSeconds, 1);
+                    }
                     else
                     {
                         Yaw = MathHelper.WrapAngle(Yaw + MathHelper.Pi + (_random.NextSingle() - .5f) * MathHelper.PiOver2);
@@ -311,7 +593,6 @@ public sealed class PassiveMob
                     }
                 }
             }
-            else if (_shoreHopSeconds == 0) { _wandering = false; _decisionSeconds = 0.5f; }
         }
         float decay = MathF.Exp(-8 * dt);
         _velocity.X *= decay; _velocity.Z *= decay;
