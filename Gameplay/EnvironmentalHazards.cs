@@ -64,7 +64,7 @@ public sealed class EnvironmentalHazards
         {
             var mob=session.Hostiles.Entities[i];Vector3 head=new(mob.Position.X,mob.Bounds.Max.Y-.05f,mob.Position.Z);
             if(!session.World.IsSimulated(session.World.GlobalCell(mob.Position)))continue;
-            bool sun=session.World.Time.SunlightLevel>=11 && session.World.SurfaceY((int)head.X,(int)head.Z)<head.Y;
+            bool sun=session.World.Time.SunlightLevel>=11 && session.World.SurfaceY((int)MathF.Floor(head.X),(int)MathF.Floor(head.Z))<head.Y;
             int damage=mob.Burning.Update(session.World,mob.Bounds,elapsed,sun);
             if(damage>0)session.Hostiles.Hit(mob,damage,mob.Position,session.Items,false);
         }

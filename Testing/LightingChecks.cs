@@ -53,8 +53,12 @@ internal static class LightingChecks
         w.SetBlock(32,5,31,BlockType.Leaves);Check(Block(w,33,5,31)==12,"Leaf attenuation failed.");
         w.SetBlock(31,5,31,BlockType.Air);w.SetBlock(31,30,31,BlockType.Air);
         Check(Sky(w,31,5,31)==14 && Sky(w,30,5,31)==13,"Vertical sunlight shaft/lateral attenuation failed.");
-        w.SetBlock(31,30,31,BlockType.Leaves);Check(Sky(w,31,30,31)==13 && Sky(w,31,29,31)==12,"Leaves did not attenuate direct sky.");
-        w.SetBlock(31,30,31,BlockType.WaterSource);Check(Sky(w,31,30,31)==13 && Sky(w,31,29,31)==12,"Water did not attenuate direct sky.");
+        w.SetBlock(31,30,31,BlockType.Leaves);Check(Sky(w,31,30,31)==13 && Sky(w,31,29,31)==13 && Sky(w,30,29,31)==12,"Leaves did not attenuate direct sky cleanly without decaying air.");
+        w.SetBlock(31,29,31,BlockType.Leaves);Check(Sky(w,31,29,31)==12,"Stacked leaves did not attenuate cumulatively.");
+        w.SetBlock(31,29,31,BlockType.Air);
+        w.SetBlock(31,30,31,BlockType.WaterSource);Check(Sky(w,31,30,31)==13 && Sky(w,31,29,31)==13 && Sky(w,30,29,31)==12,"Water did not attenuate direct sky cleanly without decaying air.");
+        w.SetBlock(31,29,31,BlockType.WaterSource);Check(Sky(w,31,29,31)==12,"Stacked water did not attenuate cumulatively.");
+        w.SetBlock(31,29,31,BlockType.Air);
         w.SetBlock(31,30,31,BlockType.Glass);Check(Sky(w,31,29,31)==14,"Glass incorrectly blocks direct sky.");
         w.SetBlock(31,30,31,BlockType.Stone);Check(Sky(w,31,5,31)==0,"Closing sunlight shaft left stale sky.");
         w.SetBlock(50,5,50,BlockType.Furnace);var f=w.Containers.Get(new(50,5,50));
@@ -158,13 +162,31 @@ internal static class LightingChecks
     {
         var w=new World(1,WorldSize.Small,false);for(int z=60;z<110;z++)for(int x=60;x<110;x++)w.SetGeneratedBlock(x,79,z,BlockType.Grass);
         var mobs=new HostilePopulation(w);Vector3 feet=new(80.5f,80,80.5f),player=new(110.5f,80,80.5f);
-        Check(!mobs.Suitable(MobSpecies.Zombie,feet,player),"Daylight surface spawn accepted.");w.Time.Restore(800);
+        Check(!mobs.Suitable(MobSpecies.Zombie,feet,player),"Daylight surface spawn accepted.");
+        w.Weather.SetRain(new(80.5,80,80.5));
+        Check(!mobs.Suitable(MobSpecies.Zombie,feet,player),"Daytime rain surface spawn accepted.");
+        w.Time.Restore(800);
+        Check(mobs.Suitable(MobSpecies.Zombie,feet,player),"Nighttime rain surface spawn rejected.");
+        w.Weather.SetClear();
         Check(mobs.Suitable(MobSpecies.Zombie,feet,player),"Dark high-Y surface spawn rejected.");
         w.SetBlock(93,80,80,BlockType.Torch);Check(w.Lighting.Effective(feet)==1 && !mobs.Suitable(MobSpecies.Zombie,feet,player),"Light one allowed hostile spawn.");
         w.SetBlock(93,80,80,BlockType.Air);Check(mobs.Suitable(MobSpecies.Zombie,feet,player),"Light zero rejected after Torch removal.");
         w.SetGeneratedBlock(80,0,80,BlockType.Stone);
         Check(mobs.Suitable(MobSpecies.Zombie,new(80.5f,1,80.5f),new(110.5f,1,80.5f)),"Suitable dark ground at the lowest standing cell was rejected.");
-        w.Time.Restore(300);for(int z=60;z<110;z++)for(int x=60;x<110;x++)w.SetBlock(x,83,z,BlockType.Stone);
+        // Tall forest canopy (y=95..96 above ground y=79) must keep ground lit during daytime (clear and raining).
+        w.Time.Restore(300);
+        BlockType sycamoreLeaves=WoodContent.Family(WoodSpecies.Sycamore).Leaves;
+        for(int z=65;z<=95;z++)for(int x=65;x<=95;x++)
+        {
+            w.SetBlock(x,95,z,BlockType.Leaves);
+            w.SetBlock(x,96,z,sycamoreLeaves);
+        }
+        Check(Sky(w,80,80,80)>=10 && !mobs.Suitable(MobSpecies.Zombie,feet,player),"Tall canopy made daytime ground dark enough for hostile spawns.");
+        w.Weather.SetRain(new(80.5,80,80.5));
+        Check(Sky(w,80,80,80)>=10 && !mobs.Suitable(MobSpecies.Zombie,feet,player),"Tall canopy allowed daytime rain hostile spawns.");
+        for(int z=60;z<110;z++)for(int x=60;x<110;x++)w.SetBlock(x,83,z,BlockType.Stone);
+        Check(mobs.Suitable(MobSpecies.Zombie,feet,player),"Daytime enclosed dark structure spawn rejected during rain.");
+        w.Weather.SetClear();
         Check(mobs.Suitable(MobSpecies.Zombie,feet,player),"Daytime enclosed dark structure spawn rejected.");
         var populated=new HostilePopulation(w,new[]{new MobState(MobSpecies.Zombie,feet,0,20)});populated.ApplySettings(new(){Difficulty=Difficulty.Peaceful});Check(populated.Entities.Count==0,"Peaceful failed immediate removal.");
         foreach(Point size in new[]{new Point(320,240),new(640,480),new(1280,720)})

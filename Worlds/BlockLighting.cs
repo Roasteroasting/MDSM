@@ -280,7 +280,7 @@ public sealed partial class BlockLighting
             {
                 BlockType block=chunk==null?(_world.IsInfinite?BlockType.Bedrock:BlockType.Air):chunk.GetLinear(y*256+offset);
                 int index=y*Slice+column,cost=CellTransmission(new(wx,y,wz),block);_cost[index]=(byte)cost;
-                sky=sky==14 && cost==0?14:Math.Max(0,sky-Math.Max(1,cost));
+                sky=Math.Max(0,sky-cost);
                 int emit=block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14:Smelting.Machine(block)||block==BlockType.CoalGenerator||HouseholdElectrical.IsFixture(block)||block==IndustrialContent.ArcLamp?Emission(new(wx,y,wz),block):0;
                 _base[index]=(byte)((sky<<4)|emit);_light[index]=page==null?(byte)0xe0:page.At(wx,y,wz);
             }
@@ -361,7 +361,7 @@ public sealed partial class BlockLighting
                 int index=layer+column;Chunk chunk=_columns[column];
                 BlockType block=chunk==null?(_world.IsInfinite?BlockType.Bedrock:BlockType.Air):chunk.GetLinear(chunkLayer+_columnOffsets[column]);
                 int cost=block==BlockType.WoodenPlanks?CellTransmission(new(_fieldOriginX+column%Side,y,_fieldOriginZ+column/Side),block):Transmission(block),sky=_direct[column];_cost[index]=(byte)cost;
-                sky=sky==14 && cost==0?14:Math.Max(0,sky-Math.Max(1,cost));
+                sky=Math.Max(0,sky-cost);
                 _direct[column]=(byte)sky;
                 int emit=block is BlockType.Torch or BlockType.Fire || Lava.IsLava(block)?14:Smelting.Machine(block)||block==BlockType.CoalGenerator||HouseholdElectrical.IsFixture(block)||block==IndustrialContent.ArcLamp?Emission(new(_fieldOriginX+column%Side,y,_fieldOriginZ+column/Side),block):0;
                 _light[index]=(byte)((sky<<4)|emit);

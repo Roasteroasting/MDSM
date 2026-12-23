@@ -96,7 +96,7 @@ public sealed partial class HostilePopulation
         if (feet.Y<1 || feet.Y+MobDefinitions.Get(species).Height>World.Height || feet.X<_world.LocalMinX+2 || feet.Z<_world.LocalMinZ+2 || feet.X>=_world.LocalMaxX-2 || feet.Z>=_world.LocalMaxZ-2) return SpawnRejection.OutsideWorld;
         float distance=Vector3.DistanceSquared(feet,player);
         if (distance<MinimumSpawnDistance*MinimumSpawnDistance || distance>SpawnRadius*SpawnRadius) return SpawnRejection.Distance;
-        if (!_world.IsSolid((int)feet.X,(int)feet.Y-1,(int)feet.Z)) return SpawnRejection.NoFloor;
+        if (!_world.IsSolid((int)MathF.Floor(feet.X),(int)MathF.Floor(feet.Y)-1,(int)MathF.Floor(feet.Z))) return SpawnRejection.NoFloor;
         var bounds=PassiveMob.BoundsAt(species,feet);
         if (_world.IntersectsSolid(bounds)) return SpawnRejection.Blocked;
         if (Water.Intersects(_world,bounds) || Lava.Intersects(_world,bounds)) return SpawnRejection.Fluid;
