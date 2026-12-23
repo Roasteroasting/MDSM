@@ -151,6 +151,20 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
             if(!result.Wet||result.Floor>Sea-9)ApplyBasins(512,3);
             if(!result.Wet||result.Floor>Sea-4)ApplyBasins(128,4);
             if(!result.Wet||result.Floor>Sea-3)ApplyRivers();
+            if(!result.Wet && top>=Sea && top<=Sea+4 && (surfaceClimate??_climate).At(x,z)==Biome.WillowFen)
+            {
+                double marsh=Noise(seed^0x46454e50,x/18.0,z/18.0)*0.65+Noise(seed^0x46454e44,x/7.5,z/7.5)*0.35;
+                if(marsh>0.22 && top<=Sea+3)
+                {
+                    int bed=marsh>0.44?Sea-2:Sea-1;
+                    Merge(bed,Sea,NaturalWater.Pond);
+                }
+                else if(marsh>0.08 && top<=Sea+3)
+                {
+                    int bank=Math.Min(result.Floor,Sea+(marsh>0.16?0:1));
+                    if(bank<result.Floor)result=new(top,bank,-1,NaturalWater.Pond);
+                }
+            }
             if(result.Floor<top && (!Blocks.IsSolid(raw(x,result.Floor,z))||!Blocks.IsSolid(raw(x,result.Floor-1,z))))
                 result=new(top,top,top<Sea?Sea:-1,top<Sea?NaturalWater.Sea:NaturalWater.None);
         }
@@ -323,7 +337,10 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
         if(y<top-16)return original;
         if(top is <45 or >96)
         {
-            if((surfaceClimate??_climate).At(x,z)!=Biome.Desert)return original;
+            Biome highBiome=(surfaceClimate??_climate).At(x,z);
+            if(highBiome==Biome.AlpineHighlands && top>96 && y>=top-3 && original is (BlockType.Grass or BlockType.Dirt))
+                return Noise(seed^0x414c5053,x/14.0,z/14.0)>0.25?BlockType.Gravel:BlockType.Stone;
+            if(highBiome!=Biome.Desert)return original;
             if(raw(x,top,z) is not (BlockType.Grass or BlockType.Dirt))return original;
             if(y>=top-2 && original is (BlockType.Grass or BlockType.Dirt))return BlockType.Sand;
             return y<top-2 && original is (BlockType.Stone or BlockType.Dirt)
@@ -343,7 +360,7 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
             return original;
         }
         if(y==c.Floor)return material;
-        return material==BlockType.Stone?BlockType.Stone:material==BlockType.Sand?BlockType.Sand:BlockType.Dirt;
+        return material==BlockType.Stone?BlockType.Stone:material==BlockType.Sand?BlockType.Sand:material==BlockType.Sandstone?BlockType.Sandstone:BlockType.Dirt;
     }
     private BlockType Material(long x,long z,WaterColumn c)
     {
@@ -365,14 +382,36 @@ internal sealed class InfiniteWaterTerrain(int seed,Func<long,long,int> surface,
             }
         }
         Biome biome=(surfaceClimate??_climate).At(x,z);
-        bool desert=biome==Biome.Desert,snowy=biome==Biome.SnowyForest;
+        bool desert=biome==Biome.Desert,snowy=Climate.IsPermanentSnow(biome);
+        double sediment=Noise(seed^0x53454449,x/36.0,z/36.0);
+        if(biome==Biome.AlpineHighlands)
+        {
+            int snowline=(surfaceClimate??_climate).AlpineSnowline(x,z);
+            if(c.Wet)return slope>=5?BlockType.Stone:BlockType.Gravel;
+            if(slope>=3 || c.Floor>=snowline-2)return sediment>0.20?BlockType.Gravel:BlockType.Stone;
+            return sediment>0.38?BlockType.Gravel:BlockType.Grass;
+        }
+        if(biome==Biome.DryScrublands)
+        {
+            double scrub=Noise(seed^0x53435255,x/22.0,z/22.0);
+            double mesa=Noise(seed^0x4d455341,x/38.0,z/38.0);
+            if(c.Wet)return (c.Level-c.Floor)<=3 && slope<=3?BlockType.Sand:BlockType.Dirt;
+            if((slope>=5 && c.Floor>=Sea+6) || (mesa>0.48 && c.Floor>=Sea+8))return BlockType.Sandstone;
+            return scrub<-0.34?BlockType.Sand:scrub>0.28?BlockType.Dirt:BlockType.Grass;
+        }
+        if(biome==Biome.WillowFen)
+        {
+            if(c.Wet)return sediment>0.15?BlockType.Clay:sediment<-0.25?BlockType.Gravel:BlockType.Dirt;
+            if(nearWater3>=0 && c.Floor<=nearWater3+1)
+                return sediment>0.30?BlockType.Clay:sediment<-0.15?BlockType.Dirt:BlockType.Grass;
+            return BlockType.Grass;
+        }
         if(!c.Wet && c.Kind==NaturalWater.None && nearWater3<0 && nearWater6<0 && nearWater9<0)
         {
             if(desert)return BlockType.Sand;
             BlockType surfaceBlock=raw(x,c.Floor,z);
             return surfaceBlock==BlockType.Dirt?BlockType.Grass:surfaceBlock;
         }
-        double sediment=Noise(seed^0x53454449,x/36.0,z/36.0);
         double coastType=Noise(seed^0x434f4153,x/110.0,z/110.0);
         double beachDetail=Noise(seed^0x42454143,x/28.0,z/28.0);
         if(c.Wet)

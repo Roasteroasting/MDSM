@@ -3,9 +3,20 @@ using Microsoft.Xna.Framework;
 
 namespace MDSM.Worlds;
 
-public enum Biome { Temperate, Desert, SnowyForest }
+public enum Biome
+{
+    Temperate = 0,
+    Desert = 1,
+    SnowyForest = 2,
+    WildflowerMeadows = 3,
+    WillowFen = 4,
+    AlpineHighlands = 5,
+    IceFlats = 6,
+    DryScrublands = 7
+}
 public sealed class Climate(int seed)
 {
+    public const int AlpineSnowlineY = 82;
     internal const int NoiseTemperatureScale = 1408;
     internal const int NoiseHumidityScale = 1760;
     // Older saves keep their original landscape and temperate weather identity.
@@ -13,20 +24,61 @@ public sealed class Climate(int seed)
     internal bool NoiseBiomes { get; set; }
     internal long OriginX,OriginZ;
     public Biome At(int x,int z)=>At(OriginX+x,OriginZ+z);
+    public static string DisplayName(Biome biome) => biome switch
+    {
+        Biome.Desert => "DESERT",
+        Biome.SnowyForest => "SNOWY FOREST",
+        Biome.WildflowerMeadows => "WILDFLOWER MEADOWS",
+        Biome.WillowFen => "WILLOW FEN",
+        Biome.AlpineHighlands => "ALPINE HIGHLANDS",
+        Biome.IceFlats => "ICE FLATS",
+        Biome.DryScrublands => "DRY SCRUBLANDS",
+        _ => "TEMPERATE"
+    };
+    public static bool IsPermanentSnow(Biome biome) => biome is Biome.SnowyForest or Biome.IceFlats;
+    public static bool IsSnowyAt(Biome biome, int y, int snowline = AlpineSnowlineY) =>
+        biome is Biome.SnowyForest or Biome.IceFlats || (biome == Biome.AlpineHighlands && y >= snowline);
+    public static bool IsSnowWeatherBiome(Biome biome, int y, bool winterSeason) => biome switch
+    {
+        Biome.SnowyForest or Biome.IceFlats => true,
+        Biome.AlpineHighlands => winterSeason || y >= AlpineSnowlineY - 6,
+        Biome.Desert => false,
+        _ => winterSeason
+    };
+    public static bool IsColdBreathBiome(Biome biome, int y) =>
+        biome is Biome.SnowyForest or Biome.IceFlats || (biome == Biome.AlpineHighlands && y >= AlpineSnowlineY - 6);
+    public static bool SupportsShoreCrops(Biome biome) =>
+        biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.WillowFen;
+    public static bool SupportsSpringCherry(Biome biome) =>
+        biome is Biome.Temperate or Biome.WildflowerMeadows;
     internal double SampleTemperature(long x,long z)
     {
         if (!VariedGeneration) return 0.0;
         if (NoiseBiomes) return Field(seed ^ 0x54454d50,x,z,NoiseTemperatureScale);
         return x>=int.MinValue && x<=int.MaxValue && z>=int.MinValue && z<=int.MaxValue?Temperature(seed,(int)x,(int)z):WideTemperature(seed,x,z);
     }
+    internal double SampleMoisture(long x,long z)
+        => VariedGeneration && NoiseBiomes ? Field(seed ^ 0x48554d49,x,z,NoiseHumidityScale) : 0.0;
+    internal double SampleElevation(long x,long z)
+        => VariedGeneration && NoiseBiomes ? Streaming.InfiniteFeatures.Noise(seed ^ 0x4d4f554e,x/480.0,0,z/480.0) : 0.0;
+    internal int AlpineSnowline(long x,long z)
+        => AlpineSnowlineY + (int)Math.Round(Streaming.InfiniteFeatures.Noise(seed ^ 0x534e4f57,x/28.0,0,z/28.0)*3.5);
     public Biome At(long x,long z)
     {
         if (!VariedGeneration) return Biome.Temperate;
         if (NoiseBiomes)
         {
             double temperature = SampleTemperature(x,z);
-            if (temperature < -.26) return Biome.SnowyForest;
-            return temperature > .19 && Field(seed ^ 0x48554d49,x,z,NoiseHumidityScale) < .07 ? Biome.Desert : Biome.Temperate;
+            double moisture = SampleMoisture(x,z);
+            double elevation = SampleElevation(x,z);
+            if (elevation > 0.38 && temperature < 0.34) return Biome.AlpineHighlands;
+            if (temperature < -0.26) return moisture < -0.02 ? Biome.IceFlats : Biome.SnowyForest;
+            if (temperature > 0.24 && moisture < 0.04) return Biome.Desert;
+            if (temperature > 0.11 && moisture < 0.14) return Biome.DryScrublands;
+            if (moisture > 0.18 && elevation < 0.12) return Biome.WillowFen;
+            if (moisture >= -0.14 && moisture <= 0.16 && temperature >= -0.14 && temperature <= 0.16 && elevation > -0.14)
+                return Biome.WildflowerMeadows;
+            return Biome.Temperate;
         }
         return SampleTemperature(x,z)
             switch { > .32 => Biome.Desert, < -.30 => Biome.SnowyForest, _ => Biome.Temperate };
@@ -34,13 +86,19 @@ public sealed class Climate(int seed)
     internal bool ShouldFreezeWater(long wx,long wz,float shoreDistance,bool winterSeason=false)
     {
         if (!VariedGeneration) return false;
+        Biome biome = At(wx, wz);
+        if (biome is Biome.Desert or Biome.DryScrublands) return false;
         double coldEdge = NoiseBiomes ? -0.26 : -0.30;
         double coldness = coldEdge - SampleTemperature(wx,wz);
         double coldFactor;
-        if (coldness > 0.0)
+        if (biome == Biome.IceFlats)
+            coldFactor = Math.Max(0.76, Math.Clamp(coldness / 0.14, 0.0, 1.0));
+        else if (biome == Biome.AlpineHighlands)
+            coldFactor = Math.Max(0.64, Math.Clamp(coldness / 0.14, 0.0, 1.0));
+        else if (coldness > 0.0)
             coldFactor = Math.Clamp(coldness / 0.14, 0.0, 1.0);
-        else if (winterSeason && At(wx, wz) == Biome.Temperate)
-            coldFactor = 0.42;
+        else if (winterSeason && biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.WillowFen)
+            coldFactor = biome == Biome.WillowFen ? 0.55 : 0.42;
         else
             return false;
         double shelfBonus = Math.Clamp(1.0 - shoreDistance / 6.5, 0.0, 1.0);
@@ -124,14 +182,15 @@ public sealed class Climate(int seed)
         if(!VariedGeneration)return;
         for(int z=0;z<world.Depth;z++)for(int x=0;x<world.Width;x++)
         {
-            if(At(x,z)!=Biome.SnowyForest)continue;
+            Biome b = At(x,z);
+            if(!IsPermanentSnow(b) && b!=Biome.AlpineHighlands)continue;
             int y=world.SurfaceY(x,z);
             bool frozeWater=false;
             for(int wy=World.Height-2;wy>y && wy>=1;wy--)
             {
-                BlockType b=world.GetBlock(x,wy,z);
-                if(b==BlockType.Air)continue;
-                if(b==BlockType.WaterSource)
+                BlockType bt=world.GetBlock(x,wy,z);
+                if(bt==BlockType.Air)continue;
+                if(bt==BlockType.WaterSource)
                 {
                     float shoreDist=EstimateShoreDistance((px,py,pz)=>world.GetBlock(px,py,pz),x,wy,z);
                     if(ShouldFreezeWater(OriginX+x,OriginZ+z,shoreDist))
@@ -139,7 +198,8 @@ public sealed class Climate(int seed)
                 }
                 break;
             }
-            if(!frozeWater && y>=0 && y+1<World.Height && world.GetBlock(x,y+1,z)==BlockType.Air)
+            if(!frozeWater && y>=0 && y+1<World.Height && world.GetBlock(x,y+1,z)==BlockType.Air
+                && (IsPermanentSnow(b) || y>=AlpineSnowline(OriginX+x,OriginZ+z)))
             {
                 BlockType top=world.GetBlock(x,y,z);
                 if(!Lava.Fluid(top) && !IceContent.IsIce(top))world.SetGeneratedBlock(x,y+1,z,BlockType.Snow);
@@ -158,6 +218,7 @@ public sealed class Weather
     private int _meltCursor;
     private float _x,_z,_radius;
     private double _absoluteX,_absoluteZ;
+    private bool _dryScrubStorm = true;
     internal MDSM.Worlds.Streaming.WorldPosition Center=>new(_absoluteX,0,_absoluteZ);
     internal void RestoreCenter(MDSM.Worlds.Streaming.WorldPosition center)
     {if(!center.Valid)throw new System.IO.InvalidDataException("Invalid weather center.");_absoluteX=center.X;_absoluteZ=center.Z;if(_world.IsInfinite){_x=(float)(_absoluteX-_world.OriginX);_z=(float)(_absoluteZ-_world.OriginZ);}}
@@ -167,11 +228,15 @@ public sealed class Weather
     public Weather(World world){_world=world;_random=unchecked((uint)world.Seed^0x57454154);if(_random==0)_random=1;_next=90+Next()*150;}
     private float Next(){_random^=_random<<13;_random^=_random>>17;_random^=_random<<5;return(_random&0xffffff)/16777216f;}
     private bool IsSnowClimate(int x,int z)
+        => Climate.IsSnowWeatherBiome(_world.Climate.At(x,z), _world.SurfaceY(x,z), _world.Seasons.Winter);
+    public bool Precipitation(int x,int z)
     {
+        if(!Active || (x-_x)*(x-_x)+(z-_z)*(z-_z)>=_radius*_radius)return false;
         Biome b=_world.Climate.At(x,z);
-        return b==Biome.SnowyForest || (_world.Seasons.Winter && b==Biome.Temperate);
+        if(b==Biome.Desert)return false;
+        if(b==Biome.DryScrublands && !_world.Seasons.Winter && !_dryScrubStorm)return false;
+        return true;
     }
-    public bool Precipitation(int x,int z)=>Active && _world.Climate.At(x,z)!=Biome.Desert && (x-_x)*(x-_x)+(z-_z)*(z-_z)<_radius*_radius;
     internal bool Precipitation(Vector3 position)=>Precipitation((int)MathF.Floor(position.X),(int)MathF.Floor(position.Z));
     public bool RainAt(int x,int z)=>Precipitation(x,z) && !IsSnowClimate(x,z);
     internal bool RainAt(Vector3 position)=>RainAt((int)MathF.Floor(position.X),(int)MathF.Floor(position.Z));
@@ -187,7 +252,7 @@ public sealed class Weather
         else if((_next-=dt)<=0)
         {
             _next=180+Next()*300;
-            if(Next()<.7f){_remaining=120+Next()*120;_x=_world.IsInfinite?player.X+(Next()-.5f)*128:Next()*_world.Width;_z=_world.IsInfinite?player.Z+(Next()-.5f)*128:Next()*_world.Depth;_radius=_world.IsInfinite?120:Math.Max(72,_world.Width*(.2f+Next()*.15f));if(_world.IsInfinite){_absoluteX=_world.OriginX+(double)_x;_absoluteZ=_world.OriginZ+(double)_z;}}
+            if(Next()<.7f){_dryScrubStorm=Next()<0.25f;_remaining=120+Next()*120;_x=_world.IsInfinite?player.X+(Next()-.5f)*128:Next()*_world.Width;_z=_world.IsInfinite?player.Z+(Next()-.5f)*128:Next()*_world.Depth;_radius=_world.IsInfinite?120:Math.Max(72,_world.Width*(.2f+Next()*.15f));if(_world.IsInfinite){_absoluteX=_world.OriginX+(double)_x;_absoluteZ=_world.OriginZ+(double)_z;}}
         }
         // Only a handful of exposed nearby columns accumulate snow per second.
         // Remote precipitation is visual/climate state, not a full-world block scan.
@@ -312,7 +377,13 @@ public sealed class Weather
             if(waterAdj==0 && coldFactor>=0.55)return false;
             if(landAdj>0 && coldFactor>=0.70)return false;
         }
-        bool winterTemp = coldness <= 0.0 && _world.Seasons.Winter && _world.Climate.At(x, z) == Biome.Temperate;
+        Biome biome = _world.Climate.At(x, z);
+        if (biome == Biome.IceFlats || (biome == Biome.AlpineHighlands && y >= _world.Climate.AlpineSnowline(_world.OriginX + x, _world.OriginZ + z) - 6))
+        {
+            if (waterAdj == 0) return false;
+            if (landAdj > 0) return false;
+        }
+        bool winterTemp = coldness <= 0.0 && _world.Seasons.Winter && biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.WillowFen;
         float chance = winterTemp ? (waterAdj > 0 ? 0.06f : 0.03f)
             : coldness <= 0.0 ? 0.20f
             : coldFactor < 0.45 ? (waterAdj > 0 ? 0.08f : 0.04f)
@@ -331,6 +402,7 @@ public sealed class Weather
     public void SetRain(MDSM.Worlds.Streaming.WorldPosition center)
     {
         _remaining=240;
+        _dryScrubStorm=true;
         _next=180+Next()*300;
         _radius=_world.IsInfinite?256f:_world.Width;
         if(_world.IsInfinite)

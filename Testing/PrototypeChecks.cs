@@ -20,6 +20,7 @@ internal static class PrototypeChecks
         (string Name, Action Check)[] checks =
         {
             ("Cactus side-only timed contact and bounded fire ambience/sparks",CactusFireChecks.Cpu),
+            ("Biome expansion: 8-biome climate, terrain, flora, seasonal tints, weather and round-trip",BiomeExpansionChecks.Run),
             ("Ice registration, slippery physics, mining, freezing, heat melting and persistence",IceChecks.Run),
             ("Blockbench .bbmodel loader, Box UV packing, head tracking, idle/fall animation and cold breath rules",MobModelChecks.Run),
             ("Smooth vertex lighting, AO, opaque/transparent corners, chunk seams and persistent settings",SmoothLightingCpuChecks.Cpu),

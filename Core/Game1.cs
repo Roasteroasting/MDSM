@@ -163,7 +163,8 @@ public partial class Game1 : Game
         Biome playerBiome = _session != null
             ? _session.World.Climate.At((int)MathF.Floor(_session.Player.Position.X), (int)MathF.Floor(_session.Player.Position.Z))
             : Biome.Temperate;
-        bool snowyWeather = playerBiome == Biome.SnowyForest || (_session != null && _session.World.Seasons.Winter && playerBiome == Biome.Temperate);
+        int playerY = _session != null ? (int)MathF.Floor(_session.Player.Position.Y) : 64;
+        bool snowyWeather = _session != null && Climate.IsSnowWeatherBiome(playerBiome, playerY, _session.World.Seasons.Winter);
         if (playing && IsActive) _session?.World.Time.UpdateWeatherVisual(precipitating, snowyWeather, elapsed);
         _soundtrack.Update(elapsed, _session != null, playing, raining, IsActive);
         _audio.Update(elapsed,_uiSounds,_session?.Sounds,
@@ -857,7 +858,8 @@ public partial class Game1 : Game
         _settings.Difficulty = save.World.SavedDifficulty;
         var session = new GameSession(id, save);
         session.ApplySettings(_settings);
-        session.World.Time.InitializeSnowBiome(session.World.Climate.At((int)MathF.Floor(session.Player.Position.X), (int)MathF.Floor(session.Player.Position.Z)) == Biome.SnowyForest);
+        Biome startBiome = session.World.Climate.At((int)MathF.Floor(session.Player.Position.X), (int)MathF.Floor(session.Player.Position.Z));
+        session.World.Time.InitializeSnowBiome(Climate.IsSnowWeatherBiome(startBiome, (int)MathF.Floor(session.Player.Position.Y), session.World.Seasons.Winter));
         var renderer = _preparingRenderer ?? new WorldRenderer(GraphicsDevice, _atlas, session.World);
         renderer.SmoothLighting=_settings.SmoothLighting;
         renderer.FancyGraphics=_settings.FancyGraphics;

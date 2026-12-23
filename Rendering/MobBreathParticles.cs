@@ -50,7 +50,7 @@ internal sealed class MobBreathParticles : IDisposable
         if (world == null) return false;
         if (world.Seasons.Winter) return true;
         Point3 cell = world.GlobalCell(position);
-        return world.Climate.At(cell.X, cell.Z) == Biome.SnowyForest;
+        return Climate.IsColdBreathBiome(world.Climate.At(cell.X, cell.Z), cell.Y);
     }
 
     public static bool CanEmitBreath(PassiveMob mob, World world)

@@ -16,7 +16,7 @@ internal static class ShoreCropPatch
             if(dx*dx+dz*dz>5)continue;
             long x=center.X+dx,z=center.Z+dz;
             int y=surface(x,z);
-            if(y is <1 or >=World.Height-1 || Math.Abs(y-center.Y)>1 || biome(x,z)!=Biome.Temperate || read(x,y+1,z)!=BlockType.Air)continue;
+            if(y is <1 or >=World.Height-1 || Math.Abs(y-center.Y)>1 || !Climate.SupportsShoreCrops(biome(x,z)) || read(x,y+1,z)!=BlockType.Air)continue;
             if(read(x,y,z) is not (BlockType.Grass or BlockType.Dirt or BlockType.Sand))continue;
             var soil=new Point3(x,y,z);
             if(nearPond(soil))plants[count++]=soil;
@@ -27,7 +27,7 @@ internal static class ShoreCropPatch
         for(int dz=-2;dz<=2;dz++)for(int dx=-2;dx<=2;dx++)
         {
             long x=center.X+dx,z=center.Z+dz;int y=surface(x,z);
-            if(Math.Abs(y-center.Y)<=1 && biome(x,z)==Biome.Temperate &&
+            if(Math.Abs(y-center.Y)<=1 && Climate.SupportsShoreCrops(biome(x,z)) &&
                 read(x,y,z)==BlockType.Sand && read(x,y+1,z)==BlockType.Air)
                 write(x,y,z,BlockType.Grass);
         }

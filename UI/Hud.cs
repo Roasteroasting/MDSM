@@ -19,7 +19,7 @@ public sealed class Hud : IDisposable
     private readonly TextureAtlas _atlas;
     private readonly ClassicHudGraphics _graphics;
     private readonly HotbarItemLabel _selectedLabel = new();
-    private readonly string[] _debugLines = new string[12];
+    private readonly string[] _debugLines = new string[13];
     private double _fpsElapsed;
     private double _debugElapsed;
     private int _frameCount;
@@ -189,6 +189,7 @@ public sealed class Hud : IDisposable
         _debugLines[9] = $"CPU U {diagnostics?.UpdateMilliseconds ?? 0:0.0} D {diagnostics?.DrawMilliseconds ?? 0:0.0} MS";
         _debugLines[10] = $"MOBS {diagnostics?.Mobs ?? 0} ITEMS {diagnostics?.Items ?? 0} FALL {diagnostics?.FallingBlocks ?? 0}";
         _debugLines[11] = $"ALLOC {diagnostics?.AllocatedBytes ?? 0} B WATER {renderer?.Water.CachedFaces ?? 0} FACES";
+        _debugLines[12] = $"BIOME {Climate.DisplayName(world.Climate.At((long)Math.Floor(position.X), (long)Math.Floor(position.Z)))}";
     }
 
     private void Fill(Rectangle rectangle, Color color) => _sprites.Draw(_pixel, rectangle, color);

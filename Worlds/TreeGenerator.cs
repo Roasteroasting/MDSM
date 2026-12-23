@@ -37,6 +37,27 @@ internal static class TreeGenerator
             if (roll < 82) return WoodSpecies.Pine;
             return WoodSpecies.Larch;
         }
+        if (biome == Biome.IceFlats) return WoodSpecies.Spruce;
+        if (biome == Biome.AlpineHighlands) return roll < 55 ? WoodSpecies.Pine : WoodSpecies.Larch;
+        if (biome == Biome.DryScrublands) return WoodSpecies.Oak;
+        if (biome == Biome.WillowFen)
+        {
+            if (roll < 82) return WoodSpecies.Willow;
+            if (roll < 92) return WoodSpecies.Oak;
+            return WoodSpecies.Sycamore;
+        }
+        if (biome == Biome.WildflowerMeadows)
+        {
+            if (season == Season.Autumn)
+            {
+                if (roll < 55) return WoodSpecies.Maple;
+                if (roll < 80) return WoodSpecies.Sycamore;
+                return WoodSpecies.Oak;
+            }
+            if (roll < 40) return WoodSpecies.Maple;
+            if (roll < 70) return WoodSpecies.Sycamore;
+            return WoodSpecies.Oak;
+        }
 
         if (nearWater)
         {
@@ -62,8 +83,114 @@ internal static class TreeGenerator
 
     internal static WoodSpecies ChooseWinterSpecies(Biome biome, ulong hash)
     {
+        if (biome == Biome.IceFlats) return WoodSpecies.Spruce;
+        if (biome == Biome.DryScrublands) return WoodSpecies.Oak;
+        if (biome == Biome.AlpineHighlands) return ((hash >> 36) & 1UL) == 0 ? WoodSpecies.Pine : WoodSpecies.Larch;
+        if (biome == Biome.WillowFen)
+        {
+            int roll = (int)((hash >> 36) % 10UL);
+            return roll < 6 ? WoodSpecies.Willow : roll < 8 ? WoodSpecies.Oak : WoodSpecies.Sycamore;
+        }
+        if (biome == Biome.WildflowerMeadows)
+        {
+            return (int)((hash >> 36) % 4UL) switch
+            {
+                0 => WoodSpecies.Maple,
+                1 => WoodSpecies.Sycamore,
+                2 => WoodSpecies.Oak,
+                _ => WoodSpecies.Cherry
+            };
+        }
         WoodSpecies[] pool = biome == Biome.SnowyForest ? ColdWinterSpecies : TemperateWinterSpecies;
         return pool[(int)((hash >> 36) % (ulong)pool.Length)];
+    }
+
+    internal static bool TryPlaceStuntedSpruce(
+        Point3 root, ulong shape,
+        Func<long, int, long, BlockType> read,
+        Action<long, int, long, BlockType> write)
+    {
+        WoodFamily fam = WoodContent.Family(WoodSpecies.Spruce);
+        ulong rng = shape == 0 ? 0x5354554e544544UL : shape ^ 0x5354554e544544UL;
+        int height = 5 + (int)(NextRng(ref rng) % 3); // 5..7 compact wind-stunted spruce
+        int top = root.Y + height;
+        if (root.Y < 0 || top + 2 >= World.Height || !SupportsTree(read(root.X, root.Y, root.Z), false))
+            return false;
+        for (int y = root.Y + 1; y <= top; y++)
+            if (!CanReplace(read(root.X, y, root.Z), false)) return false;
+        for (int y = root.Y + 1; y <= top; y++)
+            write(root.X, y, root.Z, fam.Log);
+        for (int y = root.Y + 2; y <= top + 1; y++)
+        {
+            int r = y >= top + 1 ? 0 : (y >= top - 1 ? 1 : 2);
+            for (int dz = -r; dz <= r; dz++)
+            for (int dx = -r; dx <= r; dx++)
+            {
+                if (dx == 0 && dz == 0 && y <= top) continue;
+                if (r >= 2 && Math.Abs(dx) == r && Math.Abs(dz) == r) continue;
+                if (r >= 2 && (NextRng(ref rng) % 5) == 0 && Math.Abs(dx) + Math.Abs(dz) >= 2) continue;
+                if (read(root.X + dx, y, root.Z + dz) == BlockType.Air)
+                    write(root.X + dx, y, root.Z + dz, fam.Leaves);
+            }
+        }
+        return true;
+    }
+
+    internal static bool TryPlaceScrubOak(
+        Point3 root, ulong shape,
+        Func<long, int, long, BlockType> read,
+        Action<long, int, long, BlockType> write)
+    {
+        WoodFamily fam = WoodContent.Family(WoodSpecies.Oak);
+        ulong rng = shape == 0 ? 0x53435255424fUL : shape ^ 0x53435255424fUL;
+        int height = 4 + (int)(NextRng(ref rng) % 3); // 4..6 gnarled dry scrub oak
+        int top = root.Y + height;
+        BlockType ground = read(root.X, root.Y, root.Z);
+        if (root.Y < 0 || top + 3 >= World.Height || ground is not (BlockType.Grass or BlockType.Dirt))
+            return false;
+        long tx = root.X, tz = root.Z;
+        var lean = Compass8[(int)(NextRng(ref rng) & 7)];
+        Span<Point3> wood = stackalloc Point3[24];
+        int logs = 0;
+        for (int y = root.Y + 1; y <= top; y++)
+        {
+            if (y == root.Y + 2 && (NextRng(ref rng) % 2) == 0)
+            {
+                if (lean.X != 0)
+                {
+                    tx += lean.X;
+                    var br = new Point3(tx, y - 1, tz);
+                    if (!CanReplace(read(br.X, br.Y, br.Z), false)) return false;
+                    wood[logs++] = br;
+                }
+                if (lean.Z != 0 && logs < wood.Length - 2)
+                {
+                    tz += lean.Z;
+                    var br = new Point3(tx, y - 1, tz);
+                    if (!CanReplace(read(br.X, br.Y, br.Z), false)) return false;
+                    wood[logs++] = br;
+                }
+            }
+            var tp = new Point3(tx, y, tz);
+            if (!CanReplace(read(tp.X, tp.Y, tp.Z), false) || logs >= wood.Length) return false;
+            wood[logs++] = tp;
+        }
+        for (int i = 0; i < logs; i++) write(wood[i].X, wood[i].Y, wood[i].Z, fam.Log);
+        for (int dy = 0; dy <= 1; dy++)
+        {
+            int r = dy == 0 ? 2 : 1;
+            for (int dz = -r; dz <= r; dz++)
+            for (int dx = -r; dx <= r; dx++)
+            {
+                if (Math.Abs(dx) == 2 && Math.Abs(dz) == 2) continue;
+                if (dy == 0 && Math.Abs(dx) + Math.Abs(dz) >= 3 && (NextRng(ref rng) % 3) == 0) continue;
+                long lx = tx + dx, lz = tz + dz;
+                int ly = top + dy;
+                if (Math.Abs(lx - root.X) <= 3 && Math.Abs(lz - root.Z) <= 3 && read(lx, ly, lz) == BlockType.Air)
+                    write(lx, ly, lz, fam.Leaves);
+            }
+        }
+        return true;
     }
 
     internal static bool TryPlace(

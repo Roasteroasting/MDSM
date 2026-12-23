@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -10,6 +11,7 @@ using MDSM.Persistence;
 using MDSM.Rendering;
 using MDSM.UI;
 using MDSM.Worlds;
+using MDSM.Worlds.Streaming;
 
 namespace MDSM.Testing;
 
@@ -224,6 +226,7 @@ internal static class VisualPolishGraphicsChecks
                 VerifyThirdPersonPlayer();
                 VerifyWoodAndForests();
                 VerifyBurningAndZombieAttack();
+                VerifyNewBiomesShowcase();
                 DumpVideoSettings();
 
                 Verified = true;
@@ -2244,6 +2247,156 @@ internal static class VisualPolishGraphicsChecks
             EnableLive();
             var swingImg = RenderMobFrame(world, swingPassives, swingZombies);
             SaveDump("52-zombie-attack-swing.png", swingImg, w, h);
+        }
+
+        private void VerifyNewBiomesShowcase()
+        {
+            const int seed = 173;
+            var climate = new Climate(seed) { VariedGeneration = true, NoiseBiomes = true };
+            var gen = new BetaDensityGenerator(seed);
+            int w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height;
+
+            (Biome Biome, string File, Season Season, bool ExpectSnow, int MinElevation)[] targets =
+            {
+                (Biome.WildflowerMeadows, "53-biome-wildflower-meadows.png", Season.Summer, false, 60),
+                (Biome.WillowFen, "54-biome-willow-fen.png", Season.Summer, false, 58),
+                (Biome.AlpineHighlands, "55-biome-alpine-highlands.png", Season.Autumn, true, 78),
+                (Biome.IceFlats, "56-biome-ice-flats.png", Season.Summer, true, 58),
+                (Biome.DryScrublands, "57-biome-dry-scrublands.png", Season.Summer, false, 60),
+            };
+
+            foreach (var spec in targets)
+            {
+                // Locate a broad interior patch (at least 48x48 matching the target biome, with Alpine reaching snowline).
+                ChunkAddress chosen = default;
+                bool found = false;
+                int bestScore = int.MinValue;
+                for (int cz = -240; cz <= 240; cz += 4)
+                for (int cx = -240; cx <= 240; cx += 4)
+                {
+                    long wx = cx * 16L + 8, wz = cz * 16L + 8;
+                    if (climate.At(wx, wz) != spec.Biome) continue;
+                    if (climate.At(wx - 24, wz - 24) != spec.Biome || climate.At(wx + 24, wz + 24) != spec.Biome
+                        || climate.At(wx + 24, wz - 24) != spec.Biome || climate.At(wx - 24, wz + 24) != spec.Biome)
+                        continue;
+                    int score = 0;
+                    if (spec.Biome == Biome.AlpineHighlands)
+                    {
+                        int sy = gen.PlanSurface(wx, wz);
+                        int peak = gen.PlanSurface(wx, wz - 24);
+                        if (sy is < 72 or > 82 || peak < Climate.AlpineSnowlineY + 2) continue;
+                        score = peak - Math.Abs(sy - 77);
+                    }
+                    else if (spec.Biome == Biome.IceFlats)
+                    {
+                        int sy = gen.PlanSurface(wx, wz);
+                        if (sy > 65) continue;
+                        score = 100 - Math.Abs(sy - 62);
+                    }
+                    else if (spec.Biome == Biome.WillowFen)
+                    {
+                        // Prefer low flat marshland with visible water.
+                        int sy = gen.PlanSurface(wx, wz);
+                        if (sy > 66) continue;
+                        score = 100 - Math.Abs(sy - 63);
+                    }
+                    else
+                    {
+                        score = -Math.Abs(cx) - Math.Abs(cz);
+                    }
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        chosen = new ChunkAddress(cx, cz);
+                        found = true;
+                    }
+                }
+                Require(found, $"Could not find interior showcase patch for {spec.Biome}.");
+
+                var world = World.OpenRemote(seed, render: 3, seasons: SeasonsMode.On);
+                world.Seasons.TryOverride(spec.Season);
+                world.Time.ActiveSeason = world.Seasons.Profile;
+                world.Time.Restore(spec.Season == Season.Autumn ? 210 : 280);
+                world.Time.InitializeSnowBiome(spec.ExpectSnow);
+                world.SetOrigin(chosen.BlockX, chosen.BlockZ);
+
+                for (int dz = -2; dz <= 2; dz++)
+                for (int dx = -2; dx <= 2; dx++)
+                {
+                    var addr = new ChunkAddress(chosen.X + dx, chosen.Z + dz);
+                    var snap = gen.GenerateComplete(addr, default, spec.Season);
+                    world.ApplyRemoteChunk(addr, snap.StateData ?? MDSM.ContentModel.PaletteChunk.FromLegacy(snap.Blocks));
+                }
+
+                int centerY = world.SurfaceY(8, 8);
+                if (centerY < spec.MinElevation - 10) centerY = 64;
+                // Keep camera inside chunk (chosen.X, chosen.Z + 1) so its 3x3 halo is fully resident in -2..2.
+                Vector3 targetPos = new(8f, Math.Max(63f, centerY), 0f);
+                Vector3 camPos = new(8f, Math.Max(78f, centerY + 14f), 26f);
+
+                var atlas = Field<TextureAtlas>("_atlas");
+                using var biomeRenderer = new WorldRenderer(GraphicsDevice, atlas, world)
+                {
+                    SmoothLighting = true,
+                    FancyGraphics = true,
+                    ShadowsEnabled = true,
+                    EnhancedWater = true,
+                    RainAtmosphere = true,
+                    EmissiveBoost = 0.85f
+                };
+                var cam = new Camera
+                {
+                    Position = camPos,
+                    ViewFarPlane = Camera.FarPlane,
+                    FieldOfView = Settings.FieldOfView
+                };
+                Vector3 d = targetPos - cam.Position;
+                cam.RestoreOrientation(MathF.Atan2(d.X, -d.Z), MathF.Atan2(d.Y, new Vector2(d.X, d.Z).Length()));
+
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.PostProcessing = true;
+                Settings.RainAtmosphere = true;
+                Settings.PsxFilter = PsxFilterMode.Off;
+
+                var warmSw = System.Diagnostics.Stopwatch.StartNew();
+                while (!biomeRenderer.PrepareInitialMeshes(cam, 16) || biomeRenderer.PendingChunks > 0)
+                {
+                    if (warmSw.Elapsed.TotalSeconds > 20) break;
+                    System.Threading.Thread.Sleep(5);
+                }
+                Color[] px;
+                using (var target = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24))
+                {
+                    var prev = GraphicsDevice.GetRenderTargets();
+                    try
+                    {
+                        biomeRenderer.RenderShadowMap(cam);
+                        GraphicsDevice.SetRenderTarget(target);
+                        bool usingPost = PostProcess.BeginScene(Settings);
+                        try
+                        {
+                            GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer,
+                                WorldAtmosphere.Evaluate(world.Time, Settings.RainAtmosphere).FogColorByte, 1f, 0);
+                            biomeRenderer.Draw(cam, null);
+                            biomeRenderer.DrawWater(cam);
+                        }
+                        finally
+                        {
+                            if (usingPost) PostProcess.EndSceneAndResolve();
+                        }
+                        px = new Color[w * h];
+                        target.GetData(px);
+                    }
+                    finally
+                    {
+                        GraphicsDevice.SetRenderTargets(prev);
+                    }
+                }
+                Require(MeanLuma(px) > 15.0, $"{spec.Biome} showcase rendered too dark ({MeanLuma(px):F1}).");
+                Require(px.Distinct().Count() > 80, $"{spec.Biome} showcase rendered too flat.");
+                SaveDump(spec.File, px, w, h);
+            }
         }
 
         private void DumpVideoSettings()

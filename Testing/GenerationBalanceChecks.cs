@@ -66,7 +66,7 @@ internal static class GenerationBalanceChecks
                     ulong h=InfiniteFeatures.Hash(seed^0x504f4e44,x,0,z);
                     if(h%100>=65)continue;
                     long px=x*128+32+(long)((h>>8)%64),pz=z*128+32+(long)((h>>20)%64);
-                    if(climate.At(px,pz)!=Biome.Temperate)continue;
+                    if(!Climate.SupportsShoreCrops(climate.At(px,pz)))continue;
                     var profile=new InfiniteFeatures(generator,seed,ChunkAddress.At(px,pz),default).WaterProfile(px,pz);
                     if(!profile.Wet||profile.Kind==NaturalWater.None)continue;
                     for(long cz=Coordinates.FloorDiv(pz-17,16);cz<=Coordinates.FloorDiv(pz+17,16)&&!detected;cz++)
@@ -104,7 +104,7 @@ internal static class GenerationBalanceChecks
         {
             Point3 p=crop.Cell;
             Check(Blocks.Crop(At(p)) && (At(p)>=BlockType.Potato1)==potato && At(p+new Point3(0,-1,0))==BlockType.FarmlandWet
-                && climate.At(p.X,p.Z)==Biome.Temperate && crop.Remaining is >=100 and <=400,"Inconsistent, dry or non-forest generated patch.");
+                && Climate.SupportsShoreCrops(climate.At(p.X,p.Z)) && crop.Remaining is >=100 and <=400,"Inconsistent, dry or non-forest generated patch.");
             bool nearCoast=false;
             for(int dz=-2;dz<=2;dz++)for(int dx=-2;dx<=2;dx++)
             {

@@ -25,9 +25,20 @@ public sealed class WorldDecorator
             float density = Density(x, z);
             float chance = density < 0.4f ? 0.0004f : 0.002f + (density - 0.4f) * 0.015f;
             float roll=Unit(Hash(x,z,1));
-            if (roll>=chance*1.8f || roll>=chance && world.Climate.At(x,z)!=Biome.SnowyForest
-                || HasNearbyRoot(world,roots,x,z)) continue;
+            Biome biome = world.Climate.At(x, z);
+            if (biome == Biome.Desert) continue;
+            float mult = biome switch
+            {
+                Biome.SnowyForest => 1.8f,
+                Biome.WillowFen => 1.4f,
+                Biome.WildflowerMeadows => 0.18f,
+                Biome.IceFlats or Biome.DryScrublands => 0.10f,
+                Biome.AlpineHighlands => 0.55f,
+                _ => 1.0f
+            };
+            if (roll >= chance * mult || HasNearbyRoot(world, roots, x, z)) continue;
             int ground = heights[z * world.Width + x];
+            if (biome == Biome.AlpineHighlands && ground >= world.Climate.AlpineSnowline(x, z) - 1) continue;
             int minimum = ground, maximum = ground;
             for (int dz = -1; dz <= 1; dz++)
             for (int dx = -1; dx <= 1; dx++)
@@ -41,14 +52,21 @@ public sealed class WorldDecorator
             int trunkHeight = 4 + (int)(shape % 3);
             int radius = 2;
             ulong treeShape = Hash(x, z, 4) | ((ulong)shape << 32);
-            Biome biome = world.Climate.At(x, z);
             bool grew;
-            if (season == Season.Winter)
+            if (biome == Biome.IceFlats && x >= 3 && x < world.Width - 3 && z >= 3 && z < world.Depth - 3)
+            {
+                grew = TreeGenerator.TryPlaceStuntedSpruce(new(x, ground, z), treeShape, world.GetBlock, world.SetGeneratedBlock);
+            }
+            else if (biome == Biome.DryScrublands && x >= 4 && x < world.Width - 4 && z >= 4 && z < world.Depth - 4)
+            {
+                grew = TreeGenerator.TryPlaceScrubOak(new(x, ground, z), treeShape, world.GetBlock, world.SetGeneratedBlock);
+            }
+            else if (season == Season.Winter)
             {
                 WoodFamily wf = WoodContent.Family(TreeGenerator.ChooseWinterSpecies(biome, treeShape));
                 grew = WinterTree.TryPlace(new(x, ground, z), treeShape, world.GetBlock, world.SetGeneratedBlock, wf.Log, wf.Leaves);
             }
-            else if (season == Season.Spring && biome == Biome.Temperate && ((shape >> 8) % 5 == 0)
+            else if (season == Season.Spring && Climate.SupportsSpringCherry(biome) && ((shape >> 8) % 5 == 0)
                 && x >= CherryTree.Radius && x < world.Width - CherryTree.Radius
                 && z >= CherryTree.Radius && z < world.Depth - CherryTree.Radius)
             {
@@ -56,7 +74,7 @@ public sealed class WorldDecorator
             }
             else
             {
-                WoodSpecies species = TreeGenerator.ChooseSpecies(biome, season, nearWater: false, treeShape);
+                WoodSpecies species = TreeGenerator.ChooseSpecies(biome, season, nearWater: biome == Biome.WillowFen, treeShape);
                 int maxR = TreeGenerator.MaxRadius(species);
                 if (x >= maxR && x < world.Width - maxR && z >= maxR && z < world.Depth - maxR)
                     grew = TreeGenerator.TryPlace(species, new(x, ground, z), treeShape, world.GetBlock, world.SetGeneratedBlock);
@@ -76,10 +94,35 @@ public sealed class WorldDecorator
             if (!Blocks.SupportsPlant(world.GetBlock(x, ground, z))
                 || world.GetBlock(x, ground + 1, z) != BlockType.Air) continue;
             float choice = Unit(Hash(x, z, 3));
-            BlockType plant = choice < 0.003f ? BlockType.RedFlower : choice < 0.006f ? BlockType.YellowFlower
-                : season==Season.Spring && choice<.012f && world.Climate.At(x,z)==Biome.Temperate
-                    ?choice<.009f?BlockType.Peony:BlockType.Violet
-                : choice < 0.24f + Density(x, z) * 0.22f ? BlockType.TallGrass : BlockType.Air;
+            Biome pBiome = world.Climate.At(x, z);
+            BlockType plant;
+            if (pBiome == Biome.WildflowerMeadows)
+            {
+                plant = choice < 0.08f ? BlockType.RedFlower
+                    : choice < 0.16f ? BlockType.YellowFlower
+                    : choice < 0.21f ? BlockType.Cornflower
+                    : choice < 0.26f ? BlockType.Daisy
+                    : choice < 0.30f ? BlockType.Marigold
+                    : choice < 0.33f ? BlockType.Peony
+                    : choice < 0.36f ? BlockType.Violet
+                    : choice < 0.48f ? BlockType.TallGrass : BlockType.Air;
+            }
+            else if (pBiome == Biome.DryScrublands)
+            {
+                plant = choice < 0.015f ? BlockType.DeadBush
+                    : choice < 0.12f ? BlockType.TallGrass : BlockType.Air;
+            }
+            else if (pBiome == Biome.IceFlats)
+            {
+                plant = choice < 0.004f ? BlockType.DeadBush : BlockType.Air;
+            }
+            else
+            {
+                plant = choice < 0.003f ? BlockType.RedFlower : choice < 0.006f ? BlockType.YellowFlower
+                    : season == Season.Spring && choice < .012f && Climate.SupportsSpringCherry(pBiome)
+                        ? choice < .009f ? BlockType.Peony : BlockType.Violet
+                    : choice < 0.24f + Density(x, z) * 0.22f ? BlockType.TallGrass : BlockType.Air;
+            }
             if (plant == BlockType.TallGrass && Unit(Hash(x,z,7)) < .08f && ground+2<World.Height
                 && world.GetBlock(x,ground+2,z)==BlockType.Air)
             {

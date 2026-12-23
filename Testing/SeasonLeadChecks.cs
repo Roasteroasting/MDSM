@@ -85,7 +85,7 @@ internal static class SeasonLeadChecks
         {
             var climate=new Climate(seed){VariedGeneration=true,NoiseBiomes=true,OriginX=offset,OriginZ=-offset};
             var twin=new Climate(seed){VariedGeneration=true,NoiseBiomes=true};
-            int[] total=new int[3];int nearby=0;
+            int[] total=new int[8];int nearby=0;
             for(int z=-6000;z<6000;z+=149)for(int x=-6000;x<6000;x+=167)
             {
                 Biome b=climate.At(x,z);total[(int)b]++;
@@ -93,9 +93,10 @@ internal static class SeasonLeadChecks
                 if(climate.At(x+1,z)==b)nearby++;
             }
             int sum=total.Sum();
-            Require(total.All(n=>n>sum/16) && total[(int)Biome.Temperate]>sum/3 && nearby>sum*.98,
+            int tempFamily=total[(int)Biome.Temperate]+total[(int)Biome.WildflowerMeadows]+total[(int)Biome.WillowFen];
+            Require(total.All(n=>n>sum/50) && tempFamily>sum/3 && nearby>sum*.96,
                 $"Biome mix or continuity failed for seed {seed} at {offset}: {string.Join('/',total)}.");
-            Console.WriteLine($"Biome sample seed {seed} at {offset}: forest/desert/snowy = {string.Join('/',total)}.");
+            Console.WriteLine($"Biome sample seed {seed} at {offset}: {string.Join('/',total)}.");
         }
         var previous=new BetaDensityGenerator(173,4);var current=new BetaDensityGenerator(173);
         foreach(var chunk in new[]{new ChunkAddress(0,0),new(-36,32),new(784426,-784427)})
