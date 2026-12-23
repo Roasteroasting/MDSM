@@ -1,21 +1,33 @@
-# Procedural sound assets
+# Sound assets
 
-These are original synthesized effects, not Minecraft recordings or downloaded audio.
-The game loads the WAVs once through MonoGame `SoundEffect.FromStream`; generation
+MDSM loads WAV effects once through MonoGame `SoundEffect.FromStream`; generation
 never runs when building or launching the game. MGCB copies the WAV files unchanged
-into the output Content directory, using the same content deployment mechanism as
-the existing assets. No external audio service, encoder, or new package is required.
+into the output Content directory.
 
-There are **279** mono, 22,050 Hz, 16-bit PCM WAVs (**3,205,644 bytes**) in **112** groups:
+Audio assets are now a hybrid of:
+1. **Third-party recordings** converted from `Content/Sounds/default_sounds_for_other_games/sounds/`
+   (Minetest Game `default` mod pack — CC BY-SA 3.0, CC BY 3.0, and CC0 1.0) into
+   mono, 44,100 Hz, 16-bit PCM WAVs via [ImportPackSounds.py](../../Tools/ImportPackSounds.py)
+   and FFmpeg (**202** WAVs: Stone, Dirt, Grass, Wood, Sand, Gravel, Glass, Metal,
+   Leaves, Plant, Snow, Ice, Chest, Tool Break, Fizz, Till, Plant action, Player Hurt,
+   Water Enter/Exit/Swim, and looping Fire Crackle). See full copyright, license,
+   and modification notices in [THIRD-PARTY-LICENSES.md](../../THIRD-PARTY-LICENSES.md).
+2. **Existing recordings** in `Mobs/`, `Music/`, and `Ambient/Rain-Thunder-Ambience.ogg`.
+3. **Original synthesized effects** for remaining unmapped groups (`Blocks/wool/`,
+   `Interface/`, and unmapped `Interactions/`, `Player/`, `Water/` clips), generated
+   at 22,050 Hz mono PCM16 by `Tools/SoundGenerator`.
+
+There are **311** catalog WAVs in **123** groups (plus ambient rain and music OGGs):
 
 | Directory | Coverage |
 | --- | --- |
-| Blocks/ | Stone, Dirt, Grass, Wood, Sand, Gravel, Glass, Metal, Wool, Leaves and Plant; three variations each for hitting, breaking, placing, stepping and landing |
+| Blocks/ | Stone, Dirt, Grass, Wood, Sand, Gravel, Glass, Metal, Wool, Leaves, Plant, Snow and Ice; three variations each for hitting, breaking, placing, stepping and landing |
 | Mobs/ | Pig, Cow, Sheep, Chicken, Zombie, Skeleton and Spider; two variations each for idle, hurt and death |
 | Player/ | Damage, death, pickups, jumping and eating |
 | Water/ | Entering, exiting, swimming, nearby active flow, pouring and scooping |
 | Interface/ | Clicks, inventory opening/closing/movement, crafting, equipment and manual drops |
 | Interactions/ | Doors, Gates, Chests, tools breaking, bow draw/fire, arrow impacts, melee swings, shearing, tilling, planting, Furnace ignition/results, feeding and fluid-contact fizz |
+| Ambient/ | Looping fire crackle WAVs and rain/thunder ambience OGG |
 
 The shared [catalog](../../Audio/SoundCatalog.cs) defines names, variants, material
 families, categories, ranges, gains, repetition intervals and priorities. Sound

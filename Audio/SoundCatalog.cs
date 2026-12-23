@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace MDSM.Audio;
 
 public enum SoundCategory { Effects, Mobs, Interface }
-public enum SoundMaterial { Stone, Dirt, Grass, Wood, Sand, Gravel, Glass, Metal, Wool, Leaves, Plant }
+public enum SoundMaterial { Stone, Dirt, Grass, Wood, Sand, Gravel, Glass, Metal, Wool, Leaves, Plant, Snow, Ice }
 public enum SoundKind
 {
     Hit, Break, Place, Step, Land, MobIdle, MobHurt, MobDeath,

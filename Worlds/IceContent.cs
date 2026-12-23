@@ -23,7 +23,7 @@ public static class IceContent
         Block = RuntimeContent.RegisterBlock(
             Key,
             new("ICE", Solid: true, Opaque: false, Shape: BlockShape.Cube, SideTile: Tile, MiningSeconds: 0.5f),
-            traits: new BlockTraits(Mining: new(MiningCategory.Fragile, 0.5f), Sound: SoundMaterial.Glass));
+            traits: new BlockTraits(Mining: new(MiningCategory.Fragile, 0.5f), Sound: SoundMaterial.Ice));
         Item = RuntimeContent.RegisterItem(
             Key,
             new("ICE", Category: CreativeCategory.NaturalBlocks),

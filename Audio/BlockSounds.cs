@@ -9,7 +9,8 @@ public static class BlockSounds
     public static SoundMaterial Material(BlockType block)=>MDSM.ContentModel.RuntimeContent.Traits(block).Sound ?? block switch
     {
         BlockType.Grass=>SoundMaterial.Grass,
-        BlockType.Dirt or BlockType.FarmlandDry or BlockType.FarmlandWet or BlockType.Snow=>SoundMaterial.Dirt,
+        BlockType.Dirt or BlockType.FarmlandDry or BlockType.FarmlandWet=>SoundMaterial.Dirt,
+        BlockType.Snow=>SoundMaterial.Snow,
         BlockType.Sand=>SoundMaterial.Sand,BlockType.Gravel=>SoundMaterial.Gravel,
         _ when GlassConstruction.Fragile(block)=>SoundMaterial.Glass,
         BlockType.Clay=>SoundMaterial.Dirt,

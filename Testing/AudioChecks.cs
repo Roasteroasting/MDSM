@@ -84,6 +84,8 @@ internal static class AudioChecks
         foreach(BlockType block in Enum.GetValues<BlockType>())if(Blocks.IsRenderable(block) && !Lava.Fluid(block))
             foreach(SoundKind kind in new[]{SoundKind.Hit,SoundKind.Break,SoundKind.Place,SoundKind.Step,SoundKind.Land})
                 Check(SoundCatalog.Groups[SoundCatalog.Find(kind,BlockSounds.Material(block))].Variations>=2,"Uncovered block material.");
+        Check(BlockSounds.Material(BlockType.Snow)==SoundMaterial.Snow,"Snow block must use SoundMaterial.Snow.");
+        Check(BlockSounds.Material(IceContent.Block)==SoundMaterial.Ice,"Ice block must use SoundMaterial.Ice.");
         foreach(MobSpecies species in Enum.GetValues<MobSpecies>())foreach(SoundKind kind in new[]{SoundKind.MobIdle,SoundKind.MobHurt,SoundKind.MobDeath})
             Check(SoundCatalog.Groups[SoundCatalog.Find(kind,species:(int)species)].Species==(int)species,"Uncovered species sound.");
         Console.WriteLine($"  {total} WAV assets, {size:N0} bytes; {SoundCatalog.Groups.Length} groups; all source/build copies match.");

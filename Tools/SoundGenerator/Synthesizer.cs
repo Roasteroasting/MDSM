@@ -21,7 +21,7 @@ internal static class Synthesizer
             if(group.Kind<=SoundKind.Land)
             {
                 double frequency=group.Material switch{SoundMaterial.Stone=>245,SoundMaterial.Dirt=>95,SoundMaterial.Grass=>130,SoundMaterial.Wood=>170,
-                    SoundMaterial.Sand=>80,SoundMaterial.Gravel=>350,SoundMaterial.Glass=>2100,SoundMaterial.Metal=>690,SoundMaterial.Wool=>65,SoundMaterial.Leaves=>190,_=>360};
+                    SoundMaterial.Sand=>80,SoundMaterial.Gravel=>350,SoundMaterial.Glass=>2100,SoundMaterial.Metal=>690,SoundMaterial.Wool=>65,SoundMaterial.Leaves=>190,SoundMaterial.Snow=>120,SoundMaterial.Ice=>1750,_=>360};
                 phase+=Math.Tau*frequency*detune/SampleRate;
                 double ring=Math.Sin(phase)*Math.Exp(-t*32)+.35*Math.Sin(phase*1.91)*Math.Exp(-t*24);
                 value=group.Material switch
@@ -36,6 +36,8 @@ internal static class Synthesizer
                     SoundMaterial.Metal=>(Math.Sin(phase)+.5*Math.Sin(phase*2.37)+.3*Math.Sin(phase*3.69))*Math.Exp(-t*14)*.35+low*.2,
                     SoundMaterial.Wool=>slow*2+low*.35+ring*.12,
                     SoundMaterial.Leaves=>(noise-low)*(.25+.25*Math.Sin(t*145)*Math.Sin(t*145))+low*.5,
+                    SoundMaterial.Snow=>low*.7+(noise-low)*.32+slow*.5,
+                    SoundMaterial.Ice=>Math.Sin(phase)*Math.Exp(-t*15)*.32+Math.Sin(phase*1.63)*Math.Exp(-t*22)*.22+noise*.12,
                     _=>low*.5+(noise-low)*.25
                 };
                 value*=group.Kind switch{SoundKind.Hit=>Math.Exp(-t*12),SoundKind.Place=>Math.Exp(-t*22)*(1+.35*Math.Sin(t*90)),SoundKind.Step=>Math.Exp(-t*25),SoundKind.Land=>1+.5*Math.Exp(-t*18),_=>.5+Math.Abs(Math.Sin(t*47+variation))};
