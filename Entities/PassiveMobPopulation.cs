@@ -189,7 +189,8 @@ public sealed partial class PassiveMobPopulation
     };
     public void Update(float elapsed, Vector3? playerPosition = null, BoundingBox? playerBounds = null, DroppedItems items = null, ItemId heldItem = default,
         IReadOnlyList<(uint PeerId, MDSM.Worlds.Streaming.WorldPosition Position, ItemId HeldItem)> extraPlayers = null,
-        Action<int, Vector3> onPlayerHit = null, bool playerCrouching = false, bool playerSprinting = false)
+        Action<int, Vector3> onPlayerHit = null, bool playerCrouching = false, bool playerSprinting = false,
+        bool playerCreative = false, IReadOnlyList<MDSM.Gameplay.Player> remotePlayers = null)
     {
         if (!float.IsFinite(elapsed) || elapsed <= 0) return;
         MDSM.Worlds.Streaming.WorldPosition? hostAbs = playerPosition.HasValue ? _world.AbsolutePosition(playerPosition.Value) : null;
@@ -300,7 +301,34 @@ public sealed partial class PassiveMobPopulation
             Vector3? direction = LeashSteering(mob, hostLocal, items, extraPlayers);
             float speedMul = 1f;
 
-            // --- Tamed Slime pet follow & auto-teleport ---
+            // Find nearest non-Creative, alive survival player for wildlife threat/flee/aggro checks.
+            bool hasSurvivalHost = hostAbs.HasValue && !playerCreative;
+            MDSM.Worlds.Streaming.WorldPosition? survivalAbs = hasSurvivalHost ? hostAbs : null;
+            double survivalDistSq = hasSurvivalHost ? DistSq(mobAbs, hostAbs.Value) : double.PositiveInfinity;
+            bool survivalCrouching = hasSurvivalHost && playerCrouching;
+            bool survivalSprinting = hasSurvivalHost && playerSprinting;
+            if (remotePlayers != null)
+            {
+                for (int r = 0; r < remotePlayers.Count; r++)
+                {
+                    MDSM.Gameplay.Player rp = remotePlayers[r];
+                    if (rp == null || rp.Creative || rp.IsDead) continue;
+                    double d = DistSq(mobAbs, rp.AbsolutePosition);
+                    if (d < survivalDistSq)
+                    {
+                        survivalDistSq = d;
+                        survivalAbs = rp.AbsolutePosition;
+                        survivalCrouching = rp.Crouching;
+                        survivalSprinting = rp.BootSprintActive;
+                    }
+                }
+            }
+            bool ignoreAllWildlifePlayers = !survivalAbs.HasValue && (playerCreative || (remotePlayers != null && remotePlayers.Count > 0));
+            Vector3? survivalLocal = survivalAbs.HasValue ? _world.LocalPosition(survivalAbs.Value) : null;
+            if (ignoreAllWildlifePlayers && MobDefinitions.IsWildlife(mob.Species))
+                mob.CalmCreativeHostility();
+
+            // --- Tamed Slime pet follow & auto-teleport (works in Creative too!) ---
             if (mob.Species == MobSpecies.Slime && mob.SlimeTamed && !mob.SlimeChilled && hostAbs.HasValue && hostLocal.HasValue)
             {
                 double petDistSq = DistSq(mobAbs, hostAbs.Value);
@@ -315,14 +343,14 @@ public sealed partial class PassiveMobPopulation
                 }
                 else direction = Vector3.Zero;
             }
-            // --- Wildlife species-specific behaviors (100% allocation-free) ---
+            // --- Wildlife species-specific behaviors (100% allocation-free; ignore Creative players) ---
             else if (mob.Species == MobSpecies.Deer && !direction.HasValue && !mob.IsPanicking)
             {
-                if (hostAbs.HasValue && hostLocal.HasValue && !playerCrouching && !BreedingFood(MobSpecies.Deer, heldItem))
+                if (survivalAbs.HasValue && survivalLocal.HasValue && !survivalCrouching && !BreedingFood(MobSpecies.Deer, heldItem))
                 {
-                    float fleeR = playerSprinting ? 10.0f : 6.5f;
-                    if (DistSq(mobAbs, hostAbs.Value) <= fleeR * fleeR)
-                        mob.ForcePanic(mob.Position - hostLocal.Value, 3.8f);
+                    float fleeR = survivalSprinting ? 10.0f : 6.5f;
+                    if (survivalDistSq <= fleeR * fleeR)
+                        mob.ForcePanic(mob.Position - survivalLocal.Value, 3.8f);
                 }
                 if (!mob.IsPanicking && deerHerdCount > 0 && !foodTargetAbs.HasValue)
                 {
@@ -330,14 +358,14 @@ public sealed partial class PassiveMobPopulation
                     if (deerHerdPull.LengthSquared() > 1f) { deerHerdPull.Normalize(); direction = deerHerdPull * 0.65f; }
                 }
             }
-            else if (mob.Species == MobSpecies.GrizzlyBear && !direction.HasValue && hostAbs.HasValue && hostLocal.HasValue)
+            else if (mob.Species == MobSpecies.GrizzlyBear && !direction.HasValue && survivalAbs.HasValue && survivalLocal.HasValue)
             {
-                double dSq = DistSq(mobAbs, hostAbs.Value);
+                double dSq = survivalDistSq;
                 if (dSq < 3.5 * 3.5) { mob.CrowdSeconds += elapsed; if (mob.CrowdSeconds >= 2.8f) mob.AggroSeconds = MathF.Max(mob.AggroSeconds, 12f); }
                 else mob.CrowdSeconds = Math.Max(0f, mob.CrowdSeconds - elapsed * 0.5f);
                 if (mob.IsAggro)
                 {
-                    Vector3 toP = hostLocal.Value - mob.Position; toP.Y = 0;
+                    Vector3 toP = survivalLocal.Value - mob.Position; toP.Y = 0;
                     if (toP.LengthSquared() > 0.001f) { direction = toP; speedMul = 1.45f; }
                     if (dSq <= 2.35 * 2.35 && mob.AttackCooldown <= 0f)
                     {
@@ -347,9 +375,9 @@ public sealed partial class PassiveMobPopulation
                     }
                 }
             }
-            else if (mob.Species == MobSpecies.MountainGoat && !direction.HasValue && hostAbs.HasValue && hostLocal.HasValue)
+            else if (mob.Species == MobSpecies.MountainGoat && !direction.HasValue && survivalAbs.HasValue && survivalLocal.HasValue)
             {
-                double dSq = DistSq(mobAbs, hostAbs.Value);
+                double dSq = survivalDistSq;
                 if (mob.IsCharging && dSq <= 1.5 * 1.5 && mob.AttackCooldown <= 0f)
                 {
                     mob.AttackCooldown = 1.2f;
@@ -359,21 +387,21 @@ public sealed partial class PassiveMobPopulation
                 else if (!mob.IsCharging && !mob.IsChargeWindingUp && mob.ReadyForRandomCharge
                     && dSq >= 3.5 * 3.5 && dSq <= 9.5 * 9.5 && _random.Next(180) == 0)
                 {
-                    mob.StartCharge(hostLocal.Value - mob.Position);
+                    mob.StartCharge(survivalLocal.Value - mob.Position);
                 }
             }
-            else if (mob.Species == MobSpecies.DesertFox && !direction.HasValue && !mob.IsPanicking && hostAbs.HasValue && hostLocal.HasValue)
+            else if (mob.Species == MobSpecies.DesertFox && !direction.HasValue && !mob.IsPanicking && survivalAbs.HasValue && survivalLocal.HasValue)
             {
-                float fleeR = playerSprinting ? 7.0f : 4.5f;
-                if (!playerCrouching && DistSq(mobAbs, hostAbs.Value) <= fleeR * fleeR)
-                    mob.ForcePanic(mob.Position - hostLocal.Value, 2.5f);
+                float fleeR = survivalSprinting ? 7.0f : 4.5f;
+                if (!survivalCrouching && survivalDistSq <= fleeR * fleeR)
+                    mob.ForcePanic(mob.Position - survivalLocal.Value, 2.5f);
             }
-            else if (mob.Species is MobSpecies.Wolf or MobSpecies.Coyote && !direction.HasValue && hostAbs.HasValue && hostLocal.HasValue)
+            else if (mob.Species is MobSpecies.Wolf or MobSpecies.Coyote && !direction.HasValue && survivalAbs.HasValue && survivalLocal.HasValue)
             {
-                double dSq = DistSq(mobAbs, hostAbs.Value);
+                double dSq = survivalDistSq;
                 if (mob.IsAggro)
                 {
-                    Vector3 toP = hostLocal.Value - mob.Position; toP.Y = 0;
+                    Vector3 toP = survivalLocal.Value - mob.Position; toP.Y = 0;
                     float dist = toP.Length();
                     if (dist > 0.01f) { direction = toP / dist; speedMul = 1.35f; }
                     if (dist is > 1.8f and < 4.5f && mob.Grounded && mob.AttackCooldown <= 0.4f)
@@ -385,9 +413,9 @@ public sealed partial class PassiveMobPopulation
                         onPlayerHit?.Invoke(mob.Species == MobSpecies.Wolf ? 4 : 3, mob.Position);
                     }
                 }
-                else if (!mob.IsPanicking && !playerCrouching && dSq <= 7.5 * 7.5)
+                else if (!mob.IsPanicking && !survivalCrouching && dSq <= 7.5 * 7.5)
                 {
-                    mob.ForcePanic(mob.Position - hostLocal.Value, 3.0f);
+                    mob.ForcePanic(mob.Position - survivalLocal.Value, 3.0f);
                 }
             }
 
@@ -479,9 +507,9 @@ public sealed partial class PassiveMobPopulation
         }
         slime.SetAbsolute(new(ownerAbs.X + 1.5, ownerAbs.Y + 0.25, ownerAbs.Z + 1.5));
     }
-    public bool Punch(PassiveMob mob, Vector3 attacker, DroppedItems items)
-        =>Hit(mob,_random.Next(1,3),attacker,items);
-    public bool Hit(PassiveMob mob,int damage,Vector3 attacker,DroppedItems items,bool knockback=true)
+    public bool Punch(PassiveMob mob, Vector3 attacker, DroppedItems items, bool creativeAttacker = false)
+        =>Hit(mob,_random.Next(1,3),attacker,items,true,creativeAttacker);
+    public bool Hit(PassiveMob mob,int damage,Vector3 attacker,DroppedItems items,bool knockback=true,bool creativeAttacker=false)
     {
         if (mob == null || mob.IsDead || !_mobs.Contains(mob) || damage<=0) return false;
         // Slimes are 100% invincible: hitting an unsplit Slime splits it into two halves
@@ -512,7 +540,7 @@ public sealed partial class PassiveMobPopulation
             for(int i=0;i<meatCount;i++)items.TrySpawn(new ItemStack(meat,1),mob.Position+Vector3.Up*.25f,.35f);
             if (bonus != default) items.TrySpawn(new ItemStack(bonus, 1), mob.Position + Vector3.Up * .25f, .35f);
         }
-        mob.Damage(damage, mob.Position - attacker,knockback);
+        mob.Damage(damage, mob.Position - attacker, knockback, creativeAttacker);
         _world.Sounds?.Mob(mob.IsDead?SoundKind.MobDeath:SoundKind.MobHurt,mob);
         if (mob.IsDead && _mobs.Remove(mob))
         {

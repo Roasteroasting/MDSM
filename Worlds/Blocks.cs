@@ -222,7 +222,7 @@ public static class Blocks
     public static bool IsRenderable(BlockType block) => Get(block).Renderable;
     public static bool IsPlaceable(BlockType block) => Get(block).Placeable;
     public static int Tile(BlockType block, Vector3 normal) => normal.Z>0&&IndustrialContent.Storage(block)?block==IndustrialContent.Battery?123:126:Get(block).Tile(normal);
-    internal static bool HasPlacementOrientation(BlockType block) => WoolMaterials.Block(block)||WoodContent.IsLog(block) || Get(block).FrontTile>=0;
+    internal static bool HasPlacementOrientation(BlockType block) => WoolMaterials.Block(block)||WoodContent.IsLog(block)||WildlifeContent.IsRug(block) || Get(block).FrontTile>=0;
     public static bool SupportsPlant(BlockType block) => block == BlockType.Grass;
     public static bool SupportsPlant(BlockType ground,BlockType plant) => plant==BlockType.DoubleTallGrassUpper?ground==BlockType.DoubleTallGrassLower
         :plant==CoastalContent.Sugarcane?ground==CoastalContent.Sugarcane||ground is BlockType.Grass or BlockType.Sand

@@ -218,13 +218,17 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 | 212 | 4,13 | `64,208`–`79,223` | Cutout | Grass side fringe overlay | Grayscale grass-fringe cutout extracted from tile `1` (`luminance = clamp(0.72 + maxRGB * 0.42)`), overlaid onto untinted Dirt (`2`) for biome-tinted non-snowy `Grass` sides (`Blocks.GrassSideOverlayTile`). |
 | 213 | 5,13 | `80,208`–`95,223` | Cutout | Lavender | `mdsm:lavender` (`Cross` cutout, violet-purple spikes + sage stems). |
 | 214 | 6,13 | `96,208`–`111,223` | Opaque | Antler Trophy | `mdsm:antler_trophy` wooden mounting plaque + ivory antler motif. |
-| 215 | 7,13 | `112,208`–`127,223` | Opaque | Bearskin Rug | `mdsm:bearskin_rug` (`BlockShape.Carpet`). |
-| 216 | 8,13 | `128,208`–`143,223` | Opaque | Foxskin Rug | `mdsm:foxskin_rug` (`BlockShape.Carpet`). |
-| 217 | 9,13 | `144,208`–`159,223` | Opaque | Wolfskin Rug | `mdsm:wolfskin_rug` (`BlockShape.Carpet`). |
-| 218 | 10,13 | `160,208`–`175,223` | Opaque | Coyoteskin Rug | `mdsm:coyoteskin_rug` (`BlockShape.Carpet`). |
+| 215 | 7,13 | `112,208`–`127,223` | Cutout | Bearskin Rug (legacy 1×1) | Legacy 1×1 `mdsm:bearskin_rug` (`Support.Y != 0`). Multi-block uses `221–226`. |
+| 216 | 8,13 | `128,208`–`143,223` | Cutout | Foxskin Rug (legacy 1×1) | Legacy 1×1 `mdsm:foxskin_rug` (`Support.Y != 0`). Multi-block uses `233–234`. |
+| 217 | 9,13 | `144,208`–`159,223` | Cutout | Wolfskin Rug (legacy 1×1) | Legacy 1×1 `mdsm:wolfskin_rug` (`Support.Y != 0`). Multi-block uses `227–230`. |
+| 218 | 10,13 | `160,208`–`175,223` | Cutout | Coyoteskin Rug (legacy 1×1) | Legacy 1×1 `mdsm:coyoteskin_rug` (`Support.Y != 0`). Multi-block uses `231–232`. |
 | 219 | 11,13 | `176,208`–`191,223` | Opaque | Marsh Lantern Side | `mdsm:marsh_lantern` glowing chartreuse-gold bog lantern side. |
 | 220 | 12,13 | `192,208`–`207,223` | Opaque | Marsh Lantern Top/Bottom | `mdsm:marsh_lantern` top/bottom cap. |
-| 221–255 | 13,13–15,15 | `208,208`–`255,255` | Vacant | *(unused / transparent)* | **35 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
+| 221–226 | 13,13–2,14 | `208,208`–`47,239` | Cutout | Bearskin Rug (`2×3` multi-block) | Unified `32×48` splayed bear hide (`221 + v*2 + u`). |
+| 227–230 | 3,14–6,14 | `48,224`–`111,239` | Cutout | Wolfskin Rug (`2×2` multi-block) | Unified `32×32` splayed timber wolf hide (`227 + v*2 + u`). |
+| 231–232 | 7,14–8,14 | `112,224`–`143,239` | Cutout | Coyoteskin Rug (`1×2` multi-block) | Unified `16×32` splayed coyote hide (`231 + v`). |
+| 233–234 | 9,14–10,14 | `144,224`–`175,239` | Cutout | Foxskin Rug (`1×2` multi-block) | Unified `16×32` splayed desert fox hide (`233 + v`). |
+| 235–255 | 11,14–15,15 | `176,224`–`255,255` | Vacant | *(unused / transparent)* | **21 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
 
 ---
 
@@ -501,7 +505,8 @@ Keep important pixel detail inside the cropped regions listed below when redesig
 | 179–187 | 3,11–11,11 | `52,188`–`203,203` | Cutout | Wildlife drops & materials | `179` Deer Antler, `180` Bone Meal, `181` Bear Pelt, `182` Goat Horn, `183` Fox Pelt, `184` Copper Nugget, `185` Marsh Slime, `186` Wolf Pelt, `187` Coyote Pelt |
 | 188–190 | 12,11–14,11 | `205,188`–`254,203` | Cutout | Wildlife gear | `188` Fur-Lined Boots, `189` Fur-Lined Coat, `190` Desert Boots |
 | 191–194 | 15,11–2,12 | `256,188`–`50,220` | Cutout | Utility & decor | `191` Lavender, `192` Paper, `193` Nametag, `194` Antler Trophy |
-| 195–255 | 3,12–15,15 | `52,205`–`271,271` | Vacant | *(unused / transparent)* | **61 available fresh item slots.** |
+| 195–198 | 3,12–6,12 | `52,205`–`118,220` | Cutout | Pelt rug sprites | `195` Bearskin Rug, `196` Foxskin Rug, `197` Wolfskin Rug, `198` Coyoteskin Rug |
+| 199–255 | 7,12–15,15 | `120,205`–`271,271` | Vacant | *(unused / transparent)* | **57 available fresh item slots.** |
 
 ---
 

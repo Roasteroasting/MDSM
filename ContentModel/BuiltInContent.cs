@@ -69,7 +69,7 @@ public static class BuiltInContent
                 var shape=Worlds.Blocks.Get(legacy).Shape;
                 if(shape is BlockShape.Stairs or BlockShape.Slab)values.Add(new("half",(metadata.Facing&4)==0?"bottom":"top"));
                 if(WoodContent.IsDoor(legacy)||WoodContent.IsFenceGate(legacy))values.Add(new("hinge",(metadata.Facing&4)==0?"left":"right"));
-                if(WoodContent.IsSign(legacy)||legacy==BlockType.Torch||legacy==WildlifeContent.AntlerTrophy)
+                if(WoodContent.IsSign(legacy)||legacy==BlockType.Torch||legacy==WildlifeContent.AntlerTrophy||(WildlifeContent.IsRug(legacy)&&metadata.Support.Y==0))
                 {
                     values.Add(new("support_x",metadata.Support.X.ToString(System.Globalization.CultureInfo.InvariantCulture)));
                     values.Add(new("support_y",metadata.Support.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)));

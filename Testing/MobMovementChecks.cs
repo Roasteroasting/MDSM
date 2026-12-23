@@ -41,6 +41,8 @@ internal static class MobMovementChecks
         {
             float speed=MobDefinitions.Get(species).WalkSpeed;
             Check(speed>0.5f && speed<Player.MoveSpeed,"Mob walking speed is out of valid range: "+species);
+            // MarshFrog and Slime move strictly via hops on land, never continuous ground walking.
+            if(species is MobSpecies.MarshFrog or MobSpecies.Slime)continue;
             var mob=Walker(species,17,new Vector3(60,1,60));
             for(int i=0;i<120;i++)mob.Update(world,Dt,Vector3.Right);
             Check(MathF.Abs(mob.Position.X-60-speed)<.002f && MathF.Abs(mob.Position.Z-60)<.0001f,"Actual velocity differs from registry speed: "+species);

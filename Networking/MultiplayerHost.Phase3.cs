@@ -405,7 +405,7 @@ public sealed partial class MultiplayerHost
 
         bool hit = (int)target.Species >= 4
             ? session.Hostiles.Hit(target, damage > 0 ? damage : _dropRandom.Next(1, 3), eye, session.Items)
-            : damage > 0 ? session.Mobs.Hit(target, damage, eye, session.Items) : session.Mobs.Punch(target, eye, session.Items);
+            : damage > 0 ? session.Mobs.Hit(target, damage, eye, session.Items, true, creative) : session.Mobs.Punch(target, eye, session.Items, creative);
         if (hit)
         {
             peer.AttackCooldown = CombatController.AttackCooldown;

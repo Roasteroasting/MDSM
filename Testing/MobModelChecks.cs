@@ -22,12 +22,32 @@ internal static class MobModelChecks
         ValidateColdBreathRules();
     }
 
+    private static int ExpectedVisibleVertices(IReadOnlyList<BlockbenchBone> bones, string hiddenBone)
+    {
+        int total = 0;
+        for (int i = 0; i < bones.Count; i++)
+        {
+            BlockbenchBone b = bones[i];
+            if (!b.Visibility || (hiddenBone != null && b.Name == hiddenBone)) continue;
+            for (int c = 0; c < b.Cubes.Count; c++)
+            {
+                BlockbenchCube cube = b.Cubes[c];
+                if (!cube.Visibility) continue;
+                Vector3 sz = cube.RawSizeUnits;
+                total += (sz.X == 0 || sz.Y == 0 || sz.Z == 0) ? 12 : 36;
+            }
+            total += ExpectedVisibleVertices(b.Children, hiddenBone);
+        }
+        return total;
+    }
+
     private static void ValidateAllModelsAndUvs()
     {
         foreach (MobSpecies species in Enum.GetValues<MobSpecies>())
         {
             BlockbenchModel model = PassiveMobModels.GetModel(species);
-            Check(model.TextureWidth == 64 && model.TextureHeight == 64, $"{species} .bbmodel expected 64x64 resolution.");
+            int expectedW = species == MobSpecies.GrizzlyBear ? 128 : 64;
+            Check(model.TextureWidth == expectedW && model.TextureHeight == 64, $"{species} .bbmodel expected {expectedW}x64 resolution, got {model.TextureWidth}x{model.TextureHeight}.");
             Check(model.RootBones.Count > 0 && model.Cubes.Count > 0, $"{species} .bbmodel has empty hierarchy or cubes.");
             Check(species == MobSpecies.Slime || model.BonesByName.ContainsKey("head"), $"{species} .bbmodel missing 'head' bone.");
 
@@ -50,8 +70,7 @@ internal static class MobModelChecks
             var mob = new PassiveMob(new MobState(species, new Vector3(20, 1, 20), 0f, MobDefinitions.Get(species).MaximumHealth), 1);
             var mesh = new CuboidModelBuilder(model.TextureWidth, model.TextureHeight);
             PassiveMobModels.Append(mesh, mob);
-            // Slime uses a zero-thickness awake face plane (12 verts: front + back) while sleepy face is hidden by default.
-            int expectedVerts = species == MobSpecies.Slime ? 120 : model.VisibleCubeCount() * 36;
+            int expectedVerts = ExpectedVisibleVertices(model.RootBones, species == MobSpecies.Slime ? "face_sleepy" : species == MobSpecies.Deer ? "fawn_spots" : null);
             Check(mesh.Count == expectedVerts, $"{species} emitted unexpected vertex count ({mesh.Count} vs {expectedVerts}).");
             for (int i = 0; i < mesh.Count; i++)
             {

@@ -27,6 +27,9 @@ internal static class WildlifeAndSlimeChecks
         SlimePetLifecycle();
         WildlifeBehaviors();
         SaveCompatibilityAndRoundTrip();
+        HopOnlyLocomotionAndWalkCalibration();
+        CreativeModeIgnoreChecks();
+        MultiBlockPeltRugChecks();
         ZeroAllocationHotLoops();
     }
 
@@ -412,6 +415,254 @@ internal static class WildlifeAndSlimeChecks
             "Failed to mount AntlerTrophy on wooden plank wall.");
         Check(trophyWorld.Structure(new(10, 4, 10)).Support == new Point3(0, 0, 1),
             $"AntlerTrophy lost wall Support orientation (got {trophyWorld.Structure(new(10, 4, 10)).Support}).");
+
+        // All 4 pelt rugs use flat sprites in hand/inventory/drops and support placement facing orientation.
+        BlockType[] rugs = { WildlifeContent.BearskinRug, WildlifeContent.FoxskinRug, WildlifeContent.WolfskinRug, WildlifeContent.CoyoteskinRug };
+        foreach (BlockType rug in rugs)
+        {
+            ItemId rugItem = Items.FromBlock(rug);
+            Check(Items.IsSprite(rugItem), $"{rug} item must be a flat sprite, not a 3D cube.");
+            var sel = ViewModelSelection.SelectItem(MDSM.Core.GameState.Playing, false, rugItem);
+            Check(sel.Kind == ViewModelKind.Sprite, $"{rug} held ViewModelKind expected Sprite, got {sel.Kind}.");
+            Check(Blocks.HasPlacementOrientation(rug), $"{rug} must support placement facing orientation.");
+        }
+        // Verify fallback AppendItem also emits thin carpet geometry (cropped 1px side strips), never a 1x1 cube.
+        var rugBuilder = new ChunkMeshBuilder();
+        rugBuilder.AppendItem(WildlifeContent.BearskinRug, Vector3.Zero);
+        float maxY = float.NegativeInfinity, minY = float.PositiveInfinity;
+        for (int i = 0; i < rugBuilder.VertexCount; i++)
+        {
+            float py = rugBuilder.Vertices[i].Position.Y;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+        }
+        Check((maxY - minY) < MDSM.Entities.DroppedItem.Radius * 0.5f, $"AppendItem for BearskinRug was too tall ({maxY - minY}).");
+    }
+
+    private static void HopOnlyLocomotionAndWalkCalibration()
+    {
+        // Calibrated stride ratios: heavy Bear < long-legged Deer < nimble Fox; Frog/Slime = 0.
+        Check(PassiveMob.WalkPhasePerBlock(MobSpecies.GrizzlyBear, false) < PassiveMob.WalkPhasePerBlock(MobSpecies.Deer, false),
+            "Grizzly Bear stride rate should be slower than Deer.");
+        Check(PassiveMob.WalkPhasePerBlock(MobSpecies.Deer, false) < PassiveMob.WalkPhasePerBlock(MobSpecies.DesertFox, false),
+            "Deer stride rate should be slower than Desert Fox.");
+        Check(PassiveMob.WalkPhasePerBlock(MobSpecies.MarshFrog, false) == 0f && PassiveMob.WalkPhasePerBlock(MobSpecies.Slime, false) == 0f,
+            "MarshFrog and Slime must have zero ground walk-cycle phase rate.");
+
+        var world = FlatWorld();
+        var frog = new PassiveMob(new MobState(MobSpecies.MarshFrog, new Vector3(12.5f, 4f, 12.5f), 0f, 6), 11);
+        var slime = new PassiveMob(new MobState(MobSpecies.Slime, new Vector3(16.5f, 4f, 12.5f), 0f, 10), 22);
+        frog.Bind(world); slime.Bind(world);
+        // Settle onto ground.
+        for (int i = 0; i < 10; i++) { frog.Update(world, 0.05f, Vector3.Zero); slime.Update(world, 0.05f, Vector3.Zero); }
+        Check(frog.Grounded && slime.Grounded, "Frog and Slime must settle grounded on flat world.");
+
+        // Force a ground pause and steer horizontally: must NOT walk/slide while grounded!
+        var pauseField = typeof(PassiveMob).GetField("_hopPauseSeconds", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        pauseField.SetValue(frog, 0.6f);
+        pauseField.SetValue(slime, 0.6f);
+        Vector3 frogStart = frog.Position, slimeStart = slime.Position;
+        for (int i = 0; i < 8; i++)
+        {
+            frog.Update(world, 0.05f, Vector3.UnitX);
+            slime.Update(world, 0.05f, Vector3.UnitX);
+        }
+        Check(frog.Grounded && MathF.Abs(frog.Position.X - frogStart.X) < 0.001f && !frog.Walking && frog.WalkPhase == 0f,
+            $"Grounded MarshFrog walked/slid horizontally during pause: {frogStart.X} -> {frog.Position.X}");
+        Check(slime.Grounded && MathF.Abs(slime.Position.X - slimeStart.X) < 0.001f && !slime.Walking && slime.WalkPhase == 0f,
+            $"Grounded Slime walked/slid horizontally during pause: {slimeStart.X} -> {slime.Position.X}");
+
+        // Continue steering until hop launches: movement must happen through the air!
+        bool frogAirMoved = false, slimeAirMoved = false;
+        for (int i = 0; i < 20; i++)
+        {
+            frog.Update(world, 0.05f, Vector3.UnitX);
+            slime.Update(world, 0.05f, Vector3.UnitX);
+            if (!frog.Grounded && frog.Position.X - frogStart.X > 0.1f) frogAirMoved = true;
+            if (!slime.Grounded && slime.Position.X - slimeStart.X > 0.1f) slimeAirMoved = true;
+        }
+        Check(frogAirMoved, "MarshFrog must move horizontally via airborne hop impulse.");
+        Check(slimeAirMoved, "Slime must move horizontally via airborne hop impulse.");
+
+        // Verify MarshFrog still swims normally in water.
+        for (int z = 6; z <= 10; z++) for (int x = 20; x <= 28; x++)
+        { world.SetBlock(x, 3, z, BlockType.WaterSource); world.SetBlock(x, 2, z, BlockType.WaterSource); }
+        var swimFrog = new PassiveMob(new MobState(MobSpecies.MarshFrog, new Vector3(22.5f, 3.2f, 8.5f), 0f, 6), 33);
+        swimFrog.Bind(world);
+        float swimStartX = swimFrog.Position.X;
+        for (int i = 0; i < 15; i++) swimFrog.Update(world, 0.05f, Vector3.UnitX);
+        Check(swimFrog.IsSwimming && swimFrog.Position.X - swimStartX > 0.3f,
+            "MarshFrog must still swim horizontally in water.");
+
+        // Verify both Slime and MarshFrog can hop onto a full 1-block ledge even from flush contact.
+        var ledgeWorld = FlatWorld();
+        for (int z = 10; z <= 18; z++)
+        for (int x = 14; x <= 18; x++)
+            ledgeWorld.SetBlock(x, 4, z, BlockType.Stone);
+        var ledgeSlime = new PassiveMob(new MobState(MobSpecies.Slime, new Vector3(13.5f, 4f, 12.5f), 0f, 10), 44);
+        var ledgeFrog = new PassiveMob(new MobState(MobSpecies.MarshFrog, new Vector3(13.5f, 4f, 15.5f), 0f, 6), 55);
+        ledgeSlime.Bind(ledgeWorld); ledgeFrog.Bind(ledgeWorld);
+        for (int i = 0; i < 60; i++)
+        {
+            ledgeSlime.Update(ledgeWorld, 0.05f, Vector3.UnitX);
+            ledgeFrog.Update(ledgeWorld, 0.05f, Vector3.UnitX);
+        }
+        Check(ledgeSlime.Position.Y >= 4.99f && ledgeSlime.Position.X > 14f,
+            $"Slime failed to hop onto 1-block ledge: pos={ledgeSlime.Position}");
+        Check(ledgeFrog.Position.Y >= 4.99f && ledgeFrog.Position.X > 14f,
+            $"MarshFrog failed to hop onto 1-block ledge: pos={ledgeFrog.Position}");
+    }
+
+    private static void CreativeModeIgnoreChecks()
+    {
+        var world = FlatWorld();
+        var drops = new DroppedItems(world);
+        var pop = new PassiveMobPopulation(world);
+        var hostiles = new HostilePopulation(world);
+        var arrows = new Projectiles(world);
+        Vector3 playerPos = new(16.5f, 4f, 16.5f);
+
+        // Hostiles ignore Creative player (Zombie, Skeleton, Spider).
+        var creativeSettings = new MDSM.Core.GameSettings { GameMode = MDSM.Core.GameMode.Creative, Difficulty = MDSM.Core.Difficulty.Normal };
+        var creativePlayer = new Player(playerPos) { Settings = creativeSettings };
+        Check(hostiles.TrySummon(MobSpecies.Zombie, new Vector3(19.5f, 4f, 16.5f)), "Summon Zombie failed.");
+        Check(hostiles.TrySummon(MobSpecies.Skeleton, new Vector3(20.5f, 4f, 17.5f)), "Summon Skeleton failed.");
+        Check(hostiles.TrySummon(MobSpecies.Spider, new Vector3(19.5f, 4f, 15.5f)), "Summon Spider failed.");
+        for (int i = 0; i < 20; i++) hostiles.Update(0.05f, creativePlayer, arrows, pop);
+        for (int i = 0; i < hostiles.Entities.Count; i++)
+            Check(hostiles.Entities[i].AttackSwingProgress == 0f, "Hostile swung at Creative player.");
+        Check(arrows.Arrows.Count == 0, "Skeleton shot at Creative player.");
+
+        // Wildlife ignore Creative player (Deer, Bear, Goat, Fox, Wolf, Coyote).
+        Check(pop.TrySummon(MobSpecies.Deer, new Vector3(19.5f, 4f, 16.5f)), "Summon Deer failed.");
+        Check(pop.TrySummon(MobSpecies.GrizzlyBear, new Vector3(18.0f, 4f, 16.5f)), "Summon Bear failed.");
+        Check(pop.TrySummon(MobSpecies.MountainGoat, new Vector3(20.5f, 4f, 16.5f)), "Summon Goat failed.");
+        Check(pop.TrySummon(MobSpecies.DesertFox, new Vector3(18.5f, 4f, 15.5f)), "Summon Fox failed.");
+        Check(pop.TrySummon(MobSpecies.Wolf, new Vector3(19.0f, 4f, 17.5f)), "Summon Wolf failed.");
+        Check(pop.TrySummon(MobSpecies.Coyote, new Vector3(19.0f, 4f, 15.0f)), "Summon Coyote failed.");
+        Check(pop.TrySummon(MobSpecies.Slime, new Vector3(3.5f, 4f, 3.5f)), "Summon Slime failed.");
+        PassiveMob deer = pop.Entities[0], bear = pop.Entities[1], goat = pop.Entities[2],
+            fox = pop.Entities[3], wolf = pop.Entities[4], coyote = pop.Entities[5], slime = pop.Entities[6];
+        slime.SlimeTamed = true;
+
+        int hitsTaken = 0;
+        for (int i = 0; i < 70; i++)
+            pop.Update(0.05f, playerPos, creativePlayer.Bounds, drops, default, null, (_, _) => hitsTaken++, false, true, playerCreative: true);
+
+        Check(!deer.IsPanicking, "Deer must not flee from Creative player.");
+        Check(!fox.IsPanicking, "DesertFox must not flee from Creative player.");
+        Check(!wolf.IsPanicking && !wolf.IsAggro, "Wolf must ignore Creative player.");
+        Check(!coyote.IsPanicking && !coyote.IsAggro, "Coyote must ignore Creative player.");
+        Check(!bear.IsAggro && bear.CrowdSeconds == 0f, "GrizzlyBear must not crowd-aggro Creative player.");
+        Check(!goat.IsCharging && !goat.IsChargeWindingUp, "MountainGoat must not charge Creative player.");
+        Check(hitsTaken == 0, "Creative player must not be hit by wildlife.");
+        Check(Vector3.Distance(slime.Position, playerPos) < 10f, "Tamed Slime pet must still follow/teleport to Creative owner.");
+
+        // Hitting Bear/Wolf/Coyote/Goat in Creative must NOT trigger aggro or charge.
+        pop.Hit(bear, 1, playerPos, drops, true, creativeAttacker: true);
+        pop.Hit(wolf, 1, playerPos, drops, true, creativeAttacker: true);
+        pop.Hit(coyote, 1, playerPos, drops, true, creativeAttacker: true);
+        pop.Hit(goat, 1, playerPos, drops, true, creativeAttacker: true);
+        Check(!bear.IsAggro && !wolf.IsAggro && !coyote.IsAggro && !goat.IsChargeWindingUp && !goat.IsCharging,
+            "Creative hits must not provoke wildlife aggro or goat charge.");
+
+        // Switching from Survival -> Creative immediately drops active aggro, charge, and flee!
+        bear.AggroSeconds = 12f;
+        goat.StartCharge(Vector3.UnitX);
+        deer.ForcePanic(Vector3.UnitX, 4f);
+        pop.Update(0.05f, playerPos, creativePlayer.Bounds, drops, default, null, (_, _) => hitsTaken++, false, false, playerCreative: true);
+        Check(!bear.IsAggro && !goat.IsChargeWindingUp && !goat.IsCharging && !deer.IsPanicking,
+            "Switching to Creative must immediately drop active Bear aggro, Goat charge, and Deer panic.");
+    }
+
+    private static void MultiBlockPeltRugChecks()
+    {
+        var world = FlatWorld();
+        var drops = new DroppedItems(world);
+        var dummyBounds = new Player(new(30, 4, 30)).Bounds;
+
+        // Placement footprints across all 4 species and facings.
+        var specs = new (BlockType Rug, int W, int L)[]
+        {
+            (WildlifeContent.BearskinRug, 2, 3),
+            (WildlifeContent.WolfskinRug, 2, 2),
+            (WildlifeContent.CoyoteskinRug, 1, 2),
+            (WildlifeContent.FoxskinRug, 1, 2),
+        };
+        int baseX = 6;
+        foreach (var (rug, rw, rl) in specs)
+        {
+            var anchor = new Point3(baseX, 4, 8);
+            Check(world.PlaceRug(anchor, rug, 0, dummyBounds), $"Failed to place {rug} ({rw}x{rl}).");
+            for (int v = 0; v < rl; v++)
+            for (int u = 0; u < rw; u++)
+            {
+                Point3 p = anchor + World.RugOffset(0, u, v);
+                Check(world.GetBlock(p.X, p.Y, p.Z) == rug, $"{rug} missing footprint cell ({u},{v}).");
+                Check(world.TryGetRugAnchor(p, rug, out Point3 gotAnchor, out byte gotFacing, out int gu, out int gv)
+                    && gotAnchor == anchor && gotFacing == 0 && gu == u && gv == v,
+                    $"{rug} footprint metadata mismatch at ({u},{v}).");
+            }
+            // BuildBlock verifies seamless mesh generation for each tile.
+            var mesh = new ChunkMeshBuilder();
+            mesh.BuildBlock(world, anchor);
+            Check(mesh.VertexCount > 0, $"{rug} anchor emitted 0 vertices.");
+            baseX += 4;
+        }
+
+        // Obstruction & missing support reject placement cleanly without leaving partial blocks.
+        var blockedAnchor = new Point3(6, 4, 16);
+        world.SetBlock(7, 4, 18, BlockType.Stone);
+        Check(!world.PlaceRug(blockedAnchor, WildlifeContent.BearskinRug, 0, dummyBounds), "Obstructed BearskinRug placement should fail.");
+        Check(world.GetBlock(6, 4, 16) == BlockType.Air, "Failed BearskinRug placement left partial block.");
+        world.SetBlock(7, 4, 18, BlockType.Air);
+        world.SetBlock(7, 3, 18, BlockType.Air);
+        Check(!world.PlaceRug(blockedAnchor, WildlifeContent.BearskinRug, 0, dummyBounds), "Unsupported BearskinRug placement should fail.");
+        Check(world.GetBlock(6, 4, 16) == BlockType.Air, "Unsupported BearskinRug placement left partial block.");
+        world.SetBlock(7, 3, 18, BlockType.Grass);
+
+        // Breaking ANY non-anchor tile removes ALL tiles and drops EXACTLY 1 item!
+        var bearCell = new Point3(7, 4, 10); // (1,2) non-anchor corner of BearskinRug at (6,4,8)
+        var miner = new MiningController(seed: 1);
+        var inv = new Inventory();
+        for (int t = 0; t < 20; t++)
+            if (miner.Update(world, drops, new BlockHit(bearCell, new Point3(0, 1, 0), 1f), true, 0.05f, inv, creative: false)) break;
+        for (int v = 0; v < 3; v++)
+        for (int u = 0; u < 2; u++)
+            Check(world.GetBlock(6 + u, 4, 8 + v) == BlockType.Air, $"BearskinRug sibling ({u},{v}) remained after breaking corner.");
+        int bearDrops = drops.Entities.Count(d => d.Stack.Item == Items.FromBlock(WildlifeContent.BearskinRug));
+        Check(bearDrops == 1, $"Expected exactly 1 BearskinRug drop, got {bearDrops}.");
+
+        // Breaking supporting floor block beneath a non-anchor tile removes entire WolfskinRug & drops EXACTLY 1 item!
+        Check(world.RemoveHarvestedBlock(new Point3(11, 3, 9), drops, 0, creative: false), "Failed to break floor under WolfskinRug.");
+        for (int v = 0; v < 2; v++)
+        for (int u = 0; u < 2; u++)
+            Check(world.GetBlock(10 + u, 4, 8 + v) == BlockType.Air, $"WolfskinRug sibling ({u},{v}) remained after floor break.");
+        int wolfDrops = drops.Entities.Count(d => d.Stack.Item == Items.FromBlock(WildlifeContent.WolfskinRug));
+        Check(wolfDrops == 1, $"Expected exactly 1 WolfskinRug drop after floor break, got {wolfDrops}.");
+
+        // Creative break removes entire CoyoteskinRug with 0 drops.
+        var coyoteDropsBefore = drops.Entities.Count(d => d.Stack.Item == Items.FromBlock(WildlifeContent.CoyoteskinRug));
+        miner.Reset();
+        var coyoteTail = new Point3(14, 4, 9);
+        for (int t = 0; t < 10; t++)
+            if (miner.Update(world, drops, new BlockHit(coyoteTail, new Point3(0, 1, 0), 1f), true, 0.2f, inv, creative: true)) break;
+        Check(world.GetBlock(14, 4, 8) == BlockType.Air && world.GetBlock(14, 4, 9) == BlockType.Air, "Creative break left partial CoyoteskinRug.");
+        Check(drops.Entities.Count(d => d.Stack.Item == Items.FromBlock(WildlifeContent.CoyoteskinRug)) == coyoteDropsBefore, "Creative break should drop 0 rugs.");
+
+        // Registered block-state migration round-trip preserves (facing, u, v) AND handles legacy 1x1 rugs.
+        var placedState = world.Structure(new Point3(18, 4, 9)); // Foxskin (0,1)
+        var reg = MDSM.ContentModel.BuiltInContent.Migrate(WildlifeContent.FoxskinRug, placedState);
+        int handle = MDSM.ContentModel.BlockStates.Intern(reg);
+        var back = MDSM.ContentModel.BlockStates.Get(handle);
+        Check(back.Type == WildlifeContent.FoxskinRug && back.Facing == 0 && back.Support == new Point3(0, 0, 1),
+            $"Multi-block rug state round-trip lost metadata: {back}");
+        var legacyCell = new Point3(24, 4, 24);
+        world.SetBlock(legacyCell.X, legacyCell.Y, legacyCell.Z, WildlifeContent.BearskinRug);
+        world.Structures[legacyCell] = new(legacyCell, 2, false, new(0, -1, 0));
+        var legacyMesh = new ChunkMeshBuilder();
+        legacyMesh.BuildBlock(world, legacyCell);
+        Check(legacyMesh.VertexCount > 0, "Legacy 1x1 rug failed to mesh cleanly.");
     }
 
     private static void ZeroAllocationHotLoops()
@@ -428,12 +679,16 @@ internal static class WildlifeAndSlimeChecks
             Check(pop.TrySummon(testSpecies[i], new Vector3(6.5f + i * 2.5f, 4f, 14.5f)), $"Summon {testSpecies[i]} failed.");
 
         var fireflies = new FireflyParticles();
+        var meshBuilder = new CuboidModelBuilder(128, 64);
         Vector3 player = new(16.5f, 4f, 18.5f);
         // Warm up caches and JIT before measuring steady-state allocations.
         for (int i = 0; i < 10; i++)
         {
             pop.Update(0.05f, playerPosition: player);
             fireflies.Update(0.05f, world, player);
+            meshBuilder.Clear();
+            for (int m = 0; m < pop.Entities.Count; m++)
+                PassiveMobModels.Append(meshBuilder, pop.Entities[m]);
         }
 
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -441,8 +696,11 @@ internal static class WildlifeAndSlimeChecks
         {
             pop.Update(0.05f, playerPosition: player);
             fireflies.Update(0.05f, world, player);
+            meshBuilder.Clear();
+            for (int m = 0; m < pop.Entities.Count; m++)
+                PassiveMobModels.Append(meshBuilder, pop.Entities[m]);
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Check(allocated == 0, $"Steady-state wildlife/Slime AI + FireflyParticles allocated {allocated} bytes.");
+        Check(allocated == 0, $"Steady-state wildlife/Slime AI + Animator + Model Append + FireflyParticles allocated {allocated} bytes.");
     }
 }

@@ -298,6 +298,7 @@ public sealed partial class World
 
     public bool TryPlace(Point3 cell, BlockType block, BoundingBox playerBounds,Point3? support=null,byte frontFacing=0)
     {
+        if(WildlifeContent.IsRug(block))return PlaceRug(cell,block,(byte)(frontFacing&3),playerBounds,support);
         if(WoolMaterials.Block(block)&&frontFacing>15)return false;
         int facing=WoolMaterials.Block(block)?frontFacing: WoodContent.IsLog(block)
             ? support is {X:not 0} ? 1 : support is {Z:not 0} ? 2 : 0
@@ -308,7 +309,7 @@ public sealed partial class World
         if(facing!=0)
         {
             Structures[cell]=new(cell,(byte)facing,false,new(0,-1,0));
-            if(WoodContent.IsLog(block))DirtyDetail(cell);
+            if(WoodContent.IsLog(block)||WildlifeContent.IsRug(block))DirtyDetail(cell);
         }
         if(ElectricalNetwork.IsBlock(block)){Electricity.Invalidate();DirtyDetail(cell);}
         if(IndustrialContent.Controller(block))Industry.StateChanged(cell);
@@ -319,6 +320,7 @@ public sealed partial class World
     private bool TryPlaceBlock(Point3 cell,BlockType block,BoundingBox playerBounds,Point3? support,StructureState? proposed)
     {
         if(block==BlockType.Bed)return PlaceBed(cell,0,playerBounds);
+        if(WildlifeContent.IsRug(block))return PlaceRug(cell,block,0,playerBounds,support);
         BlockDefinition definition = Blocks.Get(block);
         if(block==BlockType.Chest&&!Containers.CanPlaceChest(cell))return false;
         if(block==CoastalContent.Sugarcane&&(CaneSupport(cell)!=true||CaneHeightBelow(cell)>=3||!Vegetation.CanPlant))return false;

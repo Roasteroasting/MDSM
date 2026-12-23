@@ -69,7 +69,7 @@ public sealed partial class World
         bool cactus=above==BlockType.Cactus;for(int i=0;i<4 && !cactus;i++){Point3 d=FacingDirection(i);cactus=GetBlock(cell.X+d.X,cell.Y,cell.Z+d.Z)==BlockType.Cactus;}
         // Most fluid-level/terrain changes cannot remove dependents. No allocation
         // or world scan is needed in that common path.
-        if(!(Water.IsWater(previous)&&!Water.IsWater(next)) && !cactus && !cropRemoved && !WoodContent.IsDoor(previous) && previous!=GlassConstruction.Door && !Blocks.DoubleGrass(previous) && !Blocks.Bed(previous)
+        if(!(Water.IsWater(previous)&&!Water.IsWater(next)) && !cactus && !cropRemoved && !WoodContent.IsDoor(previous) && previous!=GlassConstruction.Door && !Blocks.DoubleGrass(previous) && !Blocks.Bed(previous) && !WildlifeContent.IsRug(previous)
             && !(Blocks.IsSolid(previous) && !Blocks.IsSolid(next))
             && !(Blocks.Get(above).NeedsGrass && !Blocks.SupportsPlant(next,above)))return null;
         var changes=new List<SupportChange>{new(cell,previous,next,cropRemoved && !rootHarvested)};
@@ -105,6 +105,19 @@ public sealed partial class World
                 Point3 other=BedPartner(p,change.Previous);
                 if(Blocks.Bed(GetBlock(other.X,other.Y,other.Z)))Remove(other,false);
             }
+            if(WildlifeContent.IsRug(change.Previous) && TryGetRugAnchor(p,change.Previous,out Point3 rugAnchor,out byte rugFacing,out _,out _))
+            {
+                (int rw,int rl)=RugDimensions(change.Previous);
+                for(int rv=0;rv<rl;rv++)for(int ru=0;ru<rw;ru++)
+                {
+                    Point3 ro=RugOffset(rugFacing,ru,rv);
+                    Point3 sib=new(rugAnchor.X+ro.X,rugAnchor.Y,rugAnchor.Z+ro.Z);
+                    if(sib!=p && GetBlock(sib.X,sib.Y,sib.Z)==change.Previous
+                        && TryGetRugAnchor(sib,change.Previous,out Point3 sibAnchor,out _,out _,out _)
+                        && sibAnchor==rugAnchor)
+                        Remove(sib,false);
+                }
+            }
             if(Blocks.DoubleGrass(change.Previous))
             {
                 Point3 other=p+new Point3(0,change.Previous==BlockType.DoubleTallGrassLower?1:-1,0);
@@ -115,10 +128,19 @@ public sealed partial class World
             {
                 Point3 neighbor=p+direction;BlockType block=GetBlock(neighbor.X,neighbor.Y,neighbor.Z);
                 if((block==BlockType.Torch||WoodContent.IsSign(block)) && neighbor+Structure(neighbor).Support==p
-                    || direction.Y==1 && (WoodContent.IsDoorLower(block) || block==GlassConstruction.Door && (!BlockState(neighbor).Properties.TryGetValue("half",out var half)||half!="top")) || direction.Y==1 && Blocks.Bed(block)
+                    || direction.Y==1 && (WoodContent.IsDoorLower(block) || block==GlassConstruction.Door && (!BlockState(neighbor).Properties.TryGetValue("half",out var half)||half!="top")) || direction.Y==1 && Blocks.Bed(block) || direction.Y==1 && WildlifeContent.IsRug(block)
                     || HouseholdElectrical.IsBlock(block)&&neighbor+HouseholdElectrical.Mount(this,neighbor)==p&&!HouseholdElectrical.Supports(change.Next))
                 {
                     bool partnerPlanned=Blocks.Bed(block) && seen.Contains(BedPartner(neighbor,block));
+                    if(!partnerPlanned && WildlifeContent.IsRug(block) && TryGetRugAnchor(neighbor,block,out Point3 ra,out byte rf,out _,out _))
+                    {
+                        (int rw,int rl)=RugDimensions(block);
+                        for(int rv=0;rv<rl && !partnerPlanned;rv++)for(int ru=0;ru<rw && !partnerPlanned;ru++)
+                        {
+                            Point3 ro=RugOffset(rf,ru,rv);
+                            if(seen.Contains(new(ra.X+ro.X,ra.Y,ra.Z+ro.Z)))partnerPlanned=true;
+                        }
+                    }
                     Remove(neighbor,!partnerPlanned);
                 }
             }

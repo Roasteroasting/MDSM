@@ -56,7 +56,16 @@ public sealed partial class World
         var state=StructureGeometry(cell);return new(cell,state.Facing,state.Open,state.Support);
     }
     internal static bool ValidPlacementOrientation(BlockType block,StructureState state)
-        => (!state.Open || block==BlockType.PowerSwitch) && state.Support==new Point3(0,-1,0) && state.Facing<=(WoolMaterials.Block(block)?15:WoodContent.IsLog(block)?2:3);
+    {
+        if (WildlifeContent.IsRug(block))
+        {
+            if (state.Open || state.Facing > 3) return false;
+            if (state.Support == new Point3(0, -1, 0)) return true; // Legacy 1x1 rug
+            var (rw, rl) = RugDimensions(block);
+            return state.Support.Y == 0 && state.Support.X >= 0 && state.Support.X < rw && state.Support.Z >= 0 && state.Support.Z < rl;
+        }
+        return (!state.Open || block==BlockType.PowerSwitch) && state.Support==new Point3(0,-1,0) && state.Facing<=(WoolMaterials.Block(block)?15:WoodContent.IsLog(block)?2:3);
+    }
     public bool Toggle(Point3 cell)
     {
         BlockType block=GetBlock(cell.X,cell.Y,cell.Z);
@@ -116,6 +125,7 @@ public sealed partial class World
     }
     private void DetailChanged(Point3 cell,BlockType previous,BlockType next)
     {
+        RugChanged(cell,previous,next);
         if(previous!=next && Blocks.HasPlacementOrientation(previous))Structures.Remove(cell);
         BedChanged(cell,previous,next);
         Farming.Changed(cell,previous,next);
@@ -126,7 +136,7 @@ public sealed partial class World
         if(OrientedBuilding(next))Structures.TryAdd(cell,new(cell,0,false,new(0,-1,0)));
         if(WoodContent.IsSign(previous) && next!=previous)Signs.Remove(cell);
         if(WoodContent.IsSign(next))Signs.TryAdd(cell,"");
-        if(previous!=next && next!=BlockType.Torch && next!=WildlifeContent.AntlerTrophy && !WoodContent.IsFenceGate(next) && !WoodContent.IsDoorLower(next) && !Blocks.Bed(next) && !OrientedBuilding(next))Structures.Remove(cell);
+        if(previous!=next && next!=BlockType.Torch && next!=WildlifeContent.AntlerTrophy && !WoodContent.IsFenceGate(next) && !WoodContent.IsDoorLower(next) && !Blocks.Bed(next) && !WildlifeContent.IsRug(next) && !OrientedBuilding(next))Structures.Remove(cell);
         if(!_structureEdit && _doorPartnerEdit!=cell && WoodContent.IsDoor(previous))
         {
             Point3 other=cell+new Point3(0,WoodContent.IsDoorLower(previous)?1:-1,0);

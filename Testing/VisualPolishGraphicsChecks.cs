@@ -2503,23 +2503,65 @@ internal static class VisualPolishGraphicsChecks
             Require(MeanLuma(wildImg) > 20.0, "58-wildlife-mobs frame unexpectedly dark.");
             SaveDump("58-wildlife-mobs.png", wildImg, w, h);
 
-            // 2. Colorful translucent Slime pets: awake, chilled sleepy, split halves, and named ("Bloop").
+            // 1a. Close-up of large wildlife: adult Deer + spotted Fawn, rearing Grizzly Bear, horned Mountain Goat, and Wolf.
+            World largeWorld = BuildMeadow();
+            var largeMobs = new PassiveMobPopulation(largeWorld, new[]
+            {
+                new MobState(MobSpecies.Deer,         new Vector3(24.0f, 3f, 24.2f),  0.42f, MobDefinitions.Get(MobSpecies.Deer).MaximumHealth),
+                new MobState(MobSpecies.Deer,         new Vector3(25.7f, 3f, 23.6f),  0.30f, MobDefinitions.Get(MobSpecies.Deer).MaximumHealth, BabySeconds: 120),
+                new MobState(MobSpecies.GrizzlyBear,  new Vector3(28.0f, 3f, 24.0f),  0.22f, MobDefinitions.Get(MobSpecies.GrizzlyBear).MaximumHealth),
+                new MobState(MobSpecies.MountainGoat, new Vector3(30.7f, 3f, 24.0f), -0.18f, MobDefinitions.Get(MobSpecies.MountainGoat).MaximumHealth),
+                new MobState(MobSpecies.Wolf,         new Vector3(32.9f, 3f, 24.1f), -0.35f, MobDefinitions.Get(MobSpecies.Wolf).MaximumHealth),
+            });
+            for (int i = 0; i < largeMobs.Entities.Count; i++)
+            {
+                typeof(PassiveMob).GetProperty(nameof(PassiveMob.Grounded))!.SetValue(largeMobs.Entities[i], true);
+                largeMobs.Entities[i].SetAnimationState(1.2f + i * 0.4f, headYawOffset: 0.12f, headPitch: 0.02f, walkBlend: 0f);
+            }
+            // Show off Grizzly Bear rear-up swipe pose!
+            largeMobs.Entities[2].SetAnimationState(1.5f, headYawOffset: 0.05f, headPitch: 0f, walkBlend: 0f, attackSwing: 0.48f);
+            var largeImg = RenderScene(largeWorld, new Vector3(28.5f, 4.9f, 17.6f), new Vector3(28.5f, 3.85f, 24.0f), largeMobs);
+            Require(MeanLuma(largeImg) > 20.0, "58a-wildlife-large frame unexpectedly dark.");
+            SaveDump("58a-wildlife-large.png", largeImg, w, h);
+
+            // 1b. Close-up of small/agile wildlife: Desert Fox (curious head tilt), Marsh Frog (vocal sac + folded hind legs), Coyote.
+            World smallWorld = BuildMeadow();
+            var smallMobs = new PassiveMobPopulation(smallWorld, new[]
+            {
+                new MobState(MobSpecies.DesertFox, new Vector3(26.8f, 3f, 24.0f),  0.48f, MobDefinitions.Get(MobSpecies.DesertFox).MaximumHealth),
+                new MobState(MobSpecies.MarshFrog, new Vector3(29.0f, 3f, 23.6f),  0.22f, MobDefinitions.Get(MobSpecies.MarshFrog).MaximumHealth),
+                new MobState(MobSpecies.Coyote,    new Vector3(31.4f, 3f, 24.0f), -0.42f, MobDefinitions.Get(MobSpecies.Coyote).MaximumHealth),
+            });
+            for (int i = 0; i < smallMobs.Entities.Count; i++)
+            {
+                typeof(PassiveMob).GetProperty(nameof(PassiveMob.Grounded))!.SetValue(smallMobs.Entities[i], true);
+                smallMobs.Entities[i].SetAnimationState(1.0f + i * 0.5f, headYawOffset: 0.16f, headPitch: 0.02f, walkBlend: 0f);
+            }
+            typeof(PassiveMob).GetProperty(nameof(PassiveMob.HeadTilt))!.SetValue(smallMobs.Entities[0], 0.34f);
+            var smallImg = RenderScene(smallWorld, new Vector3(29.1f, 4.25f, 19.6f), new Vector3(29.1f, 3.45f, 23.9f), smallMobs);
+            Require(MeanLuma(smallImg) > 20.0, "58b-wildlife-small frame unexpectedly dark.");
+            SaveDump("58b-wildlife-small.png", smallImg, w, h);
+
+            // 2. Colorful translucent Slime pets: awake, chilled sleepy, airborne stretch, landing squash, split halves, and named ("Bloop").
             World slimeWorld = BuildMeadow();
             var slimes = new PassiveMobPopulation(slimeWorld, new[]
             {
-                new MobState(MobSpecies.Slime, new Vector3(25.2f, 3f, 24.2f),  0.15f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Lime, SlimeTamed: true, CustomName: "Bloop"),
-                new MobState(MobSpecies.Slime, new Vector3(27.2f, 3f, 24.0f),  0.04f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Cyan, SlimeTamed: true, SlimeChilled: true),
-                new MobState(MobSpecies.Slime, new Vector3(29.4f, 3f, 24.1f), -0.05f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Pink),
-                new MobState(MobSpecies.Slime, new Vector3(31.7f, 3f, 24.2f), -0.14f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Purple, SlimeTamed: true),
-                new MobState(MobSpecies.Slime, new Vector3(33.9f, 3f, 24.3f), -0.22f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Orange),
+                new MobState(MobSpecies.Slime, new Vector3(25.2f, 3f, 24.2f),  0.18f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Lime, SlimeTamed: true, CustomName: "Bloop"),
+                new MobState(MobSpecies.Slime, new Vector3(27.0f, 3f, 24.0f),  0.06f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Cyan, SlimeTamed: true, SlimeChilled: true),
+                new MobState(MobSpecies.Slime, new Vector3(28.8f, 3.55f, 24.1f), -0.02f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Pink),
+                new MobState(MobSpecies.Slime, new Vector3(30.6f, 3f, 24.1f), -0.08f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Orange),
+                new MobState(MobSpecies.Slime, new Vector3(32.8f, 3f, 24.2f), -0.18f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Purple, SlimeTamed: true),
             });
             for (int i = 0; i < slimes.Entities.Count; i++)
             {
-                typeof(PassiveMob).GetProperty(nameof(PassiveMob.Grounded))!.SetValue(slimes.Entities[i], true);
+                typeof(PassiveMob).GetProperty(nameof(PassiveMob.Grounded))!.SetValue(slimes.Entities[i], i != 2);
                 slimes.Entities[i].SetAnimationState(0.8f + i * 0.45f);
             }
-            slimes.Entities[3].SlimeSplitSeconds = PassiveMob.SlimeSplitDuration * 0.55f;
-            var slimeImg = RenderScene(slimeWorld, new Vector3(29.5f, 4.7f, 18.2f), new Vector3(29.5f, 3.55f, 24.15f), slimes);
+            // Airborne stretched pink slime (#2) + landing-squashed orange slime (#3) + split purple slime (#4)
+            typeof(PassiveMob).GetField("_velocity", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(slimes.Entities[2], new Vector3(0f, 4.2f, 0f));
+            typeof(PassiveMob).GetProperty(nameof(PassiveMob.LandingSquash))!.SetValue(slimes.Entities[3], 1.0f);
+            slimes.Entities[4].SlimeSplitSeconds = PassiveMob.SlimeSplitDuration * 0.55f;
+            var slimeImg = RenderScene(slimeWorld, new Vector3(29.0f, 4.45f, 19.2f), new Vector3(29.0f, 3.45f, 24.1f), slimes);
             Require(MeanLuma(slimeImg) > 20.0, "59-slime-pets frame unexpectedly dark.");
             SaveDump("59-slime-pets.png", slimeImg, w, h);
 
@@ -2530,18 +2572,57 @@ internal static class VisualPolishGraphicsChecks
             for (int y = 3; y <= 5; y++)
                 decorWorld.SetGeneratedBlock(x, y, 27, BlockType.WoodenPlanks);
             decorWorld.PlaceStructure(new(29, 4, 26), WildlifeContent.AntlerTrophy, 0, new(0, 0, 1), dummyBounds);
-            decorWorld.SetGeneratedBlock(26, 3, 25, WildlifeContent.BearskinRug);
-            decorWorld.SetGeneratedBlock(28, 3, 25, WildlifeContent.FoxskinRug);
-            decorWorld.SetGeneratedBlock(30, 3, 25, WildlifeContent.WolfskinRug);
-            decorWorld.SetGeneratedBlock(32, 3, 25, WildlifeContent.CoyoteskinRug);
-            decorWorld.SetGeneratedBlock(29, 3, 24, WildlifeContent.MarshLantern);
-            decorWorld.SetGeneratedBlock(24, 3, 24, WildlifeContent.LavenderBlock);
-            decorWorld.SetGeneratedBlock(25, 3, 25, WildlifeContent.LavenderBlock);
-            decorWorld.SetGeneratedBlock(33, 3, 24, WildlifeContent.LavenderBlock);
-            decorWorld.SetGeneratedBlock(34, 3, 25, WildlifeContent.LavenderBlock);
-            var decorImg = RenderScene(decorWorld, new Vector3(29.0f, 5.2f, 18.8f), new Vector3(29.0f, 3.6f, 25.5f), null);
+            decorWorld.PlaceRug(new(24, 3, 24), WildlifeContent.BearskinRug, 0, dummyBounds);
+            decorWorld.PlaceRug(new(27, 3, 24), WildlifeContent.WolfskinRug, 0, dummyBounds);
+            decorWorld.PlaceRug(new(30, 3, 24), WildlifeContent.CoyoteskinRug, 0, dummyBounds);
+            decorWorld.PlaceRug(new(32, 3, 24), WildlifeContent.FoxskinRug, 0, dummyBounds);
+            decorWorld.SetGeneratedBlock(29, 3, 22, WildlifeContent.MarshLantern);
+            decorWorld.SetGeneratedBlock(22, 3, 24, WildlifeContent.LavenderBlock);
+            decorWorld.SetGeneratedBlock(23, 3, 25, WildlifeContent.LavenderBlock);
+            decorWorld.SetGeneratedBlock(34, 3, 24, WildlifeContent.LavenderBlock);
+            decorWorld.SetGeneratedBlock(35, 3, 25, WildlifeContent.LavenderBlock);
+            var decorImg = RenderScene(decorWorld, new Vector3(29.0f, 5.8f, 17.5f), new Vector3(29.0f, 3.3f, 25.0f), null);
             Require(MeanLuma(decorImg) > 10.0, "60-lavender-and-decor frame unexpectedly dark.");
             SaveDump("60-lavender-and-decor.png", decorImg, w, h);
+
+            // 3b. Close-up top-angled daytime view of all 4 multi-block scaled Pelt Rugs (2x3 Bear, 2x2 Wolf, 1x2 Coyote, 1x2 Fox).
+            World rugWorld = BuildMeadow();
+            Require(rugWorld.PlaceRug(new(24, 3, 24), WildlifeContent.BearskinRug, 0, dummyBounds), "Place BearskinRug 2x3 failed.");
+            Require(rugWorld.PlaceRug(new(27, 3, 24), WildlifeContent.WolfskinRug, 0, dummyBounds), "Place WolfskinRug 2x2 failed.");
+            Require(rugWorld.PlaceRug(new(30, 3, 24), WildlifeContent.CoyoteskinRug, 0, dummyBounds), "Place CoyoteskinRug 1x2 failed.");
+            Require(rugWorld.PlaceRug(new(32, 3, 24), WildlifeContent.FoxskinRug, 0, dummyBounds), "Place FoxskinRug 1x2 failed.");
+            var rugImg = RenderScene(rugWorld, new Vector3(28.5f, 7.6f, 20.6f), new Vector3(28.5f, 3.05f, 25.3f), null);
+            Require(MeanLuma(rugImg) > 15.0, "60b-pelt-rugs-closeup frame unexpectedly dark.");
+            SaveDump("60b-pelt-rugs-closeup.png", rugImg, w, h);
+
+            // 3c. First-person held Bearskin Rug verifying flat splayed-hide sprite rendering (never a 1x1 cube!).
+            MDSM.Inventories.ItemId bearRugItem = MDSM.Inventories.Items.FromBlock(WildlifeContent.BearskinRug);
+            Require(ViewModelSelection.SelectItem(GameState.Playing, false, bearRugItem).Kind == ViewModelKind.Sprite,
+                "Held BearskinRug must select ViewModelKind.Sprite.");
+            var heldRt = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24);
+            var prevHeldRt = GraphicsDevice.GetRenderTargets();
+            try
+            {
+                BeginFixture(rugWorld, new Vector3(29.5f, 4.6f, 20.5f), 0f, -0.25f);
+                Session.Inventory.SetSlot(0, new MDSM.Inventories.ItemStack(bearRugItem, 1));
+                Session.Inventory.SelectedSlot = 0;
+                using var fpRenderer = new FirstPersonRenderer(GraphicsDevice, Field<TextureAtlas>("_atlas"));
+                GraphicsDevice.SetRenderTarget(heldRt);
+                GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, new Color(76, 128, 178), 1f, 0);
+                fpRenderer.Draw(GameState.Playing, Session.Inventory, 1f);
+                var heldPixels = new Color[w * h];
+                heldRt.GetData(heldPixels);
+                int nonSky = 0;
+                for (int i = 0; i < heldPixels.Length; i++)
+                    if (heldPixels[i].R != 76 || heldPixels[i].G != 128 || heldPixels[i].B != 178) nonSky++;
+                Require(nonSky > 200, "60c-held-pelt-rug did not render visible held Bearskin Rug sprite.");
+                SaveDump("60c-held-pelt-rug.png", heldPixels, w, h);
+            }
+            finally
+            {
+                GraphicsDevice.SetRenderTargets(prevHeldRt);
+                heldRt.Dispose();
+            }
 
             // 4. Evening Willow Fen with glowing HDR fireflies catching bloom.
             const int seed = 173;

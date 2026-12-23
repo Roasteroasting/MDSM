@@ -626,7 +626,7 @@ public partial class Game1 : Game
             {
                 _host.FillRemotePlayers(_hostRemotePlayers);
                 _host.FillRemotePassivePlayers(_hostRemotePassivePlayers);
-                _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items, _session.Inventory.Selected.Item, _hostRemotePassivePlayers, _wildlifeHitPlayer, player.Crouching, player.BootSprintActive);
+                _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items, _session.Inventory.Selected.Item, _hostRemotePassivePlayers, _wildlifeHitPlayer, player.Crouching, player.BootSprintActive, player.Creative, _hostRemotePlayers);
                 _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
                     camera.Position, camera.Forward, _selection, held, dt, _session.Inventory, _session.Hostiles, player.Creative, _session.Boats, player);
                 _session.Hostiles.Update(dt, player, _session.Projectiles, _session.Mobs, _hostRemotePlayers);
@@ -637,7 +637,7 @@ public partial class Game1 : Game
             }
             else
             {
-                _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items,_session.Inventory.Selected.Item, null, _wildlifeHitPlayer, player.Crouching, player.BootSprintActive);
+                _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items,_session.Inventory.Selected.Item, null, _wildlifeHitPlayer, player.Crouching, player.BootSprintActive, player.Creative);
                 _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
                     camera.Position, camera.Forward, _selection, held, dt,_session.Inventory,_session.Hostiles,player.Creative,_session.Boats,player);
                 _session.Hostiles.Update(dt,player,_session.Projectiles,_session.Mobs);

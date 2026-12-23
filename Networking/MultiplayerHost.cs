@@ -1007,6 +1007,26 @@ public sealed partial class MultiplayerHost : IDisposable
                 }
                 return;
             }
+            if (WildlifeContent.IsRug(special))
+            {
+                byte rugFacing = (byte)(((int)MathF.Round(req.Yaw / MathHelper.PiOver2) + 2) & 3);
+                var (rw, rl) = World.RugDimensions(special);
+                bool canPlace = true;
+                for (int rv = 0; rv < rl && canPlace; rv++)
+                for (int ru = 0; ru < rw && canPlace; ru++)
+                {
+                    Point3 ro = World.RugOffset(rugFacing, ru, rv);
+                    Point3 rp = new(dest.X + ro.X, dest.Y, dest.Z + ro.Z);
+                    if (!world.IsLoaded(rp) || AnyPlayerOverlaps(session, rp, new(world.LocalPosition(rp), world.LocalPosition(rp) + new Vector3(1, 1f / 16f, 1))))
+                        canPlace = false;
+                }
+                if (canPlace && world.PlaceRug(dest, special, rugFacing, peer.Player.Bounds, support))
+                {
+                    if (!creative) peer.Inventory.ConsumeSelected();
+                    peer.InventoryDirty = true;
+                }
+                return;
+            }
             if (WoodContent.IsDoorLower(special) || WoodContent.IsFenceGate(special) || special == BlockType.Torch)
             {
                 Point3 upperDoor = hit.PlacementCell + new Point3(0, 1, 0);

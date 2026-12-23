@@ -11,15 +11,28 @@ public static class WildlifeContent
 {
     static WildlifeContent() { System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(RuntimeContent).TypeHandle); }
 
-    // Terrain atlas tiles (213..220)
+    // Terrain atlas tiles (213..234)
     public const int LavenderTile = 213;
     public const int AntlerTrophyTile = 214;
-    public const int BearskinRugTile = 215;
-    public const int FoxskinRugTile = 216;
-    public const int WolfskinRugTile = 217;
-    public const int CoyoteskinRugTile = 218;
+    public const int BearskinRugTile = 215; // Legacy 1x1
+    public const int FoxskinRugTile = 216;  // Legacy 1x1
+    public const int WolfskinRugTile = 217; // Legacy 1x1
+    public const int CoyoteskinRugTile = 218; // Legacy 1x1
     public const int MarshLanternSideTile = 219;
     public const int MarshLanternTopTile = 220;
+    public const int BearskinRugMultiBase = 221;   // 2x3 = 221..226
+    public const int WolfskinRugMultiBase = 227;   // 2x2 = 227..230
+    public const int CoyoteskinRugMultiBase = 231; // 1x2 = 231..232
+    public const int FoxskinRugMultiBase = 233;    // 1x2 = 233..234
+
+    public static int MultiRugTile(BlockType block, int u, int v)
+    {
+        if (block == BearskinRug) return BearskinRugMultiBase + v * 2 + u;
+        if (block == WolfskinRug) return WolfskinRugMultiBase + v * 2 + u;
+        if (block == CoyoteskinRug) return CoyoteskinRugMultiBase + v;
+        if (block == FoxskinRug) return FoxskinRugMultiBase + v;
+        return BearskinRugTile;
+    }
 
     // Item atlas sprites (171..194)
     public const int RawVenisonSprite = 171;
@@ -46,6 +59,10 @@ public static class WildlifeContent
     public const int PaperSprite = 192;
     public const int NametagSprite = 193;
     public const int AntlerTrophyItemSprite = 194;
+    public const int BearskinRugSprite = 195;
+    public const int FoxskinRugSprite = 196;
+    public const int WolfskinRugSprite = 197;
+    public const int CoyoteskinRugSprite = 198;
 
     public const int MaxNametagLength = 20;
 
@@ -129,6 +146,10 @@ public static class WildlifeContent
         TextureRegistries.Terrain.Alias(new("mdsm:block/coyoteskin_rug"), CoyoteskinRugTile);
         TextureRegistries.Terrain.Alias(new("mdsm:block/marsh_lantern/side"), MarshLanternSideTile);
         TextureRegistries.Terrain.Alias(new("mdsm:block/marsh_lantern/top"), MarshLanternTopTile);
+        for (int i = 0; i < 6; i++) TextureRegistries.Terrain.Alias(new($"mdsm:block/bearskin_rug/{i}"), BearskinRugMultiBase + i);
+        for (int i = 0; i < 4; i++) TextureRegistries.Terrain.Alias(new($"mdsm:block/wolfskin_rug/{i}"), WolfskinRugMultiBase + i);
+        for (int i = 0; i < 2; i++) TextureRegistries.Terrain.Alias(new($"mdsm:block/coyoteskin_rug/{i}"), CoyoteskinRugMultiBase + i);
+        for (int i = 0; i < 2; i++) TextureRegistries.Terrain.Alias(new($"mdsm:block/foxskin_rug/{i}"), FoxskinRugMultiBase + i);
 
         // Blocks
         LavenderBlock = RuntimeContent.RegisterBlock(
@@ -176,10 +197,14 @@ public static class WildlifeContent
             new("ANTLER TROPHY", Sprite: AntlerTrophyItemSprite, Category: CreativeCategory.FunctionalBlocks),
             AntlerTrophy);
 
-        RuntimeContent.RegisterItem(new("mdsm:bearskin_rug"), new("BEARSKIN RUG", Category: CreativeCategory.ColoredBlocks), BearskinRug);
-        RuntimeContent.RegisterItem(new("mdsm:foxskin_rug"), new("FOXSKIN RUG", Category: CreativeCategory.ColoredBlocks), FoxskinRug);
-        RuntimeContent.RegisterItem(new("mdsm:wolfskin_rug"), new("WOLFSKIN RUG", Category: CreativeCategory.ColoredBlocks), WolfskinRug);
-        RuntimeContent.RegisterItem(new("mdsm:coyoteskin_rug"), new("COYOTESKIN RUG", Category: CreativeCategory.ColoredBlocks), CoyoteskinRug);
+        TextureRegistries.Items.Alias(new("mdsm:item/bearskin_rug"), BearskinRugSprite);
+        RuntimeContent.RegisterItem(new("mdsm:bearskin_rug"), new("BEARSKIN RUG", Sprite: BearskinRugSprite, Category: CreativeCategory.ColoredBlocks), BearskinRug);
+        TextureRegistries.Items.Alias(new("mdsm:item/foxskin_rug"), FoxskinRugSprite);
+        RuntimeContent.RegisterItem(new("mdsm:foxskin_rug"), new("FOXSKIN RUG", Sprite: FoxskinRugSprite, Category: CreativeCategory.ColoredBlocks), FoxskinRug);
+        TextureRegistries.Items.Alias(new("mdsm:item/wolfskin_rug"), WolfskinRugSprite);
+        RuntimeContent.RegisterItem(new("mdsm:wolfskin_rug"), new("WOLFSKIN RUG", Sprite: WolfskinRugSprite, Category: CreativeCategory.ColoredBlocks), WolfskinRug);
+        TextureRegistries.Items.Alias(new("mdsm:item/coyoteskin_rug"), CoyoteskinRugSprite);
+        RuntimeContent.RegisterItem(new("mdsm:coyoteskin_rug"), new("COYOTESKIN RUG", Sprite: CoyoteskinRugSprite, Category: CreativeCategory.ColoredBlocks), CoyoteskinRug);
         RuntimeContent.RegisterItem(new("mdsm:marsh_lantern"), new("MARSH LANTERN", Category: CreativeCategory.FunctionalBlocks), MarshLantern);
 
         // Helper for standalone items
