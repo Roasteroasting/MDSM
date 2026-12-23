@@ -31,6 +31,7 @@ public sealed partial class BlockLighting
     private int[] _queue;
     private int _read,_write,_count;
     private int _fieldStage,_fieldY,_fieldZ,_fieldMaxY; private long _fieldOriginX,_fieldOriginZ;
+    private bool _fieldComplete;
     private bool _warming;
     private bool _workerScratch;
     internal void UseWorkerScratch()=>_workerScratch=true;
@@ -62,6 +63,7 @@ public sealed partial class BlockLighting
         internal long X=x,Z=z;
         internal readonly byte[] Data=new byte[PageSide*PageSide*World.Height];
         internal bool Dirty;
+        internal bool Complete;
         internal byte At(long x,int y,long z)=>y<0?(byte)0:y>=World.Height?(byte)0xe0:Data[checked((int)((y*PageSide+z-Z+1)*PageSide+x-X+1))];
     }
     public BlockLighting(World world)=>_world=world;
@@ -116,13 +118,30 @@ public sealed partial class BlockLighting
         target.SetSnapshot(entry.Value.Data);
         return true;
     }
+    internal bool TryPacked(Point3 p,out byte packed)
+    {
+        if(p.Y>=World.Height){packed=0xe0;return true;}
+        if(p.Y<0){packed=0;return true;}
+        if(_world.IsInfinite)
+        {
+            var chunkAddr=ChunkAddress.At(p.X,p.Z);
+            if(!_pages.TryGetValue(chunkAddr,out var cached)||cached.Value.Dirty||!cached.Value.Complete)
+            {packed=0;return false;}
+            for(long dz=-1;dz<=1;dz++)
+            for(long dx=-1;dx<=1;dx++)
+                if(!_world.TryGetChunkAt((chunkAddr.X+dx)*16,(chunkAddr.Z+dz)*16,out _))
+                {packed=0;return false;}
+            packed=cached.Value.At(p.X,p.Y,p.Z);
+            return true;
+        }
+        packed=Packed(p);
+        return true;
+    }
     internal bool TryEffective(Point3 p,out int level)
     {
-        if(p.Y>=World.Height){level=_world.Time.SunlightLevel;return true;}
-        if(p.Y<0){level=0;return true;}
-        if(_pages.TryGetValue(ChunkAddress.At(p.X,p.Z),out var cached)&&!cached.Value.Dirty)
-        {byte light=cached.Value.At(p.X,p.Y,p.Z);level=Math.Max(light&15,Math.Max(0,(light>>4)-(Maximum-_world.Time.SunlightLevel)));return true;}
-        level=0;return false;
+        if(!TryPacked(p,out byte packed)){level=0;return false;}
+        level=Math.Max(packed&15,Math.Max(0,(packed>>4)-(Maximum-_world.Time.SunlightLevel)));
+        return true;
     }
     internal Page GetPage(long cx,long cz)
     {
@@ -135,8 +154,8 @@ public sealed partial class BlockLighting
     }
     private Page _snapshotPage;
     internal void SetSnapshot(byte[] packed){_snapshotPage=new Page(0,0);packed.CopyTo(_snapshotPage.Data,0);}
-    internal void AcceptPage(long cx,long cz,ReadOnlySpan<byte> packed)
-    {var page=RentPage(cx,cz);packed.CopyTo(page.Data);page.Dirty=false;BuiltPages++;}
+    internal void AcceptPage(long cx,long cz,ReadOnlySpan<byte> packed,bool complete=true)
+    {var page=RentPage(cx,cz);packed.CopyTo(page.Data);page.Complete=complete;page.Dirty=false;BuiltPages++;}
     private Page RentPage(long cx,long cz)
     {
         var key=new ChunkAddress(cx,cz);
@@ -144,10 +163,10 @@ public sealed partial class BlockLighting
         if(_pages.Count>=MaximumCachedChunks)
         {
             var oldest=_lru.First;_pages.Remove(ChunkAddress.At(oldest.Value.X,oldest.Value.Z));_lru.RemoveFirst();
-            Page recycled=oldest.Value;recycled.X=cx*16;recycled.Z=cz*16;recycled.Dirty=true;
+            Page recycled=oldest.Value;recycled.X=cx*16;recycled.Z=cz*16;recycled.Dirty=true;recycled.Complete=false;
             _pages.Add(key,oldest);_lru.AddLast(oldest);return recycled;
         }
-        var page=new Page(cx*16,cz*16){Dirty=true};_pages.Add(key,_lru.AddLast(page));return page;
+        var page=new Page(cx*16,cz*16){Dirty=true,Complete=false};_pages.Add(key,_lru.AddLast(page));return page;
     }
     // Cold prefetch work is resumable. Foreground queries still get an exact
     // synchronous result; cached queries do not disturb the pending scratch field.
@@ -185,7 +204,7 @@ public sealed partial class BlockLighting
             long cx=Coordinates.FloorDiv(p.X,16),cz=Coordinates.FloorDiv(p.Z,16);
             for(long z=cz-1;z<=cz+1;z++)for(long x=cx-1;x<=cx+1;x++)
             {
-                if(_pages.TryGetValue(new(x,z),out var node))node.Value.Dirty=true;
+                if(_pages.TryGetValue(new(x,z),out var node)){node.Value.Dirty=true;node.Value.Complete=false;}
                 if(_world.TryGetChunkAt(x*16,z*16,out var chunk)){chunk.MarkDirty();chunk.MarkWaterDirty();}
             }
             // Publishing an unrelated distant chunk must not throw away the
@@ -225,7 +244,7 @@ public sealed partial class BlockLighting
     {
         for(int y=0;y<World.Height;y++)for(int z=0;z<PageSide;z++)
             _light.AsSpan(y*Slice+(z+Halo-1)*Side+Halo-1,PageSide).CopyTo(page.Data.AsSpan((y*PageSide+z)*PageSide));
-        MergeTowerPage(page);page.Dirty=false;
+        MergeTowerPage(page);page.Complete=_fieldComplete;page.Dirty=false;
     }
     internal void FlushChanges()=>RefreshEdits();
     private void RefreshEdits()
@@ -335,6 +354,7 @@ public sealed partial class BlockLighting
                 }
             }
         }
+        _fieldComplete=!anyNullInfinite && !_world.HasMissingNeighbors;
         _fieldMaxY=anyNullInfinite?World.Height-1:highestSection<0?-1:highestSection*16+15;
         if(_fieldMaxY>=0)Array.Clear(_light,0,(_fieldMaxY+1)*Slice);
         if(_fieldMaxY<World.Height-1)

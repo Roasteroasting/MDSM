@@ -100,10 +100,75 @@ public sealed partial class HostilePopulation
         var bounds=PassiveMob.BoundsAt(species,feet);
         if (_world.IntersectsSolid(bounds)) return SpawnRejection.Blocked;
         if (Water.Intersects(_world,bounds) || Lava.Intersects(_world,bounds)) return SpawnRejection.Fluid;
-        if(_world.IsInfinite)
-        {if(!_world.Lighting.TryEffective(_world.GlobalCell(feet),out int light)||light!=0)return SpawnRejection.Torch;}
-        else if (_world.Lighting.Effective(feet)!=0) return SpawnRejection.Torch; // Diagnostics: any light rejection, not a radius approximation.
+        Point3 cell = _world.GlobalCell(feet);
+        if (!_world.Lighting.TryPacked(cell, out byte packed)) return SpawnRejection.Torch;
+        int skyLight = packed >> 4;
+        int blockLight = packed & 15;
+        int sunlight = _world.Time.SunlightLevel;
+        int effective = Math.Max(blockLight, Math.Max(0, skyLight - (BlockLighting.Maximum - sunlight)));
+        if (effective != 0) return SpawnRejection.Torch;
+        if (sunlight > 0 && (skyLight != 0 || !HasDaytimeCaveOrIndoorCover(cell))) return SpawnRejection.Torch;
         return SpawnRejection.None;
+    }
+
+    private static bool IsTrueRoofBlock(BlockType block) =>
+        Blocks.IsOpaque(block) && !WoodContent.IsLog(block) && !WoodContent.IsLeaves(block);
+
+    private bool IsWallCell(long x, int y, long z) =>
+        IsTrueRoofBlock(_world.GetBlock(x, y, z)) && (y + 1 >= World.Height || IsTrueRoofBlock(_world.GetBlock(x, y + 1, z)));
+
+    private bool HasTrueRoofAbove(long x, int fromY, long z)
+    {
+        if (!_world.TryGetChunkAt(x, z, out var chunk)) return false;
+        int lx = MDSM.Worlds.Streaming.Coordinates.Mod(x, Chunk.Size);
+        int lz = MDSM.Worlds.Streaming.Coordinates.Mod(z, Chunk.Size);
+        int topSolid = chunk.SurfaceY(lx, lz);
+        if (topSolid < fromY) return false;
+        int colOffset = lz * Chunk.Size + lx;
+        for (int y = Math.Max(0, fromY); y <= topSolid; y++)
+            if (IsTrueRoofBlock(chunk.GetLinear(y * 256 + colOffset)))
+                return true;
+        return false;
+    }
+
+    private bool HasDaytimeCaveOrIndoorCover(Point3 cell)
+    {
+        if (!HasTrueRoofAbove(cell.X, cell.Y + 1, cell.Z)) return false;
+        for (int dir = 0; dir < 4; dir++)
+        {
+            var (dx, dz) = dir switch
+            {
+                0 => (1, 0),
+                1 => (-1, 0),
+                2 => (0, 1),
+                _ => (0, -1)
+            };
+            for (int step = 1; step <= 3; step++)
+            {
+                long nx = cell.X + dx * step, nz = cell.Z + dz * step;
+                if (IsWallCell(nx, cell.Y, nz)) break;
+                if (!HasTrueRoofAbove(nx, cell.Y + 1, nz)) return false;
+            }
+        }
+        for (int dir = 0; dir < 4; dir++)
+        {
+            var (dx, dz) = dir switch
+            {
+                0 => (1, 1),
+                1 => (1, -1),
+                2 => (-1, 1),
+                _ => (-1, -1)
+            };
+            for (int step = 1; step <= 2; step++)
+            {
+                long px = cell.X + dx * (step - 1), pz = cell.Z + dz * (step - 1);
+                if (IsWallCell(px + dx, cell.Y, pz) && IsWallCell(px, cell.Y, pz + dz)) break;
+                long nx = px + dx, nz = pz + dz;
+                if (IsWallCell(nx, cell.Y, nz)) break;
+                if (!HasTrueRoofAbove(nx, cell.Y + 1, nz)) return false;
+            }
+        }
+        return true;
     }
     public void Update(float elapsed,Player player,Projectiles arrows,PassiveMobPopulation passive=null,IReadOnlyList<Player> extraPlayers=null)
     {

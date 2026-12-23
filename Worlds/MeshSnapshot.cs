@@ -8,6 +8,7 @@ public sealed partial class World
 {
     private System.Collections.Generic.HashSet<Streaming.ChunkAddress> _meshMissing;
     internal bool IsMeshMissing(long cx, long cz) => _meshMissing != null && _meshMissing.Contains(new Streaming.ChunkAddress(cx, cz));
+    internal bool HasMissingNeighbors => _meshMissing != null && _meshMissing.Count > 0;
     internal bool MeshSampleKnown(Point3 p)=>TryMeshBlock(p,out _);
     internal bool TryMeshBlock(Point3 p,out BlockType block)
     {

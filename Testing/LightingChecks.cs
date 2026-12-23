@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Threading;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MDSM.Core;
@@ -13,6 +14,7 @@ using MDSM.Persistence;
 using MDSM.Rendering;
 using MDSM.UI;
 using MDSM.Worlds;
+using MDSM.Worlds.Streaming;
 using MDSM.Audio;
 
 namespace MDSM.Testing;
@@ -26,6 +28,7 @@ internal static class LightingChecks
         ("Beds: four orientations, recipe, paired geometry/collision, support and exact drops",Beds),
         ("Versioned compressed environment, legacy compatibility, Bed metadata and corruption",Persistence),
         ("Exactly-zero hostile spawning on surfaces/structures, artificial light, Peaceful and settings",SpawningAndSettings),
+        ("Daytime surface-spawn guard: streamed Infinite lighting, dense forests, overhangs, caves and night",DaytimeSurfaceSpawnGuard),
         ("Bounded light-cache eviction, distant edits, local invalidation and allocation-free clocks",Budgets)
     };
     private static void Check(bool ok,string message){if(!ok)throw new InvalidOperationException(message);}
@@ -204,6 +207,272 @@ internal static class LightingChecks
         Check(new GameSettings().GameMode==GameMode.Survival,"Default mode is not Survival.");
         string path=Path.Combine(AppContext.BaseDirectory,".lighting-settings-"+Guid.NewGuid().ToString("N")+".json");
         try{var store=new SettingsStore(path);store.Save(new(){Brightness=.85f,MasterVolume=.2f,FpsCap=240});var settings=store.Load();Check(settings.Brightness==.85f && settings.MasterVolume==.2f && settings.FpsCap==240,"New settings reset existing preferences.");}finally{if(File.Exists(path))File.Delete(path);}
+    }
+    public static void DaytimeSurfaceSpawnGuard()
+    {
+        // 1. Newly streamed / incomplete / dirty Infinite chunk lighting pages must never default to dark 0.
+        string parent=Path.GetFullPath(AppContext.BaseDirectory);
+        string root=Path.Combine(parent,".daytime-guard-"+Guid.NewGuid().ToString("N"));
+        World inf=null;
+        try
+        {
+            inf=World.OpenStreamed(173,root,loaded:2,render:0,simulation:0);
+            inf.UpdateStreaming(new(0,0));
+            var timer=Stopwatch.StartNew();
+            while(!inf.TryGetChunkAt(0,0,out _))
+            {
+                if(inf.ChunkLifecycle.Error!=null)throw inf.ChunkLifecycle.Error;
+                if(timer.Elapsed.TotalSeconds>20)throw new TimeoutException("Timed out waiting for chunk (0,0).");
+                inf.UpdateStreaming(new(0,0));
+                Thread.Sleep(1);
+            }
+            var infMobs=new HostilePopulation(inf);
+            int sy0=inf.SurfaceY(8,8);
+            Point3 surfCell=new(8,Math.Clamp(sy0+1,1,World.Height-2),8);
+            Vector3 surfFeet=new(surfCell.X+.5f,surfCell.Y,surfCell.Z+.5f);
+            Vector3 farPlayer=new(surfFeet.X+32,surfFeet.Y,surfFeet.Z);
+            inf.Time.Restore(300);
+            Check(!inf.Lighting.TryPacked(surfCell,out _),"Missing Infinite lighting page reported ready.");
+            Check(!infMobs.Suitable(MobSpecies.Zombie,surfFeet,farPlayer),"Missing Infinite lighting page allowed hostile spawn.");
+
+            // Accepting a worker page marked incomplete must remain unspawnable.
+            byte[] darkPage=new byte[BlockLighting.PageSide*BlockLighting.PageSide*World.Height];
+            inf.Lighting.AcceptPage(0,0,darkPage,complete:false);
+            Check(!inf.Lighting.TryPacked(surfCell,out _),"Incomplete Infinite lighting page reported ready.");
+            Check(!infMobs.Suitable(MobSpecies.Zombie,surfFeet,farPlayer),"Incomplete Infinite lighting page allowed hostile spawn.");
+
+            // Wait for full loaded=2 ring (-2..2) so (0,0) has all 9 halo neighbors while corner (2,2) lacks (3,2).
+            while(true)
+            {
+                bool allReady=true;
+                for(long cz=-2;cz<=2;cz++)for(long cx=-2;cx<=2;cx++)
+                    if(!inf.TryGetChunkAt(cx*16,cz*16,out _)){allReady=false;break;}
+                if(allReady)break;
+                if(inf.ChunkLifecycle.Error!=null)throw inf.ChunkLifecycle.Error;
+                if(timer.Elapsed.TotalSeconds>30)throw new TimeoutException("Timed out waiting for streamed Infinite window.");
+                inf.UpdateStreaming(new(0,0));
+                Thread.Sleep(1);
+            }
+            // Corner chunk (2,2) snapshot misses neighbor (3,2): HasMissingNeighbors must keep its light unspawnable.
+            Chunk corner=inf.GetChunk(2,2);
+            var cornerSnap=inf.MeshSnapshot(corner,false);
+            Check(cornerSnap.HasMissingNeighbors,"Corner chunk snapshot unexpectedly had full neighbor halo.");
+            byte[] cornerLight=cornerSnap.Lighting.GetPage(0,0).Data;
+            cornerSnap.Lighting.ReleaseWorkerScratch();
+            inf.Lighting.AcceptPage(2,2,cornerLight,complete:!cornerSnap.HasMissingNeighbors);
+            Point3 cornerCell=new(corner.OriginX+8,Math.Clamp(inf.SurfaceY(corner.OriginX+8,corner.OriginZ+8)+1,1,World.Height-2),corner.OriginZ+8);
+            Vector3 cornerFeet=new(cornerCell.X+.5f,cornerCell.Y,cornerCell.Z+.5f);
+            Check(!inf.Lighting.TryPacked(cornerCell,out _),"Worker light page with missing halo reported ready.");
+            Check(!infMobs.Suitable(MobSpecies.Zombie,cornerFeet,new(cornerFeet.X-32,cornerFeet.Y,cornerFeet.Z)),"Worker light page with missing halo allowed hostile spawn.");
+
+            // Build complete lighting for chunk (0,0), then test dirty invalidation, daytime surface, rain, night, and cave.
+            int prepSteps=0;
+            while(!inf.Lighting.PreparePage(0,0,5000))Check(++prepSteps<200,"PreparePage failed to finish chunk (0,0).");
+            Check(inf.Lighting.TryPacked(surfCell,out byte surfPacked) && (surfPacked>>4)>0,"Complete daytime Infinite surface had zero skylight.");
+            Check(!infMobs.Suitable(MobSpecies.Zombie,surfFeet,farPlayer),"Complete daytime Infinite surface allowed spawn.");
+            inf.Weather.SetRain(new(surfFeet.X,surfFeet.Y,surfFeet.Z));
+            Check(!infMobs.Suitable(MobSpecies.Zombie,surfFeet,farPlayer),"Complete daytime rainy Infinite surface allowed spawn.");
+            inf.Time.Restore(800);
+            Check(infMobs.Suitable(MobSpecies.Zombie,surfFeet,farPlayer),"Nighttime Infinite surface spawn rejected.");
+            inf.Weather.SetClear();
+            inf.Time.Restore(300);
+
+            // Dirty invalidation must immediately block spawning until re-prepared.
+            inf.Lighting.Invalidate(surfCell);
+            Check(!inf.Lighting.TryPacked(surfCell,out _),"Dirty Infinite lighting page reported ready.");
+            Check(!infMobs.Suitable(MobSpecies.Zombie,surfFeet,farPlayer),"Dirty Infinite lighting page allowed spawn.");
+
+            // Underground dark cave inside chunk (0,0) must still spawn during daytime.
+            for(int z=4;z<=11;z++)for(int x=4;x<=11;x++)
+            {
+                inf.SetBlock(x,19,z,BlockType.Stone);
+                for(int y=20;y<=22;y++)inf.SetBlock(x,y,z,BlockType.Air);
+                for(int y=23;y<=26;y++)inf.SetBlock(x,y,z,BlockType.Stone);
+            }
+            prepSteps=0;
+            while(!inf.Lighting.PreparePage(0,0,5000))Check(++prepSteps<200,"PreparePage failed after carving cave.");
+            Vector3 caveFeet=new(8.5f,20,8.5f);
+            Vector3 cavePlayer=new(40.5f,20,8.5f);
+            Check(infMobs.Suitable(MobSpecies.Zombie,caveFeet,cavePlayer),"Daytime enclosed cave in Infinite world rejected spawn.");
+            Check(!infMobs.Suitable(MobSpecies.Zombie,surfFeet,farPlayer),"Daytime surface above Infinite cave allowed spawn.");
+        }
+        finally
+        {
+            inf?.ChunkLifecycle?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            if(Path.GetDirectoryName(Path.GetFullPath(root))==Path.TrimEndingDirectorySeparator(parent) && Directory.Exists(root))
+                Directory.Delete(root,true);
+        }
+
+        // 2. Dense overlapping multi-layer forests (Sycamore/Willow/Spruce/Fir) & shallow overhangs during daytime.
+        var w=new World(173,WorldSize.Small,false);
+        for(int z=20;z<160;z++)for(int x=20;x<160;x++)w.SetGeneratedBlock(x,60,z,BlockType.Grass);
+        BlockType sycamoreLeaves=WoodContent.Family(WoodSpecies.Sycamore).Leaves;
+        BlockType sycamoreLog=WoodContent.Family(WoodSpecies.Sycamore).Log;
+        BlockType willowLeaves=WoodContent.Family(WoodSpecies.Willow).Leaves;
+        BlockType willowLog=WoodContent.Family(WoodSpecies.Willow).Log;
+        BlockType spruceLeaves=WoodContent.Family(WoodSpecies.Spruce).Leaves;
+        BlockType firLeaves=WoodContent.Family(WoodSpecies.Fir).Leaves;
+        BlockType[] canopyLeaves={sycamoreLeaves,willowLeaves,spruceLeaves,firLeaves};
+        for(int z=60;z<=99;z++)for(int x=60;x<=99;x++)
+        {
+            for(int y=64;y<=79;y++)
+                w.SetGeneratedBlock(x,y,z,canopyLeaves[(y+x+z)&3]);
+            // Dense hanging willow curtains & opaque horizontal log branches to push sky light to 0.
+            if((x%3==0 && z%3==0) || (x>=72 && x<=88 && z>=72 && z<=88 && yEven(x,z)))
+                w.SetGeneratedBlock(x,63,z,willowLeaves);
+            if(x>=72 && x<=88 && z>=72 && z<=88)
+            {
+                w.SetGeneratedBlock(x,64,z,sycamoreLog);
+                w.SetGeneratedBlock(x,65,z,willowLog);
+                if(x==72 || x==88) for(int y=61;y<=64;y++) w.SetGeneratedBlock(x,y,z,sycamoreLog);
+            }
+        }
+        static bool yEven(int x,int z)=>((x+z)&1)==0;
+        // Shallow 2-block-wide stone overhang surrounded by dense canopy.
+        for(int z=70;z<=73;z++)for(int x=70;x<=71;x++)w.SetGeneratedBlock(x,63,z,BlockType.Stone);
+
+        var mobs=new HostilePopulation(w);
+        var arrows=new Projectiles(w);
+        int zeroSkyUnderForest=0;
+        double[] dayTimes={300,620};
+        foreach(double time in dayTimes)
+        {
+            w.Time.Restore(time);
+            Check(w.Time.SunlightLevel>0,$"Expected daytime sunlight at t={time}.");
+            foreach(bool rain in new[]{false,true})
+            {
+                if(rain)w.Weather.SetRain(new(80.5,61,80.5));else w.Weather.SetClear();
+                for(int z=65;z<=94;z++)for(int x=65;x<=94;x++)
+                {
+                    if(w.IsSolid(x,61,z))continue;
+                    if(time==300 && !rain && Sky(w,x,61,z)==0)zeroSkyUnderForest++;
+                    Vector3 f=new(x+.5f,61,z+.5f);
+                    Check(!mobs.Suitable(MobSpecies.Zombie,f,new(x+30.5f,61,z+.5f)),
+                        $"Forest/overhang allowed daytime spawn at ({x},61,{z}), t={time}, rain={rain}, sky={Sky(w,x,61,z)}.");
+                }
+            }
+        }
+        Check(zeroSkyUnderForest>0,"Dense forest fixture did not produce any sky==0 floor cells to stress geometric cover guard.");
+        // Verify Update spawns 0 mobs under dense forest during daytime (clear & rain).
+        var forestPlayer=new Player(new(115.5f,61,80.5f)){Settings=new(){GameMode=GameMode.Creative}};
+        w.Time.Restore(300);w.Weather.SetClear();
+        for(int i=0;i<20;i++)mobs.Update(4.01f,forestPlayer,arrows);
+        w.Weather.SetRain(new(80.5,61,80.5));
+        for(int i=0;i<20;i++)mobs.Update(4.01f,forestPlayer,arrows);
+        Check(mobs.Entities.Count==0,$"Daytime forest/surface spawned {mobs.Entities.Count} hostiles.");
+
+        // 3. True enclosed dark stone rooms (normal & cornerless) and underground cave during daytime.
+        void BuildStoneRoom(int ox,int oz,bool corners)
+        {
+            for(int z=oz;z<=oz+4;z++)for(int x=ox;x<=ox+4;x++)
+            {
+                w.SetBlock(x,60,z,BlockType.Stone);
+                w.SetBlock(x,64,z,BlockType.Stone);
+                bool isEdge=x==ox || x==ox+4 || z==oz || z==oz+4;
+                bool isCorner=(x==ox || x==ox+4) && (z==oz || z==oz+4);
+                for(int y=61;y<=63;y++)
+                    w.SetBlock(x,y,z,isEdge && (corners || !isCorner)?BlockType.Stone:BlockType.Air);
+            }
+        }
+        BuildStoneRoom(130,60,corners:true);
+        BuildStoneRoom(130,75,corners:false);
+        for(int z=90;z<=100;z++)for(int x=125;x<=135;x++)
+        {
+            w.SetBlock(x,19,z,BlockType.Stone);
+            for(int y=20;y<=22;y++)w.SetBlock(x,y,z,BlockType.Air);
+            for(int y=23;y<=50;y++)w.SetBlock(x,y,z,BlockType.Stone);
+        }
+        Vector3[] indoorSpots={new(132.5f,61,62.5f),new(132.5f,61,77.5f),new(130.5f,20,95.5f)};
+        foreach(double time in dayTimes)
+        {
+            w.Time.Restore(time);
+            foreach(bool rain in new[]{false,true})
+            {
+                if(rain)w.Weather.SetRain(new(132.5,61,62.5));else w.Weather.SetClear();
+                foreach(var spot in indoorSpots)
+                    Check(mobs.Suitable(MobSpecies.Zombie,spot,new(spot.X-30,spot.Y,spot.Z)),
+                        $"Daytime enclosed dark room/cave rejected spawn at {spot}, t={time}, rain={rain}.");
+            }
+        }
+
+        // Verify daytime Update spawns inside an underground cave chamber covering the full spawn annulus.
+        var caveWorld=new World(173,WorldSize.Small,false);
+        for(int z=15;z<=145;z++)for(int x=15;x<=145;x++)
+        {
+            caveWorld.SetGeneratedBlock(x,19,z,BlockType.Stone);
+            for(int y=23;y<=50;y++)caveWorld.SetGeneratedBlock(x,y,z,BlockType.Stone);
+        }
+        caveWorld.Time.Restore(300);
+        var caveMobs=new HostilePopulation(caveWorld);
+        var caveHostPlayer=new Player(new(80.5f,20,80.5f)){Settings=new(){GameMode=GameMode.Creative}};
+        caveMobs.Update(5.01f,caveHostPlayer,new Projectiles(caveWorld));
+        Check(caveMobs.Entities.Count>=1 && caveMobs.Entities[0].Position.Y==20,"Daytime Update failed to spawn inside underground cave.");
+
+        // 4. Nighttime surface spawning (clear & rain) still works normally on open grass and under dense forest.
+        w.Time.Restore(800);
+        Vector3 openGrass=new(40.5f,61,40.5f);
+        Vector3 forestFloor=new(80.5f,61,80.5f);
+        foreach(bool rain in new[]{false,true})
+        {
+            if(rain)w.Weather.SetRain(new(80.5,61,80.5));else w.Weather.SetClear();
+            Check(mobs.Suitable(MobSpecies.Zombie,openGrass,new(70.5f,61,40.5f)),$"Nighttime open grass spawn rejected (rain={rain}).");
+            Check(mobs.Suitable(MobSpecies.Zombie,forestFloor,new(110.5f,61,80.5f)),$"Nighttime forest floor spawn rejected (rain={rain}).");
+        }
+        w.Weather.SetClear();
+        var nightMobs=new HostilePopulation(w);
+        nightMobs.Update(5.01f,new Player(new(80.5f,61,80.5f)){Settings=new(){GameMode=GameMode.Creative}},new Projectiles(w));
+        Check(nightMobs.Entities.Count>=1,"Nighttime surface Update failed to spawn hostiles.");
+
+        // 5. Sheltered cave hostiles must not wander up sloped cave ramps into daytime sunlight,
+        // while still being allowed to exit at night.
+        var slopeWorld=new World(173,WorldSize.Small,false);
+        for(int z=20;z<=80;z++)for(int x=20;x<=80;x++)
+        {
+            for(int y=59;y<=65;y++)slopeWorld.SetGeneratedBlock(x,y,z,y==65?BlockType.Grass:BlockType.Stone);
+        }
+        // Carve a dark cave pocket at x=30..52, z=48..52, y=60..62 with a 1-block-step ramp east to x=58.
+        for(int z=48;z<=52;z++)
+        {
+            for(int x=30;x<=52;x++)for(int y=60;y<=62;y++)slopeWorld.SetGeneratedBlock(x,y,z,BlockType.Air);
+            // Ramp rising from y=60 at x=52 -> y=66 (sunlit surface) at x=58.
+            for(int step=1;step<=6;step++)
+            {
+                int rx=52+step;
+                int floorY=60+step;
+                for(int y=floorY;y<=65;y++)slopeWorld.SetGeneratedBlock(rx,y,z,BlockType.Air);
+            }
+        }
+        slopeWorld.Time.Restore(300);
+        var slopePop=new HostilePopulation(slopeWorld,new[]
+        {
+            new MobState(MobSpecies.Skeleton,new(44.5f,60,50.5f),-MathHelper.PiOver2,20),
+            new MobState(MobSpecies.Zombie,new(45.5f,60,49.5f),-MathHelper.PiOver2,20)
+        });
+        foreach(var mob in slopePop.Entities)
+        {
+            Point3 startCell=slopeWorld.GlobalCell(mob.Position);
+            Check(Sky(slopeWorld,(int)startCell.X,startCell.Y,(int)startCell.Z)<8,
+                $"Slope test fixture must start {mob.Species} inside dark cave, got sky={Sky(slopeWorld,(int)startCell.X,startCell.Y,(int)startCell.Z)} at {startCell}.");
+        }
+        var slopePlayer=new Player(new(45.5f,66,50.5f)){Settings=new(){GameMode=GameMode.Creative}};
+        var slopeArrows=new Projectiles(slopeWorld);
+        for(int i=0;i<2400;i++)
+        {
+            slopePop.Update(1f/120,slopePlayer,slopeArrows);
+            foreach(var mob in slopePop.Entities)
+            {
+                Point3 mc=slopeWorld.GlobalCell(mob.Position);
+                Check(Sky(slopeWorld,(int)mc.X,mc.Y,(int)mc.Z)<8 && slopeWorld.SurfaceY(mc.X,mc.Z)>mc.Y,
+                    $"Idle {mob.Species} wandered out of cave into daytime sunlight at {mc} (sky={Sky(slopeWorld,(int)mc.X,mc.Y,(int)mc.Z)}, surfY={slopeWorld.SurfaceY(mc.X,mc.Z)}).");
+            }
+        }
+        // Verify direct cave-mouth direction is blocked by daytime avoidance, and allowed at night.
+        var mouthMob=new PassiveMob(new(MobSpecies.Skeleton,new(52.5f,60,50.5f),-MathHelper.PiOver2,20),1);
+        slopeWorld.Time.Restore(300);
+        Check(!mouthMob.IsDirectionSafe(slopeWorld,Vector3.UnitX,1.5f,allowDeepWater:false,avoidDaylight:true),
+            "Daytime avoidDaylight allowed stepping up cave ramp toward sunlight.");
+        Check(mouthMob.IsDirectionSafe(slopeWorld,Vector3.UnitX,1.5f,allowDeepWater:false,avoidDaylight:false),
+            "Nighttime (avoidDaylight=false) blocked stepping out of cave mouth.");
     }
     public static int Run()
     {int fail=0;foreach(var test in All)try{test.Check();Console.WriteLine("PASS: "+test.Name);}catch(Exception e){fail++;Console.Error.WriteLine("FAIL: "+test.Name+": "+e);}Console.WriteLine($"{All.Length-fail}/{All.Length} lighting checks passed.");return fail==0?0:1;}

@@ -67,7 +67,7 @@ public sealed partial class WorldRenderer
                 bool terrainReady=result.Terrain!=null && result.Terrain.SmoothLighting==SmoothLighting && result.Terrain.FancyGraphics==FancyGraphics && result.Terrain.FoliageProfile==_world.Seasons.Profile;
                 bool waterReady=result.Water!=null && job.Source.WaterRevision==job.WaterRevision;
                 if (!terrainReady && !waterReady) continue;
-                if (result.Light!=null) _world.Lighting.AcceptPage(job.Source.X,job.Source.Z,result.Light);
+                if (result.Light!=null) _world.Lighting.AcceptPage(job.Source.X,job.Source.Z,result.Light,result.CompleteLight);
                 if (terrainReady)
                 {
                     _meshes[slot]??=new ChunkMesh(_device,job.Source);
@@ -116,6 +116,7 @@ public sealed partial class WorldRenderer
                 SeasonProfile foliageProfile=_world.Seasons.Profile;
                 bool buildTerrain=_meshes[next.Slot]==null || _meshes[next.Slot].NeedsBuild;
                 bool cachedLight=_world.Lighting.CopyReadyPage(next.X,next.Z,snapshot.Lighting);
+                bool completeLight=!snapshot.HasMissingNeighbors;
                 var task=Task.Run(()=>
                 {
                     try
@@ -131,7 +132,7 @@ public sealed partial class WorldRenderer
                             builder.Build(snapshot,center);
                         }
                         List<WaterFace> faces=null;if(buildWater){faces=new();WaterMeshBuilder.Build(snapshot,center,faces);}
-                        return new StreamedMeshResult(builder,faces,cachedLight ? null : snapshot.Lighting.GetPage(0,0).Data);
+                        return new StreamedMeshResult(builder,faces,cachedLight ? null : snapshot.Lighting.GetPage(0,0).Data,completeLight);
                     }
                     finally{snapshot.Lighting.ReleaseWorkerScratch();}
                 });

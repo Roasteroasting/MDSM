@@ -284,7 +284,24 @@ public sealed class PassiveMob
         HeadPitch += (desiredPitch - HeadPitch) * smooth;
     }
 
-    internal bool IsDirectionSafe(World world, Vector3 direction, float lookAhead, bool allowDeepWater)
+    private static bool IsCellDaylit(World world, int localX, int y, int localZ)
+    {
+        Point3 cell = world.GlobalCell(localX, y, localZ);
+        if (world.SurfaceY(cell.X, cell.Z) <= y) return true;
+        byte packed = world.Lighting.PackedForRendering(new Vector3(localX + 0.5f, y + 0.1f, localZ + 0.5f));
+        return (packed >> 4) >= 8;
+    }
+
+    private bool IsShelteredFromDaylight(World world)
+    {
+        int cx = (int)MathF.Floor(Position.X);
+        int cy = (int)MathF.Floor(Position.Y + 0.05f);
+        int cz = (int)MathF.Floor(Position.Z);
+        if (cy < 0 || cy >= World.Height) return false;
+        return !IsCellDaylit(world, cx, cy, cz);
+    }
+
+    internal bool IsDirectionSafe(World world, Vector3 direction, float lookAhead, bool allowDeepWater, bool avoidDaylight = false)
     {
         direction.Y = 0;
         float lenSq = direction.LengthSquared();
@@ -292,21 +309,21 @@ public sealed class PassiveMob
         direction /= MathF.Sqrt(lenSq);
 
         float nearProbe = HalfWidth + 0.25f;
-        if (!IsProbeSafe(world, Position + direction * nearProbe, allowDeepWater)) return false;
+        if (!IsProbeSafe(world, Position + direction * nearProbe, allowDeepWater, avoidDaylight)) return false;
         if (lookAhead > nearProbe + 0.05f)
         {
             float distance = nearProbe + 0.5f;
             while (distance < lookAhead - 0.05f)
             {
-                if (!IsProbeSafe(world, Position + direction * distance, allowDeepWater)) return false;
+                if (!IsProbeSafe(world, Position + direction * distance, allowDeepWater, avoidDaylight)) return false;
                 distance += 0.5f;
             }
-            if (!IsProbeSafe(world, Position + direction * lookAhead, allowDeepWater)) return false;
+            if (!IsProbeSafe(world, Position + direction * lookAhead, allowDeepWater, avoidDaylight)) return false;
         }
         return true;
     }
 
-    private bool IsProbeSafe(World world, Vector3 probe, bool allowDeepWater)
+    private bool IsProbeSafe(World world, Vector3 probe, bool allowDeepWater, bool avoidDaylight = false)
     {
         if (probe.X < world.LocalMinX || probe.X >= world.LocalMaxX || probe.Z < world.LocalMinZ || probe.Z >= world.LocalMaxZ)
             return false;
@@ -325,8 +342,16 @@ public sealed class PassiveMob
         }
 
         // A solid cell at feet height is a step-up or wall (blocked separately by obstacle logic),
-        // safe unless topped with fire or lava.
-        if (world.IsSolid(cx, feetY, cz)) return true;
+        // safe unless topped with fire or lava (or stepping directly into daylight for cave hostiles).
+        if (world.IsSolid(cx, feetY, cz))
+        {
+            if (avoidDaylight && feetY + 1 < World.Height && !world.IsSolid(cx, feetY + 1, cz)
+                && IsCellDaylit(world, cx, feetY + 1, cz))
+                return false;
+            return true;
+        }
+        if (avoidDaylight && IsCellDaylit(world, cx, feetY, cz))
+            return false;
 
         int minDropY = Math.Max(0, feetY - 4);
         for (int y = feetY - 1; y >= minDropY; y--)
@@ -394,7 +419,7 @@ public sealed class PassiveMob
         return false;
     }
 
-    private bool TryChooseSafeDirection(World world, Vector3 preferred, float lookAhead, bool allowDeepWater, out Vector3 safeDir, bool requireAway = false)
+    private bool TryChooseSafeDirection(World world, Vector3 preferred, float lookAhead, bool allowDeepWater, out Vector3 safeDir, bool requireAway = false, bool avoidDaylight = false)
     {
         preferred.Y = 0;
         if (preferred.LengthSquared() < 0.000001f)
@@ -411,7 +436,7 @@ public sealed class PassiveMob
             if (requireAway && MathF.Abs(offsets[i]) < MathHelper.PiOver2
                 && IsHorizontallyBlocked(world, candidate, HalfWidth + 0.5f, includeOneBlock: true))
                 continue;
-            if (!IsDirectionSafe(world, candidate, lookAhead, allowDeepWater))
+            if (!IsDirectionSafe(world, candidate, lookAhead, allowDeepWater, avoidDaylight))
                 continue;
             safeDir = candidate;
             return true;
@@ -445,6 +470,7 @@ public sealed class PassiveMob
         bool swimming = Water.Intersects(world, Bounds, out Vector3 current);
         bool inDanger = IsInDangerCell(world);
         bool allowWaterForMove = swimming || allowDeepWater;
+        bool avoidDaylight = !steering.HasValue && Species >= MobSpecies.Zombie && world.Time.SunlightLevel > 0 && IsShelteredFromDaylight(world);
 
         if ((_decisionSeconds -= dt) <= 0)
         {
@@ -457,7 +483,7 @@ public sealed class PassiveMob
                 {
                     float candidateYaw = attempt == 0 ? chosenYaw : _random.NextSingle() * MathHelper.TwoPi - MathHelper.Pi;
                     Vector3 candidateDir = new(-MathF.Sin(candidateYaw), 0, -MathF.Cos(candidateYaw));
-                    if (inDanger || !Grounded || IsDirectionSafe(world, candidateDir, HalfWidth + 0.6f, swimming))
+                    if (inDanger || !Grounded || IsDirectionSafe(world, candidateDir, HalfWidth + 0.6f, swimming, avoidDaylight))
                     { chosenYaw = candidateYaw; break; }
                 }
                 Yaw = chosenYaw;
@@ -517,9 +543,9 @@ public sealed class PassiveMob
         else if (_wandering)
         {
             Vector3 wanderDir = new(-MathF.Sin(Yaw), 0, -MathF.Cos(Yaw));
-            if (Grounded && !inDanger && !IsDirectionSafe(world, wanderDir, HalfWidth + 0.6f, swimming))
+            if (Grounded && !inDanger && !IsDirectionSafe(world, wanderDir, HalfWidth + 0.6f, swimming, avoidDaylight))
             {
-                if (TryChooseSafeDirection(world, wanderDir, HalfWidth + 0.6f, swimming, out Vector3 safeWander))
+                if (TryChooseSafeDirection(world, wanderDir, HalfWidth + 0.6f, swimming, out Vector3 safeWander, avoidDaylight: avoidDaylight))
                 {
                     wanderDir = safeWander;
                     Yaw = MathF.Atan2(-safeWander.X, -safeWander.Z);
@@ -539,7 +565,7 @@ public sealed class PassiveMob
         {
             float sepLen = MathF.Sqrt(sepLenSq);
             if (sepLen > 0.65f) separation *= 0.65f / sepLen;
-            if (!Grounded || inDanger || IsDirectionSafe(world, separation, HalfWidth + 0.55f, allowWaterForMove))
+            if (!Grounded || inDanger || IsDirectionSafe(world, separation, HalfWidth + 0.55f, allowWaterForMove, avoidDaylight))
                 walking += separation * Definition.WalkSpeed;
         }
         if (swimming)
@@ -603,9 +629,9 @@ public sealed class PassiveMob
                 if (Grounded && !_wanderHopping && _obstacleChoiceSeconds == 0)
                 {
                     _obstacleChoiceSeconds = .5f; // Bounded retries if enclosed or caught at a corner.
-                    if (CanWanderHop(world, walking) && _random.Next(2) == 0)
+                    if (CanWanderHop(world, walking) && (!avoidDaylight || IsDirectionSafe(world, walking, HalfWidth + 0.6f, swimming, avoidDaylight: true)) && _random.Next(2) == 0)
                     { _velocity.Y = JumpSpeed; _wanderHopping = true; _decisionSeconds = Math.Max(_decisionSeconds, .9f); }
-                    else if (TryChooseSafeDirection(world, walking, HalfWidth + 0.6f, swimming, out Vector3 safeTurn, requireAway: true))
+                    else if (TryChooseSafeDirection(world, walking, HalfWidth + 0.6f, swimming, out Vector3 safeTurn, requireAway: true, avoidDaylight: avoidDaylight))
                     {
                         Yaw = MathF.Atan2(-safeTurn.X, -safeTurn.Z);
                         _decisionSeconds = Math.Max(_decisionSeconds, 1);
