@@ -116,7 +116,8 @@ public static partial class WorldSerializer
                 writer.Write(mob.Position.X); writer.Write(mob.Position.Y); writer.Write(mob.Position.Z);
                 writer.Write(mob.Yaw); writer.Write(mob.Health);
             }
-            foreach (int target in population.Targets) writer.Write(target);
+            for (int i = 0; i < MobDefinitions.SpeciesCount; i++)
+                writer.Write(i < population.Targets.Length ? population.Targets[i] : 0);
             writer.Write(population.Pending.Length);
             foreach (MobRespawnState respawn in population.Pending)
             { writer.Write((byte)respawn.Species); writer.Write(respawn.RemainingSeconds); }

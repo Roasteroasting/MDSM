@@ -830,7 +830,7 @@ internal sealed partial class InventoryScreen : IDisposable
         if(Message.Length>0)Text(PixelFont.Fit(Message,Math.Max(1,(viewport.Width-16)/6)),8,viewport.Height-12,1,Color.Salmon);
         if(interaction.Cursor.IsEmpty && !_hovered.IsEmpty)
         {
-            if(_tooltipStack!=_hovered){_tooltipStack=_hovered;_tooltip=Items.Name(_hovered.Item)+(_hovered.Durability>0?$" {_hovered.Durability}/{Items.Get(_hovered.Item).Durability}":"");}
+            if(_tooltipStack!=_hovered){_tooltipStack=_hovered;_tooltip=_hovered.CustomName!=null?$"NAMETAG: {_hovered.CustomName}":Items.Name(_hovered.Item)+(_hovered.Durability>0?$" {_hovered.Durability}/{Items.Get(_hovered.Item).Durability}":"");}
             Rectangle box=InventoryLayout.Tooltip(viewport,mouse.Position,_tooltip.Length,_menuScale,out Point origin,out int tooltipScale);
             Fill(box,Color.Black*.9f);Text(_tooltip,origin.X,origin.Y,tooltipScale,Color.White);
         }

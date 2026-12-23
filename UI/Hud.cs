@@ -212,6 +212,7 @@ internal sealed class HotbarItemLabel
     private bool _initialized;
     private int _lastSlot;
     private ItemId _lastItem;
+    private string _lastCustomName;
     private string _text = "";
     private double _remaining;
 
@@ -223,6 +224,7 @@ internal sealed class HotbarItemLabel
         _initialized = false;
         _lastSlot = 0;
         _lastItem = default;
+        _lastCustomName = null;
         _text = "";
         _remaining = 0;
     }
@@ -232,22 +234,25 @@ internal sealed class HotbarItemLabel
         ItemStack selected = inventory.Selected;
         int slot = inventory.SelectedSlot;
         ItemId item = selected.IsEmpty ? default : selected.Item;
+        string customName = selected.IsEmpty ? null : selected.CustomName;
         if (!active || !_initialized)
         {
             _initialized = true;
             _lastSlot = slot;
             _lastItem = item;
+            _lastCustomName = customName;
             _text = "";
             _remaining = 0;
             return;
         }
-        if (slot != _lastSlot || item != _lastItem)
+        if (slot != _lastSlot || item != _lastItem || customName != _lastCustomName)
         {
             _lastSlot = slot;
             _lastItem = item;
+            _lastCustomName = customName;
             if (!selected.IsEmpty && Items.IsDefined(item))
             {
-                _text = Items.Name(item);
+                _text = selected.CustomName != null ? $"NAMETAG: {selected.CustomName}" : Items.Name(item);
                 _remaining = DisplaySeconds;
             }
             else

@@ -56,6 +56,7 @@ public sealed class EnvironmentalHazards
         for(int i=session.Mobs.Entities.Count-1;i>=0;i--)
         {
             var mob=session.Mobs.Entities[i];
+            if(mob.Species==MobSpecies.Slime){mob.Burning.Reset();continue;}
             if(!session.World.IsSimulated(session.World.GlobalCell(mob.Position)))continue;
             int damage=mob.Burning.Update(session.World,mob.Bounds,elapsed);
             if(damage>0)session.Mobs.Hit(mob,damage,mob.Position,session.Items,false);

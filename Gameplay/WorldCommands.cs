@@ -138,15 +138,15 @@ internal sealed class WorldCommands
                 if (args.Length is < 2 or > 3) return Error("Usage: /spawn <mob name_or_ID> [quantity 1-32]");
                 if (!TryMob(args[1], out MobSpecies species)) return Error("Unknown mob. Use /help mobs for names and IDs.");
                 if (!Quantity(args, 2, MaximumSpawn, out int count)) return Error("Spawn quantity must be a whole number from 1 to 32.");
-                if (species >= MobSpecies.Zombie && settings.Difficulty == Difficulty.Peaceful) return Error("Hostile mobs cannot spawn on Peaceful difficulty.");
+                if (MobDefinitions.IsHostile(species) && settings.Difficulty == Difficulty.Peaceful) return Error("Hostile mobs cannot spawn on Peaceful difficulty.");
                 int spawned = 0;
                 using (session.World.TemporaryOrigin(senderPlayer.AbsolutePosition))
                 {
                     for (; spawned < count; spawned++)
                     {
-                        if (species < MobSpecies.Zombie ? session.Mobs.Entities.Count + session.Mobs.PendingRespawns.Count >= PassiveMobPopulation.MaximumMobs : session.Hostiles.Entities.Count >= HostilePopulation.Maximum) break;
+                        if (MobDefinitions.IsPassive(species) ? session.Mobs.Entities.Count + session.Mobs.PendingRespawns.Count >= PassiveMobPopulation.MaximumMobs : session.Hostiles.Entities.Count >= HostilePopulation.Maximum) break;
                         if (!MobCommandPlacement.TryFind(session, species, _random, out var feet, senderPlayer)) break;
-                        if (!(species < MobSpecies.Zombie ? session.Mobs.TrySummon(species, feet) : session.Hostiles.TrySummon(species, feet))) break;
+                        if (!(MobDefinitions.IsPassive(species) ? session.Mobs.TrySummon(species, feet) : session.Hostiles.TrySummon(species, feet))) break;
                     }
                 }
                 return new(spawned > 0, $"Spawned {spawned}/{count} {species}." + (spawned < count ? " No more safe nearby space or population limit reached." : ""));
@@ -500,15 +500,16 @@ internal sealed class WorldCommands
         if (all || type == "falling_block") count += session.World.Gravity.RemoveActive();
         if (all || type == "tnt") count += session.Tnt.RemoveAll();
         if (all || type == "boat") count += session.Boats.RemoveAll(session.Player);
-        if (all || type is "mob" or "passive" || species < MobSpecies.Zombie)
+        if (all || type is "mob" or "passive" || species.HasValue && MobDefinitions.IsPassive(species.Value))
             for (int i = session.Mobs.Entities.Count - 1; i >= 0; i--)
             {
                 PassiveMob mob = session.Mobs.Entities[i];
                 if (species.HasValue && mob.Species != species.Value) continue;
+                if (mob.Species == MobSpecies.Slime) continue; // Slimes are invincible.
                 using (session.World.TemporaryOrigin(mob.AbsolutePosition))
                     if (session.Mobs.Hit(mob, mob.Health, mob.Position, session.Items)) count++; else failed++;
             }
-        if (all || type is "mob" or "hostile" || species >= MobSpecies.Zombie)
+        if (all || type is "mob" or "hostile" || species.HasValue && MobDefinitions.IsHostile(species.Value))
             for (int i = session.Hostiles.Entities.Count - 1; i >= 0; i--)
             {
                 PassiveMob mob = session.Hostiles.Entities[i];
@@ -549,6 +550,13 @@ internal sealed class WorldCommands
     {
         if (byte.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out byte id))
         { species = (MobSpecies)id; return MobDefinitions.IsDefined(species); }
+        switch (token.ToLowerInvariant())
+        {
+            case "bear" or "grizzly" or "grizzly_bear": species = MobSpecies.GrizzlyBear; return true;
+            case "goat" or "mountain_goat": species = MobSpecies.MountainGoat; return true;
+            case "fox" or "desert_fox": species = MobSpecies.DesertFox; return true;
+            case "frog" or "marsh_frog": species = MobSpecies.MarshFrog; return true;
+        }
         foreach (MobSpecies candidate in Enum.GetValues<MobSpecies>())
             if (candidate.ToString().Equals(token, StringComparison.OrdinalIgnoreCase)) { species = candidate; return true; }
         species = default; return false;

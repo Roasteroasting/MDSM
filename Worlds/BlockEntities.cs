@@ -13,7 +13,8 @@ public static class Smelting
     public const double MaximumBurnSeconds=1000;
     public static readonly SmeltingRecipe[] Recipes={new(Items.FromBlock(BlockType.Sand),Items.FromBlock(BlockType.Glass)),
         new(Items.FromBlock(BlockType.IronOre),Items.IronIngot),new(Items.FromBlock(BlockType.WoodLog),Items.Charcoal),new(Items.RawPorkchop,Items.CookedPorkchop),new(Items.Potato,Items.BakedPotato),new(MeatContent.RawBeef,MeatContent.Steak),new(MeatContent.RawChicken,MeatContent.CookedChicken),new(MeatContent.RawMutton,MeatContent.CookedMutton),
-        new(Items.FromBlock(BlockType.CopperOre),Items.CopperIngot),new(Items.ClayBall,Items.Brick),new(Items.UnfiredPot,Items.CeramicPot),new(Items.FromBlock(BlockType.Cobblestone),Items.FromBlock(BlockType.Stone)),new(Items.FromBlock(BlockType.Stone),Items.FromBlock(StoneMaterials.SmoothStone))};
+        new(Items.FromBlock(BlockType.CopperOre),Items.CopperIngot),new(Items.ClayBall,Items.Brick),new(Items.UnfiredPot,Items.CeramicPot),new(Items.FromBlock(BlockType.Cobblestone),Items.FromBlock(BlockType.Stone)),new(Items.FromBlock(BlockType.Stone),Items.FromBlock(StoneMaterials.SmoothStone)),
+        new(WildlifeContent.RawVenison,WildlifeContent.CookedVenison),new(WildlifeContent.RawBearMeat,WildlifeContent.CookedBearSteak),new(WildlifeContent.RawChevon,WildlifeContent.CookedChevon),new(WildlifeContent.RawFrogLegs,WildlifeContent.CookedFrogLegs)};
     public static ItemId Result(ItemId input){if(WoodContent.IsLogItem(input))return Items.Charcoal;foreach(var recipe in Recipes)if(recipe.Input==input)return recipe.Output;return default;}
     public static bool CoalLike(ItemId item)=>item==Items.Coal || item==Items.Charcoal || item==Items.FromBlock(MaterialBlocks.Coal);
     public static int CoalUnits(ItemId item)=>item==Items.FromBlock(MaterialBlocks.Coal)?9:1;

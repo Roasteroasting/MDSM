@@ -29,7 +29,7 @@ internal static class MobModelChecks
             BlockbenchModel model = PassiveMobModels.GetModel(species);
             Check(model.TextureWidth == 64 && model.TextureHeight == 64, $"{species} .bbmodel expected 64x64 resolution.");
             Check(model.RootBones.Count > 0 && model.Cubes.Count > 0, $"{species} .bbmodel has empty hierarchy or cubes.");
-            Check(model.BonesByName.ContainsKey("head"), $"{species} .bbmodel missing 'head' bone.");
+            Check(species == MobSpecies.Slime || model.BonesByName.ContainsKey("head"), $"{species} .bbmodel missing 'head' bone.");
 
             var occupied = new HashSet<(int X, int Y)>();
             foreach (BlockbenchCube cube in model.Cubes)
@@ -50,7 +50,9 @@ internal static class MobModelChecks
             var mob = new PassiveMob(new MobState(species, new Vector3(20, 1, 20), 0f, MobDefinitions.Get(species).MaximumHealth), 1);
             var mesh = new CuboidModelBuilder(model.TextureWidth, model.TextureHeight);
             PassiveMobModels.Append(mesh, mob);
-            Check(mesh.Count == model.VisibleCubeCount() * 36, $"{species} emitted unexpected vertex count.");
+            // Slime uses a zero-thickness awake face plane (12 verts: front + back) while sleepy face is hidden by default.
+            int expectedVerts = species == MobSpecies.Slime ? 120 : model.VisibleCubeCount() * 36;
+            Check(mesh.Count == expectedVerts, $"{species} emitted unexpected vertex count ({mesh.Count} vs {expectedVerts}).");
             for (int i = 0; i < mesh.Count; i++)
             {
                 Vector3 p = mesh.Vertices[i].Position;

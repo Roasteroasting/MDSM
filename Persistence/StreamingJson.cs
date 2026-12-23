@@ -50,9 +50,10 @@ internal static class StreamingJson
         {
             using var doc=JsonDocument.ParseValue(ref reader);var p=doc.RootElement;
             int count=p.GetProperty("count").GetInt32();if(count==0)return default;
-            return new(WorldSerializer.MigrateSavedItem(ReadItem(p.GetProperty("item"))),count,p.GetProperty("durability").GetInt32(),p.GetProperty("instance").GetGuid());
+            string name=p.TryGetProperty("name",out var np)&&np.ValueKind==JsonValueKind.String?np.GetString():null;
+            return new(WorldSerializer.MigrateSavedItem(ReadItem(p.GetProperty("item"))),count,p.GetProperty("durability").GetInt32(),p.GetProperty("instance").GetGuid(),name);
         }
         public override void Write(Utf8JsonWriter writer,ItemStack value,JsonSerializerOptions options)
-        {writer.WriteStartObject();writer.WritePropertyName("item");WriteItem(writer,value.Item);writer.WriteNumber("count",value.Count);writer.WriteNumber("durability",value.Durability);writer.WriteString("instance",value.InstanceId);writer.WriteEndObject();}
+        {writer.WriteStartObject();writer.WritePropertyName("item");WriteItem(writer,value.Item);writer.WriteNumber("count",value.Count);writer.WriteNumber("durability",value.Durability);writer.WriteString("instance",value.InstanceId);if(value.CustomName!=null)writer.WriteString("name",value.CustomName);writer.WriteEndObject();}
     }
 }

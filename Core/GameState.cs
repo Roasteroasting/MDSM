@@ -21,6 +21,7 @@ public enum GameState
     Sleeping,
     Command,
     SignEditing,
+    NametagEditing,
     Multiplayer,
     HostMultiplayer
 }

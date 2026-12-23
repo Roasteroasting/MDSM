@@ -31,6 +31,9 @@ public sealed class Player
     public bool Flying=>Creative&&_flightEnabled;
     private bool _bootSprintEnabled=true;
     internal bool WearingRunningBoots => _equipment?.Equipped((int)ArmorSlot.Boots).Item==Items.RunningBoots;
+    internal bool WearingFurBoots => _equipment?.Equipped((int)ArmorSlot.Boots).Item==WildlifeContent.FurBoots;
+    internal bool WearingDesertBoots => _equipment?.Equipped((int)ArmorSlot.Boots).Item==WildlifeContent.DesertBoots;
+    internal float GoatHornCooldown { get; set; }
     internal bool BootSprintActive => WearingRunningBoots && _bootSprintEnabled && !Flying;
     internal void ToggleBootSprint()
     {
@@ -356,15 +359,19 @@ public sealed class Player
 
             bool sprinting = BootSprintActive && !touchingWater && !Crouching;
             bool onIce = Grounded && OnIce(world, Position);
+            bool onSand = Grounded && OnSand(world, Position);
             float speed = sprinting ? MoveSpeed * SprintMultiplier : MoveSpeed;
+            if (onSand && WearingDesertBoots) speed *= 1.12f;
             float surfaceCap = touchingWater && !Grounded ? 2.0f : speed;
             Vector3 target = movement * surfaceCap * (Crouching ? 0.35f : 1f);
+            float iceDecay = WearingFurBoots ? 12f : 2.2f;
+            float iceAccel = WearingFurBoots ? 36f : 11.5f;
             if (sprinting && jumping && movement != Vector3.Zero && !onIce) _horizontalSpeed = target;
-            else if (movement.LengthSquared() == 0) _horizontalSpeed *= MathF.Exp(-(Grounded ? (onIce ? 2.2f : 24f) : touchingWater ? 4.46f : 2f) * dt);
+            else if (movement.LengthSquared() == 0) _horizontalSpeed *= MathF.Exp(-(Grounded ? (onIce ? iceDecay : 24f) : touchingWater ? 4.46f : 2f) * dt);
             else
             {
                 Vector3 change = target - _horizontalSpeed;
-                float acceleration = (Grounded ? (onIce ? 11.5f : 60f) : touchingWater ? 8.9f : 12f) * dt;
+                float acceleration = (Grounded ? (onIce ? iceAccel : 60f) : touchingWater ? 8.9f : 12f) * dt;
                 _horizontalSpeed += change.LengthSquared() <= acceleration * acceleration ? change : Vector3.Normalize(change) * acceleration;
             }
             displacement = new Vector3(_horizontalSpeed.X * dt, vertDisp, _horizontalSpeed.Z * dt);
@@ -593,6 +600,14 @@ public sealed class Player
             || IceContent.IsIce(world.GetBlock((int)MathF.Floor(position.X + eps), y, (int)MathF.Floor(position.Z - eps)))
             || IceContent.IsIce(world.GetBlock((int)MathF.Floor(position.X - eps), y, (int)MathF.Floor(position.Z + eps)))
             || IceContent.IsIce(world.GetBlock((int)MathF.Floor(position.X + eps), y, (int)MathF.Floor(position.Z + eps)));
+    }
+
+    private static bool OnSand(World world, Vector3 position)
+    {
+        int y = (int)MathF.Floor(position.Y - 0.08f);
+        if (y < 0 || y >= World.Height) return false;
+        BlockType b = world.GetBlock((int)MathF.Floor(position.X), y, (int)MathF.Floor(position.Z));
+        return b is BlockType.Sand or BlockType.Sandstone;
     }
 
     private static BoundingBox BoundsAt(Vector3 feet) => new(

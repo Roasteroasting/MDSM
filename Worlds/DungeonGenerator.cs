@@ -94,7 +94,7 @@ public static class DungeonGenerator
             var chest=world.Containers.Get(cell);int rolls=random.Next(4,9);uint occupied=0;
             for(int roll=0;roll<rolls;roll++)
             {
-                ItemId item=random.Next(10) switch{0=>Items.Armor(ArmorMaterial.Iron,(ArmorSlot)random.Next(4)),1=>Items.IronIngot,2=>Items.String,3=>Items.Bread,4=>Items.Potato,5=>Items.Carrot,6=>Items.Arrow,7=>Items.Coal,8=>Items.Apple,_=>Items.Stick};
+                ItemId item=random.Next(11) switch{0=>Items.Armor(ArmorMaterial.Iron,(ArmorSlot)random.Next(4)),1=>Items.IronIngot,2=>Items.String,3=>Items.Bread,4=>Items.Potato,5=>Items.Carrot,6=>Items.Arrow,7=>Items.Coal,8=>Items.Apple,9=>WildlifeContent.Nametag,_=>Items.Stick};
                 chest.SetSlot(LootSlot(random,ref occupied),new(item,Items.StackLimit(item)==1?1:random.Next(1,6)));
             }
         }

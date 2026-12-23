@@ -48,6 +48,8 @@ public partial class Game1 : Game
     private InventoryScreen _inventoryScreen;
     private CommandBar _commandBar;
     private SignEditor _signEditor;
+    private NametagEditor _nametagEditor;
+    private Action<int, Vector3> _wildlifeHitPlayer;
     private readonly WorldCommands _commands = new();
     private FirstPersonRenderer _firstPerson;
     private PassiveMobRenderer _mobRenderer;
@@ -121,6 +123,7 @@ public partial class Game1 : Game
         else if (State == GameState.Command) _commandBar?.Input.TextInput(character);
         else if(State==GameState.Inventory && _session?.Player.Creative==true)_inventoryScreen?.TextInput(character);
         else if(State==GameState.SignEditing)_signEditor?.TextInput(character);
+        else if(State==GameState.NametagEditing)_nametagEditor?.TextInput(character);
     }
 
     protected override void LoadContent()
@@ -134,6 +137,8 @@ public partial class Game1 : Game
         _inventoryScreen = new InventoryScreen(GraphicsDevice, _atlas);
         _commandBar = new CommandBar(GraphicsDevice);
         _signEditor=new SignEditor(GraphicsDevice);
+        _nametagEditor=new NametagEditor(GraphicsDevice);
+        _wildlifeHitPlayer=OnWildlifeHitPlayer;
         _firstPerson = new FirstPersonRenderer(GraphicsDevice, _atlas);
         _mobRenderer = new PassiveMobRenderer(GraphicsDevice, Content);
         _projectileRenderer=new ProjectileRenderer(GraphicsDevice,_atlas);
@@ -157,7 +162,7 @@ public partial class Game1 : Game
         _session?.World.Seasons.Tick(gameTime.ElapsedGameTime.TotalSeconds);
         ProcessInput(keyboard, mouse, back, gameTime, lookDelta);
         double elapsed = gameTime.ElapsedGameTime.TotalSeconds;
-        bool playing = State is GameState.Playing or GameState.Inventory or GameState.Command or GameState.SignEditing;
+        bool playing = State is GameState.Playing or GameState.Inventory or GameState.Command or GameState.SignEditing or GameState.NametagEditing;
         bool raining = _session != null && _session.World.Weather.RainAt(_session.Player.Position);
         bool precipitating = _session != null && _session.World.Weather.Precipitation(_session.Player.Position);
         Biome playerBiome = _session != null
@@ -237,6 +242,11 @@ public partial class Game1 : Game
         {
             if(UpdateInterfaceWorld(gameTime) && State==GameState.SignEditing)
                 if(_signEditor.Update(keyboard,_previousKeyboard,mouse,_previousMouse,GraphicsDevice.Viewport))SetState(GameState.Playing);
+        }
+        else if(State==GameState.NametagEditing)
+        {
+            if(UpdateInterfaceWorld(gameTime) && State==GameState.NametagEditing)
+                if(_nametagEditor.Update(keyboard,_previousKeyboard,mouse,_previousMouse,GraphicsDevice.Viewport))SetState(GameState.Playing);
         }
         else if (State == GameState.Command)
         {
@@ -474,6 +484,9 @@ public partial class Game1 : Game
         if(!_awaitMouseRelease && mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released
             && !placeOnFunctional && _selection is BlockHit sign && WoodContent.IsSign(world.GetBlock(sign.Cell.X,sign.Cell.Y,sign.Cell.Z)))
         {_signEditor.Open(world,sign.Cell);SetState(GameState.SignEditing);return;}
+        if(!_awaitMouseRelease && mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released
+            && _session.Inventory.Selected.Item==WildlifeContent.Nametag && string.IsNullOrEmpty(_session.Inventory.Selected.CustomName))
+        {_nametagEditor.Open(_session.Inventory,_session.Inventory.SelectedSlot);SetState(GameState.NametagEditing);return;}
         if(!_awaitMouseRelease && mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released && SurvivalInteractions.BeforeBlocks(_session))return;
         if(!_awaitMouseRelease && mouse.RightButton==ButtonState.Pressed && _previousMouse.RightButton==ButtonState.Released
             && _session.Inventory.Selected.Item==Items.Shears)
@@ -608,11 +621,12 @@ public partial class Game1 : Game
             world.Vegetation.Update(dt,_session.Items);
             world.Grass.Update(dt,player.Position);
             world.Weather.TickFreezeMelt(dt,player.Position);
+            if (player.GoatHornCooldown > 0f) player.GoatHornCooldown = Math.Max(0f, player.GoatHornCooldown - dt);
             if (IsHosting && _host.PlayerCount > 0)
             {
                 _host.FillRemotePlayers(_hostRemotePlayers);
                 _host.FillRemotePassivePlayers(_hostRemotePassivePlayers);
-                _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items, _session.Inventory.Selected.Item, _hostRemotePassivePlayers);
+                _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items, _session.Inventory.Selected.Item, _hostRemotePassivePlayers, _wildlifeHitPlayer, player.Crouching, player.BootSprintActive);
                 _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
                     camera.Position, camera.Forward, _selection, held, dt, _session.Inventory, _session.Hostiles, player.Creative, _session.Boats, player);
                 _session.Hostiles.Update(dt, player, _session.Projectiles, _session.Mobs, _hostRemotePlayers);
@@ -623,7 +637,7 @@ public partial class Game1 : Game
             }
             else
             {
-                _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items,_session.Inventory.Selected.Item);
+                _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items,_session.Inventory.Selected.Item, null, _wildlifeHitPlayer, player.Crouching, player.BootSprintActive);
                 _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
                     camera.Position, camera.Forward, _selection, held, dt,_session.Inventory,_session.Hostiles,player.Creative,_session.Boats,player);
                 _session.Hostiles.Update(dt,player,_session.Projectiles,_session.Mobs);
@@ -994,9 +1008,19 @@ public partial class Game1 : Game
         }
     }
 
+    private void OnWildlifeHitPlayer(int damage, Vector3 source)
+    {
+        if (_session?.Player == null || _session.Player.IsDead || _session.Player.Creative) return;
+        if (_session.Player.TakeDamage(damage, true))
+        {
+            Vector3 away = _session.Player.Position - source; away.Y = 0;
+            if (away.LengthSquared() > 0.001f) { away.Normalize(); _session.Player.ApplyProjectileKnockback(_session.World, away, 0.55f, 3.8f); }
+            _session.Sounds.Local(SoundKind.PlayerHurt);
+        }
+    }
     private void Pause()
     {
-        if (State is GameState.Playing or GameState.Inventory or GameState.Sleeping or GameState.Command or GameState.SignEditing)
+        if (State is GameState.Playing or GameState.Inventory or GameState.Sleeping or GameState.Command or GameState.SignEditing or GameState.NametagEditing)
         {
             _pauseReturnState=State==GameState.Inventory?GameState.Inventory:GameState.Playing;
             SetState(GameState.Paused);
@@ -1021,7 +1045,9 @@ public partial class Game1 : Game
         bool leavingBed=State==GameState.Sleeping && state!=GameState.Sleeping;
         bool leavingCommand=State==GameState.Command && state!=GameState.Command;
         bool leavingSign=State==GameState.SignEditing && state!=GameState.SignEditing;
+        bool leavingNametag=State==GameState.NametagEditing && state!=GameState.NametagEditing;
         if(leavingSign)_signEditor?.Close();
+        if(leavingNametag)_nametagEditor?.Close();
         if(IsMultiplayerClient && leavingBed)_client?.SendBedSleep(false, default);
         if(IsMultiplayerClient && state!=GameState.Playing && _session?.Boats.RidingBoat!=null)
             _client?.SendBoatAction(new(BoatActionKind.Steer, _session.Boats.RidingBoat.NetworkId, (byte)_session.Inventory.SelectedSlot, 0, 0, 0, _session.Camera.Yaw, false));
@@ -1077,7 +1103,7 @@ public partial class Game1 : Game
         {
             ReleaseMouse();
             if (state == GameState.Inventory) _inventoryScreen.Open();
-            else if (state is not (GameState.Command or GameState.SignEditing)) _menu?.Open(state);
+            else if (state is not (GameState.Command or GameState.SignEditing or GameState.NametagEditing)) _menu?.Open(state);
         }
     }
 
@@ -1141,7 +1167,7 @@ public partial class Game1 : Game
         base.EndDraw();
         _framePacer.EndFrame();
         bool inGameplay = _creation != null || _created.HasValue
-            || (_session != null && State is GameState.Playing or GameState.Inventory or GameState.Command or GameState.SignEditing or GameState.Sleeping);
+            || (_session != null && State is GameState.Playing or GameState.Inventory or GameState.Command or GameState.SignEditing or GameState.NametagEditing or GameState.Sleeping);
         _frameLimiter.Wait(_settings, inGameplay, IsActive, IsHosting || IsMultiplayerClient);
     }
 
@@ -1251,6 +1277,7 @@ public partial class Game1 : Game
             if(State==GameState.Sleeping)_menu.Draw(GraphicsDevice.Viewport,_session.Name,_session.Sleep.Fade);
             if(State==GameState.Command)_commandBar.Draw(GraphicsDevice.Viewport);
             if(State==GameState.SignEditing)_signEditor.Draw(GraphicsDevice.Viewport);
+            if(State==GameState.NametagEditing)_nametagEditor.Draw(GraphicsDevice.Viewport);
         }
         else
         {
@@ -1292,6 +1319,7 @@ public partial class Game1 : Game
         _inventoryScreen?.Dispose();
         _commandBar?.Dispose();
         _signEditor?.Dispose();
+        _nametagEditor?.Dispose();
         _hud?.Dispose();
         _firstPerson?.Dispose();
         _mobRenderer?.Dispose();

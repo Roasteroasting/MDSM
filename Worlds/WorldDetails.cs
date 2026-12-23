@@ -101,6 +101,7 @@ public sealed partial class World
         {
             if(block==BlockType.Torch && !IsSolid(cell.X+support.X,cell.Y+support.Y,cell.Z+support.Z))return false;
             if(block==BlockType.Torch && (support.Y<0?!SupportsVoxelTop(cell+support):Blocks.Get(GetBlock(cell.X+support.X,cell.Y,cell.Z+support.Z)).Shape is BlockShape.Slab or BlockShape.Stairs))return false;
+            if(block==WildlifeContent.AntlerTrophy && (support.Y!=0 || !IsSolid(cell.X+support.X,cell.Y,cell.Z+support.Z)))return false;
             if(!TryPlaceBlock(cell,block,player,support,proposed))return false;
         }
         Structures[cell]=proposed;if(block==BlockType.Torch)Torches.Add(cell);DirtyDetail(cell);
@@ -110,7 +111,7 @@ public sealed partial class World
     {
         if(Blocks.Bed(next) && !_bedEdit)return false;
         if(Blocks.Crop(next) && !Blocks.Crop(previous) && !Farming.CanPlant)return false;
-        if((next==BlockType.Torch || WoodContent.IsDoorLower(next) || WoodContent.IsFenceGate(next) || OrientedBuilding(next)) && !Structures.ContainsKey(cell) && Structures.Count>=65536)return false;
+        if((next==BlockType.Torch || next==WildlifeContent.AntlerTrophy || WoodContent.IsDoorLower(next) || WoodContent.IsFenceGate(next) || OrientedBuilding(next)) && !Structures.ContainsKey(cell) && Structures.Count>=65536)return false;
         return true; // The outer block-change context reserves the complete cascade's loot.
     }
     private void DetailChanged(Point3 cell,BlockType previous,BlockType next)
@@ -120,11 +121,12 @@ public sealed partial class World
         Farming.Changed(cell,previous,next);
         if(previous==BlockType.Torch)Torches.Remove(cell);
         if(next==BlockType.Torch){Torches.Add(cell);Structures.TryAdd(cell,new(cell,0,false,new(0,-1,0)));}
+        if(next==WildlifeContent.AntlerTrophy)Structures.TryAdd(cell,new(cell,0,false,new(0,0,-1)));
         if(WoodContent.IsFenceGate(next)||WoodContent.IsDoorLower(next))Structures.TryAdd(cell,new(cell,0,false,new(0,-1,0)));
         if(OrientedBuilding(next))Structures.TryAdd(cell,new(cell,0,false,new(0,-1,0)));
         if(WoodContent.IsSign(previous) && next!=previous)Signs.Remove(cell);
         if(WoodContent.IsSign(next))Signs.TryAdd(cell,"");
-        if(previous!=next && next!=BlockType.Torch && !WoodContent.IsFenceGate(next) && !WoodContent.IsDoorLower(next) && !Blocks.Bed(next) && !OrientedBuilding(next))Structures.Remove(cell);
+        if(previous!=next && next!=BlockType.Torch && next!=WildlifeContent.AntlerTrophy && !WoodContent.IsFenceGate(next) && !WoodContent.IsDoorLower(next) && !Blocks.Bed(next) && !OrientedBuilding(next))Structures.Remove(cell);
         if(!_structureEdit && _doorPartnerEdit!=cell && WoodContent.IsDoor(previous))
         {
             Point3 other=cell+new Point3(0,WoodContent.IsDoorLower(previous)?1:-1,0);
@@ -142,7 +144,7 @@ public sealed partial class World
         {
             Point3 p=cell+direction;BlockType b=GetBlock(p.X,p.Y,p.Z);
             if(HouseholdElectrical.IsBlock(b)&&p+HouseholdElectrical.Mount(this,p)==cell&&!HouseholdElectrical.Supports(next))SetBlock(p.X,p.Y,p.Z,BlockType.Air);
-            if((b==BlockType.Torch||WoodContent.IsSign(b)) && !IsSolid(cell.X,cell.Y,cell.Z) && p+Structure(p).Support==cell)
+            if((b==BlockType.Torch||b==WildlifeContent.AntlerTrophy||WoodContent.IsSign(b)) && !IsSolid(cell.X,cell.Y,cell.Z) && p+Structure(p).Support==cell)
                 SetBlock(p.X,p.Y,p.Z,BlockType.Air);
             if(direction.Y==1 && WoodContent.IsDoorLower(b) && !IsSolid(cell.X,cell.Y,cell.Z))
                 SetBlock(p.X,p.Y,p.Z,BlockType.Air);
@@ -183,7 +185,17 @@ public sealed partial class World
         {float height=Lava.IsLava(block)?Lava.Height(block):Water.Height(block);boxes[0]=new(origin,origin+new Vector3(1,height,1));return 1;}
         if(shape is BlockShape.Farmland){boxes[0]=new(origin,origin+new Vector3(1,15f/16,1));return 1;}
         if(shape==BlockShape.Snow){boxes[0]=new(origin,origin+new Vector3(1,3f/16,1));return 1;}
-        if(block==BlockType.Carpet){boxes[0]=new(origin,origin+new Vector3(1,1f/16,1));return 1;}
+        if(block==BlockType.Carpet || WildlifeContent.IsRug(block)){boxes[0]=new(origin,origin+new Vector3(1,1f/16,1));return 1;}
+        if(block==WildlifeContent.MarshLantern){boxes[0]=new(origin+new Vector3(.25f,0,.25f),origin+new Vector3(.75f,.625f,.75f));return 1;}
+        if(block==WildlifeContent.AntlerTrophy)
+        {
+            Point3 s=Structure(cell).Support;
+            if(s.Z<0)boxes[0]=new(origin+new Vector3(.125f,.25f,0),origin+new Vector3(.875f,.8125f,.1875f));
+            else if(s.Z>0)boxes[0]=new(origin+new Vector3(.125f,.25f,.8125f),origin+new Vector3(.875f,.8125f,1));
+            else if(s.X<0)boxes[0]=new(origin+new Vector3(0,.25f,.125f),origin+new Vector3(.1875f,.8125f,.875f));
+            else boxes[0]=new(origin+new Vector3(.8125f,.25f,.125f),origin+new Vector3(1,.8125f,.875f));
+            return 1;
+        }
         if(shape==BlockShape.Bed){boxes[0]=new(origin,origin+new Vector3(1,9f/16,1));return 1;}
         if (shape == BlockShape.Crop)
         {

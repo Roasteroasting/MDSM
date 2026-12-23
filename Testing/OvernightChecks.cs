@@ -122,8 +122,8 @@ internal static class OvernightChecks
         string root=AppContext.BaseDirectory;while(!File.Exists(Path.Combine(root,"MDSM.csproj")))root=Directory.GetParent(root)?.FullName??throw new Exception("Missing source assets.");
         var atlas=ItemAtlasChecks.Read(Path.Combine(root,"Content/UI/text.png"));
         var terrain=ItemAtlasChecks.Read(Path.Combine(root,"Content/Blocks/terrain.png"));
-        // Terrain, seasonal, industrial, ice, cherry leaves, 8 wood families, and grass side overlay occupy tiles 0..212; remaining tiles stay transparent.
-        for(int tile=213;tile<=255;tile++)
+        // Terrain, seasonal, industrial, ice, cherry leaves, 8 wood families, grass side overlay, and wildlife/decor occupy tiles 0..220; remaining tiles stay transparent.
+        for(int tile=221;tile<=255;tile++)
         {var source=MDSM.Rendering.TextureAtlas.Source(tile);for(int y=0;y<16;y++)for(int x=0;x<16;x++)Check(terrain.Pixels[((source.Y+y)*256+source.X+x)*4+3]==0,"A sign glyph remains in terrain.png.");}
         foreach(char c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@[]<>+?!-.,'")
         {

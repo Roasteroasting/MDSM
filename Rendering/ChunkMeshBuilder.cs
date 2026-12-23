@@ -463,6 +463,57 @@ internal sealed partial class ChunkMeshBuilder
             if(_hasRims && world.Industry.HiddenRim(new(worldX,y,worldZ)))continue;
             if(block==StoneMaterials.Concrete){AppendConcrete(world,new(worldX,y,worldZ));continue;}
             if(WoolMaterials.Block(block)){AppendWool(world,new(worldX,y,worldZ),block);continue;}
+            if(WildlifeContent.IsRug(block))
+            {
+                int rugTile=Blocks.Tile(block,Vector3.Up);
+                foreach(Face face in Faces)
+                {
+                    Vector3 size=new(1,1f/16,1);
+                    AddQuad(position+face.A*size,position+face.B*size,position+face.C*size,position+face.D*size,rugTile,new(new Vector3(face.Shade)),false,face.Normal.Y==0?new Rectangle(0,0,16,1):null);
+                }
+                continue;
+            }
+            if(block==WildlifeContent.MarshLantern)
+            {
+                Vector3 mn=position+new Vector3(.25f,0,.25f),size=new(.5f,.625f,.5f);
+                foreach(Face face in Faces)
+                {
+                    int tile=face.Normal.Y!=0?WildlifeContent.MarshLanternTopTile:WildlifeContent.MarshLanternSideTile;
+                    Rectangle reg=face.Normal.Y!=0?new Rectangle(4,4,8,8):new Rectangle(4,3,8,10);
+                    AddQuad(mn+face.A*size,mn+face.B*size,mn+face.C*size,mn+face.D*size,tile,Color.White,false,reg);
+                }
+                continue;
+            }
+            if(block==WildlifeContent.AntlerTrophy)
+            {
+                Point3 s=world.Structure(new(worldX,y,worldZ)).Support;
+                Vector3 mn,sz;
+                if(s.Z<0){mn=position+new Vector3(.125f,.25f,0);sz=new(.75f,.5625f,.125f);}
+                else if(s.Z>0){mn=position+new Vector3(.125f,.25f,.875f);sz=new(.75f,.5625f,.125f);}
+                else if(s.X<0){mn=position+new Vector3(0,.25f,.125f);sz=new(.125f,.5625f,.75f);}
+                else{mn=position+new Vector3(.875f,.25f,.125f);sz=new(.125f,.5625f,.75f);}
+                foreach(Face face in Faces)
+                {
+                    Rectangle reg=face.Normal.Y!=0?new Rectangle(2,0,12,2):(s.Z!=0?(face.Normal.Z!=0?new Rectangle(2,3,12,9):new Rectangle(0,3,2,9)):(face.Normal.X!=0?new Rectangle(2,3,12,9):new Rectangle(0,3,2,9)));
+                    AddQuad(mn+face.A*sz,mn+face.B*sz,mn+face.C*sz,mn+face.D*sz,WildlifeContent.AntlerTrophyTile,new(new Vector3(face.Shade)),false,reg);
+                }
+                // Branching 3D antlers projecting cleanly outward from the plaque
+                Vector3 c=position+new Vector3(.5f,.56f,.5f);
+                Vector3 outDir=new(-s.X,0,-s.Z);if(outDir==Vector3.Zero)outDir=new(0,0,1);
+                Vector3 side=new(outDir.Z,0,-outDir.X);
+                Vector3 baseP=c-outDir*.375f;
+                int boneTile=5; // pale wood/ivory fallback cropped to thin beam
+                foreach(float sgn in new[]{-1f,1f})
+                {
+                    Vector3 b1=baseP+side*(sgn*.18f)+outDir*.08f,s1=new(.0625f,.1875f,.0625f);
+                    foreach(Face face in Faces)
+                        AddQuad(b1-s1*.5f+face.A*s1,b1-s1*.5f+face.B*s1,b1-s1*.5f+face.C*s1,b1-s1*.5f+face.D*s1,boneTile,new(new Vector3(face.Shade)*.96f),false,new Rectangle(7,7,1,3));
+                    Vector3 b2=baseP+side*(sgn*.28f)+outDir*.14f+new Vector3(0,.12f,0),s2=new(.0625f,.1875f,.0625f);
+                    foreach(Face face in Faces)
+                        AddQuad(b2-s2*.5f+face.A*s2,b2-s2*.5f+face.B*s2,b2-s2*.5f+face.C*s2,b2-s2*.5f+face.D*s2,boneTile,new(new Vector3(face.Shade)),false,new Rectangle(7,7,1,3));
+                }
+                continue;
+            }
             if(GlassMaterial(block)){AppendGlass(world,new(worldX,y,worldZ),block);continue;}
             if(definition.Shape!=BlockShape.Cube)
             {
@@ -866,6 +917,8 @@ internal sealed partial class ChunkMeshBuilder
             }
             bool noPuddle = WoodContent.IsLeaves(_surfaceBlock)
                 || Blocks.Get(_surfaceBlock).Shape == BlockShape.Cactus
+                || _surfaceBlock == WildlifeContent.LavenderBlock
+                || WildlifeContent.IsRug(_surfaceBlock)
                 || (_surfaceBlock == BlockType.Grass && _noPuddleGrass);
             if(noPuddle)
             {

@@ -228,6 +228,7 @@ public static class Blocks
         :plant==CoastalContent.Sugarcane?ground==CoastalContent.Sugarcane||ground is BlockType.Grass or BlockType.Sand
         :DesertFloraContent.IsPlant(plant)?ground==BlockType.Sand
         :plant==BlockType.DeadBush?ground is BlockType.Sand or BlockType.Dirt
+        :plant==WildlifeContent.LavenderBlock?ground is BlockType.Grass or BlockType.Dirt
         :Crop(plant)?Soil(ground):SupportsPlant(ground) || WoodContent.IsSapling(plant) && ground==BlockType.Dirt;
     public static bool Soil(BlockType block)=>block is BlockType.FarmlandDry or BlockType.FarmlandWet;
     public static bool Crop(BlockType block)=>block is >=BlockType.Wheat1 and <=BlockType.Wheat7 or >=BlockType.Carrot1 and <=BlockType.Potato7;
@@ -252,12 +253,12 @@ public static class Blocks
         return stage switch { 0 or 1 => 0.1875f, 2 or 3 => 0.15625f, _ => 0.125f };
     }
     public static float PlantHeight(BlockType block)=>block==CoastalContent.Sugarcane?1:Crop(block)?CropVisualPixels(block)/16f
-        :block==DesertFloraContent.PricklyPear?.85f:DesertFloraContent.IsPlant(block)?.75f:WoodContent.IsSapling(block)?.8f:Flower(block) || block==BlockType.DeadBush?.7f:.9f;
+        :block==DesertFloraContent.PricklyPear?.85f:DesertFloraContent.IsPlant(block)?.75f:block==WildlifeContent.LavenderBlock?.8f:WoodContent.IsSapling(block)?.8f:Flower(block) || block==BlockType.DeadBush?.7f:.9f;
     public static bool Falls(BlockType block) => block is BlockType.Sand or BlockType.Gravel;
     public static bool Bed(BlockType block)=>block is BlockType.Bed or BlockType.BedHead;
     internal static bool Flower(BlockType block)=>block is BlockType.RedFlower or BlockType.YellowFlower or BlockType.Peony or BlockType.Violet
         or BlockType.Cornflower or BlockType.Daisy or BlockType.Marigold;
-    public static bool RejectsUnderside(BlockType block)=>block==CoastalContent.Sugarcane||DesertFloraContent.IsPlant(block)||block is BlockType.Torch or BlockType.TallGrass || Flower(block);
+    public static bool RejectsUnderside(BlockType block)=>block==CoastalContent.Sugarcane||DesertFloraContent.IsPlant(block)||block==WildlifeContent.LavenderBlock||block is BlockType.Torch or BlockType.TallGrass || Flower(block);
     internal static bool GlassCube(BlockType block)=>block==BlockType.Glass || block is >=BlockType.StainedGlassWhite and <=BlockType.StainedGlassBlack || GlassProcessing.IsGlass(block)&&Get(block).Shape==BlockShape.Cube;
     internal static bool GlassPane(BlockType block)=>Get(block).Shape==BlockShape.Pane;
     public static bool ConnectsPane(BlockType block)=>GlassPane(block) || IsSolid(block) && Get(block).Shape==BlockShape.Cube;

@@ -74,6 +74,109 @@ internal static class MobAnimator
             case MobSpecies.Spider:
                 AnimateSpider(pose, t, idleFade, breath, phase, walkAmp, headYaw, headPitch);
                 break;
+
+            case MobSpecies.Deer:
+                if (mob.Baby)
+                {
+                    pose.Hide("antler_left");
+                    pose.Hide("antler_right");
+                }
+                AnimateQuadruped(pose, mob, "body", "head", "tail", "ear_left", "ear_right",
+                    t, seed, idleFade, breath, breathBobY, phase, walkAmp, headYaw, headPitch,
+                    legAmp: 0.64f, bounceHeight: 0.042f, bodyRoll: 0.024f, earBounce: 0.14f, tailSpeed: 1.5f, tailAmp: 0.18f);
+                break;
+
+            case MobSpecies.GrizzlyBear:
+                AnimateQuadruped(pose, mob, "body", "head", "tail", "ear_left", "ear_right",
+                    t, seed, idleFade, breath, breathBobY, phase, walkAmp, headYaw, headPitch,
+                    legAmp: 0.44f, bounceHeight: 0.022f, bodyRoll: 0.055f, earBounce: 0.06f, tailSpeed: 0.7f, tailAmp: 0.08f);
+                if (mob.AttackSwingProgress > 0.001f)
+                {
+                    float rear = MathF.Sin(mob.AttackSwingProgress * MathF.PI);
+                    pose.AddRotation("body", 0.52f * rear, 0f, 0f);
+                    pose.AddOffset("body", new Vector3(0f, 0.22f * rear, 0f));
+                    pose.AddRotation("leg_fl", -0.85f * rear, 0f, 0f);
+                    pose.AddRotation("leg_fr", -0.85f * rear, 0f, 0f);
+                }
+                break;
+
+            case MobSpecies.MountainGoat:
+                if (mob.Baby || mob.HornsRemaining == 0)
+                {
+                    pose.Hide("horn_left");
+                    pose.Hide("horn_right");
+                }
+                else if (mob.HornsRemaining == 1)
+                {
+                    pose.Hide("horn_right");
+                }
+                AnimateQuadruped(pose, mob, "body", "head", "tail", "ear_left", "ear_right",
+                    t, seed, idleFade, breath, breathBobY, phase, walkAmp, headYaw, headPitch,
+                    legAmp: 0.60f, bounceHeight: 0.036f, bodyRoll: 0.034f, earBounce: 0.12f, tailSpeed: 1.4f, tailAmp: 0.14f);
+                if (mob.IsChargeWindingUp)
+                {
+                    pose.AddRotation("head", -0.68f, 0f, 0f);
+                    pose.AddOffset("body", new Vector3(0f, -0.06f, 0.05f));
+                }
+                else if (mob.IsCharging)
+                {
+                    pose.AddRotation("head", -0.85f, 0f, 0f);
+                    pose.AddRotation("body", -0.14f, 0f, 0f);
+                }
+                break;
+
+            case MobSpecies.DesertFox:
+                AnimateQuadruped(pose, mob, "body", "head", "tail", "ear_left", "ear_right",
+                    t, seed, idleFade, breath, breathBobY, phase, walkAmp, headYaw, headPitch,
+                    legAmp: 0.72f, bounceHeight: 0.036f, bodyRoll: 0.028f, earBounce: 0.18f, tailSpeed: 1.65f, tailAmp: 0.22f);
+                if (MathF.Abs(mob.HeadTilt) > 0.01f)
+                    pose.AddRotation("head", 0f, 0f, mob.HeadTilt);
+                break;
+
+            case MobSpecies.MarshFrog:
+                float frogAir = mob.Grounded ? 0f : 1f;
+                pose.AddOffset("body", new Vector3(0f, breath * 0.016f + frogAir * 0.06f, 0f));
+                pose.AddRotation("body", frogAir * 0.22f, 0f, 0f);
+                pose.AddOffset("leg_bl", new Vector3(0f, frogAir * 0.06f, 0f));
+                pose.AddOffset("leg_br", new Vector3(0f, frogAir * 0.06f, 0f));
+                pose.AddRotation("leg_bl", -0.35f * frogAir, 0f, 0f);
+                pose.AddRotation("leg_br", -0.35f * frogAir, 0f, 0f);
+                pose.AddRotation("leg_fl", 0.30f * frogAir, 0f, 0f);
+                pose.AddRotation("leg_fr", 0.30f * frogAir, 0f, 0f);
+                pose.AddRotation("head", headPitch * 0.6f, headYaw * 0.5f, 0f);
+                break;
+
+            case MobSpecies.Wolf:
+            case MobSpecies.Coyote:
+                AnimateQuadruped(pose, mob, "body", "head", "tail", "ear_left", "ear_right",
+                    t, seed, idleFade, breath, breathBobY, phase, walkAmp, headYaw, headPitch,
+                    legAmp: 0.68f, bounceHeight: 0.032f, bodyRoll: 0.030f, earBounce: 0.10f,
+                    tailSpeed: mob.IsAggro ? 2.4f : 1.15f, tailAmp: mob.IsAggro ? 0.24f : 0.14f);
+                if (mob.AttackSwingProgress > 0.001f)
+                {
+                    float bite = MathF.Sin(mob.AttackSwingProgress * MathF.PI);
+                    pose.AddRotation("head", -0.35f * bite, 0f, 0f);
+                }
+                break;
+
+            case MobSpecies.Slime:
+                if (mob.SlimeChilled)
+                {
+                    pose.Hide("face_awake");
+                    pose.Show("face_sleepy");
+                    float slow = MathF.Sin(t * 0.9f) * 0.055f;
+                    pose.SetScale("body", new Vector3(1.10f + slow, 0.78f - slow * 0.7f, 1.10f + slow));
+                }
+                else
+                {
+                    pose.Show("face_awake");
+                    pose.Hide("face_sleepy");
+                    float bounce = mob.Grounded ? MathF.Sin(t * 2.2f) * 0.06f : Math.Clamp(mob.VelocityY * 0.06f, -0.18f, 0.24f);
+                    float sy = 1f + bounce;
+                    float sxz = 1f / MathF.Sqrt(Math.Max(0.6f, sy));
+                    pose.SetScale("body", new Vector3(sxz, sy, sxz));
+                }
+                break;
         }
     }
 

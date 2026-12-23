@@ -20,6 +20,26 @@ public static class SurvivalInteractions
                 session.Swing.Trigger();
             return true;
         }
+        if(item==WildlifeContent.GoatHorn)
+        {
+            if(session.Player.GoatHornCooldown<=0f)
+            {
+                session.Player.GoatHornCooldown=2.5f;
+                session.Sounds.At(SoundKind.GoatHorn,session.Player.Position);
+                session.Swing.Trigger();
+            }
+            return true;
+        }
+        if(item==CoastalContent.Sugar || item==WildlifeContent.Lavender || (item==WildlifeContent.Nametag && !string.IsNullOrEmpty(session.Inventory.Selected.CustomName)))
+        {
+            PassiveMob slime=EntityRaycaster.Cast(session.World,session.Mobs,session.Camera.Position,session.Camera.Forward);
+            if(slime?.Species==MobSpecies.Slime)
+            {
+                if(session.Mobs.TryInteractSlime(slime,session.Inventory,session.Player.Creative))
+                    session.Swing.Trigger();
+                return true;
+            }
+        }
         if(item==Items.Lead || item==default)
         {
             var target=EntityRaycaster.Cast(session.World,session.Mobs,session.Camera.Position,session.Camera.Forward);
@@ -54,8 +74,8 @@ public static class SurvivalInteractions
         }
         if(item==Items.Bucket)
         {
-            var cow=EntityRaycaster.Cast(session.World,session.Mobs,session.Camera.Position,session.Camera.Forward);
-            if(cow?.Species==MobSpecies.Cow){if(session.Mobs.TryMilk(cow,session.Inventory))session.Swing.Trigger();return true;}
+            var milkable=EntityRaycaster.Cast(session.World,session.Mobs,session.Camera.Position,session.Camera.Forward);
+            if(milkable?.Species is MobSpecies.Cow or MobSpecies.MountainGoat){if(session.Mobs.TryMilk(milkable,session.Inventory))session.Swing.Trigger();return true;}
             var hit=BlockRaycaster.Cast(session.World,session.Camera.Position,session.Camera.Forward,includeFluids:true);
             if(hit is BlockHit fluid && session.World.GetBlock(fluid.Cell.X,fluid.Cell.Y,fluid.Cell.Z) is BlockType.WaterSource or BlockType.LavaSource)
             {UseBucket(session,null);return true;}
@@ -87,7 +107,7 @@ public static class SurvivalInteractions
         if(held.Item==Items.WheatSeeds || (held.Item==Items.Carrot || held.Item==Items.Potato) && Blocks.Soil(world.GetBlock(block.Cell.X,block.Cell.Y,block.Cell.Z)))
         {if(world.Farming.Plant(block.Cell,session.Inventory,session.Player.Creative))session.Swing.Trigger();return true;}
         if(Items.Get(held.Item).Tool==ToolKind.Hoe){if(world.Farming.Till(block.Cell,session.Inventory,session.Player.Creative))session.Swing.Trigger();return true;}
-        if(Items.TryGetBlock(held.Item,out BlockType type) && (WoodContent.IsDoorLower(type)||WoodContent.IsFenceGate(type)||type==BlockType.Torch))
+        if(Items.TryGetBlock(held.Item,out BlockType type) && (WoodContent.IsDoorLower(type)||WoodContent.IsFenceGate(type)||type==BlockType.Torch||type==WildlifeContent.AntlerTrophy))
         {
             if(block.HasPlacementFace && world.PlaceStructure(block.PlacementCell,type,(byte)(((int)MathF.Round(session.Camera.Yaw/MathHelper.PiOver2)+4)%4),new(-block.Normal.X,-block.Normal.Y,-block.Normal.Z),session.Player.Bounds))
             {if(!session.Player.Creative)session.Inventory.ConsumeSelected();session.Swing.Trigger();}

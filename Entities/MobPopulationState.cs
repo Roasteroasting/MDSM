@@ -10,10 +10,10 @@ public sealed record MobPopulationState(int[] Targets, MobRespawnState[] Pending
 {
     public static int[] LivingCounts(ReadOnlySpan<PigState> pigs, ReadOnlySpan<MobState> others)
     {
-        var counts = new int[MobDefinitions.SpeciesCount];foreach(var pig in pigs)if(!pig.Bred)counts[0]++;
+        var counts = new int[MobDefinitions.TotalSpeciesCount];foreach(var pig in pigs)if(!pig.Bred)counts[0]++;
         foreach (MobState mob in others)
         {
-            if (!MobDefinitions.IsDefined(mob.Species) || mob.Species == MobSpecies.Pig || (int)mob.Species>=4) throw new InvalidDataException("Invalid non-pig species.");
+            if (!MobDefinitions.IsPassive(mob.Species) || mob.Species == MobSpecies.Pig) throw new InvalidDataException("Invalid non-pig species.");
             if(!mob.Bred)counts[(int)mob.Species]++;
         }
         return counts;
@@ -23,23 +23,26 @@ public sealed record MobPopulationState(int[] Targets, MobRespawnState[] Pending
 
     public void Validate(ReadOnlySpan<int> living)
     {
-        if (Targets == null || Targets.Length != MobDefinitions.SpeciesCount || Pending == null
-            || Pending.Length > PassiveMobPopulation.MaximumMobs || living.Length != Targets.Length)
+        if (Targets == null || (Targets.Length != MobDefinitions.LegacyPassiveCount && Targets.Length != MobDefinitions.TotalSpeciesCount)
+            || Pending == null || Pending.Length > PassiveMobPopulation.MaximumMobs
+            || (living.Length != MobDefinitions.LegacyPassiveCount && living.Length != MobDefinitions.TotalSpeciesCount))
             throw new InvalidDataException("Invalid population metadata layout.");
-        Span<int> pendingCounts = stackalloc int[MobDefinitions.SpeciesCount];
+        Span<int> pendingCounts = stackalloc int[MobDefinitions.TotalSpeciesCount];
         foreach (MobRespawnState respawn in Pending)
         {
-            if (!MobDefinitions.IsDefined(respawn.Species) || !double.IsFinite(respawn.RemainingSeconds)
+            if (!MobDefinitions.IsPassive(respawn.Species) || !double.IsFinite(respawn.RemainingSeconds)
                 || respawn.RemainingSeconds < 0 || respawn.RemainingSeconds > PassiveMobPopulation.MaximumRespawnSeconds)
                 throw new InvalidDataException("Invalid pending mob respawn.");
             pendingCounts[(int)respawn.Species]++;
         }
         int total = 0;
-        for (int i = 0; i < Targets.Length; i++)
+        for (int i = 0; i < MobDefinitions.TotalSpeciesCount; i++)
         {
-            if (Targets[i] < 0 || Targets[i] > PassiveMobPopulation.MaximumMobs || living[i] < 0
-                || living[i] + pendingCounts[i] != Targets[i]) throw new InvalidDataException("Population targets do not match living and pending mobs.");
-            total += Targets[i];
+            int target = i < Targets.Length ? Targets[i] : 0;
+            int live = i < living.Length ? living[i] : 0;
+            if (target < 0 || target > PassiveMobPopulation.MaximumMobs || live < 0
+                || live + pendingCounts[i] != target) throw new InvalidDataException("Population targets do not match living and pending mobs.");
+            total += target;
         }
         if (total > PassiveMobPopulation.MaximumMobs) throw new InvalidDataException("Population target exceeds the shared limit.");
     }

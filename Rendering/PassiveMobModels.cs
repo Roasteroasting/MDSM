@@ -17,6 +17,14 @@ internal static class PassiveMobModels
         "Models/Mobs/zombie.bbmodel",
         "Models/Mobs/skeleton.bbmodel",
         "Models/Mobs/spider.bbmodel",
+        "Models/Mobs/deer.bbmodel",
+        "Models/Mobs/grizzly_bear.bbmodel",
+        "Models/Mobs/mountain_goat.bbmodel",
+        "Models/Mobs/desert_fox.bbmodel",
+        "Models/Mobs/marsh_frog.bbmodel",
+        "Models/Mobs/wolf.bbmodel",
+        "Models/Mobs/coyote.bbmodel",
+        "Models/Mobs/slime.bbmodel",
     };
 
     private static readonly Lazy<BlockbenchModel[]> Models = new(LoadAll);
@@ -36,24 +44,26 @@ internal static class PassiveMobModels
 
     public static BlockbenchModel GetModel(MobSpecies species) => Models.Value[(int)species];
 
-    public static void Append(CuboidModelBuilder mesh, PassiveMob mob, Dictionary<string, Matrix> outBoneMatrices = null)
+    public static void Append(CuboidModelBuilder mesh, PassiveMob mob, Dictionary<string, Matrix> outBoneMatrices = null, Func<string, Color> cubeTint = null, Vector3? positionOverride = null, float scaleOverride = 1f)
     {
         BlockbenchModel model = GetModel(mob.Species);
         mesh.SetTextureSize(model.TextureWidth, model.TextureHeight);
 
         MobPose pose = _scratchPose ??= new MobPose();
         MobAnimator.PopulatePose(mob, pose);
+        if (scaleOverride != 1f) pose.RootScale *= scaleOverride;
 
-        Matrix world = Matrix.CreateRotationY(mob.Yaw) * Matrix.CreateTranslation(mob.Position);
+        Vector3 pos = positionOverride ?? mob.Position;
+        Matrix world = Matrix.CreateRotationY(mob.Yaw) * Matrix.CreateTranslation(pos);
         Color tint = Color.White;
-        if (mob.HurtSeconds > 0)
+        if (mob.HurtSeconds > 0 && mob.Species != MobSpecies.Slime)
             tint = new Color(255, 85, 85);
-        else if (mob.Burning.Remaining > 0)
+        else if (mob.Burning.Remaining > 0 && mob.Species != MobSpecies.Slime)
         {
             float flicker = 0.84f + 0.16f * MathF.Sin(mob.AnimTime * 19f + (mob.AnimSeed & 0xFF) * 0.13f);
             tint = new Color((byte)255, (byte)Math.Clamp(185f * flicker + 28f, 0f, 255f), (byte)Math.Clamp(115f * flicker + 18f, 0f, 255f));
         }
-        model.AppendTo(mesh, world, tint, pose, outBoneMatrices);
+        model.AppendTo(mesh, world, tint, pose, outBoneMatrices, cubeTint: cubeTint);
     }
 
     internal static void AppendBow(CuboidModelBuilder mesh, PassiveMob mob, Matrix? gripBoneMatrix = null)

@@ -130,6 +130,7 @@ internal sealed class MobPose
     public void Set(string boneName, BonePose pose) => _bones[boneName] = pose;
 
     public void Hide(string boneName) => _bones[boneName] = BonePose.Hidden;
+    public void Show(string boneName) => _bones[boneName] = new BonePose(Vector3.Zero, Vector3.Zero, Vector3.One, true);
 
     public void AddRotation(string boneName, float x = 0f, float y = 0f, float z = 0f)
     {

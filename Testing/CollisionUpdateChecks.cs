@@ -148,8 +148,8 @@ internal static class CollisionUpdateChecks
         int health=MobDefinitions.Get(species).MaximumHealth;
         var save=new WorldSave(world,"Placement",new(45,1,45),0,0,
             Pigs:species==MobSpecies.Pig?new[]{new PigState(position,0,health)}:null,
-            Mobs:species!=MobSpecies.Pig && (int)species<4?new[]{new MobState(species,position,0,health)}:null,
-            Hostiles:(int)species>=4?new[]{new MobState(species,position,0,health)}:null);
+            Mobs:species!=MobSpecies.Pig && MobDefinitions.IsPassive(species)?new[]{new MobState(species,position,0,health)}:null,
+            Hostiles:MobDefinitions.IsHostile(species)?new[]{new MobState(species,position,0,health)}:null);
         return new GameSession("test",save);
     }
     public static void MobPlacement()
@@ -161,7 +161,7 @@ internal static class CollisionUpdateChecks
             foreach(Vector3 feet in new[]{new Vector3(20.5f,1,20.5f),new Vector3(20.95f,1,20.5f),new Vector3(20.5f,1.7f,20.5f)})
             {
                 var session=Session(world,species,feet);session.ApplySettings(new(){GameMode=creative?GameMode.Creative:GameMode.Survival});
-                var mob=(int)species<4?session.Mobs.Entities[0]:session.Hostiles.Entities[0];
+                var mob=MobDefinitions.IsPassive(species)?session.Mobs.Entities[0]:session.Hostiles.Entities[0];
                 session.Inventory.SetSlot(0,new(Items.FromBlock(BlockType.Dirt),2));int revision=world.Revision;
                 Check(!BlockPlacement.TryPlace(world,session.Inventory,cell,session.Player.Bounds,creative),"Placed solid through "+species);
                 Check(session.Inventory.Selected.Count==2 && world.GetBlock(20,1,20)==BlockType.Air && world.Revision==revision && mob.Position==feet,"Rejected placement changed items/world/mob.");

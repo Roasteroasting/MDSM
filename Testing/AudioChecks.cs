@@ -152,12 +152,14 @@ internal static class AudioChecks
             }
             Check(mob.Position==control.Position && mob.Yaw==control.Yaw,"Audio altered mob AI randomness or movement.");
             Check(Drain(w.Sounds).Any(e=>SoundCatalog.Groups[e.Group].Kind==SoundKind.MobIdle && SoundCatalog.Groups[e.Group].Species==(int)species),"Species idle sound missing.");
-            var population=(int)species<4?new PassiveMobPopulation(w,new[]{state}):null;
-            var hostiles=(int)species>=4?new HostilePopulation(w,new[]{state}):null;
+            bool passive=MobDefinitions.IsPassive(species);
+            var population=passive?new PassiveMobPopulation(w,new[]{state}):null;
+            var hostiles=!passive?new HostilePopulation(w,new[]{state}):null;
             var target=population?.Entities[0]??hostiles.Entities[0];var drops=new DroppedItems(w);
             bool Hit(int damage)=>population!=null?population.Hit(target,damage,Vector3.Zero,drops):hostiles.Hit(target,damage,Vector3.Zero,drops);
             Check(Hit(1) && Count(w.Sounds,SoundKind.MobHurt)==1,"Species hurt sound missing.");
-            Check(Hit(100) && !Hit(100) && Count(w.Sounds,SoundKind.MobDeath)==1,"Species death sound duplicated.");
+            if(species==MobSpecies.Slime)Check(!Hit(100),"Split Slime should ignore hits.");
+            else Check(Hit(100) && !Hit(100) && Count(w.Sounds,SoundKind.MobDeath)==1,"Species death sound duplicated.");
         }
         s=Session();s.Items.Spawn(Items.Coal,2,s.Player.Position+Vector3.Up,0);s.Items.Spawn(Items.IronIngot,1,s.Player.Position+Vector3.Up,0);
         s.Items.Update(s.Player,s.Inventory,.01f);Check(Count(s.Sounds,SoundKind.Pickup)==1,"Pickup burst was duplicated or silent.");

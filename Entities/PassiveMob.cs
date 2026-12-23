@@ -15,8 +15,8 @@ public sealed class PassiveMob
     internal uint LeashOwnerPeerId { get; set; }
     internal uint NetworkId { get; set; }
     public MobDefinition Definition { get; }
-    private float HalfWidth => !Baby?Definition.HalfWidth:Species switch{MobSpecies.Cow=>.32f,MobSpecies.Chicken=>.2f,_=>.3f};
-    private float Height => !Baby?Definition.Height:Species switch{MobSpecies.Pig=>.8f,MobSpecies.Cow=>1.2f,MobSpecies.Sheep=>.95f,_=>.65f};
+    private float HalfWidth => !Baby?Definition.HalfWidth:Species switch{MobSpecies.Cow=>.32f,MobSpecies.Chicken=>.2f,MobSpecies.Deer=>.28f,_=>.3f};
+    private float Height => !Baby?Definition.Height:Species switch{MobSpecies.Pig=>.8f,MobSpecies.Cow=>1.2f,MobSpecies.Sheep=>.95f,MobSpecies.Deer=>1.05f,_=>.65f};
     internal float EffectiveHalfWidth => HalfWidth;
     internal float EffectiveHeight => Height;
     public bool IsPanicking => _panicSeconds > 0f;
@@ -58,14 +58,37 @@ public sealed class PassiveMob
     public double EggSeconds {get;private set;}
     private bool _eggReady;
     private double _eggRetry;
+    public byte SlimeColor { get; internal set; }
+    public bool SlimeTamed { get; internal set; }
+    public bool SlimeChilled { get; internal set; }
+    public float SlimeSplitSeconds { get; internal set; }
+    public const float SlimeSplitDuration = 3.2f;
+    public string CustomName { get; internal set; }
+    public byte HornsRemaining { get; internal set; } = 2;
+    public float AggroSeconds { get; internal set; }
+    public float AttackCooldown { get; internal set; }
+    public float CrowdSeconds { get; internal set; }
+    public float ChargeWindupSeconds { get; internal set; }
+    public float ChargeActiveSeconds { get; internal set; }
+    public Vector3 ChargeDirection { get; internal set; }
+    private float _hopPauseSeconds;
+    private float _nextChargeCooldown = 6f;
+    private float _nextPounceCooldown = 5f;
+    public float HeadTilt { get; internal set; }
+    public bool IsSlimeSplit => Species == MobSpecies.Slime && SlimeSplitSeconds > 0f;
+    public bool IsAggro => AggroSeconds > 0f;
+    public bool IsCharging => ChargeActiveSeconds > 0f;
+    public bool IsChargeWindingUp => ChargeWindupSeconds > 0f;
+    internal bool ReadyForRandomCharge => _nextChargeCooldown <= 0f;
+    public bool EggReady => _eggReady;
     public bool Baby=>BabySeconds>0;
     public BoundingBox Bounds => new(Position+new Vector3(-HalfWidth,0,-HalfWidth),Position+new Vector3(HalfWidth,Height,HalfWidth));
     public BoundingBox RenderBounds
     {
         get
         {
-            float radius=Baby?Species==MobSpecies.Cow?.75f:Species==MobSpecies.Chicken?.5f:.7f:Species switch{MobSpecies.Cow=>1.2f,MobSpecies.Pig=>1.05f,MobSpecies.Sheep=>1.0f,MobSpecies.Chicken=>.75f,MobSpecies.Spider=>1.25f,_=>1.05f};
-            float height=Baby?Height+.15f:Species switch{MobSpecies.Chicken=>1.12f,MobSpecies.Cow=>1.88f,MobSpecies.Zombie or MobSpecies.Skeleton=>1.95f,_=>Height+.18f};
+            float radius=Baby?Species==MobSpecies.Cow?.75f:Species==MobSpecies.Chicken?.5f:.7f:Species switch{MobSpecies.Cow=>1.2f,MobSpecies.Pig=>1.05f,MobSpecies.Sheep=>1.0f,MobSpecies.Chicken=>.75f,MobSpecies.Spider=>1.25f,MobSpecies.GrizzlyBear=>1.45f,MobSpecies.Deer=>1.15f,MobSpecies.Slime=>IsSlimeSplit?1.35f:.9f,_=>1.05f};
+            float height=Baby?Height+.15f:Species switch{MobSpecies.Chicken=>1.12f,MobSpecies.Cow=>1.88f,MobSpecies.Deer=>1.85f,MobSpecies.Zombie or MobSpecies.Skeleton=>1.95f,_=>Height+.22f};
             return new(Position+new Vector3(-radius,0,-radius),Position+new Vector3(radius,height,radius));
         }
     }
@@ -99,12 +122,18 @@ public sealed class PassiveMob
         Sheared=state.Sheared;WoolSeconds=state.WoolSeconds;
         BabySeconds=state.BabySeconds;LoveSeconds=state.LoveSeconds;BreedCooldown=state.BreedCooldown;Bred=state.Bred;
         EggSeconds=state.EggSeconds;_eggReady=EggSeconds==0;
+        SlimeColor=(byte)(state.SlimeColor&15);
+        SlimeTamed=state.Species==MobSpecies.Slime && state.SlimeTamed;
+        SlimeChilled=state.Species==MobSpecies.Slime && SlimeTamed && state.SlimeChilled;
+        CustomName=state.Species==MobSpecies.Slime?WildlifeContent.SanitizeCustomName(state.CustomName):null;
+        HornsRemaining=state.Species==MobSpecies.MountainGoat?(byte)Math.Min(state.HornsRemaining,(byte)2):(byte)0;
         Burning.Restore(state.Burning);
         _random = new Random(aiSeed);
         _decisionSeconds = 0.5f + _random.NextSingle() * 2;
+        _hopPauseSeconds = 0.4f + _random.NextSingle() * 1.1f;
     }
 
-    public MobState CaptureState() => new(Species, Position, Yaw, Health,Sheared,WoolSeconds,BabySeconds,LoveSeconds,BreedCooldown,Bred,EggSeconds,Burning.Capture(),Id,Leash);
+    public MobState CaptureState() => new(Species, Position, Yaw, Health,Sheared,WoolSeconds,BabySeconds,LoveSeconds,BreedCooldown,Bred,EggSeconds,Burning.Capture(),Id,Leash,SlimeColor,SlimeTamed,SlimeChilled,CustomName,HornsRemaining);
     private void ResetIdleSound()
     {
         _soundSeed=unchecked(_soundSeed*1664525+1013904223);
@@ -153,6 +182,52 @@ public sealed class PassiveMob
         if(Species!=MobSpecies.Sheep || Sheared || IsDead || Baby)return false;
         Sheared=true;WoolSeconds=180+_random.NextDouble()*180;return true;
     }
+    internal bool TrySnapHorn()
+    {
+        if (Species != MobSpecies.MountainGoat || Baby || HornsRemaining == 0) return false;
+        HornsRemaining--;
+        return true;
+    }
+    internal void TriggerSlimeSplit()
+    {
+        if (Species != MobSpecies.Slime || SlimeSplitSeconds > 0f) return;
+        SlimeSplitSeconds = SlimeSplitDuration;
+        HurtSeconds = 0.15f;
+        _velocity.Y = 3.2f;
+    }
+    internal void ForcePanic(Vector3 away, float duration = 4.0f)
+    {
+        if (IsDead || Species == MobSpecies.Slime) return;
+        away.Y = 0;
+        if (away.LengthSquared() > 0.000001f) away.Normalize();
+        else
+        {
+            float randYaw = _random.NextSingle() * MathHelper.TwoPi - MathHelper.Pi;
+            away = new Vector3(-MathF.Sin(randYaw), 0, -MathF.Cos(randYaw));
+        }
+        _panicSeconds = MathF.Max(_panicSeconds, duration);
+        _panicTurnCooldown = 0f;
+        _wandering = true;
+        _panicDirection = away;
+        Yaw = MathF.Atan2(-away.X, -away.Z);
+    }
+    internal void StartCharge(Vector3 toward)
+    {
+        if (Species != MobSpecies.MountainGoat || IsCharging || IsChargeWindingUp) return;
+        toward.Y = 0;
+        if (toward.LengthSquared() < 0.0001f) toward = new Vector3(-MathF.Sin(Yaw), 0, -MathF.Cos(Yaw));
+        else toward.Normalize();
+        ChargeDirection = toward;
+        ChargeWindupSeconds = 0.85f;
+        ChargeActiveSeconds = 0f;
+        Yaw = MathF.Atan2(-toward.X, -toward.Z);
+    }
+    internal void StopCharge()
+    {
+        ChargeWindupSeconds = 0f;
+        ChargeActiveSeconds = 0f;
+        _nextChargeCooldown = 16.0f + _random.NextSingle() * 12.0f;
+    }
     public static BoundingBox BoundsAt(MobSpecies species, Vector3 feet)
     {
         MobDefinition definition = MobDefinitions.Get(species);
@@ -164,12 +239,29 @@ public sealed class PassiveMob
     {
         if (amount < 0) throw new ArgumentOutOfRangeException(nameof(amount));
         if (IsDead || amount == 0) return;
+        if (Species == MobSpecies.Slime) { TriggerSlimeSplit(); return; }
         Health -= Math.Min(Health, amount);
         HurtSeconds = 0.25f;
         away.Y = 0;
         if (away.LengthSquared() > 0.000001f) away.Normalize();
         if(knockback)_velocity = away * 6.8f + Vector3.Up * 4.8f;
-        if (!IsDead && Species < MobSpecies.Zombie)
+        if (IsDead) return;
+        if (Species == MobSpecies.GrizzlyBear)
+        {
+            AggroSeconds = 18f;
+            return;
+        }
+        if (Species is MobSpecies.Wolf or MobSpecies.Coyote)
+        {
+            AggroSeconds = 20f;
+            return;
+        }
+        if (Species == MobSpecies.MountainGoat)
+        {
+            if (away.LengthSquared() > 0.001f) StartCharge(-away);
+            return;
+        }
+        if (MobDefinitions.IsPassive(Species))
         {
             _panicSeconds = 3.5f + _random.NextSingle() * 1.5f;
             _panicTurnCooldown = 0f;
@@ -282,6 +374,8 @@ public sealed class PassiveMob
         float smooth = 1f - MathF.Exp(-7f * dt);
         HeadYawOffset += (desiredYaw - HeadYawOffset) * smooth;
         HeadPitch += (desiredPitch - HeadPitch) * smooth;
+        float desiredTilt = (Species == MobSpecies.DesertFox && targetEye.HasValue && !Walking) ? 0.28f : 0f;
+        HeadTilt += (desiredTilt - HeadTilt) * smooth;
     }
 
     private static bool IsCellDaylit(World world, int localX, int y, int localZ)
@@ -334,8 +428,8 @@ public sealed class PassiveMob
         if (feetY < 0 || feetY >= World.Height) return false;
 
         BlockType atFeet = world.GetBlock(cx, feetY, cz);
-        if (atFeet == BlockType.Fire || Lava.IsLava(atFeet)) return false;
-        if (feetY + 1 < World.Height)
+        if (Species != MobSpecies.Slime && (atFeet == BlockType.Fire || Lava.IsLava(atFeet))) return false;
+        if (feetY + 1 < World.Height && Species != MobSpecies.Slime)
         {
             BlockType atHead = world.GetBlock(cx, feetY + 1, cz);
             if (atHead == BlockType.Fire || Lava.IsLava(atHead)) return false;
@@ -353,21 +447,22 @@ public sealed class PassiveMob
         if (avoidDaylight && IsCellDaylit(world, cx, feetY, cz))
             return false;
 
-        int minDropY = Math.Max(0, feetY - 4);
+        int maxDrop = Species == MobSpecies.MountainGoat ? 8 : 3;
+        int minDropY = Math.Max(0, feetY - maxDrop - 1);
         for (int y = feetY - 1; y >= minDropY; y--)
         {
             BlockType block = world.GetBlock(cx, y, cz);
-            if (block == BlockType.Fire || Lava.IsLava(block)) return false;
-            if (Water.IsWater(block))
+            if (Species != MobSpecies.Slime && (block == BlockType.Fire || Lava.IsLava(block))) return false;
+            if (Water.IsWater(block) || (Species == MobSpecies.Slime && Lava.IsLava(block)))
             {
-                if (!allowDeepWater && y > 0 && Water.IsWater(world.GetBlock(cx, y - 1, cz)))
+                if (!allowDeepWater && Species is not (MobSpecies.MarshFrog or MobSpecies.Slime) && y > 0 && Water.IsWater(world.GetBlock(cx, y - 1, cz)))
                     return false;
                 return true;
             }
             if (world.IsSolid(cx, y, cz))
-                return true; // Drop distance feetY - (y + 1) <= 3.
+                return true; // Drop distance <= maxDrop.
         }
-        return false; // Drop exceeds 3 blocks or void.
+        return false; // Drop exceeds maxDrop or void.
     }
 
     internal bool IsHorizontallyBlocked(World world, Vector3 direction, float probeDistance, bool includeOneBlock = false)
@@ -461,16 +556,73 @@ public sealed class PassiveMob
         _obstacleChoiceSeconds = Math.Max(0, _obstacleChoiceSeconds - dt);
         _panicTurnCooldown = Math.Max(0, _panicTurnCooldown - dt);
         if (_panicSeconds > 0f) _panicSeconds = Math.Max(0f, _panicSeconds - dt);
+        if (SlimeSplitSeconds > 0f) SlimeSplitSeconds = Math.Max(0f, SlimeSplitSeconds - dt);
+        if (AggroSeconds > 0f) AggroSeconds = Math.Max(0f, AggroSeconds - dt);
+        if (AttackCooldown > 0f) AttackCooldown = Math.Max(0f, AttackCooldown - dt);
+        if (_nextChargeCooldown > 0f) _nextChargeCooldown = Math.Max(0f, _nextChargeCooldown - dt);
+        if (_nextPounceCooldown > 0f) _nextPounceCooldown = Math.Max(0f, _nextPounceCooldown - dt);
         if (_attackSwingSeconds > 0f)
         {
             _attackSwingSeconds = Math.Max(0f, _attackSwingSeconds - dt);
             AttackSwingProgress = _attackSwingSeconds <= 0f ? 0f : 1f - (_attackSwingSeconds / AttackSwingDuration);
         }
 
+        bool isSlime = Species == MobSpecies.Slime;
+        bool inLava = Lava.Intersects(world, Bounds);
         bool swimming = Water.Intersects(world, Bounds, out Vector3 current);
-        bool inDanger = IsInDangerCell(world);
-        bool allowWaterForMove = swimming || allowDeepWater;
-        bool avoidDaylight = !steering.HasValue && Species >= MobSpecies.Zombie && world.Time.SunlightLevel > 0 && IsShelteredFromDaylight(world);
+        bool inDanger = !isSlime && IsInDangerCell(world);
+        bool allowWaterForMove = swimming || allowDeepWater || Species is MobSpecies.MarshFrog or MobSpecies.Slime;
+        bool avoidDaylight = !steering.HasValue && MobDefinitions.IsHostile(Species) && world.Time.SunlightLevel > 0 && IsShelteredFromDaylight(world);
+
+        if (isSlime)
+        {
+            if (inLava) Burning.Reset();
+            if (SlimeChilled && !steering.HasValue)
+            {
+                _wandering = false;
+                steering = Vector3.Zero;
+            }
+        }
+
+        // Handle Mountain Goat telegraphed charge windup & active sprint.
+        bool goatCharging = false;
+        if (Species == MobSpecies.MountainGoat)
+        {
+            if (ChargeWindupSeconds > 0f)
+            {
+                ChargeWindupSeconds = Math.Max(0f, ChargeWindupSeconds - dt);
+                if (ChargeWindupSeconds <= 0f) ChargeActiveSeconds = 1.1f;
+                steering = Vector3.Zero;
+                _wandering = false;
+            }
+            else if (ChargeActiveSeconds > 0f)
+            {
+                ChargeActiveSeconds = Math.Max(0f, ChargeActiveSeconds - dt);
+                steering = ChargeDirection;
+                speedMultiplier = 2.4f;
+                goatCharging = true;
+            }
+        }
+
+        // Hop-based locomotion for Marsh Frog and awake Slimes.
+        bool hoppingSpecies = (Species == MobSpecies.MarshFrog) || (isSlime && !SlimeChilled);
+        if (hoppingSpecies && (Grounded || swimming || (isSlime && inLava)))
+        {
+            _hopPauseSeconds -= dt;
+            if (_hopPauseSeconds <= 0f && (steering.HasValue && steering.Value.LengthSquared() > 0.01f || _wandering))
+            {
+                _velocity.Y = isSlime ? 4.4f : 4.8f;
+                _hopPauseSeconds = isSlime ? 0.55f + _random.NextSingle() * 0.45f : 0.65f + _random.NextSingle() * 0.9f;
+            }
+        }
+        // Desert Fox playful pounce-hop.
+        if (Species == MobSpecies.DesertFox && Grounded && _nextPounceCooldown <= 0f && (_wandering || steering.HasValue))
+        {
+            _nextPounceCooldown = 4.5f + _random.NextSingle() * 4.5f;
+            _velocity.Y = 4.6f;
+        }
+
+        float jumpImpulse = Species == MobSpecies.MountainGoat ? 8.2f : JumpSpeed;
 
         if ((_decisionSeconds -= dt) <= 0)
         {
@@ -568,9 +720,17 @@ public sealed class PassiveMob
             if (!Grounded || inDanger || IsDirectionSafe(world, separation, HalfWidth + 0.55f, allowWaterForMove, avoidDaylight))
                 walking += separation * Definition.WalkSpeed;
         }
-        if (swimming)
+        if (isSlime && (swimming || inLava))
         {
-            walking *= 0.45f;
+            // Buoyant: keep Slimes bobbing cleanly right across Water and Lava surfaces!
+            walking *= 0.85f;
+            bool deep = Water.Intersects(world, new BoundingBox(Position + new Vector3(-0.2f, 0.25f, -0.2f), Position + new Vector3(0.2f, 0.45f, 0.2f)))
+                || Lava.Intersects(world, new BoundingBox(Position + new Vector3(-0.2f, 0.25f, -0.2f), Position + new Vector3(0.2f, 0.45f, 0.2f)));
+            _velocity.Y = deep ? Math.Max(3.6f, _velocity.Y + 8f * dt) : Math.Max(0.0f, _velocity.Y - Gravity * 0.45f * dt);
+        }
+        else if (swimming)
+        {
+            walking *= Species == MobSpecies.MarshFrog ? 0.9f : 0.45f;
             bool submerged = Water.Intersects(world, new BoundingBox(Position + new Vector3(-0.1f, Height * 0.55f, -0.1f),
                 Position + new Vector3(0.1f, Height * 0.65f, 0.1f)));
             _velocity.Y = submerged ? Math.Max(1.5f, _velocity.Y - 4 * dt) : Math.Max(-2, _velocity.Y * MathF.Exp(-3 * dt) - 4 * dt);
@@ -596,8 +756,22 @@ public sealed class PassiveMob
         {
             if (Species == MobSpecies.Spider)
                 _velocity.Y = Grounded && CanWanderHop(world, walking) ? 5.5f : 3.8f;
-            else if (Grounded)
-                _velocity.Y = JumpSpeed;
+            else if (Grounded && !goatCharging)
+                _velocity.Y = jumpImpulse;
+        }
+        if (blocked && goatCharging && HornsRemaining > 0)
+        {
+            int px = (int)MathF.Floor(Position.X + ChargeDirection.X * (HalfWidth + 0.35f));
+            int py = (int)MathF.Floor(Position.Y + 0.6f);
+            int pz = (int)MathF.Floor(Position.Z + ChargeDirection.Z * (HalfWidth + 0.35f));
+            BlockType hitBlock = world.GetBlock(px, py, pz);
+            if (hitBlock is BlockType.Stone or BlockType.Cobblestone || WoodContent.IsLog(hitBlock))
+            {
+                if (TrySnapHorn())
+                    world.LiveDrops?.TrySpawn(new MDSM.Inventories.ItemStack(WildlifeContent.GoatHorn, 1), Position + Vector3.Up * 0.8f, 0.3f);
+                world.Sounds?.Block(SoundKind.Hit, hitBlock, world.Center(world.GlobalCell(px, py, pz)));
+                StopCharge();
+            }
         }
         if (blocked && (_wandering || panickingNow) && !steering.HasValue)
         {
@@ -630,7 +804,7 @@ public sealed class PassiveMob
                 {
                     _obstacleChoiceSeconds = .5f; // Bounded retries if enclosed or caught at a corner.
                     if (CanWanderHop(world, walking) && (!avoidDaylight || IsDirectionSafe(world, walking, HalfWidth + 0.6f, swimming, avoidDaylight: true)) && _random.Next(2) == 0)
-                    { _velocity.Y = JumpSpeed; _wanderHopping = true; _decisionSeconds = Math.Max(_decisionSeconds, .9f); }
+                    { _velocity.Y = jumpImpulse; _wanderHopping = true; _decisionSeconds = Math.Max(_decisionSeconds, .9f); }
                     else if (TryChooseSafeDirection(world, walking, HalfWidth + 0.6f, swimming, out Vector3 safeTurn, requireAway: true, avoidDaylight: avoidDaylight))
                     {
                         Yaw = MathF.Atan2(-safeTurn.X, -safeTurn.Z);
@@ -680,7 +854,8 @@ public sealed class PassiveMob
                 }
         }
         if (!obstacleFound) return false; // Finite boundaries are not jumpable obstacles.
-        float rise = JumpSpeed * JumpSpeed / (2 * Gravity);
+        float jSpeed = Species == MobSpecies.MountainGoat ? 8.2f : JumpSpeed;
+        float rise = jSpeed * jSpeed / (2 * Gravity);
         BoundingBox overhead = Bounds; overhead.Max.Y += rise;
         if (world.IntersectsSolid(overhead)) return false;
         probe.Min.Y += rise; probe.Max.Y += rise;

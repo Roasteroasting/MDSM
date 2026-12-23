@@ -63,13 +63,13 @@ public static class BuiltInContent
                 values.Add(new("color",DyePalette.Name((DyeColor)color).ToLowerInvariant().Replace(' ','_')));
             }
             if(WoodContent.IsLog(legacy))values.Add(new("axis",metadata.Facing switch{0=>"y",1=>"x",_=>"z"}));
-            else if(Worlds.Blocks.HasPlacementOrientation(legacy)||World.OrientedBuilding(legacy)||WoodContent.IsDoor(legacy)||WoodContent.IsFenceGate(legacy)||legacy is BlockType.Torch or BlockType.Bed or BlockType.BedHead)
+            else if(Worlds.Blocks.HasPlacementOrientation(legacy)||World.OrientedBuilding(legacy)||WoodContent.IsDoor(legacy)||WoodContent.IsFenceGate(legacy)||legacy is BlockType.Torch or BlockType.Bed or BlockType.BedHead||legacy==WildlifeContent.AntlerTrophy)
             {
                 values.Add(new("facing",(metadata.Facing&3) switch{0=>"north",1=>"east",2=>"south",_=>"west"}));
                 var shape=Worlds.Blocks.Get(legacy).Shape;
                 if(shape is BlockShape.Stairs or BlockShape.Slab)values.Add(new("half",(metadata.Facing&4)==0?"bottom":"top"));
                 if(WoodContent.IsDoor(legacy)||WoodContent.IsFenceGate(legacy))values.Add(new("hinge",(metadata.Facing&4)==0?"left":"right"));
-                if(WoodContent.IsSign(legacy)||legacy==BlockType.Torch)
+                if(WoodContent.IsSign(legacy)||legacy==BlockType.Torch||legacy==WildlifeContent.AntlerTrophy)
                 {
                     values.Add(new("support_x",metadata.Support.X.ToString(System.Globalization.CultureInfo.InvariantCulture)));
                     values.Add(new("support_y",metadata.Support.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)));

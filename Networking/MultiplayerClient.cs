@@ -560,7 +560,7 @@ public sealed class MultiplayerClient : IDisposable
                     case EntityLifecycleKind.MobSpawned:
                         if (MultiplayerCodec.TryDecodeMobSpawn(span, out var mobSpawn))
                         {
-                            bool hostile = (int)mobSpawn.Species >= 4 || (mobSpawn.Flags & WorldEntityFlags.Hostile) != 0;
+                            bool hostile = MobDefinitions.IsHostile(mobSpawn.Species) || (mobSpawn.Flags & WorldEntityFlags.Hostile) != 0;
                             _worldEntityKinds[mobSpawn.EntityId] = hostile ? (byte)2 : (byte)1;
                             _mobSpecies[mobSpawn.EntityId] = mobSpawn.Species;
                             if (session != null)

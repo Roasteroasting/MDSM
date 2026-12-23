@@ -141,9 +141,10 @@ public readonly record struct ItemStack
     public int Count { get; }
     public int Durability { get; }
     public Guid InstanceId { get; }
+    public string CustomName { get; }
     public int Limit => IsEmpty ? Maximum : Durability>0?1:Items.StackLimit(Item);
     public bool IsEmpty => Count == 0;
-    public ItemStack(ItemId item, int count, int durability = -1, Guid instanceId = default)
+    public ItemStack(ItemId item, int count, int durability = -1, Guid instanceId = default, string customName = null)
     {
         if (!Items.IsDefined(item) || count < 1 || count > Items.StackLimit(item))
             throw new ArgumentException("Invalid item stack quantity.");
@@ -152,7 +153,7 @@ public readonly record struct ItemStack
         {
             durability=Math.Max(0,durability);
             if(durability>0&&(count!=1||instanceId==Guid.Empty)||durability==0&&instanceId!=Guid.Empty)throw new ArgumentException("Invalid unknown equipment metadata.");
-            Item=item;Count=count;Durability=durability;InstanceId=instanceId;return;
+            Item=item;Count=count;Durability=durability;InstanceId=instanceId;CustomName=null;return;
         }
         if (maximumDurability > 0)
         {
@@ -168,11 +169,13 @@ public readonly record struct ItemStack
         Item = item;
         Count = count;
         Durability=durability;
+        CustomName=item==WildlifeContent.Nametag?WildlifeContent.SanitizeCustomName(customName):null;
     }
-    public ItemStack WithCount(int count) => count == 0 ? default : new ItemStack(Item, count, Durability, InstanceId);
-    public ItemStack Wear() => MDSM.ContentModel.RuntimeContent.IsMissing(Item)||Durability <= 0 ? this : Durability == 1 ? default : new(Item,1,Durability-1,InstanceId);
+    public ItemStack WithCount(int count) => count == 0 ? default : new ItemStack(Item, count, Durability, InstanceId, CustomName);
+    public ItemStack WithCustomName(string name) => IsEmpty || Item != WildlifeContent.Nametag ? this : new ItemStack(Item, Count, Durability, InstanceId, name);
+    public ItemStack Wear() => MDSM.ContentModel.RuntimeContent.IsMissing(Item)||Durability <= 0 ? this : Durability == 1 ? default : new(Item,1,Durability-1,InstanceId,CustomName);
     public ItemStack Fresh() => MDSM.ContentModel.RuntimeContent.IsMissing(Item)?this:Durability>0 ? new(Item,1) : this;
-    public bool Compatible(ItemStack other) => !IsEmpty && !other.IsEmpty && Item==other.Item && Limit>1;
+    public bool Compatible(ItemStack other) => !IsEmpty && !other.IsEmpty && Item==other.Item && Limit>1 && CustomName==other.CustomName;
 
     // Only binary compatibility readers may temporarily hold pre-v9 stacked food.
     // It is split into valid stacks before the loaded world is returned to gameplay.

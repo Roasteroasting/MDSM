@@ -11,7 +11,7 @@ public enum SoundKind
     PlayerHurt, PlayerDeath, Pickup, Jump, WaterEnter, WaterExit, Swim, WaterFlow,
     DoorOpen, DoorClose, GateOpen, GateClose, ChestOpen, ChestClose,
     InventoryOpen, InventoryClose, InventoryMove, Craft, Equip, Click,
-    Eat, Drop, ToolBreak, BowDraw, BowShoot, ArrowHit, Swing, Shear, Till, Plant, Pour, Scoop, Ignite, Smelt, Fizz, Feed, FireCrackle
+    Eat, Drop, ToolBreak, BowDraw, BowShoot, ArrowHit, Swing, Shear, Till, Plant, Pour, Scoop, Ignite, Smelt, Fizz, Feed, FireCrackle, GoatHorn
 }
 
 public sealed record SoundGroup(SoundKind Kind, SoundMaterial Material, int Species, string Path,
@@ -24,9 +24,9 @@ public sealed record SoundGroup(SoundKind Kind, SoundMaterial Material, int Spec
 // Shared with the development generator. Asset indices are unrelated to saved block/item IDs.
 public static class SoundCatalog
 {
-    internal static float IdleRange(int species) => species == 5 ? 8 : species >= 4 ? 10 : 14;
+    internal static float IdleRange(int species) => species == 5 ? 8 : species is >= 4 and <= 6 ? 10 : 14;
     internal static float IdleDelay(int species, float variation)
-        => species == 5 ? 90 + 90 * variation : species >= 4 ? 25 + 30 * variation : 16 + 18 * variation;
+        => species == 5 ? 90 + 90 * variation : species is >= 4 and <= 6 ? 25 + 30 * variation : 16 + 18 * variation;
     public static readonly SoundGroup[] Groups = Create();
     private static readonly Dictionary<(SoundKind,SoundMaterial,int),int> Indices = Index();
     public static int Find(SoundKind kind, SoundMaterial material=SoundMaterial.Stone, int species=0)
@@ -48,13 +48,14 @@ public static class SoundCatalog
                 SoundCategory.Effects,3,kind==SoundKind.Step?.35f:kind==SoundKind.Hit?.5f:.75f,kind==SoundKind.Step?16:28,
                 kind==SoundKind.Hit?.16:kind==SoundKind.Step?.045:.035,kind is SoundKind.Hit or SoundKind.Step?1:2));
         }
-        string[] species={"pig","cow","sheep","chicken","zombie","skeleton","spider"};
+        string[] species={"pig","cow","sheep","chicken","zombie","skeleton","spider","deer","grizzly_bear","mountain_goat","desert_fox","marsh_frog","wolf","coyote","slime"};
         for(int mob=0;mob<species.Length;mob++)for(int action=0;action<3;action++)
         {
             var kind=(SoundKind)((int)SoundKind.MobIdle+action);
+            bool hostile=mob is >=4 and <=6;
             result.Add(new(kind,SoundMaterial.Stone,mob,$"Mobs/{species[mob]}/{new[]{"idle","hurt","death"}[action]}",
                 SoundCategory.Mobs,2,action==0?.55f:.9f,action==0?IdleRange(mob):36,
-                action==0?(mob==5?45:mob>=4?12:5):.08,action==0?0:3));
+                action==0?(mob==5?45:hostile?12:5):.08,action==0?0:3));
         }
         foreach(SoundKind kind in Enum.GetValues<SoundKind>())
         {

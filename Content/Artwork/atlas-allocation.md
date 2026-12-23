@@ -216,7 +216,15 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 | 196–203 | 4,12–11,12 | `64,192`–`191,207` | Mixed | Pine wood family | `196` Log Side (puzzle bark), `197` Log Top, `198` Planks (warm amber), `199` Needles (tufted, cutout; Fast backing `#2A3C18`), `200` Door Lower, `201` Door Upper (cutout), `202` Trapdoor (cutout), `203` Sapling (cutout). |
 | 204–211 | 12,12–3,13 | `192,192`–`63,223` | Mixed | Larch wood family | `204` Log Side (furrowed reddish bark), `205` Log Top, `206` Planks (reddish-brown), `207` Needles (cutout; Fast backing `#30561C`, golden in Autumn), `208` Door Lower, `209` Door Upper (cutout), `210` Trapdoor (cutout), `211` Sapling (cutout). |
 | 212 | 4,13 | `64,208`–`79,223` | Cutout | Grass side fringe overlay | Grayscale grass-fringe cutout extracted from tile `1` (`luminance = clamp(0.72 + maxRGB * 0.42)`), overlaid onto untinted Dirt (`2`) for biome-tinted non-snowy `Grass` sides (`Blocks.GrassSideOverlayTile`). |
-| 213–255 | 5,13–15,15 | `80,208`–`255,255` | Vacant | *(unused / transparent)* | **43 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
+| 213 | 5,13 | `80,208`–`95,223` | Cutout | Lavender | `mdsm:lavender` (`Cross` cutout, violet-purple spikes + sage stems). |
+| 214 | 6,13 | `96,208`–`111,223` | Opaque | Antler Trophy | `mdsm:antler_trophy` wooden mounting plaque + ivory antler motif. |
+| 215 | 7,13 | `112,208`–`127,223` | Opaque | Bearskin Rug | `mdsm:bearskin_rug` (`BlockShape.Carpet`). |
+| 216 | 8,13 | `128,208`–`143,223` | Opaque | Foxskin Rug | `mdsm:foxskin_rug` (`BlockShape.Carpet`). |
+| 217 | 9,13 | `144,208`–`159,223` | Opaque | Wolfskin Rug | `mdsm:wolfskin_rug` (`BlockShape.Carpet`). |
+| 218 | 10,13 | `160,208`–`175,223` | Opaque | Coyoteskin Rug | `mdsm:coyoteskin_rug` (`BlockShape.Carpet`). |
+| 219 | 11,13 | `176,208`–`191,223` | Opaque | Marsh Lantern Side | `mdsm:marsh_lantern` glowing chartreuse-gold bog lantern side. |
+| 220 | 12,13 | `192,208`–`207,223` | Opaque | Marsh Lantern Top/Bottom | `mdsm:marsh_lantern` top/bottom cap. |
+| 221–255 | 13,13–15,15 | `208,208`–`255,255` | Vacant | *(unused / transparent)* | **35 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
 
 ---
 
@@ -489,7 +497,11 @@ Keep important pixel detail inside the cropped regions listed below when redesig
 | 159–162 | 15,9–2,10 | `256,154`–`50,186` | Cutout | Fir items | `159` Door, `160` Trapdoor, `161` Sign, `162` Sapling |
 | 163–166 | 3,10–6,10 | `52,171`–`118,186` | Cutout | Pine items | `163` Door, `164` Trapdoor, `165` Sign, `166` Sapling |
 | 167–170 | 7,10–10,10 | `120,171`–`186,186` | Cutout | Larch items | `167` Door, `168` Trapdoor, `169` Sign, `170` Sapling |
-| 171–255 | 11,10–15,15 | `188,171`–`271,271` | Vacant | *(unused / transparent)* | **85 available fresh item slots.** |
+| 171–178 | 11,10–2,11 | `188,171`–`50,203` | Cutout | Wildlife meats | `171` Raw Venison, `172` Cooked Venison, `173` Raw Bear Meat, `174` Cooked Bear Steak, `175` Raw Chevon, `176` Cooked Chevon, `177` Raw Frog Legs, `178` Cooked Frog Legs |
+| 179–187 | 3,11–11,11 | `52,188`–`203,203` | Cutout | Wildlife drops & materials | `179` Deer Antler, `180` Bone Meal, `181` Bear Pelt, `182` Goat Horn, `183` Fox Pelt, `184` Copper Nugget, `185` Marsh Slime, `186` Wolf Pelt, `187` Coyote Pelt |
+| 188–190 | 12,11–14,11 | `205,188`–`254,203` | Cutout | Wildlife gear | `188` Fur-Lined Boots, `189` Fur-Lined Coat, `190` Desert Boots |
+| 191–194 | 15,11–2,12 | `256,188`–`50,220` | Cutout | Utility & decor | `191` Lavender, `192` Paper, `193` Nametag, `194` Antler Trophy |
+| 195–255 | 3,12–15,15 | `52,205`–`271,271` | Vacant | *(unused / transparent)* | **61 available fresh item slots.** |
 
 ---
 

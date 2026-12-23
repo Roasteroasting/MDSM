@@ -41,7 +41,7 @@ public sealed partial class PassiveMobPopulation
             _mobs[^1].SetAbsolute(s.Position);
             if(!s.State.Bred)_targets[(int)s.State.Species]++;
         }
-        foreach(var p in pending){if(!p.Home.HasValue||!double.IsFinite(p.RemainingSeconds)||p.RemainingSeconds<0||p.RemainingSeconds>MaximumRespawnSeconds||p.Species is <MobSpecies.Pig or >MobSpecies.Chicken)throw new System.IO.InvalidDataException("Invalid streamed respawn.");_pending.Add(p);_targets[(int)p.Species]++;}
+        foreach(var p in pending){if(!p.Home.HasValue||!double.IsFinite(p.RemainingSeconds)||p.RemainingSeconds<0||p.RemainingSeconds>MaximumRespawnSeconds||!MobDefinitions.IsPassive(p.Species))throw new System.IO.InvalidDataException("Invalid streamed respawn.");_pending.Add(p);_targets[(int)p.Species]++;}
     }
     internal void DetachChunk(ChunkAddress a)
     {

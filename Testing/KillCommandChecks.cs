@@ -30,7 +30,7 @@ internal static class KillCommandChecks
     }
     public static void Selectors()
     {
-        foreach(string text in new[]{"/kill","/kill @z","/kill @p type=pig","/kill @e pig","/kill @e type=","/kill @e type=bogus","/kill @e type=pig type=cow","/kill @e type=pig,cow","/kill @e type=7"})
+        foreach(string text in new[]{"/kill","/kill @z","/kill @p type=pig","/kill @e pig","/kill @e type=","/kill @e type=bogus","/kill @e type=pig type=cow","/kill @e type=pig,cow","/kill @e type=99"})
         {
             var session=Populated();int revision=session.World.Revision;
             Check(!Execute(session,text).Success && !session.Player.IsDead && session.Mobs.Entities.Count==4 && session.Hostiles.Entities.Count==3
@@ -100,7 +100,7 @@ internal static class KillCommandChecks
         var result=Execute(session,"/kill @e");
         Check(result.Success && result.Message.Contains("12 entities") && session.Player.IsDead && session.Mobs.Entities.Count==0 && session.Hostiles.Entities.Count==0
             && session.Items.Entities.Count==0 && session.Projectiles.Arrows.Count==0 && session.World.Gravity.Active.Count==0,"All-entity wipe left entities or death loot, or counted incorrectly.");
-        Check(session.Mobs.PendingRespawns.Count==4 && session.Mobs.CapturePopulation().Targets.All(t=>t==1),"All-entity kill corrupted natural population accounting.");
+        Check(session.Mobs.PendingRespawns.Count==4 && session.Mobs.CapturePopulation().Targets.Take(4).All(t=>t==1) && session.Mobs.CapturePopulation().Targets.Skip(4).All(t=>t==0),"All-entity kill corrupted natural population accounting.");
         session.HandleDeath();Check(session.Items.Entities.Count==0,"Re-entering death regenerated cleared loot.");
         using var data=new MemoryStream();WorldSerializer.Write(data,session.Capture());data.Position=0;var loaded=new GameSession("loaded",WorldSerializer.Read(data));
         Check(!loaded.Player.IsDead && loaded.Inventory.Selected.IsEmpty && loaded.Items.Entities.Count==0 && loaded.Mobs.Entities.Count==0 && loaded.Hostiles.Entities.Count==0

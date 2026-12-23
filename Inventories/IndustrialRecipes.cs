@@ -89,6 +89,30 @@ internal static class IndustrialRecipes
             gravel,sand,gravel,
             sand,PowderContent.Gunpowder,sand,
             gravel,sand,gravel);
+        // Wildlife, Paper, Nametag, Pelts, Rugs, Boots, Copper Nuggets & Marsh Lantern
+        Shape(3,1,WildlifeContent.Paper,3,CraftingStation.Standard,CoastalContent.Cane,CoastalContent.Cane,CoastalContent.Cane);
+        recipes.Add(new(2,1,new[]{new CraftingIngredient(Items.IronIngot),new CraftingIngredient(WildlifeContent.Paper)},new(WildlifeContent.Nametag,1),shapeless:true,station:CraftingStation.Standard));
+        ShapeAnyPlanks(3,1,WildlifeContent.AntlerTrophyItem,1,CraftingStation.Standard,WildlifeContent.DeerAntler,planks,WildlifeContent.DeerAntler);
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.DeerAntler)},new(WildlifeContent.BoneMeal,3),shapeless:false,station:CraftingStation.Standard));
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(Items.Bone)},new(WildlifeContent.BoneMeal,3),shapeless:false,station:CraftingStation.Standard));
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.DeerAntler)},new(WildlifeContent.BoneMeal,4),shapeless:false,station:CraftingStation.Mortar));
+        Shape(2,1,Items.FromBlock(WildlifeContent.BearskinRug),1,CraftingStation.Standard,WildlifeContent.BearPelt,WildlifeContent.BearPelt);
+        Shape(2,1,Items.FromBlock(WildlifeContent.FoxskinRug),1,CraftingStation.Standard,WildlifeContent.FoxPelt,WildlifeContent.FoxPelt);
+        Shape(2,1,Items.FromBlock(WildlifeContent.WolfskinRug),1,CraftingStation.Standard,WildlifeContent.WolfPelt,WildlifeContent.WolfPelt);
+        Shape(2,1,Items.FromBlock(WildlifeContent.CoyoteskinRug),1,CraftingStation.Standard,WildlifeContent.CoyotePelt,WildlifeContent.CoyotePelt);
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.BearPelt)},new(Items.Leather,2),shapeless:false,station:CraftingStation.Standard));
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.WolfPelt)},new(Items.Leather,2),shapeless:false,station:CraftingStation.Standard));
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.CoyotePelt)},new(Items.Leather,2),shapeless:false,station:CraftingStation.Standard));
+        Shape(3,2,WildlifeContent.FurBoots,1,CraftingStation.Standard,WildlifeContent.BearPelt,default,WildlifeContent.BearPelt,Items.Leather,default,Items.Leather);
+        Shape(3,2,WildlifeContent.FurBoots,1,CraftingStation.Standard,WildlifeContent.WolfPelt,default,WildlifeContent.WolfPelt,Items.Leather,default,Items.Leather);
+        Shape(3,3,WildlifeContent.FurCoat,1,CraftingStation.Standard,WildlifeContent.BearPelt,default,WildlifeContent.BearPelt,WildlifeContent.BearPelt,WildlifeContent.BearPelt,WildlifeContent.BearPelt,WildlifeContent.BearPelt,WildlifeContent.BearPelt,WildlifeContent.BearPelt);
+        Shape(3,3,WildlifeContent.FurCoat,1,CraftingStation.Standard,WildlifeContent.WolfPelt,default,WildlifeContent.WolfPelt,WildlifeContent.WolfPelt,WildlifeContent.WolfPelt,WildlifeContent.WolfPelt,WildlifeContent.WolfPelt,WildlifeContent.WolfPelt,WildlifeContent.WolfPelt);
+        Shape(3,2,WildlifeContent.DesertBoots,1,CraftingStation.Standard,WildlifeContent.FoxPelt,default,WildlifeContent.FoxPelt,Items.Leather,default,Items.Leather);
+        Shape(3,3,Items.Lead,2,CraftingStation.Standard,Items.String,Items.String,default,Items.String,WildlifeContent.MarshSlime,default,default,default,Items.String);
+        Shape(2,2,Items.FromBlock(WildlifeContent.MarshLantern),1,CraftingStation.Standard,WildlifeContent.MarshSlime,Items.FromBlock(BlockType.Torch),Items.Stick,Items.Stick);
+        var nuggets=new ItemId[9];Array.Fill(nuggets,WildlifeContent.CopperNugget);
+        Shape(3,3,Items.CopperIngot,1,CraftingStation.Standard,nuggets);
+        Shape(1,1,WildlifeContent.CopperNugget,9,CraftingStation.Standard,Items.CopperIngot);
         foreach(var shape in new[]{GlassConstruction.Door,GlassConstruction.Trapdoor,GlassConstruction.Railing})foreach(DyeColor dye in Enum.GetValues<DyeColor>()){var clear=GlassConstruction.Item(shape,0);Shape(3,3,GlassConstruction.Item(shape,(int)dye+1),8,CraftingStation.Standard,clear,clear,clear,clear,Items.Dye(dye),clear,clear,clear,clear);}
         foreach(GlassProduct product in new[]{GlassProduct.Slab,GlassProduct.Stairs,GlassProduct.Vase})
         foreach(DyeColor color in Enum.GetValues<DyeColor>())

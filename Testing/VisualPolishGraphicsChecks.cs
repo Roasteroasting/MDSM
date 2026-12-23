@@ -227,6 +227,7 @@ internal static class VisualPolishGraphicsChecks
                 VerifyWoodAndForests();
                 VerifyBurningAndZombieAttack();
                 VerifyNewBiomesShowcase();
+                VerifyWildlifeAndSlimes();
                 DumpVideoSettings();
 
                 Verified = true;
@@ -2397,6 +2398,244 @@ internal static class VisualPolishGraphicsChecks
                 Require(MeanLuma(px) > 15.0, $"{spec.Biome} showcase rendered too dark ({MeanLuma(px):F1}).");
                 Require(px.Distinct().Count() > 80, $"{spec.Biome} showcase rendered too flat.");
                 SaveDump(spec.File, px, w, h);
+            }
+        }
+
+        private void VerifyWildlifeAndSlimes()
+        {
+            int w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height;
+            void EnableLive()
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Settings.PsxFilter = PsxFilterMode.Off;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+                Renderer.PsxVertexSnap = 0f;
+            }
+
+            Camera LookAtCam(Vector3 pos, Vector3 target)
+            {
+                var cam = new Camera { Position = pos, ViewFarPlane = Camera.FarPlane, FieldOfView = Settings.FieldOfView };
+                Vector3 d = target - pos;
+                cam.RestoreOrientation(MathF.Atan2(d.X, -d.Z), MathF.Atan2(d.Y, new Vector2(d.X, d.Z).Length()));
+                return cam;
+            }
+
+            World BuildMeadow(double timeSeconds = 0.28 * WorldTime.DaySeconds)
+            {
+                var world = new World(173, WorldSize.Small, false, SeasonsMode.On);
+                world.Climate.VariedGeneration = false;
+                for (int z = 0; z < world.Depth; z++)
+                for (int x = 0; x < world.Width; x++)
+                {
+                    world.SetGeneratedBlock(x, 0, z, BlockType.Bedrock);
+                    world.SetGeneratedBlock(x, 1, z, BlockType.Dirt);
+                    world.SetGeneratedBlock(x, 2, z, BlockType.Grass);
+                }
+                world.Seasons.TryOverride(Season.Summer);
+                world.Time.Restore(timeSeconds);
+                return world;
+            }
+
+            using var mobRenderer = new PassiveMobRenderer(GraphicsDevice, Content);
+            Color[] RenderScene(World wld, Vector3 camPos, Vector3 lookTarget, PassiveMobPopulation p)
+            {
+                BeginFixture(wld, camPos, 0f, 0f);
+                var cam = LookAtCam(camPos, lookTarget);
+                Session.Camera.Position = cam.Position;
+                Session.Camera.RestoreOrientation(cam.Yaw, cam.Pitch);
+                EnableLive();
+                var target = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24);
+                var prev = GraphicsDevice.GetRenderTargets();
+                try
+                {
+                    GraphicsDevice.SetRenderTarget(target);
+                    Renderer.RenderShadowMap(Session.Camera, mobRenderer, p);
+                    bool usingPost = PostProcess.BeginScene(Settings);
+                    try
+                    {
+                        GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer,
+                            WorldAtmosphere.Evaluate(Session.World.Time, Settings.RainAtmosphere).FogColorByte, 1f, 0);
+                        Renderer.Draw(Session.Camera, null);
+                        if (p != null)
+                            mobRenderer.Draw(Session.Camera, p, null, wld, Settings.Brightness, rainAtmosphere: Settings.RainAtmosphere);
+                        Renderer.DrawWater(Session.Camera);
+                    }
+                    finally
+                    {
+                        if (usingPost) PostProcess.EndSceneAndResolve();
+                    }
+                    var pixels = new Color[w * h];
+                    target.GetData(pixels);
+                    return pixels;
+                }
+                finally
+                {
+                    GraphicsDevice.SetRenderTargets(prev);
+                    target.Dispose();
+                }
+            }
+
+            // 1. Lineup of all 7 new wildlife mobs in daylight with shadows.
+            World wildWorld = BuildMeadow();
+            var wildlife = new PassiveMobPopulation(wildWorld, new[]
+            {
+                new MobState(MobSpecies.Deer,         new Vector3(22.0f, 3f, 24.4f),  0.22f, MobDefinitions.Get(MobSpecies.Deer).MaximumHealth),
+                new MobState(MobSpecies.GrizzlyBear,  new Vector3(25.2f, 3f, 24.2f),  0.14f, MobDefinitions.Get(MobSpecies.GrizzlyBear).MaximumHealth),
+                new MobState(MobSpecies.MountainGoat, new Vector3(28.0f, 3f, 24.2f),  0.04f, MobDefinitions.Get(MobSpecies.MountainGoat).MaximumHealth),
+                new MobState(MobSpecies.DesertFox,    new Vector3(30.2f, 3f, 24.2f), -0.04f, MobDefinitions.Get(MobSpecies.DesertFox).MaximumHealth),
+                new MobState(MobSpecies.MarshFrog,    new Vector3(32.0f, 3f, 24.2f), -0.08f, MobDefinitions.Get(MobSpecies.MarshFrog).MaximumHealth),
+                new MobState(MobSpecies.Wolf,         new Vector3(34.0f, 3f, 24.2f), -0.14f, MobDefinitions.Get(MobSpecies.Wolf).MaximumHealth),
+                new MobState(MobSpecies.Coyote,       new Vector3(36.4f, 3f, 24.4f), -0.22f, MobDefinitions.Get(MobSpecies.Coyote).MaximumHealth),
+            });
+            for (int i = 0; i < wildlife.Entities.Count; i++)
+            {
+                var mob = wildlife.Entities[i];
+                typeof(PassiveMob).GetProperty(nameof(PassiveMob.Grounded))!.SetValue(mob, true);
+                mob.SetAnimationState(1.1f + i * 0.35f, headYawOffset: (i % 2 == 0 ? 0.14f : -0.12f), headPitch: 0.04f, walkBlend: 0f);
+            }
+            var wildImg = RenderScene(wildWorld, new Vector3(29.2f, 5.4f, 14.5f), new Vector3(29.2f, 3.75f, 24.3f), wildlife);
+            Require(MeanLuma(wildImg) > 20.0, "58-wildlife-mobs frame unexpectedly dark.");
+            SaveDump("58-wildlife-mobs.png", wildImg, w, h);
+
+            // 2. Colorful translucent Slime pets: awake, chilled sleepy, split halves, and named ("Bloop").
+            World slimeWorld = BuildMeadow();
+            var slimes = new PassiveMobPopulation(slimeWorld, new[]
+            {
+                new MobState(MobSpecies.Slime, new Vector3(25.2f, 3f, 24.2f),  0.15f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Lime, SlimeTamed: true, CustomName: "Bloop"),
+                new MobState(MobSpecies.Slime, new Vector3(27.2f, 3f, 24.0f),  0.04f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Cyan, SlimeTamed: true, SlimeChilled: true),
+                new MobState(MobSpecies.Slime, new Vector3(29.4f, 3f, 24.1f), -0.05f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Pink),
+                new MobState(MobSpecies.Slime, new Vector3(31.7f, 3f, 24.2f), -0.14f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Purple, SlimeTamed: true),
+                new MobState(MobSpecies.Slime, new Vector3(33.9f, 3f, 24.3f), -0.22f, MobDefinitions.Get(MobSpecies.Slime).MaximumHealth, Bred: true, SlimeColor: (byte)DyeColor.Orange),
+            });
+            for (int i = 0; i < slimes.Entities.Count; i++)
+            {
+                typeof(PassiveMob).GetProperty(nameof(PassiveMob.Grounded))!.SetValue(slimes.Entities[i], true);
+                slimes.Entities[i].SetAnimationState(0.8f + i * 0.45f);
+            }
+            slimes.Entities[3].SlimeSplitSeconds = PassiveMob.SlimeSplitDuration * 0.55f;
+            var slimeImg = RenderScene(slimeWorld, new Vector3(29.5f, 4.7f, 18.2f), new Vector3(29.5f, 3.55f, 24.15f), slimes);
+            Require(MeanLuma(slimeImg) > 20.0, "59-slime-pets frame unexpectedly dark.");
+            SaveDump("59-slime-pets.png", slimeImg, w, h);
+
+            // 3. Lavender clusters, all 4 pelt rugs, wall-mounted Antler Trophy, and glowing Marsh Lantern.
+            World decorWorld = BuildMeadow(760);
+            var dummyBounds = new Player(new(80, 3, 80)).Bounds;
+            for (int x = 26; x <= 32; x++)
+            for (int y = 3; y <= 5; y++)
+                decorWorld.SetGeneratedBlock(x, y, 27, BlockType.WoodenPlanks);
+            decorWorld.PlaceStructure(new(29, 4, 26), WildlifeContent.AntlerTrophy, 0, new(0, 0, 1), dummyBounds);
+            decorWorld.SetGeneratedBlock(26, 3, 25, WildlifeContent.BearskinRug);
+            decorWorld.SetGeneratedBlock(28, 3, 25, WildlifeContent.FoxskinRug);
+            decorWorld.SetGeneratedBlock(30, 3, 25, WildlifeContent.WolfskinRug);
+            decorWorld.SetGeneratedBlock(32, 3, 25, WildlifeContent.CoyoteskinRug);
+            decorWorld.SetGeneratedBlock(29, 3, 24, WildlifeContent.MarshLantern);
+            decorWorld.SetGeneratedBlock(24, 3, 24, WildlifeContent.LavenderBlock);
+            decorWorld.SetGeneratedBlock(25, 3, 25, WildlifeContent.LavenderBlock);
+            decorWorld.SetGeneratedBlock(33, 3, 24, WildlifeContent.LavenderBlock);
+            decorWorld.SetGeneratedBlock(34, 3, 25, WildlifeContent.LavenderBlock);
+            var decorImg = RenderScene(decorWorld, new Vector3(29.0f, 5.2f, 18.8f), new Vector3(29.0f, 3.6f, 25.5f), null);
+            Require(MeanLuma(decorImg) > 10.0, "60-lavender-and-decor frame unexpectedly dark.");
+            SaveDump("60-lavender-and-decor.png", decorImg, w, h);
+
+            // 4. Evening Willow Fen with glowing HDR fireflies catching bloom.
+            const int seed = 173;
+            var climate = new Climate(seed) { VariedGeneration = true, NoiseBiomes = true };
+            var gen = new BetaDensityGenerator(seed);
+            ChunkAddress fenChunk = default;
+            bool foundFen = false;
+            int bestScore = int.MinValue;
+            for (int cz = -240; cz <= 240; cz += 4)
+            for (int cx = -240; cx <= 240; cx += 4)
+            {
+                long wx = cx * 16L + 8, wz = cz * 16L + 8;
+                if (climate.At(wx, wz) != Biome.WillowFen) continue;
+                if (climate.At(wx - 24, wz - 24) != Biome.WillowFen || climate.At(wx + 24, wz + 24) != Biome.WillowFen
+                    || climate.At(wx + 24, wz - 24) != Biome.WillowFen || climate.At(wx - 24, wz + 24) != Biome.WillowFen)
+                    continue;
+                int sy = gen.PlanSurface(wx, wz);
+                if (sy > 66) continue;
+                int score = 100 - Math.Abs(sy - 63);
+                if (score > bestScore) { bestScore = score; fenChunk = new ChunkAddress(cx, cz); foundFen = true; }
+            }
+            Require(foundFen, "Could not locate interior WillowFen patch for firefly showcase.");
+
+            var fenWorld = World.OpenRemote(seed, render: 3, seasons: SeasonsMode.On);
+            fenWorld.Seasons.TryOverride(Season.Summer);
+            fenWorld.Time.ActiveSeason = fenWorld.Seasons.Profile;
+            fenWorld.Time.Restore(900);
+            fenWorld.SetOrigin(fenChunk.BlockX, fenChunk.BlockZ);
+            for (int dz = -2; dz <= 2; dz++)
+            for (int dx = -2; dx <= 2; dx++)
+            {
+                var addr = new ChunkAddress(fenChunk.X + dx, fenChunk.Z + dz);
+                var snap = gen.GenerateComplete(addr, default, Season.Summer);
+                fenWorld.ApplyRemoteChunk(addr, snap.StateData ?? MDSM.ContentModel.PaletteChunk.FromLegacy(snap.Blocks));
+            }
+            int fenGroundY = Math.Max(63, fenWorld.SurfaceY(8, 22));
+            Vector3 fenCamPos = new(8f, fenGroundY + 5.5f, 22f);
+            Vector3 fenTarget = new(8f, Math.Max(63f, fenWorld.SurfaceY(8, 4)) + 1.5f, 4f);
+            var fenCam = LookAtCam(fenCamPos, fenTarget);
+            var atlas = Field<TextureAtlas>("_atlas");
+            using var fenRenderer = new WorldRenderer(GraphicsDevice, atlas, fenWorld)
+            {
+                SmoothLighting = true,
+                FancyGraphics = true,
+                ShadowsEnabled = true,
+                EnhancedWater = true,
+                RainAtmosphere = true,
+                EmissiveBoost = 0.85f
+            };
+            Settings.SunShadows = true;
+            Settings.EnhancedWater = true;
+            Settings.PostProcessing = true;
+            Settings.RainAtmosphere = true;
+            Settings.PsxFilter = PsxFilterMode.Off;
+            var warmSw = System.Diagnostics.Stopwatch.StartNew();
+            while (!fenRenderer.PrepareInitialMeshes(fenCam, 16) || fenRenderer.PendingChunks > 0)
+            {
+                if (warmSw.Elapsed.TotalSeconds > 20) break;
+                System.Threading.Thread.Sleep(5);
+            }
+            for (int step = 0; step < 90; step++)
+                fenRenderer.Fireflies.Update(0.08f, fenWorld, fenCam.Position);
+            Require(fenRenderer.Fireflies.ActiveCount >= 8,
+                $"Expected active WillowFen fireflies at night, got {fenRenderer.Fireflies.ActiveCount}.");
+
+            using var fenTargetRt = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24);
+            var prevRt = GraphicsDevice.GetRenderTargets();
+            try
+            {
+                fenRenderer.RenderShadowMap(fenCam);
+                GraphicsDevice.SetRenderTarget(fenTargetRt);
+                bool usingPost = PostProcess.BeginScene(Settings);
+                try
+                {
+                    GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer,
+                        WorldAtmosphere.Evaluate(fenWorld.Time, Settings.RainAtmosphere).FogColorByte, 1f, 0);
+                    fenRenderer.Draw(fenCam, null);
+                    fenRenderer.DrawWater(fenCam);
+                }
+                finally
+                {
+                    if (usingPost) PostProcess.EndSceneAndResolve();
+                }
+                var fenPixels = new Color[w * h];
+                fenTargetRt.GetData(fenPixels);
+                int glowing = 0;
+                for (int i = 0; i < fenPixels.Length; i++)
+                    if (fenPixels[i].R > 160 && fenPixels[i].G > 165 && fenPixels[i].B < 150) glowing++;
+                Require(glowing > 0, "Expected visible glowing firefly pixels in WillowFen night showcase.");
+                SaveDump("61-willow-fen-fireflies.png", fenPixels, w, h);
+            }
+            finally
+            {
+                GraphicsDevice.SetRenderTargets(prevRt);
             }
         }
 

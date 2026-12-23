@@ -514,7 +514,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
                     Point3 p=new(x+DungeonCorners[(offset+i)%4].X,y,z+DungeonCorners[(offset+i)%4].Z);var slots=new ItemStack[27];int rolls=random.Next(4,9);uint occupied=0;
                     for(int roll=0;roll<rolls;roll++)
                     {
-                        ItemId item=random.Next(10) switch{0=>Items.Armor(ArmorMaterial.Iron,(ArmorSlot)random.Next(4)),1=>Items.IronIngot,2=>Items.String,3=>Items.Bread,4=>Items.Potato,5=>Items.Carrot,6=>Items.Arrow,7=>Items.Coal,8=>Items.Apple,_=>Items.Stick};
+                        ItemId item=random.Next(11) switch{0=>Items.Armor(ArmorMaterial.Iron,(ArmorSlot)random.Next(4)),1=>Items.IronIngot,2=>Items.String,3=>Items.Bread,4=>Items.Potato,5=>Items.Carrot,6=>Items.Arrow,7=>Items.Coal,8=>Items.Apple,9=>WildlifeContent.Nametag,_=>Items.Stick};
                         Guid instance=default;if(Items.Get(item).Durability>0){System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(equipmentId,Hash(seed,p.X,roll,p.Z));System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(equipmentId[8..],Hash(seed^0x47554944,p.X,p.Y+roll,p.Z));instance=new Guid(equipmentId);}
                         int slot=terrain.GenerationVersion>=4?DungeonGenerator.LootSlot(random,ref occupied):roll;
                         slots[slot]=new(item,Items.StackLimit(item)==1?1:random.Next(1,6),instanceId:instance);
@@ -704,6 +704,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
                 if(season==Season.Winter && (top==BlockType.Grass || WoodContent.IsLog(top) || WoodContent.IsLeaves(top)))
                 {WriteState(wx,ground+1,wz,BlockType.Snow);continue;}
                 if(top!=BlockType.Grass)continue;
+                if(h%160==7){WriteState(wx,ground+1,wz,WildlifeContent.LavenderBlock);continue;}
                 if(MeadowFlower(wx,wz,h) is BlockType mFlower)WriteState(wx,ground+1,wz,mFlower);
                 else if(h%100<15)
                 {
@@ -727,6 +728,7 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
             }
             if(top!=BlockType.Grass)continue;
             if(season==Season.Spring && h%139==0)WriteState(wx,ground+1,wz,(h>>16&1)==0?BlockType.Peony:BlockType.Violet);
+            else if(h%210==11)WriteState(wx,ground+1,wz,WildlifeContent.LavenderBlock);
             else if(ForestFlower(wx,wz,h) is BlockType flower)WriteState(wx,ground+1,wz,flower);
             else if(h%100<22)
             {
@@ -830,13 +832,39 @@ internal sealed class InfiniteFeatures(BetaDensityGenerator terrain,int seed,Chu
     }
     private void Animals(PaletteChunk data)
     {
-        ulong h=Hash(seed^0x53504157,address.X,0,address.Z);if(h%8!=0)return;var random=new Random(unchecked((int)h));
-        MobSpecies species=(MobSpecies)(h>>12&3);var def=MobDefinitions.Get(species);
+        ulong h=Hash(seed^0x53504157,address.X,0,address.Z);if(h%7!=0)return;var random=new Random(unchecked((int)h));
+        Biome biome=BiomeAt(address.BlockX+8,address.BlockZ+8);
+        MobSpecies species=SelectBiomeSpecies(biome,h>>12);
+        byte slimeColor=species==MobSpecies.Slime?(byte)((h>>24)&15):(byte)0;
+        var def=MobDefinitions.Get(species);
         for(int attempt=0;attempt<16;attempt++)
         {
-            long x=address.BlockX+random.Next(2,14),z=address.BlockZ+random.Next(2,14);int y=Surface(x,z);if(Math.Abs(x)<12&&Math.Abs(z)<12||y+3>=128||ReadCell(data,x,y,z)!=BlockType.Grass)continue;
+            long x=address.BlockX+random.Next(2,14),z=address.BlockZ+random.Next(2,14);
+            int y=Surface(x,z);
+            if(Math.Abs(x)<12&&Math.Abs(z)<12||y+3>=128)continue;
+            BlockType ground=ReadCell(data,x,y,z);
+            bool validGround=species switch
+            {
+                MobSpecies.DesertFox or MobSpecies.Coyote => ground is BlockType.Sand or BlockType.Dirt or BlockType.Grass or BlockType.Sandstone,
+                MobSpecies.MountainGoat => ground is BlockType.Stone or BlockType.Gravel or BlockType.Grass or BlockType.Dirt or BlockType.Snow,
+                MobSpecies.GrizzlyBear or MobSpecies.Wolf => ground is BlockType.Grass or BlockType.Dirt or BlockType.Snow or BlockType.Stone,
+                MobSpecies.MarshFrog or MobSpecies.Slime => ground is BlockType.Grass or BlockType.Dirt or BlockType.Clay || Water.IsWater(ground),
+                _ => ground==BlockType.Grass
+            };
+            if(!validGround)continue;
             bool clear=true;for(int dy=1;dy<=2;dy++)if(Blocks.IsSolid(ReadCell(data,x,y+dy,z))||Lava.Fluid(ReadCell(data,x,y+dy,z)))clear=false;if(!clear)continue;
-            _animals.Add(new(new(species,Vector3.Zero,random.NextSingle()*MathHelper.TwoPi-MathHelper.Pi,def.MaximumHealth),new(x+.5,y+1,z+.5)));break;
+            _animals.Add(new(new(species,Vector3.Zero,random.NextSingle()*MathHelper.TwoPi-MathHelper.Pi,def.MaximumHealth,SlimeColor:slimeColor),new(x+.5,y+1,z+.5)));break;
         }
     }
+    private static MobSpecies SelectBiomeSpecies(Biome biome,ulong roll) => biome switch
+    {
+        Biome.Temperate => (roll%7) switch { 0=>MobSpecies.Pig, 1=>MobSpecies.Cow, 2=>MobSpecies.Sheep, 3=>MobSpecies.Chicken, 4 or 5=>MobSpecies.Deer, _=>MobSpecies.Wolf },
+        Biome.WildflowerMeadows => (roll%7) switch { 0=>MobSpecies.Pig, 1=>MobSpecies.Cow, 2=>MobSpecies.Sheep, 3=>MobSpecies.Chicken, _=>MobSpecies.Deer },
+        Biome.WillowFen => (roll%10) switch { 0=>MobSpecies.Slime, 1 or 2 or 3 or 4=>MobSpecies.MarshFrog, 5=>MobSpecies.Sheep, _=>MobSpecies.Pig },
+        Biome.SnowyForest => (roll%4) switch { 0 or 1=>MobSpecies.GrizzlyBear, _=>MobSpecies.Wolf },
+        Biome.AlpineHighlands => (roll%5) switch { 0 or 1=>MobSpecies.MountainGoat, 2 or 3=>MobSpecies.GrizzlyBear, _=>MobSpecies.Wolf },
+        Biome.Desert => (roll%3) switch { 0 or 1=>MobSpecies.DesertFox, _=>MobSpecies.Coyote },
+        Biome.DryScrublands => (roll%4) switch { 0 or 1=>MobSpecies.DesertFox, _=>MobSpecies.Coyote },
+        _ => (MobSpecies)(roll&3)
+    };
 }

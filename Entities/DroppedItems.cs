@@ -11,9 +11,9 @@ using MDSM.Audio;
 namespace MDSM.Entities;
 
 public readonly record struct DroppedItemState(ItemId Item, int Count, Vector3 Position, float VerticalVelocity, float PickupDelay,
-    int Durability = 0, Guid InstanceId = default)
+    int Durability = 0, Guid InstanceId = default, string CustomName = null)
 {
-    public ItemStack Stack => new(Item,Count,Durability,InstanceId);
+    public ItemStack Stack => new(Item,Count,Durability,InstanceId,CustomName);
 }
 
 public sealed class DroppedItem
@@ -23,8 +23,9 @@ public sealed class DroppedItem
     public int Count { get; internal set; }
     public int Durability { get; private set; }
     public Guid InstanceId { get; }
+    public string CustomName { get; }
     internal uint NetworkId { get; set; }
-    public ItemStack Stack => new(Item,Count,Durability,InstanceId);
+    public ItemStack Stack => new(Item,Count,Durability,InstanceId,CustomName);
     private FramedPosition _pose;
     private FramedPosition _previousPose;
     private float _phase, _previousPhase;
@@ -50,12 +51,12 @@ public sealed class DroppedItem
     internal void Throw(Vector3 velocity){HorizontalVelocity=new(velocity.X,velocity.Z);VerticalVelocity=velocity.Y;}
     public float VerticalVelocity { get; private set; }
     public float PickupDelay { get; internal set; }
-    public DroppedItemState Capture() => new(Item, Count, Position, VerticalVelocity, PickupDelay,Durability,InstanceId);
+    public DroppedItemState Capture() => new(Item, Count, Position, VerticalVelocity, PickupDelay,Durability,InstanceId,CustomName);
     internal void Wear() { var next=Stack.Wear();Count=next.Count;Durability=next.Durability; }
 
     internal DroppedItem(DroppedItemState state)
     {
-        Item = state.Item; Count = state.Count; Position = state.Position;Durability=state.Durability;InstanceId=state.InstanceId;
+        Item = state.Item; Count = state.Count; Position = state.Position;Durability=state.Durability;InstanceId=state.InstanceId;CustomName=state.CustomName;
         VerticalVelocity = state.VerticalVelocity; PickupDelay = state.PickupDelay;
         _previousPose=_pose;
         float variation=state.Position.X*.73f+state.Position.Z*.51f+state.Item.Value*.013f;

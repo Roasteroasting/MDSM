@@ -70,6 +70,7 @@ public static class RuntimeContent
         PowderContent.Register();
         PotatoContent.Register();
         MDSM.Entities.TntContent.Register();
+        WildlifeContent.Register();
         PortableBlockSprites.Register();
         RebuildCatalog();
     }

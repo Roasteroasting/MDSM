@@ -154,7 +154,7 @@ public sealed partial class Projectiles
                 else if(target!=null)
                 {
                     if(arrow.Kind==ProjectileKind.Snowball)target.Knockback(arrow.Position-arrow.Velocity);
-                    else if((int)target.Species>=4?hostiles.Hit(target,arrow.Damage,arrow.Position-arrow.Velocity,drops):mobs.Hit(target,arrow.Damage,arrow.Position-arrow.Velocity,drops))wear(arrow.Bow);
+                    else if(MobDefinitions.IsHostile(target.Species)?hostiles.Hit(target,arrow.Damage,arrow.Position-arrow.Velocity,drops):mobs.Hit(target,arrow.Damage,arrow.Position-arrow.Velocity,drops))wear(arrow.Bow);
                     removed=true;
                 }
                 else if(limit<=length)

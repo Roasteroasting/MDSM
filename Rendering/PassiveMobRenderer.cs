@@ -12,12 +12,16 @@ namespace MDSM.Rendering;
 internal sealed class PassiveMobRenderer : IDisposable
 {
     private readonly GraphicsDevice _device;
-    private readonly Texture2D[] _textures = new Texture2D[7];
+    private readonly Texture2D[] _textures = new Texture2D[MobDefinitions.TotalSpeciesCount];
     private readonly Texture2D _bowAtlas;
     private readonly LeashRenderer _leashes;
     private readonly MobBreathParticles _breath;
     private readonly AlphaTestEffect _effect;
+    private readonly BasicEffect _slimeEffect;
+    private readonly SpriteBatch _sprites;
+    private readonly Texture2D _pixel;
     private readonly CuboidModelBuilder _builder = new(64, 64);
+    private readonly CuboidModelBuilder _slimeBuilder = new(64, 64);
     private readonly CuboidModelBuilder _shadowBuilder = new(64, 64);
     private readonly CuboidModelBuilder _bows = new(TextureAtlas.AtlasSize, TextureAtlas.AtlasSize);
     private readonly BoundingFrustum _frustum = new(Matrix.Identity);
@@ -26,6 +30,10 @@ internal sealed class PassiveMobRenderer : IDisposable
     private DynamicVertexBuffer _shadowBuffer;
     private long _lastBreathTicks;
     private bool _manualBreathTicked;
+    private Color _currentSlimeTint = Color.White;
+    private Func<string, Color> _slimeCubeTint;
+    private readonly System.Collections.Generic.List<PassiveMob> _slimesToDraw = new(16);
+    private Color ResolveSlimeCubeTint(string cubeName) => cubeName is "face_awake_c" or "face_sleepy_c" ? Color.White : _currentSlimeTint;
 
     internal long BufferBytes =>
         ((long)(_buffer?.VertexCount ?? 0) + (long)(_shadowBuffer?.VertexCount ?? 0))
@@ -59,6 +67,21 @@ internal sealed class PassiveMobRenderer : IDisposable
             FogStart = WorldRenderer.FogStart,
             FogEnd = WorldRenderer.FogEnd,
         };
+        _slimeEffect = new BasicEffect(device)
+        {
+            World = Matrix.Identity,
+            VertexColorEnabled = true,
+            TextureEnabled = true,
+            LightingEnabled = false,
+            FogEnabled = true,
+            FogColor = WorldRenderer.SkyColor.ToVector3(),
+            FogStart = WorldRenderer.FogStart,
+            FogEnd = WorldRenderer.FogEnd,
+        };
+        _sprites = new SpriteBatch(device);
+        _pixel = new Texture2D(device, 1, 1);
+        _pixel.SetData(new[] { Color.White });
+        _slimeCubeTint = ResolveSlimeCubeTint;
     }
 
     internal void ClearBreath() => _breath.Clear();
@@ -195,8 +218,19 @@ internal sealed class PassiveMobRenderer : IDisposable
             _effect.Projection = camera.Projection(_device.Viewport.AspectRatio);
             if (world != null) UnderwaterView.Fog(_effect, camera, in atmo);
 
+            _slimesToDraw.Clear();
             for (int species = 0; species < _textures.Length; species++)
             {
+                if (species == (int)MobSpecies.Slime)
+                {
+                    for (int i = 0; i < population.Entities.Count; i++)
+                    {
+                        PassiveMob mob = population.Entities[i];
+                        if (mob.Species == MobSpecies.Slime && !mob.IsDead && _frustum.Intersects(mob.RenderBounds))
+                            _slimesToDraw.Add(mob);
+                    }
+                    continue;
+                }
                 _builder.Clear();
                 for (int i = 0; i < population.Entities.Count; i++)
                 {
@@ -214,6 +248,11 @@ internal sealed class PassiveMobRenderer : IDisposable
                 DrawBatch(_builder, _textures[species]);
             }
             DrawBatch(_bows, _bowAtlas);
+            if (_slimesToDraw.Count > 0)
+            {
+                DrawSlimes(camera, world, brightness, rainAtmosphere, in atmo);
+                DrawSlimeNameTags(camera, world, in atmo);
+            }
             if (world != null)
             {
                 _leashes.Draw(camera, population, world, leashPlayer, rainAtmosphere);
@@ -285,11 +324,93 @@ internal sealed class PassiveMobRenderer : IDisposable
         }
     }
 
+    private void DrawSlimes(Camera camera, World world, float brightness, bool rainAtmosphere, in WorldAtmosphere atmo)
+    {
+        _slimeBuilder.Clear();
+        for (int i = 0; i < _slimesToDraw.Count; i++)
+        {
+            PassiveMob mob = _slimesToDraw[i];
+            _currentSlimeTint = MDSM.Worlds.DyePalette.GlassTint(mob.SlimeColor & 15);
+            Vector3 samplePos = mob.Position + Vector3.Up * 0.35f;
+            float light = world == null ? 1f : BlockLighting.Visibility(world.Lighting.ForRendering(samplePos), brightness);
+            float rainMask = world == null ? 0f : atmo.OutdoorRainMask(world, samplePos);
+            if (mob.IsSlimeSplit)
+            {
+                float prog = 1f - Math.Clamp(mob.SlimeSplitSeconds / PassiveMob.SlimeSplitDuration, 0f, 1f);
+                float sep = MathF.Sin(prog * MathF.PI) * 0.72f;
+                float hop = MathF.Abs(MathF.Sin(prog * MathF.PI * 3f)) * 0.24f;
+                Vector3 right = new(MathF.Cos(mob.Yaw), 0f, -MathF.Sin(mob.Yaw));
+                int s1 = _slimeBuilder.Count;
+                PassiveMobModels.Append(_slimeBuilder, mob, cubeTint: _slimeCubeTint, positionOverride: mob.Position + right * sep + Vector3.Up * hop, scaleOverride: 0.62f);
+                Shade(_slimeBuilder, s1, light, rainMask, in atmo);
+                int s2 = _slimeBuilder.Count;
+                PassiveMobModels.Append(_slimeBuilder, mob, cubeTint: _slimeCubeTint, positionOverride: mob.Position - right * sep + Vector3.Up * hop, scaleOverride: 0.62f);
+                Shade(_slimeBuilder, s2, light, rainMask, in atmo);
+            }
+            else
+            {
+                int start = _slimeBuilder.Count;
+                PassiveMobModels.Append(_slimeBuilder, mob, cubeTint: _slimeCubeTint);
+                Shade(_slimeBuilder, start, light, rainMask, in atmo);
+            }
+        }
+        if (_slimeBuilder.Count == 0) return;
+        _device.BlendState = BlendState.NonPremultiplied;
+        _device.DepthStencilState = DepthStencilState.DepthRead;
+        _device.RasterizerState = RasterizerState.CullCounterClockwise;
+        _device.SamplerStates[0] = SamplerState.PointClamp;
+        _slimeEffect.View = camera.View;
+        _slimeEffect.Projection = camera.Projection(_device.Viewport.AspectRatio);
+        if (world != null)
+        {
+            _slimeEffect.FogColor = camera.InLava ? UnderwaterView.LavaFogColor.ToVector3() : camera.Underwater ? UnderwaterView.FogColor.ToVector3() : atmo.FogColor;
+            _slimeEffect.FogStart = camera.InLava ? 0f : camera.Underwater ? 0f : atmo.FogStart(camera);
+            _slimeEffect.FogEnd = camera.InLava ? 2.5f : camera.Underwater ? 24f : atmo.FogEnd(camera);
+        }
+        _slimeEffect.Texture = _textures[(int)MobSpecies.Slime];
+        foreach (EffectPass pass in _slimeEffect.CurrentTechnique.Passes)
+        {
+            pass.Apply();
+            _device.DrawUserPrimitives(PrimitiveType.TriangleList, _slimeBuilder.Vertices, 0, _slimeBuilder.Count / 3);
+        }
+    }
+
+    private void DrawSlimeNameTags(Camera camera, World world, in WorldAtmosphere atmo)
+    {
+        Viewport vp = _device.Viewport;
+        int scale = Math.Max(1, Math.Min(2, MDSM.UI.ClassicHudLayout.Scale(vp)));
+        Matrix view = camera.View;
+        Matrix proj = camera.Projection(vp.AspectRatio);
+        bool begun = false;
+        for (int i = 0; i < _slimesToDraw.Count; i++)
+        {
+            PassiveMob mob = _slimesToDraw[i];
+            if (string.IsNullOrEmpty(mob.CustomName)) continue;
+            float maxDist = MathF.Min(32f, atmo.FogEnd(camera));
+            if (Vector3.DistanceSquared(camera.Position, mob.Position) > maxDist * maxDist) continue;
+            Vector3 head = mob.Position + Vector3.Up * (mob.EffectiveHeight + 0.42f);
+            Vector3 projected = vp.Project(head, proj, view, Matrix.Identity);
+            if (projected.Z < 0f || projected.Z > 1f) continue;
+            if (!begun) { _sprites.Begin(samplerState: SamplerState.PointClamp); begun = true; }
+            int textW = Math.Max(0, mob.CustomName.Length * 6 - 1) * scale;
+            int textH = 7 * scale;
+            int padX = 3 * scale, padY = 2 * scale;
+            int x = (int)MathF.Round(projected.X - textW * 0.5f);
+            int y = (int)MathF.Round(projected.Y - textH - padY);
+            _sprites.Draw(_pixel, new Rectangle(x - padX, y - padY, textW + padX * 2, textH + padY * 2), Color.Black * 0.65f);
+            MDSM.UI.PixelFont.Draw(_sprites, _pixel, mob.CustomName, x, y, scale, Color.White);
+        }
+        if (begun) _sprites.End();
+    }
+
     public void Dispose()
     {
         _buffer?.Dispose();
         _shadowBuffer?.Dispose();
         _effect.Dispose();
+        _slimeEffect.Dispose();
+        _sprites.Dispose();
+        _pixel.Dispose();
         _leashes.Dispose();
         _breath.Dispose();
     }

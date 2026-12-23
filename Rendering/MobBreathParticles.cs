@@ -56,7 +56,7 @@ internal sealed class MobBreathParticles : IDisposable
     public static bool CanEmitBreath(PassiveMob mob, World world)
     {
         if (mob == null || mob.IsDead || world == null) return false;
-        if (mob.Species is not (MobSpecies.Pig or MobSpecies.Cow or MobSpecies.Sheep or MobSpecies.Chicken))
+        if (mob.Species is MobSpecies.Zombie or MobSpecies.Skeleton or MobSpecies.Spider or MobSpecies.MarshFrog or MobSpecies.Slime)
             return false;
         if (!IsColdBreathEnvironment(world, mob.Position)) return false;
 

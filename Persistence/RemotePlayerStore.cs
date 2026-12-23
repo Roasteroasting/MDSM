@@ -10,7 +10,7 @@ using MDSM.Worlds.Streaming;
 
 namespace MDSM.Persistence;
 
-public sealed record SavedRemoteStack(string Key, int Count, int Durability, Guid InstanceId);
+public sealed record SavedRemoteStack(string Key, int Count, int Durability, Guid InstanceId, string CustomName = null);
 
 public sealed record RemotePlayerRecord(Guid PlayerId, string Name, double X, double Y, double Z, float Yaw, float Pitch,
     double Health, int SelectedSlot, SavedRemoteStack[] Inventory, SavedRemoteStack[] Equipment,
@@ -92,7 +92,7 @@ public sealed class RemotePlayerStore
     public static SavedRemoteStack EncodeStack(ItemStack stack)
     {
         if (stack.IsEmpty) return null;
-        return new(RuntimeContent.Key(stack.Item).Value, stack.Count, stack.Durability, stack.InstanceId);
+        return new(RuntimeContent.Key(stack.Item).Value, stack.Count, stack.Durability, stack.InstanceId, stack.CustomName);
     }
 
     public static ItemStack DecodeStack(SavedRemoteStack saved)
@@ -103,7 +103,7 @@ public sealed class RemotePlayerStore
         int maxDurability = Items.Get(id).Durability;
         int durability = maxDurability > 0 ? Math.Clamp(saved.Durability > 0 ? saved.Durability : maxDurability, 1, maxDurability) : 0;
         Guid instance = maxDurability > 0 ? (saved.InstanceId == Guid.Empty ? Guid.NewGuid() : saved.InstanceId) : Guid.Empty;
-        return new ItemStack(id, count, durability, instance);
+        return new ItemStack(id, count, durability, instance, saved.CustomName);
     }
 
     public static void RestoreInventory(Inventory target, RemotePlayerRecord record)

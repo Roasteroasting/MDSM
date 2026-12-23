@@ -34,6 +34,8 @@ public sealed partial class WorldRenderer : IDisposable
     private bool _preparedForShadow;
     private readonly ParticleRenderer _particles;
     private readonly WeatherRenderer _weather;
+    private readonly FireflyParticles _fireflies;
+    private long _lastFireflyTicks;
     private readonly BurningRenderer _burning;
     private readonly UnderwaterView _underwater;
     private readonly MiningCracks _cracks;
@@ -45,6 +47,7 @@ public sealed partial class WorldRenderer : IDisposable
     public float PsxVertexSnap { get; set; }
     internal ShadowMapRenderer Shadows => _shadows;
     internal WeatherRenderer Weather => _weather;
+    internal FireflyParticles Fireflies => _fireflies;
     internal BurningRenderer Burning => _burning;
     private bool _smoothLighting;
     public bool SmoothLighting
@@ -224,6 +227,8 @@ public sealed partial class WorldRenderer : IDisposable
         _shadows=new ShadowMapRenderer(device,atlas.ShadowDepthEffect);
         _particles=new ParticleRenderer(device,atlas);
         _weather=new WeatherRenderer(device);
+        _fireflies=new FireflyParticles(device);
+        _lastFireflyTicks=Stopwatch.GetTimestamp();
         _burning=new BurningRenderer(device,atlas.Texture);
         _items = new DroppedItemRenderer(device, atlas);
         _falling = new FallingBlockRenderer(device, atlas);
@@ -375,7 +380,7 @@ public sealed partial class WorldRenderer : IDisposable
             DrawSelection(hit, camera, miningProgress);
     }
 
-    public void DrawWater(Camera camera) { _burning.Draw(camera,_world,RainAtmosphere);_water.Brightness=Brightness;_water.EnhancedWater=EnhancedWater;_water.RainAtmosphere=RainAtmosphere;_water.EmissiveBoost=EmissiveBoost;_water.PsxVertexSnap=PsxVertexSnap;_water.Draw(camera);DrawTranslucentChunks(camera);if(!camera.Underwater && !camera.InLava)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics,RainAtmosphere);_particles.Draw(camera,_world,Brightness,RainAtmosphere);if(!camera.Underwater && !camera.InLava)_weather.Draw(camera,_world,RainAtmosphere); }
+    public void DrawWater(Camera camera) { _burning.Draw(camera,_world,RainAtmosphere);_water.Brightness=Brightness;_water.EnhancedWater=EnhancedWater;_water.RainAtmosphere=RainAtmosphere;_water.EmissiveBoost=EmissiveBoost;_water.PsxVertexSnap=PsxVertexSnap;_water.Draw(camera);DrawTranslucentChunks(camera);if(!camera.Underwater && !camera.InLava)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics,RainAtmosphere);_particles.Draw(camera,_world,Brightness,RainAtmosphere);if(!camera.Underwater && !camera.InLava)_weather.Draw(camera,_world,RainAtmosphere);long now=Stopwatch.GetTimestamp();float fireflyDt=Math.Clamp((float)Stopwatch.GetElapsedTime(_lastFireflyTicks,now).TotalSeconds,0f,0.1f);_lastFireflyTicks=now;_fireflies.Update(fireflyDt,_world,camera.Position);if(!camera.Underwater && !camera.InLava)_fireflies.Draw(_device,camera); }
     private void DrawTranslucentChunks(Camera camera)
     {
         bool any = false;
@@ -483,6 +488,7 @@ public sealed partial class WorldRenderer : IDisposable
         _shadows.Dispose();
         _particles.Dispose();
         _weather.Dispose();
+        _fireflies.Dispose();
         _burning.Dispose();
         _underwater.Dispose();
         _cracks.Dispose();

@@ -36,9 +36,10 @@ public sealed partial class BlockContainer : IElectricalConsumer
     }
     private int RecipeChoice(ItemId input)=>Block==BlockType.ElectricFurnace&&Progress<=0?
         input==Items.FromBlock(BlockType.Sand)&&CountInput(input)>=4&&CountInput(Items.FromBlock(BlockType.Gravel))>=4?1:0:SelectedRecipe;
+    private readonly ItemStack[] _outputScratch = new ItemStack[8];
     private bool OutputsFit(ProcessingRecipe recipe)
     {
-        Span<ItemStack> slots=stackalloc ItemStack[8];int start=AdvancedProcessing.Inputs(Block),n=SlotCount-start;
+        Span<ItemStack> slots=_outputScratch.AsSpan();int start=AdvancedProcessing.Inputs(Block),n=SlotCount-start;
         for(int i=0;i<n;i++)slots[i]=_slots[start+i];
         return Add(recipe.Output,recipe.Quantity,slots[..n])&&(recipe.Remainder==default||Add(recipe.Remainder,recipe.RemainderQuantity,slots[..n]));
         static bool Add(ItemId item,int amount,Span<ItemStack> output){
