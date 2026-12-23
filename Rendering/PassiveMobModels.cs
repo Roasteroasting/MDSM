@@ -45,7 +45,14 @@ internal static class PassiveMobModels
         MobAnimator.PopulatePose(mob, pose);
 
         Matrix world = Matrix.CreateRotationY(mob.Yaw) * Matrix.CreateTranslation(mob.Position);
-        Color tint = mob.HurtSeconds > 0 ? new Color(255, 85, 85) : Color.White;
+        Color tint = Color.White;
+        if (mob.HurtSeconds > 0)
+            tint = new Color(255, 85, 85);
+        else if (mob.Burning.Remaining > 0)
+        {
+            float flicker = 0.84f + 0.16f * MathF.Sin(mob.AnimTime * 19f + (mob.AnimSeed & 0xFF) * 0.13f);
+            tint = new Color((byte)255, (byte)Math.Clamp(185f * flicker + 28f, 0f, 255f), (byte)Math.Clamp(115f * flicker + 18f, 0f, 255f));
+        }
         model.AppendTo(mesh, world, tint, pose, outBoneMatrices);
     }
 

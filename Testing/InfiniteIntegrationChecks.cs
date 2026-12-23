@@ -108,17 +108,19 @@ internal static class InfiniteIntegrationChecks
             session.Inventory.SetSlot(0,new(Items.IronIngot,19));checkpoint.GetAwaiter().GetResult();session.World.ChunkLifecycle.FinishCheckpoint(true);
             var snapshot=manager.Load(made.Id);C(snapshot.Inventory[0].Count==17,"Background save observed mutable inventory after capture.");snapshot.World.ChunkLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();
             string directory=Path.Combine(root,made.Id),file=Path.Combine(directory,WorldSaveManager.FileName);byte[] original=File.ReadAllBytes(file);
+            session.World.SetBlock(2,125,1,BlockType.Stone);
             blocked=file+".tmp";Directory.CreateDirectory(blocked);bool failed=false;
             try{manager.Save(made.Id,session.Capture());}catch(Exception e)when(e is IOException or UnauthorizedAccessException){failed=true;}
             C(failed&&File.ReadAllBytes(file).SequenceEqual(original),"Failed checkpoint replaced the previously valid manifest.");
             C(File.Exists(Path.Combine(directory,"checkpoint.pending","plan")),"Failed commit lost its recoverable checkpoint plan.");
             Directory.Delete(blocked,false);blocked=null;
-            string journal=Path.Combine(directory,"checkpoint.pending","chunks");byte[] journalBytes=File.ReadAllBytes(journal);C(journalBytes.Length>32768,"Checkpoint did not journal actual chunk records.");
+            string journal=Path.Combine(directory,"checkpoint.pending","chunks");byte[] journalBytes=File.ReadAllBytes(journal);C(journalBytes.Length>64,"Checkpoint did not journal actual chunk records.");
             var damaged=(byte[])journalBytes.Clone();damaged[^1]^=1;File.WriteAllBytes(journal,damaged);bool journalRejected=false;
             try{manager.Load(made.Id);}catch(InvalidDataException){journalRejected=true;}
             C(journalRejected&&File.ReadAllBytes(file).SequenceEqual(original),"Corrupt checkpoint journal was accepted or changed the manifest.");File.WriteAllBytes(journal,journalBytes);
             var recovered=manager.Load(made.Id);C(recovered.Inventory[0].Count==19&&recovered.World.SavedDifficulty==Difficulty.Hard,"Prepared checkpoint recovery lost state.");recovered.World.ChunkLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();
             C(!File.Exists(Path.Combine(directory,"checkpoint.pending","plan")),"Recovered checkpoint was left active for duplicate replay.");
+            session.World.SetBlock(3,125,1,BlockType.Dirt);
             blocked=file+".tmp";Directory.CreateDirectory(blocked);
             try{manager.Save(made.Id,session.Capture());}catch(Exception e)when(e is IOException or UnauthorizedAccessException){}
             Directory.Delete(blocked,false);blocked=null;

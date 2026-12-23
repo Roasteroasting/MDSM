@@ -249,7 +249,7 @@ public sealed partial class HostilePopulation
             mob.Update(_world, elapsed, steering, separation: separation, speedMultiplier: speedMultiplier, allowDeepWater: allowDeepWater);
             mob.UpdateHeadTracking(elapsed, brain.Visible && target != null ? target.EyePosition : null);
             if(mob.Species==MobSpecies.Skeleton && brain.Memory>0)mob.Face(lastSeenLocal-mob.Position);
-            if(mob.Species==MobSpecies.Spider && brain.Visible && brain.Jump<=0 && mob.Grounded && distance>=4.5f && distance<36f)
+            if(mob.Species==MobSpecies.Spider && brain.Visible && brain.Jump<=0 && mob.Grounded && distance>=2.25f && distance<32f)
             {
                 Vector3 lungeDir = lastSeenLocal - mob.Position;
                 lungeDir.Y = 0;
@@ -263,7 +263,7 @@ public sealed partial class HostilePopulation
                     if (clearDist >= horizDist - 0.35f && mob.IsDirectionSafe(_world, lungeDir, landProbe, allowDeepWater: true))
                     {
                         mob.Lunge(lungeDir);
-                        brain.Jump = 2.0;
+                        brain.Jump = 1.6;
                     }
                 }
             }
@@ -276,7 +276,23 @@ public sealed partial class HostilePopulation
                 Vector3 delta=aim-origin;float range=delta.Length();if(range>.01f){Vector3 velocity=delta/range*18;velocity.Y+=Projectiles.Gravity*.5f*range/18;arrows.ShootHostile(origin,velocity);brain.Attack=2.5;}
             }
             else if(distance<(mob.Species==MobSpecies.Spider?3:2.5f))
-            {if(target.TakeDamage(mob.Species==MobSpecies.Zombie?3:mob.Species==MobSpecies.Spider?2:1))brain.Attack=1.2;}
+            {
+                if(target.TakeDamage(mob.Species==MobSpecies.Zombie?3:mob.Species==MobSpecies.Spider?2:1))
+                {
+                    brain.Attack=1.2;
+                    mob.TriggerAttackSwing();
+                    if (mob.Species == MobSpecies.Spider && mob.Grounded && brain.Jump <= 0)
+                    {
+                        Vector3 leap = target.Position - mob.Position;
+                        leap.Y = 0;
+                        if (leap.LengthSquared() > 0.01f && mob.IsDirectionSafe(_world, leap, 1.4f, allowDeepWater: true))
+                        {
+                            mob.Lunge(leap);
+                            brain.Jump = 1.6;
+                        }
+                    }
+                }
+            }
         }
         _spawn-=elapsed;if(_spawn>1e-9 || _mobs.Count>=Maximum)return;
         _spawn=MinimumSpawnSeconds+_random.NextDouble()*(MaximumSpawnSeconds-MinimumSpawnSeconds);
@@ -289,9 +305,54 @@ public sealed partial class HostilePopulation
         }
         using var spawnScope = _world.TemporaryOrigin(spawnCenter.AbsolutePosition);
         Array.Clear(_rejections); int floorChecks=0, spawned=0;
+        // Count live hostile species so spawns stay balanced even when wider Spiders face tighter footprints
+        // or ranged Skeletons survive longer than melee mobs.
+        int zombieCount = 0, skeletonCount = 0, spiderCount = 0;
+        for (int i = 0; i < _mobs.Count; i++)
+        {
+            switch (_mobs[i].Species)
+            {
+                case MobSpecies.Zombie: zombieCount++; break;
+                case MobSpecies.Skeleton: skeletonCount++; break;
+                case MobSpecies.Spider: spiderCount++; break;
+            }
+        }
+        int minCount = Math.Min(zombieCount, Math.Min(skeletonCount, spiderCount));
+        Span<MobSpecies> preferred = stackalloc MobSpecies[3];
+        int preferredCount = 0;
+        if (zombieCount <= minCount + 1) preferred[preferredCount++] = MobSpecies.Zombie;
+        if (skeletonCount <= minCount + 1) preferred[preferredCount++] = MobSpecies.Skeleton;
+        if (spiderCount <= minCount + 1) preferred[preferredCount++] = MobSpecies.Spider;
+        MobSpecies primarySpecies = preferred[_random.Next(preferredCount)];
+        int fallbackStart = MaximumSpawnAttempts / 2;
         for(int attempt=0;attempt<MaximumSpawnAttempts;attempt++)
         {
-            LastSpawnAttempts++;MobSpecies species=(MobSpecies)_random.Next(4,7);
+            LastSpawnAttempts++;
+            MobSpecies species;
+            if (attempt < fallbackStart)
+                species = primarySpecies;
+            else
+            {
+                // If primarySpecies (e.g., wide Spider in tight corridors) could not fit in half the budget,
+                // fall back to the remaining least-represented species to keep overall spawn rate healthy.
+                if (preferredCount > 1)
+                {
+                    int pick = _random.Next(preferredCount - 1);
+                    int idx = 0;
+                    species = preferred[0];
+                    for (int k = 0; k < preferredCount; k++)
+                    {
+                        if (preferred[k] == primarySpecies) continue;
+                        if (idx++ == pick) { species = preferred[k]; break; }
+                    }
+                }
+                else
+                {
+                    species = primarySpecies == MobSpecies.Spider
+                        ? (zombieCount <= skeletonCount ? MobSpecies.Zombie : MobSpecies.Skeleton)
+                        : primarySpecies;
+                }
+            }
             // Uniform annulus sampling avoids wasting most attempts outside the useful AI range.
             float angle=_random.NextSingle()*MathHelper.TwoPi;
             float radius=MathF.Sqrt(MinimumSpawnDistance*MinimumSpawnDistance+_random.NextSingle()*(SpawnRadius*SpawnRadius-MinimumSpawnDistance*MinimumSpawnDistance));

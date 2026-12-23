@@ -245,6 +245,7 @@ internal sealed class PassiveMobRenderer : IDisposable
 
             Vector3 samplePos = mob.Position + Vector3.Up * (mob.Definition.Height * 0.5f);
             float light = world == null ? 1f : BlockLighting.Visibility(world.Lighting.ForRendering(samplePos), brightness);
+            if (mob.Burning.Remaining > 0) light = MathF.Max(light, 0.72f);
             float rainMask = world == null ? 0f : atmo.OutdoorRainMask(world, samplePos);
             Shade(_builder, start, light, rainMask, in atmo);
             if (mob.Species == MobSpecies.Skeleton)

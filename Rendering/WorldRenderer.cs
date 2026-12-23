@@ -45,6 +45,7 @@ public sealed partial class WorldRenderer : IDisposable
     public float PsxVertexSnap { get; set; }
     internal ShadowMapRenderer Shadows => _shadows;
     internal WeatherRenderer Weather => _weather;
+    internal BurningRenderer Burning => _burning;
     private bool _smoothLighting;
     public bool SmoothLighting
     {

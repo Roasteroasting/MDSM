@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
+using MDSM.Core;
 using MDSM.Gameplay;
 using MDSM.Inventories;
 using MDSM.Rendering;
@@ -20,6 +21,7 @@ internal static class PlayerModelChecks
         VerifyModelsAndUvs();
         VerifyArmorCoverageAndInflation();
         VerifyAnimatorPoses();
+        VerifyFlightVsRunningBoots();
         VerifyThirdPersonCamera();
     }
 
@@ -149,6 +151,51 @@ internal static class PlayerModelChecks
         PlayerAnimator.PopulatePose(in swing, pose);
         pose.TryGet("arm_right", out BonePose sr);
         Require(sr.RotationRadians.X > 1.2f, $"Swing pose did not raise right arm: {sr.RotationRadians.X}.");
+    }
+
+    private static void VerifyFlightVsRunningBoots()
+    {
+        var world = PigChecks.Flat();
+        var cam = new Camera();
+        cam.RestoreOrientation(0f, 0f);
+
+        // Creative 3x flight keeps WalkPhase rate calm and capped.
+        var flyer = new Player(new(30, 12, 30)) { Settings = new() { GameMode = GameMode.Creative } };
+        var flyTracker = new PlayerVisualTracker();
+        flyTracker.Update(flyer, cam, 1f / 60f);
+        for (int i = 0; i < 60; i++)
+        {
+            flyer.Update(world, Vector3.Right, false, 1f / 60f, fastFlight: true);
+            flyTracker.Update(flyer, cam, 1f / 60f);
+        }
+        float flightPhase = flyTracker.WalkPhase;
+
+        // Grounded Running Boots keeps its fast stride rate (dist * 2.35f).
+        var eq = new Inventory();
+        eq.SetEquipment((int)ArmorSlot.Boots, new ItemStack(Items.RunningBoots, 1));
+        var runner = new Player(new(30, 1, 30), equipment: eq) { Settings = new() { GameMode = GameMode.Survival } };
+        var runTracker = new PlayerVisualTracker();
+        runTracker.Update(runner, cam, 1f / 60f);
+        for (int i = 0; i < 60; i++)
+        {
+            runner.Update(world, Vector3.Right, false, 1f / 60f);
+            runTracker.Update(runner, cam, 1f / 60f);
+        }
+        float runPhase = runTracker.WalkPhase;
+        Require(flightPhase < 6.0f && flightPhase > 1.0f, $"3x flight WalkPhase pumped too fast or froze: {flightPhase:F2}.");
+        Require(runPhase > 10.0f && runPhase > flightPhase * 2.0f,
+            $"Running Boots stride animation slowed down unexpectedly (run={runPhase:F2}, flight={flightPhase:F2}).");
+
+        // Flight pose stays calm/gliding across WalkPhase values.
+        var poseA = new MobPose();
+        var poseB = new MobPose();
+        var flyA = new PlayerVisualState(Vector3.Zero, 0f, 0f, 0f, 0f, 1f, 0f, 1.0f, 0f, 0f, false, false, false, true, false, false, 0, default);
+        var flyB = flyA with { WalkPhase = 2.1f };
+        PlayerAnimator.PopulatePose(in flyA, poseA);
+        PlayerAnimator.PopulatePose(in flyB, poseB);
+        poseA.TryGet("arm_left", out BonePose fa);
+        poseB.TryGet("arm_left", out BonePose fb);
+        Require(fa.RotationRadians == fb.RotationRadians, "Flying limb pose still oscillates with WalkPhase.");
     }
 
     private static void VerifyThirdPersonCamera()

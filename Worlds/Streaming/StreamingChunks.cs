@@ -51,17 +51,31 @@ internal sealed record ChunkSnapshot(ChunkAddress Address,int GeneratorVersion,b
 // operations are allowed here; the renderer consumes revision-tagged snapshots.
 internal sealed class StreamingChunks : IAsyncDisposable
 {
-    internal sealed class Resident(ChunkSnapshot snapshot)
+    internal sealed class Resident
     {
-        internal readonly ChunkAddress Address=snapshot.Address;
-        internal readonly MDSM.ContentModel.PaletteChunk Storage=snapshot.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(snapshot.Blocks);
-        internal readonly Chunk.CacheSummary? Caches=snapshot.Caches;
+        internal readonly ChunkAddress Address;
+        internal readonly MDSM.ContentModel.PaletteChunk Storage;
+        internal readonly Chunk.CacheSummary? Caches;
         internal byte[] Blocks {get{var bytes=new byte[32768];for(int i=0;i<bytes.Length;i++)bytes[i]=checked((byte)MDSM.ContentModel.BlockStates.Get(Storage[i]).Type);return bytes;}}
-        internal readonly byte[] Metadata=snapshot.Metadata;
-        internal readonly ChunkGameplay DecodedMetadata=snapshot.DecodedMetadata;
+        internal readonly byte[] Metadata;
+        internal readonly ChunkGameplay DecodedMetadata;
         internal byte[] FrozenMetadata;
-        internal long Revision,SavedRevision=snapshot.FromDisk?0:-1;
+        internal byte[] SavedMetadata;
+        internal bool Persisted;
+        internal long Revision,SavedRevision;
         internal bool Dirty=>Revision!=SavedRevision;
+        internal Resident(ChunkSnapshot snapshot, bool seasonalGeneration)
+        {
+            Address=snapshot.Address;
+            Storage=snapshot.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(snapshot.Blocks);
+            Caches=snapshot.Caches;
+            Metadata=snapshot.Metadata;
+            DecodedMetadata=snapshot.DecodedMetadata;
+            SavedMetadata=snapshot.Metadata;
+            Persisted=snapshot.FromDisk;
+            // Untouched deterministic chunks regenerate identically; seasonal worlds persist generated trees once.
+            SavedRevision=(snapshot.FromDisk || !seasonalGeneration)?0:-1;
+        }
     }
     private sealed record Loading(ChunkAddress Address,Task<ChunkSnapshot> Task,CancellationTokenSource Cancellation);
     private sealed record Saving(Resident Chunk,long Revision,Task Task);
@@ -70,6 +84,8 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private readonly List<Saving> _saving=new();
     private readonly HashSet<ChunkAddress> _failed=new();
     private readonly List<ChunkAddress> _evictions=new();
+    private readonly List<(Resident Chunk,long Revision,byte[] Metadata)> _checkpointCaptured=new();
+    private static readonly byte[] EmptyGameplayEncoded=ChunkGameplay.Encode(ChunkGameplay.Empty);
     private readonly ChunkRegionStore _store;
     private readonly IChunkGenerator _generator;
     private int _owner=Environment.CurrentManagedThreadId;
@@ -100,6 +116,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal Action<Resident> Published,Retiring;
     internal Func<Resident,byte[]> Capturing;
     internal Func<Resident,byte[]> PreparingRetirement;
+    internal Func<ChunkAddress,bool> IsChunkSimulated;
     internal Action<Resident> Resuming;
     internal SeasonManager Seasons { get; set; }
     internal ChunkAddress? Center=>_center;
@@ -202,7 +219,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
                 var snapshot=job.Task.GetAwaiter().GetResult();
                 bool room=_shrinking?wantedLoaded<MaximumResident:_loaded.Count<MaximumResident;
                 if(_wanted.Contains(job.Address)&&!_loaded.ContainsKey(job.Address)&&room)
-                {var resident=new Resident(snapshot);Published?.Invoke(resident);_loaded.Add(job.Address,resident);publishedCount++;if(_shrinking)wantedLoaded++;}
+                {var resident=new Resident(snapshot,Seasons!=null&&Seasons.Mode!=SeasonsMode.Off);Published?.Invoke(resident);_loaded.Add(job.Address,resident);publishedCount++;if(_shrinking)wantedLoaded++;}
             }
             catch(OperationCanceledException){}
             catch(Exception e){Error=e;_failed.Add(job.Address);}
@@ -285,22 +302,55 @@ internal sealed class StreamingChunks : IAsyncDisposable
         long revision=chunk.Revision;
         _saving.Add(new(chunk,revision,Task.Run(async()=>await _store.WriteAsync(snapshot.Address,snapshot.Encode()).ConfigureAwait(false))));
     }
+    private static bool MetadataEqual(byte[] a, byte[] b)
+    {
+        bool aEmpty = a == null || a.Length == 0 || a.AsSpan().SequenceEqual(EmptyGameplayEncoded);
+        bool bEmpty = b == null || b.Length == 0 || b.AsSpan().SequenceEqual(EmptyGameplayEncoded);
+        if (aEmpty && bEmpty) return true;
+        if (aEmpty || bEmpty) return false;
+        return a.AsSpan().SequenceEqual(b);
+    }
     internal List<ChunkSnapshot> CaptureCheckpoint()
     {
-        Owner();_checkpointBusy=true;
-        var snapshots=new List<ChunkSnapshot>(_loaded.Count);
-        foreach(var r in _loaded.Values)snapshots.Add(new(r.Address,GeneratorVersion,null,Metadata:r.FrozenMetadata??Capturing?.Invoke(r)??r.Metadata,StateData:r.Storage.CloneReadOnly()));
+        Owner();_checkpointBusy=true;_checkpointCaptured.Clear();
+        var snapshots=new List<ChunkSnapshot>();
+        foreach(var r in _loaded.Values)
+        {
+            if(!r.Dirty && r.FrozenMetadata==null && IsChunkSimulated!=null && !IsChunkSimulated(r.Address))
+                continue;
+            byte[] meta=r.FrozenMetadata??Capturing?.Invoke(r)??r.Metadata;
+            if(!r.Dirty && MetadataEqual(meta,r.SavedMetadata))
+                continue;
+            _checkpointCaptured.Add((r,r.Revision,meta));
+            snapshots.Add(new(r.Address,GeneratorVersion,null,Metadata:meta,StateData:r.Storage.CloneReadOnly()));
+        }
         return snapshots;
     }
     internal async Task WriteCheckpointAsync(List<ChunkSnapshot> snapshots)
     {foreach(var job in _saving)await job.Task.ConfigureAwait(false);foreach(var batch in snapshots.Chunk(ChunkRegionStore.MaximumWriteBatch))await _store.WriteBatchAsync(batch.Select(s=>(s.Address,s.Encode())).ToArray()).ConfigureAwait(false);}
+    internal async Task WriteCheckpointEncodedAsync((ChunkAddress Address,byte[] Payload)[] records)
+    {foreach(var job in _saving)await job.Task.ConfigureAwait(false);if(records.Length>0)await _store.WriteCheckpointRegionsAsync(records).ConfigureAwait(false);}
     internal async Task WaitWritesAsync(){foreach(var job in _saving)await job.Task.ConfigureAwait(false);}
     internal void FinishCheckpoint(bool success)
     {
-        Owner();foreach(var job in _saving)if(job.Task.IsCompletedSuccessfully)job.Chunk.SavedRevision=job.Revision;_saving.Clear();
+        Owner();
+        foreach(var job in _saving)if(job.Task.IsCompletedSuccessfully)job.Chunk.SavedRevision=job.Revision;
+        _saving.Clear();
+        if(success)
+        {
+            for(int i=0;i<_checkpointCaptured.Count;i++)
+            {
+                var entry=_checkpointCaptured[i];
+                if(entry.Chunk.Revision==entry.Revision)entry.Chunk.SavedRevision=entry.Revision;
+                entry.Chunk.SavedMetadata=entry.Metadata;
+                entry.Chunk.Persisted=true;
+            }
+            Error=null;_failed.Clear();
+        }
+        _checkpointCaptured.Clear();
         // Failed prepared checkpoints must be recovered before more eviction
         // writes; retrying Save captures current ownership and replays the plan.
-        _checkpointBusy=!success;if(success){Error=null;_failed.Clear();}
+        _checkpointBusy=!success;
     }
     public ValueTask DisposeAsync()=>CloseAsync(false);
     internal async ValueTask CloseAsync(bool checkpointIsCurrent)
@@ -309,18 +359,24 @@ internal sealed class StreamingChunks : IAsyncDisposable
         foreach(var job in _loading)job.Cancellation.Cancel();
         var errors=new List<Exception>();
         var pending=new List<(ChunkAddress Address,byte[] Bytes)>();
-        foreach(var chunk in _loaded.Values)if(!checkpointIsCurrent&&(chunk.Dirty || Capturing!=null))
+        foreach(var chunk in _loaded.Values)if(!checkpointIsCurrent)
         {
-            try{pending.Add((chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata,StateData:chunk.Storage.CloneReadOnly()).Encode()));}catch(Exception e){errors.Add(e);}
+            if(!chunk.Dirty && chunk.FrozenMetadata==null && IsChunkSimulated!=null && !IsChunkSimulated(chunk.Address))continue;
+            try
+            {
+                byte[] meta=chunk.FrozenMetadata??Capturing?.Invoke(chunk)??chunk.Metadata;
+                if(!chunk.Dirty && MetadataEqual(meta,chunk.SavedMetadata))continue;
+                pending.Add((chunk.Address,new ChunkSnapshot(chunk.Address,GeneratorVersion,null,Metadata:meta,StateData:chunk.Storage.CloneReadOnly()).Encode()));
+            }
+            catch(Exception e){errors.Add(e);}
         }
         try
         {
             foreach(var job in _loading)try{await job.Task.ConfigureAwait(false);}catch(OperationCanceledException){}catch(Exception e){errors.Add(e);}finally{job.Cancellation.Dispose();}
             foreach(var job in _saving)try{await job.Task.ConfigureAwait(false);job.Chunk.SavedRevision=job.Revision;}catch(Exception e){errors.Add(e);}
-            // Preserve the region transaction/durable flush guarantees without
-            // opening and flushing the same region separately for every chunk.
-            foreach(var batch in pending.Chunk(ChunkRegionStore.MaximumWriteBatch))
-                try{await _store.WriteBatchAsync(batch.Select(p=>(p.Address,p.Bytes)).ToArray()).ConfigureAwait(false);}catch(Exception e){errors.Add(e);}
+            // Commit each touched region once with one durable flush instead of re-opening per 64-chunk batch.
+            if(pending.Count>0)
+                try{await _store.WriteCheckpointRegionsAsync(pending.ToArray()).ConfigureAwait(false);}catch(Exception e){errors.Add(e);}
         }
         finally{_loading.Clear();_saving.Clear();}
         if(errors.Count>0)

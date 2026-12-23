@@ -158,6 +158,76 @@ public sealed class Player
         InLava = false;
         _fall.Reset(Position.Y);
     }
+    internal void PushHorizontal(World world, float dx, float dz)
+    {
+        if (IsDead || InBoat || Flying || !float.IsFinite(dx) || !float.IsFinite(dz)) return;
+        Bind(world);
+        bool protectEdge = Crouching && Grounded && HasSupport(world, Position);
+        if (dx != 0f)
+        {
+            Vector3 before = Position;
+            MoveAxis(world, dx, 0);
+            if (protectEdge && !HasSupport(world, Position)) Position = before;
+        }
+        if (dz != 0f)
+        {
+            Vector3 before = Position;
+            MoveAxis(world, dz, 2);
+            if (protectEdge && !HasSupport(world, Position)) Position = before;
+        }
+    }
+    public void ResolveMobCollisions(World world, MDSM.Entities.PassiveMobPopulation passives, MDSM.Entities.HostilePopulation hostiles, float dt)
+    {
+        if (world == null || IsDead || InBoat || Flying || !float.IsFinite(dt) || dt <= 0f) return;
+        Bind(world);
+        float blend = MathF.Min(1f, dt * 18f);
+        if (passives != null)
+        {
+            var list = passives.Entities;
+            for (int i = 0; i < list.Count; i++)
+                PushAgainstMob(world, list[i], blend);
+        }
+        if (hostiles != null)
+        {
+            var list = hostiles.Entities;
+            for (int i = 0; i < list.Count; i++)
+                PushAgainstMob(world, list[i], blend);
+        }
+    }
+    private void PushAgainstMob(World world, MDSM.Entities.PassiveMob mob, float blend)
+    {
+        if (mob == null || mob.IsDead) return;
+        var playerAbs = AbsolutePosition;
+        var mobAbs = mob.AbsolutePosition;
+        double mobHeight = mob.EffectiveHeight;
+        if (playerAbs.Y >= mobAbs.Y + mobHeight || mobAbs.Y >= playerAbs.Y + BodyHeight) return;
+        double dx = playerAbs.X - mobAbs.X;
+        double dz = playerAbs.Z - mobAbs.Z;
+        double minDist = HalfWidth + mob.EffectiveHalfWidth;
+        double distSq = dx * dx + dz * dz;
+        if (distSq >= minDist * minDist) return;
+
+        double nx, nz, penetration;
+        if (distSq > 0.000001)
+        {
+            double dist = Math.Sqrt(distSq);
+            nx = dx / dist;
+            nz = dz / dist;
+            penetration = minDist - dist;
+        }
+        else
+        {
+            nx = 1.0;
+            nz = 0.0;
+            penetration = minDist * 0.5;
+        }
+        float push = MathF.Min((float)penetration, 0.35f) * blend;
+        float playerShare = mob.Species == MDSM.Entities.MobSpecies.Cow ? 0.5f : 0.4f;
+        float mobShare = 1f - playerShare;
+        PushHorizontal(world, (float)nx * push * playerShare, (float)nz * push * playerShare);
+        using var _ = world.TemporaryOrigin(mobAbs);
+        mob.PushHorizontal(world, -(float)nx * push * mobShare, -(float)nz * push * mobShare);
+    }
     public void StopCrouching() => Crouching = false;
 
     public void Update(World world, Vector3 movement, bool jump, float elapsedSeconds, bool crouch = false, bool swimUp = false, bool fastFlight = false)

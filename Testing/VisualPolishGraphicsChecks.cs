@@ -223,6 +223,7 @@ internal static class VisualPolishGraphicsChecks
                 VerifyVisualOverhaul();
                 VerifyThirdPersonPlayer();
                 VerifyWoodAndForests();
+                VerifyBurningAndZombieAttack();
                 DumpVideoSettings();
 
                 Verified = true;
@@ -2120,6 +2121,129 @@ internal static class VisualPolishGraphicsChecks
                 Require(MeanLuma(px) > 15.0, "Sideways logs shot too dark.");
                 SaveDump("50-sideways-logs.png", px, w, h);
             }
+        }
+
+        private void VerifyBurningAndZombieAttack()
+        {
+            void EnableLive()
+            {
+                Settings.SunShadows = true;
+                Settings.EnhancedWater = true;
+                Settings.RainAtmosphere = true;
+                Settings.PostProcessing = true;
+                Settings.PsxFilter = PsxFilterMode.Off;
+                Renderer.ShadowsEnabled = true;
+                Renderer.EnhancedWater = true;
+                Renderer.RainAtmosphere = true;
+                Renderer.EmissiveBoost = 0.85f;
+            }
+            int w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height;
+            var world = new World(173, WorldSize.Small, false, SeasonsMode.On);
+            world.Climate.VariedGeneration = false;
+            world.Seasons.TryOverride(Season.Summer);
+            world.Time.Restore(0.80 * WorldTime.DaySeconds); // Dusk/night makes flames, embers & warm glow unmistakable.
+            for (int z = 0; z < 64; z++)
+                for (int x = 0; x < 64; x++)
+                    for (int y = 0; y <= 2; y++)
+                        world.SetGeneratedBlock(x, y, z, y == 2 ? BlockType.Grass : BlockType.Dirt);
+
+            var passives = new PassiveMobPopulation(world, new[]
+            {
+                new MobState(MobSpecies.Cow, new Vector3(24.0f, 3f, 24.0f), 0.18f, 10),
+                new MobState(MobSpecies.Pig, new Vector3(27.0f, 3f, 24.0f), -0.10f, 10, BabySeconds: 1200)
+            });
+            var hostiles = new HostilePopulation(world, new[]
+            {
+                new MobState(MobSpecies.Zombie, new Vector3(29.8f, 3f, 24.0f), -0.15f, 20),
+                new MobState(MobSpecies.Spider, new Vector3(33.2f, 3f, 24.2f), -0.25f, 16)
+            });
+            world.LiveMobs = passives;
+            world.LiveHostiles = hostiles;
+
+            foreach (var m in passives.Entities) m.Burning.Restore(new BurningState(8.0, 0.0));
+            foreach (var m in hostiles.Entities) m.Burning.Restore(new BurningState(8.0, 0.0));
+            for (int i = 0; i < passives.Entities.Count; i++) passives.Entities[i].SetAnimationState(1.2f, walkBlend: 0f);
+            for (int i = 0; i < hostiles.Entities.Count; i++) hostiles.Entities[i].SetAnimationState(1.4f, walkBlend: 0.25f);
+
+            using var mobRenderer = new PassiveMobRenderer(GraphicsDevice, Content);
+            BeginFixture(world, new Vector3(28.5f, 4.9f, 16.5f), 0f, -0.12f);
+            world.LiveMobs = passives;
+            world.LiveHostiles = hostiles;
+            {
+                Vector3 d = new Vector3(28.5f, 3.7f, 24.0f) - Session.Camera.Position;
+                Session.Camera.RestoreOrientation(MathF.Atan2(d.X, -d.Z), MathF.Atan2(d.Y, new Vector2(d.X, d.Z).Length()));
+            }
+            EnableLive();
+            Renderer.Burning.Clear();
+            for (int t = 0; t < 18; t++)
+            {
+                world.Weather.Update(0.05, Session.Camera.Position);
+                Renderer.Burning.Tick(0.05f, world, Session.Camera);
+            }
+            Require(Renderer.Burning.ActiveParticleCount > 6,
+                $"Expected rising burning ember/smoke particles, got {Renderer.Burning.ActiveParticleCount}.");
+
+            Color[] RenderMobFrame(World wld, PassiveMobPopulation p, HostilePopulation hst)
+            {
+                var target = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24);
+                var prev = GraphicsDevice.GetRenderTargets();
+                try
+                {
+                    GraphicsDevice.SetRenderTarget(target);
+                    Renderer.RenderShadowMap(Session.Camera, mobRenderer, p, hst);
+                    bool usingPost = PostProcess.BeginScene(Settings);
+                    try
+                    {
+                        GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer,
+                            WorldAtmosphere.Evaluate(Session.World.Time, Settings.RainAtmosphere).FogColorByte, 1f, 0);
+                        Renderer.Draw(Session.Camera, null);
+                        mobRenderer.Draw(Session.Camera, p, hst, wld, Settings.Brightness, rainAtmosphere: Settings.RainAtmosphere);
+                        Renderer.DrawWater(Session.Camera);
+                    }
+                    finally
+                    {
+                        if (usingPost) PostProcess.EndSceneAndResolve();
+                    }
+                    var pixels = new Color[w * h];
+                    target.GetData(pixels);
+                    return pixels;
+                }
+                finally
+                {
+                    GraphicsDevice.SetRenderTargets(prev);
+                    target.Dispose();
+                }
+            }
+
+            var burningImg = RenderMobFrame(world, passives, hostiles);
+            int flamePixels = 0;
+            for (int i = 0; i < burningImg.Length; i++)
+                if (burningImg[i].R > 210 && burningImg[i].G > 95 && burningImg[i].B < 140) flamePixels++;
+            Require(flamePixels > 250, $"Expected visible crisp orange flame pixels on burning mobs, got {flamePixels}.");
+            SaveDump("51-burning-mobs.png", burningImg, w, h);
+
+            // Zombie mid-attack swing showcase in bright morning daylight.
+            world.Time.Restore(0.28 * WorldTime.DaySeconds);
+            var swingPassives = new PassiveMobPopulation(world);
+            var swingZombies = new HostilePopulation(world, new[]
+            {
+                new MobState(MobSpecies.Zombie, new Vector3(26.5f, 3f, 24.0f), 0.72f, 20),
+                new MobState(MobSpecies.Zombie, new Vector3(29.0f, 3f, 24.0f), -0.62f, 20)
+            });
+            world.LiveMobs = swingPassives;
+            world.LiveHostiles = swingZombies;
+            swingZombies.Entities[0].SetAnimationState(1.2f, walkBlend: 0.35f, attackSwing: 0.18f); // Wind-up raise
+            swingZombies.Entities[1].SetAnimationState(1.2f, walkBlend: 0.35f, attackSwing: 0.56f); // Downward slam
+            BeginFixture(world, new Vector3(27.75f, 4.45f, 19.6f), 0f, -0.06f);
+            world.LiveMobs = swingPassives;
+            world.LiveHostiles = swingZombies;
+            {
+                Vector3 d = new Vector3(27.75f, 3.9f, 24.0f) - Session.Camera.Position;
+                Session.Camera.RestoreOrientation(MathF.Atan2(d.X, -d.Z), MathF.Atan2(d.Y, new Vector2(d.X, d.Z).Length()));
+            }
+            EnableLive();
+            var swingImg = RenderMobFrame(world, swingPassives, swingZombies);
+            SaveDump("52-zombie-attack-swing.png", swingImg, w, h);
         }
 
         private void DumpVideoSettings()

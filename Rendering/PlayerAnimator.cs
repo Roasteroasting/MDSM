@@ -89,13 +89,20 @@ internal static class PlayerAnimator
             }
             else if (state.Flying)
             {
-                float hover = MathF.Sin(t * 2.6f) * 0.04f;
-                rootY += hover;
-                torsoPitch -= 0.18f * walk;
-                legLeftX = -0.18f - 0.18f * walk + MathF.Sin(t * 1.8f) * 0.06f;
-                legRightX = -0.06f - 0.12f * walk - MathF.Sin(t * 1.8f) * 0.06f;
-                armLeftZ += 0.14f;
-                armRightZ -= 0.14f;
+                // Calm, time-driven gliding pose so 3x flight speed never pumps limbs 3x faster.
+                float flyBlend = Math.Clamp(walk, 0f, 1f);
+                float hover = MathF.Sin(t * 2.4f) * 0.04f;
+                float drift = MathF.Sin(t * 1.8f);
+                rootY = hover;
+                torsoPitch = -0.18f * flyBlend + breath * 0.012f;
+                torsoRoll = drift * 0.02f * flyBlend;
+                torsoYaw = 0f;
+                legLeftX = -0.14f - 0.18f * flyBlend + drift * 0.06f;
+                legRightX = -0.06f - 0.12f * flyBlend - drift * 0.06f;
+                armLeftX = -0.08f * flyBlend + breathArm * 0.02f;
+                armRightX = -0.08f * flyBlend - breathArm * 0.02f;
+                armLeftZ = 0.18f + breathArm * 0.022f;
+                armRightZ = -0.18f - breathArm * 0.022f;
             }
             else if (!state.Grounded)
             {

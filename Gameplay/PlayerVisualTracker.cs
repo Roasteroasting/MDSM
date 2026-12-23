@@ -51,10 +51,23 @@ public sealed class PlayerVisualTracker
         }
 
         bool moving = speed > 0.15f && !player.InBoat;
-        if (moving)
-            WalkPhase += dist * 2.35f;
-
-        float targetWalk = moving ? Math.Clamp(speed / 3.8f, 0f, 1.25f) : 0f;
+        float targetWalk;
+        if (player.Flying)
+        {
+            // Keep flight limb/bob phase calm at 3x creative boost speed without altering grounded Running Boots.
+            if (moving)
+            {
+                float animDist = MathF.Min(dist, Player.MoveSpeed * dt);
+                WalkPhase += animDist * 1.15f;
+            }
+            targetWalk = moving ? Math.Clamp(speed / Player.MoveSpeed, 0f, 1.0f) : 0f;
+        }
+        else
+        {
+            if (moving)
+                WalkPhase += dist * 2.35f;
+            targetWalk = moving ? Math.Clamp(speed / 3.8f, 0f, 1.25f) : 0f;
+        }
         WalkBlend += (targetWalk - WalkBlend) * (1f - MathF.Exp(-10f * dt));
 
         bool sprinting = moving && player.BootSprintActive && !player.Crouching;

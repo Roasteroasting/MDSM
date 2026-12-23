@@ -629,6 +629,8 @@ public partial class Game1 : Game
                 _session.Projectiles.Update(dt,_session.Mobs,_session.Items,_session.ProjectileWear,_session.Hostiles,player);
                 _session.Tnt.Update(dt,_session.Items,player,null,_session.Mobs,_session.Hostiles,_session.Boats);
             }
+            if (!IsMultiplayerClient)
+                player.ResolveMobCollisions(world, _session.Mobs, _session.Hostiles, dt);
             _session.Items.Update(player, _session.Inventory, dt);
             _session.Hazards.Update(_session,dt);
             if(player.IsDead){EnterDeath();return false;}

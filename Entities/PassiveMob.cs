@@ -42,6 +42,9 @@ public sealed class PassiveMob
     public float HeadYawOffset { get; private set; }
     public float HeadPitch { get; private set; }
     public float WalkBlend { get; private set; }
+    public float AttackSwingProgress { get; private set; }
+    internal const float AttackSwingDuration = 0.32f;
+    private float _attackSwingSeconds;
     public float VelocityY => _velocity.Y;
     public uint AnimSeed => _soundSeed;
     public float HurtSeconds { get; private set; }
@@ -125,7 +128,18 @@ public sealed class PassiveMob
     internal void RefuseFood(){BreedCooldown=6;}
     internal void Parent(){LoveSeconds=0;BreedCooldown=300;}
     internal void Lunge(Vector3 direction)
-    {if(!Grounded)return;direction.Y=0;if(direction.LengthSquared()>.001f)direction.Normalize();_velocity=direction*2+Vector3.Up*5;}
+    {if(!Grounded)return;direction.Y=0;if(direction.LengthSquared()>.001f)direction.Normalize();_velocity=direction*5.6f+Vector3.Up*5.2f;}
+    internal void TriggerAttackSwing()
+    {
+        _attackSwingSeconds = AttackSwingDuration;
+        AttackSwingProgress = 0.001f;
+    }
+    internal void PushHorizontal(World world, float dx, float dz)
+    {
+        if (IsDead || !float.IsFinite(dx) || !float.IsFinite(dz)) return;
+        MoveAxis(world, dx, 0);
+        MoveAxis(world, dz, 2);
+    }
     internal void Face(Vector3 direction){if(direction.X*direction.X+direction.Z*direction.Z>.001f)Yaw=MathF.Atan2(-direction.X,-direction.Z);}
     internal void TickLife(float elapsed)
     {
@@ -154,7 +168,7 @@ public sealed class PassiveMob
         HurtSeconds = 0.25f;
         away.Y = 0;
         if (away.LengthSquared() > 0.000001f) away.Normalize();
-        if(knockback)_velocity = away * 2.5f + Vector3.Up * 4;
+        if(knockback)_velocity = away * 6.8f + Vector3.Up * 4.8f;
         if (!IsDead && Species < MobSpecies.Zombie)
         {
             _panicSeconds = 3.5f + _random.NextSingle() * 1.5f;
@@ -170,7 +184,7 @@ public sealed class PassiveMob
     internal void Knockback(Vector3 attacker)
     {
         if(IsDead)return;Vector3 away=Position-attacker;away.Y=0;
-        if(away.LengthSquared()>.00001f)away.Normalize();_velocity=away*2.5f+Vector3.Up*4;
+        if(away.LengthSquared()>.00001f)away.Normalize();_velocity=away*6.8f+Vector3.Up*4.8f;
     }
 
     internal void ApplyRemoteState(World world, MDSM.Worlds.Streaming.WorldPosition position, float yaw, float walkPhase,
@@ -212,12 +226,17 @@ public sealed class PassiveMob
         Yaw = MathHelper.WrapAngle(Yaw + dyaw * (float)t);
     }
 
-    internal void SetAnimationState(float animTime, float headYawOffset = 0f, float headPitch = 0f, float walkBlend = -1f)
+    internal void SetAnimationState(float animTime, float headYawOffset = 0f, float headPitch = 0f, float walkBlend = -1f, float attackSwing = -1f)
     {
         AnimTime = Math.Max(0f, animTime);
         HeadYawOffset = Math.Clamp(headYawOffset, -1.05f, 1.05f);
         HeadPitch = Math.Clamp(headPitch, -0.55f, 0.55f);
         if (walkBlend >= 0f) WalkBlend = Math.Clamp(walkBlend, 0f, 1f);
+        if (attackSwing >= 0f)
+        {
+            AttackSwingProgress = Math.Clamp(attackSwing, 0f, 1f);
+            _attackSwingSeconds = AttackSwingProgress > 0f ? (1f - AttackSwingProgress) * AttackSwingDuration : 0f;
+        }
     }
 
     internal void UpdateHeadTracking(float elapsed, Vector3? targetEye)
@@ -417,6 +436,11 @@ public sealed class PassiveMob
         _obstacleChoiceSeconds = Math.Max(0, _obstacleChoiceSeconds - dt);
         _panicTurnCooldown = Math.Max(0, _panicTurnCooldown - dt);
         if (_panicSeconds > 0f) _panicSeconds = Math.Max(0f, _panicSeconds - dt);
+        if (_attackSwingSeconds > 0f)
+        {
+            _attackSwingSeconds = Math.Max(0f, _attackSwingSeconds - dt);
+            AttackSwingProgress = _attackSwingSeconds <= 0f ? 0f : 1f - (_attackSwingSeconds / AttackSwingDuration);
+        }
 
         bool swimming = Water.Intersects(world, Bounds, out Vector3 current);
         bool inDanger = IsInDangerCell(world);
@@ -594,7 +618,7 @@ public sealed class PassiveMob
                 }
             }
         }
-        float decay = MathF.Exp(-8 * dt);
+        float decay = Grounded ? MathF.Exp(-5.5f * dt) : MathF.Exp(-3.2f * dt);
         _velocity.X *= decay; _velocity.Z *= decay;
         if (Position.Y < -16) { Position = new Vector3(Position.X, -16, Position.Z); _velocity.Y = 0; }
         float distance = new Vector2(Position.X - before.X, Position.Z - before.Z).Length();

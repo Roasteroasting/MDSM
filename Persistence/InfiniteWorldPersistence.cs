@@ -129,23 +129,54 @@ internal static class InfiniteWorldPersistence
     private static void WritePrepared(string directory,World world,List<ChunkSnapshot> chunks,byte[] manifest)
     {
         world.ChunkLifecycle.WaitWritesAsync().GetAwaiter().GetResult();
-        Directory.CreateDirectory(directory);Recover(directory);string pending=Path.Combine(directory,"checkpoint.pending");Directory.CreateDirectory(pending);
+        Directory.CreateDirectory(directory);Recover(directory);
+        // Zero dirty/modified chunks: commit the atomic manifest directly without journal/region I/O.
+        if(chunks.Count==0)
+        {
+            AtomicManifest(directory,manifest);
+            return;
+        }
+        string pending=Path.Combine(directory,"checkpoint.pending");Directory.CreateDirectory(pending);
         // Only our uncommitted staging records are eligible for cleanup.
         foreach(string file in Directory.EnumerateFiles(pending,"*.chunk"))File.Delete(file);
-        var entries=new List<PreparedChunk>(chunks.Count);
-        // One durable journal flush, rather than hundreds of separately flushed
-        // tiny files. The checksummed plan still commits only after all bytes.
-        using(var journal=new FileStream(Path.Combine(pending,"chunks"),FileMode.Create,FileAccess.Write,FileShare.None))
+        var encoded=new (ChunkAddress Address,byte[] Payload)[chunks.Count];
+        var entries=new PreparedChunk[chunks.Count];
+        if(chunks.Count>=4)
         {
-            foreach(var chunk in chunks)
-            {byte[] bytes=chunk.Encode();long offset=journal.Position;journal.Write(bytes);entries.Add(new("chunks",SHA256.HashData(bytes),offset,bytes.Length));}
+            System.Threading.Tasks.Parallel.For(0,chunks.Count,i=>
+            {
+                byte[] bytes=chunks[i].Encode();
+                encoded[i]=(chunks[i].Address,bytes);
+                entries[i]=new("chunks",SHA256.HashData(bytes),0,bytes.Length);
+            });
+        }
+        else
+        {
+            for(int i=0;i<chunks.Count;i++)
+            {
+                byte[] bytes=chunks[i].Encode();
+                encoded[i]=(chunks[i].Address,bytes);
+                entries[i]=new("chunks",SHA256.HashData(bytes),0,bytes.Length);
+            }
+        }
+        // One durable buffered journal flush, rather than hundreds of separately flushed
+        // tiny files. The checksummed plan still commits only after all bytes.
+        using(var journal=new FileStream(Path.Combine(pending,"chunks"),FileMode.Create,FileAccess.Write,FileShare.None,65536))
+        {
+            for(int i=0;i<encoded.Length;i++)
+            {
+                byte[] bytes=encoded[i].Payload;
+                long offset=journal.Position;
+                journal.Write(bytes);
+                entries[i]=entries[i] with { Offset = offset };
+            }
             journal.Flush(true);
         }
         DurableWrite(Path.Combine(pending,"manifest"),manifest);
         // A complete checksum-protected plan is the commit intent. Ignore incomplete staging.
-        string plan=Path.Combine(pending,"plan");DurableWrite(plan+".tmp",StreamingJson.Encode(entries.ToArray()));File.Move(plan+".tmp",plan,true);
-        world.ChunkLifecycle.WriteCheckpointAsync(chunks).GetAwaiter().GetResult();
-        AtomicManifest(directory,manifest);ClearPrepared(pending,entries.Select(e=>e.File));
+        string plan=Path.Combine(pending,"plan");DurableWrite(plan+".tmp",StreamingJson.Encode(entries));File.Move(plan+".tmp",plan,true);
+        world.ChunkLifecycle.WriteCheckpointEncodedAsync(encoded).GetAwaiter().GetResult();
+        AtomicManifest(directory,manifest);ClearPrepared(pending,new[]{"chunks"});
     }
     private static void Recover(string directory)
     {

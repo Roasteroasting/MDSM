@@ -100,8 +100,7 @@ License: <https://creativecommons.org/publicdomain/zero/1.0/>
 - **Kenney Vleugels (Kenney)** — <https://www.kenney.nl/> (CC0 1.0, credit appreciated though not mandatory)
   - **Interface Sounds (1.0)** (`Content/Sounds/kenney_interface-sounds/`):
     - `click_001.ogg` → `Interface/click-{0,1}.wav`
-    - `drop_002.ogg` → `Interface/drop-1.wav`
-    - `pluck_{001,002}.ogg` → `Player/pickup-{0,1}.wav`
+    - `drop_002.ogg` → `Interface/drop-{0,1}.wav`, `Player/pickup-{0,1}.wav`
   - **Impact Sounds (1.0)** (`Content/Sounds/kenney_impact-sounds/`):
     - `footstep_concrete_{000..004}.ogg` → `Blocks/stone/{place,step,land}-{0..2}.wav`
     - `footstep_grass_{000..004}.ogg` → `Blocks/grass/{place,step,land}-{0..2}.wav`, `Blocks/leaves/{step,land}-{0..2}.wav`, `Blocks/plant/{step,land}-{0..2}.wav`
@@ -116,10 +115,9 @@ License: <https://creativecommons.org/publicdomain/zero/1.0/>
     - `impactPunch_heavy_{000,001}.ogg` → `Player/playerdeath-{0,1}.wav`
   - **RPG Audio** (`Content/Sounds/kenney_rpg-audio/`):
     - `cloth{1..4}.ogg` → `Blocks/wool/break-{0..2}.wav`, `Blocks/wool/place-2.wav`, `Player/jump-{0,1}.wav`
-    - `bookOpen.ogg`, `bookClose.ogg` → `Interface/inventoryopen-{0,1}.wav`, `Interface/inventoryclose-{0,1}.wav`
+    - `bookOpen.ogg` → `Interface/inventoryopen-{0,1}.wav`, `Interface/inventoryclose-{0,1}.wav`
     - `handleSmallLeather{,2}.ogg` → `Interface/inventorymove-{0,1}.wav`
     - `beltHandle{1,2}.ogg` → `Interface/equip-{0,1}.wav`
-    - `dropLeather.ogg` → `Interface/drop-0.wav`
     - `doorOpen_{1,2}.ogg`, `doorClose_{1..4}.ogg` → `Interactions/dooropen-{0,1}.wav`, `Interactions/doorclose-{0,1}.wav`, `Interactions/gateclose-{0,1}.wav`
     - `creak{1..3}.ogg` → `Interactions/gateopen-{0,1}.wav`, `Interactions/bowdraw-{0,1}.wav`
     - `knifeSlice{,2}.ogg` → `Interactions/swing-{0,1}.wav`, `Interactions/shear-1.wav`, `Interactions/bowshoot-{0,1}.wav`

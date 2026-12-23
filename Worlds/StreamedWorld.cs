@@ -106,6 +106,7 @@ public sealed partial class World
         world.ChunkLifecycle.Retiring=world.Retire;
         world.ChunkLifecycle.Capturing=r=>ChunkGameplay.Encode(world.CaptureGameplay(r.Address));
         world.ChunkLifecycle.PreparingRetirement=world.PrepareRetirement;
+        world.ChunkLifecycle.IsChunkSimulated=a=>world.IsSimulated(new(a.BlockX,0,a.BlockZ));
         world.ChunkLifecycle.Resuming=r=>{world.RestoreGameplay(r.Address,ChunkGameplay.Decode(r.FrozenMetadata),true);world.Structures.IndexChunk(world._resident[r.Address]);world.Electricity.Publish(world._resident[r.Address]);};
         return world;
     }

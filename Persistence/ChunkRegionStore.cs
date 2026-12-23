@@ -83,6 +83,14 @@ internal sealed class ChunkRegionStore : IDisposable
         try{await Task.Run(()=>{foreach(var group in records.GroupBy(r=>r.Address.Region)){WriteRecords(group.Key,group.ToArray());Compact(group.Key,false);}}).ConfigureAwait(false);}
         finally{_gate.Release();}
     }
+    internal async Task WriteCheckpointRegionsAsync((ChunkAddress Address,byte[] Payload)[] records)
+    {
+        if(records.Length==0)return;
+        foreach(var record in records){Coordinates.Validate(record.Address);if(record.Payload.Length is <1 or >MaximumPayload)throw new ArgumentException("Chunk payload exceeds its budget.");}
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try{await Task.Run(()=>{foreach(var group in records.GroupBy(r=>r.Address.Region)){WriteRecords(group.Key,group.ToArray());Compact(group.Key,false);}}).ConfigureAwait(false);}
+        finally{_gate.Release();}
+    }
     internal async Task CompactAsync(ChunkAddress region,CancellationToken token=default)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
@@ -124,16 +132,57 @@ internal sealed class ChunkRegionStore : IDisposable
     {
         Directory.CreateDirectory(_directory);string path=PathFor(region);
         if(!File.Exists(path))Initialize(path,region);
-        using var file=new FileStream(path,FileMode.Open,FileAccess.ReadWrite,FileShare.Read);
-        ValidateHeader(file,region);var current=ReadIndex(file);byte[] next=current.Bytes;
-        Span<byte> header=stackalloc byte[RecordHeader];
-        foreach(var (address,payload) in records)
+        (byte[] Header, byte[] Packed, int PackedLength)[] prepared = null;
+        if(records.Length>=4)
         {
-        ReserveEncoded(payload.Length+payload.Length/128+4096);int packed=_codec.Compress(SaveCodec.Zstandard,payload,_encoded);header.Clear();
-        BinaryPrimitives.WriteInt32LittleEndian(header,1);BinaryPrimitives.WriteInt64LittleEndian(header[4..],address.X);BinaryPrimitives.WriteInt64LittleEndian(header[12..],address.Z);
-        BinaryPrimitives.WriteInt32LittleEndian(header[20..],(int)SaveCodec.Zstandard);BinaryPrimitives.WriteInt32LittleEndian(header[24..],payload.Length);BinaryPrimitives.WriteInt32LittleEndian(header[28..],packed);SHA256.HashData(payload).CopyTo(header[32..]);
-        long position=file.Length;file.Position=position;file.Write(header);file.Write(_encoded.AsSpan(0,packed));
-        int entry=8+address.RegionSlot*12;BinaryPrimitives.WriteInt64LittleEndian(next.AsSpan(entry),position);BinaryPrimitives.WriteInt32LittleEndian(next.AsSpan(entry+8),packed+RecordHeader);
+            prepared = new (byte[], byte[], int)[records.Length];
+            Parallel.For<SaveCompression>(0, records.Length, () => new SaveCompression(), (i, _, codec) =>
+            {
+                var (address, payload) = records[i];
+                byte[] packedBuf = new byte[payload.Length + payload.Length / 128 + 4096];
+                int packed = codec.Compress(SaveCodec.Zstandard, payload, packedBuf);
+                byte[] hdr = new byte[RecordHeader];
+                BinaryPrimitives.WriteInt32LittleEndian(hdr, 1);
+                BinaryPrimitives.WriteInt64LittleEndian(hdr.AsSpan(4), address.X);
+                BinaryPrimitives.WriteInt64LittleEndian(hdr.AsSpan(12), address.Z);
+                BinaryPrimitives.WriteInt32LittleEndian(hdr.AsSpan(20), (int)SaveCodec.Zstandard);
+                BinaryPrimitives.WriteInt32LittleEndian(hdr.AsSpan(24), payload.Length);
+                BinaryPrimitives.WriteInt32LittleEndian(hdr.AsSpan(28), packed);
+                SHA256.HashData(payload).CopyTo(hdr.AsSpan(32));
+                prepared[i] = (hdr, packedBuf, packed);
+                return codec;
+            }, codec => codec.Dispose());
+        }
+        using var file=new FileStream(path,FileMode.Open,FileAccess.ReadWrite,FileShare.Read,65536);
+        ValidateHeader(file,region);var current=ReadIndex(file);byte[] next=current.Bytes;
+        long position=file.Length;
+        file.Position=position;
+        if(prepared!=null)
+        {
+            for(int i=0;i<records.Length;i++)
+            {
+                var (address, _) = records[i];
+                var (hdr, packedBuf, packed) = prepared[i];
+                file.Write(hdr);
+                file.Write(packedBuf.AsSpan(0, packed));
+                int entry=8+address.RegionSlot*12;
+                BinaryPrimitives.WriteInt64LittleEndian(next.AsSpan(entry),position);
+                BinaryPrimitives.WriteInt32LittleEndian(next.AsSpan(entry+8),packed+RecordHeader);
+                position+=RecordHeader+packed;
+            }
+        }
+        else
+        {
+            Span<byte> header=stackalloc byte[RecordHeader];
+            foreach(var (address,payload) in records)
+            {
+                ReserveEncoded(payload.Length+payload.Length/128+4096);int packed=_codec.Compress(SaveCodec.Zstandard,payload,_encoded);header.Clear();
+                BinaryPrimitives.WriteInt32LittleEndian(header,1);BinaryPrimitives.WriteInt64LittleEndian(header[4..],address.X);BinaryPrimitives.WriteInt64LittleEndian(header[12..],address.Z);
+                BinaryPrimitives.WriteInt32LittleEndian(header[20..],(int)SaveCodec.Zstandard);BinaryPrimitives.WriteInt32LittleEndian(header[24..],payload.Length);BinaryPrimitives.WriteInt32LittleEndian(header[28..],packed);SHA256.HashData(payload).CopyTo(header[32..]);
+                file.Write(header);file.Write(_encoded.AsSpan(0,packed));
+                int entry=8+address.RegionSlot*12;BinaryPrimitives.WriteInt64LittleEndian(next.AsSpan(entry),position);BinaryPrimitives.WriteInt32LittleEndian(next.AsSpan(entry+8),packed+RecordHeader);
+                position+=RecordHeader+packed;
+            }
         }
         file.Flush(true);long generation=checked(BinaryPrimitives.ReadInt64LittleEndian(next)+1);BinaryPrimitives.WriteInt64LittleEndian(next,generation);Seal(next);
         file.Position=Header+(1-current.PageNumber)*Page;file.Write(next);file.Flush(true);

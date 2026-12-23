@@ -64,7 +64,7 @@ internal static class MobAnimator
                 break;
 
             case MobSpecies.Zombie:
-                AnimateZombie(pose, t, idleFade, breath, phase, walkAmp, headYaw, headPitch);
+                AnimateZombie(pose, mob, t, idleFade, breath, phase, walkAmp, headYaw, headPitch);
                 break;
 
             case MobSpecies.Skeleton:
@@ -193,6 +193,7 @@ internal static class MobAnimator
 
     private static void AnimateZombie(
         MobPose pose,
+        PassiveMob mob,
         float t,
         float idleFade,
         float breath,
@@ -205,16 +206,43 @@ internal static class MobAnimator
         float shambleRoll = (MathF.Sin(phase) * 0.068f * walkAmp) + (MathF.Sin(t * 0.95f) * 0.020f * idleFade);
         float shambleBob = MathF.Abs(MathF.Sin(phase)) * 0.024f * walkAmp + breath * 0.006f;
 
+        float attack = mob.AttackSwingProgress;
+        float attackArmPitch = 0f, attackArmYaw = 0f, attackTorsoPitch = 0f, attackTorsoYaw = 0f;
+        if (attack > 0.001f)
+        {
+            float p = Math.Clamp(attack, 0f, 1f);
+            float env = MathF.Sin(p * MathF.PI);
+            // Brief wind-up raise (+X tips arms up), then snappy downward forward slam (-X).
+            if (p < 0.32f)
+            {
+                float w = p / 0.32f;
+                float s = w * w;
+                attackArmPitch = 0.65f * s;
+                attackTorsoPitch = 0.14f * s;
+                attackTorsoYaw = 0.12f * s;
+            }
+            else
+            {
+                float w = (p - 0.32f) / 0.68f;
+                float strike = MathF.Sin(w * MathF.PI);
+                attackArmPitch = MathHelper.Lerp(0.65f, -0.78f, MathF.Min(1f, w * 2.2f)) * (1f - w * w);
+                attackArmYaw = -0.14f * strike;
+                attackTorsoPitch = -0.22f * strike;
+                attackTorsoYaw = -0.18f * strike;
+            }
+            attackArmPitch *= env * 0.4f + 0.6f;
+        }
+
         pose.AddOffset("torso", new Vector3(0f, shambleBob, 0f));
-        pose.AddRotation("torso", -0.03f * walkAmp + breath * 0.014f, MathF.Sin(phase) * 0.048f * walkAmp, shambleRoll);
+        pose.AddRotation("torso", -0.03f * walkAmp + breath * 0.014f + attackTorsoPitch, MathF.Sin(phase) * 0.048f * walkAmp + attackTorsoYaw, shambleRoll);
 
-        pose.AddRotation("head", headPitch - breath * 0.024f, headYaw, -shambleRoll * 0.6f + MathF.Sin(t * 0.7f) * 0.032f * idleFade);
+        pose.AddRotation("head", headPitch - breath * 0.024f - attackTorsoPitch * 0.4f, headYaw, -shambleRoll * 0.6f + MathF.Sin(t * 0.7f) * 0.032f * idleFade);
 
-        // Outstretched arms sway asynchronously forward along -Z without dropping below horizontal.
+        // Outstretched arms sway asynchronously forward along -Z without dropping below horizontal unless swinging.
         float armBobL = MathF.Sin(t * 1.6f) * 0.045f * idleFade + MathF.Sin(phase) * 0.07f * walkAmp;
         float armBobR = MathF.Cos(t * 1.5f) * 0.045f * idleFade - MathF.Sin(phase) * 0.07f * walkAmp;
-        pose.AddRotation("arm_left", armBobL, 0.03f * idleFade, 0f);
-        pose.AddRotation("arm_right", armBobR, -0.03f * idleFade, 0f);
+        pose.AddRotation("arm_left", armBobL + attackArmPitch * 0.85f, 0.03f * idleFade + attackArmYaw, 0f);
+        pose.AddRotation("arm_right", armBobR + attackArmPitch, -0.03f * idleFade - attackArmYaw, 0f);
 
         pose.AddRotation("leg_left", swing, 0f, 0f);
         pose.AddRotation("leg_right", -swing, 0f, 0f);

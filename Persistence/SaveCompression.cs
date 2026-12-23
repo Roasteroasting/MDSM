@@ -20,7 +20,7 @@ internal sealed class SaveCompression : IDisposable
     {
         try
         {
-            if(codec==SaveCodec.Zstandard)return (_compressor??=new Compressor(3)).Wrap(input,output);
+            if(codec==SaveCodec.Zstandard)return (_compressor??=new Compressor(1)).Wrap(input,output);
             if(codec==SaveCodec.Brotli && BrotliEncoder.TryCompress(input,output,out int written,3,22))return written;
             if(codec==SaveCodec.Stored){input.CopyTo(output);return input.Length;}
             throw new IOException("Unsupported world compression codec.");
