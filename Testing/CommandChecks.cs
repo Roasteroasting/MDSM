@@ -174,7 +174,7 @@ internal static class CommandChecks
     {
         var commands=new WorldCommands();var session=Session();var targets=session.Mobs.CapturePopulation().Targets;
         foreach(var species in Enum.GetValues<MobSpecies>()) Good(commands,session,"/spawn "+species+" 2");
-        Check(session.Mobs.Entities.Count==24 && session.Hostiles.Entities.Count==6,"Wrong summoned species quantities.");
+        Check(session.Mobs.Entities.Count==46 && session.Hostiles.Entities.Count==6,"Wrong summoned species quantities.");
         Check(session.Mobs.CapturePopulation().Targets.SequenceEqual(targets) && session.Mobs.Entities.All(m=>m.Bred),"Summons altered original population targets.");
         var all=session.Mobs.Entities.Concat(session.Hostiles.Entities).ToArray();
         for(int i=0;i<all.Length;i++)

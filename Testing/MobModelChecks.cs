@@ -70,7 +70,7 @@ internal static class MobModelChecks
             var mob = new PassiveMob(new MobState(species, new Vector3(20, 1, 20), 0f, MobDefinitions.Get(species).MaximumHealth), 1);
             var mesh = new CuboidModelBuilder(model.TextureWidth, model.TextureHeight);
             PassiveMobModels.Append(mesh, mob);
-            int expectedVerts = ExpectedVisibleVertices(model.RootBones, species == MobSpecies.Slime ? "face_sleepy" : species == MobSpecies.Deer ? "fawn_spots" : null);
+            int expectedVerts = ExpectedVisibleVertices(model.RootBones, species == MobSpecies.Slime ? "face_sleepy" : species == MobSpecies.Deer ? "fawn_spots" : species == MobSpecies.Owl ? "eyes_closed" : null);
             Check(mesh.Count == expectedVerts, $"{species} emitted unexpected vertex count ({mesh.Count} vs {expectedVerts}).");
             for (int i = 0; i < mesh.Count; i++)
             {

@@ -24,6 +24,8 @@ public static class WildlifeContent
     public const int WolfskinRugMultiBase = 227;   // 2x2 = 227..230
     public const int CoyoteskinRugMultiBase = 231; // 1x2 = 231..232
     public const int FoxskinRugMultiBase = 233;    // 1x2 = 233..234
+    public const int TigerskinRugTile = 235;       // Legacy 1x1
+    public const int TigerskinRugMultiBase = 236;  // 2x3 = 236..241
 
     public static int MultiRugTile(BlockType block, int u, int v)
     {
@@ -31,6 +33,7 @@ public static class WildlifeContent
         if (block == WolfskinRug) return WolfskinRugMultiBase + v * 2 + u;
         if (block == CoyoteskinRug) return CoyoteskinRugMultiBase + v;
         if (block == FoxskinRug) return FoxskinRugMultiBase + v;
+        if (block == TigerskinRug) return TigerskinRugMultiBase + v * 2 + u;
         return BearskinRugTile;
     }
 
@@ -63,6 +66,25 @@ public static class WildlifeContent
     public const int FoxskinRugSprite = 196;
     public const int WolfskinRugSprite = 197;
     public const int CoyoteskinRugSprite = 198;
+    public const int TigerPeltSprite = 199;
+    public const int TigerskinRugSprite = 200;
+    public const int TigerFangSprite = 201;
+    public const int RawRabbitSprite = 202;
+    public const int CookedRabbitSprite = 203;
+    public const int RabbitPeltSprite = 204;
+    public const int RawPheasantSprite = 205;
+    public const int CookedPheasantSprite = 206;
+    public const int PheasantFeatherSprite = 207;
+    public const int RawTurkeySprite = 208;
+    public const int RoastTurkeySprite = 209;
+    public const int TurkeyFeatherSprite = 210;
+    public const int SongbirdFeatherSprite = 211;
+    public const int CrimsonFeatherSprite = 212;
+    public const int BlueJayFeatherSprite = 213;
+    public const int GoldenFeatherSprite = 214;
+    public const int BlackFeatherSprite = 215;
+    public const int RavenFeatherSprite = 216;
+    public const int OwlFeatherSprite = 217;
 
     public const int MaxNametagLength = 20;
 
@@ -73,6 +95,7 @@ public static class WildlifeContent
     public static BlockType FoxskinRug { get; private set; }
     public static BlockType WolfskinRug { get; private set; }
     public static BlockType CoyoteskinRug { get; private set; }
+    public static BlockType TigerskinRug { get; private set; }
     public static BlockType MarshLantern { get; private set; }
 
     // Items
@@ -104,14 +127,40 @@ public static class WildlifeContent
     public static ItemId Nametag { get; private set; }
     public static ItemId AntlerTrophyItem { get; private set; }
 
+    public static ItemId TigerPelt { get; private set; }
+    public static ItemId TigerFang { get; private set; }
+    public static ItemId RawRabbit { get; private set; }
+    public static ItemId CookedRabbit { get; private set; }
+    public static ItemId RabbitPelt { get; private set; }
+    public static ItemId RawPheasant { get; private set; }
+    public static ItemId CookedPheasant { get; private set; }
+    public static ItemId PheasantFeather { get; private set; }
+    public static ItemId RawTurkey { get; private set; }
+    public static ItemId RoastTurkey { get; private set; }
+    public static ItemId TurkeyFeather { get; private set; }
+    public static ItemId SongbirdFeather { get; private set; }
+    public static ItemId CrimsonFeather { get; private set; }
+    public static ItemId BlueJayFeather { get; private set; }
+    public static ItemId GoldenFeather { get; private set; }
+    public static ItemId BlackFeather { get; private set; }
+    public static ItemId RavenFeather { get; private set; }
+    public static ItemId OwlFeather { get; private set; }
+
     public static bool IsRug(BlockType block) =>
-        block == BearskinRug || block == FoxskinRug || block == WolfskinRug || block == CoyoteskinRug;
+        block == BearskinRug || block == FoxskinRug || block == WolfskinRug || block == CoyoteskinRug || block == TigerskinRug;
+
+    public static bool IsAnyFeather(ItemId item) =>
+        item == Items.Feather || item == PheasantFeather || item == TurkeyFeather
+        || item == SongbirdFeather || item == CrimsonFeather || item == BlueJayFeather
+        || item == GoldenFeather || item == BlackFeather || item == RavenFeather || item == OwlFeather;
 
     public static bool IsWildlifeRawMeat(ItemId item) =>
-        item == RawVenison || item == RawBearMeat || item == RawChevon || item == RawFrogLegs;
+        item == RawVenison || item == RawBearMeat || item == RawChevon || item == RawFrogLegs
+        || item == RawRabbit || item == RawPheasant || item == RawTurkey;
 
     public static bool IsWildlifeCookedMeat(ItemId item) =>
-        item == CookedVenison || item == CookedBearSteak || item == CookedChevon || item == CookedFrogLegs;
+        item == CookedVenison || item == CookedBearSteak || item == CookedChevon || item == CookedFrogLegs
+        || item == CookedRabbit || item == CookedPheasant || item == RoastTurkey;
 
     public static ItemId CookedVariant(ItemId raw)
     {
@@ -119,6 +168,9 @@ public static class WildlifeContent
         if (raw == RawBearMeat) return CookedBearSteak;
         if (raw == RawChevon) return CookedChevon;
         if (raw == RawFrogLegs) return CookedFrogLegs;
+        if (raw == RawRabbit) return CookedRabbit;
+        if (raw == RawPheasant) return CookedPheasant;
+        if (raw == RawTurkey) return RoastTurkey;
         return default;
     }
 
@@ -150,6 +202,8 @@ public static class WildlifeContent
         for (int i = 0; i < 4; i++) TextureRegistries.Terrain.Alias(new($"mdsm:block/wolfskin_rug/{i}"), WolfskinRugMultiBase + i);
         for (int i = 0; i < 2; i++) TextureRegistries.Terrain.Alias(new($"mdsm:block/coyoteskin_rug/{i}"), CoyoteskinRugMultiBase + i);
         for (int i = 0; i < 2; i++) TextureRegistries.Terrain.Alias(new($"mdsm:block/foxskin_rug/{i}"), FoxskinRugMultiBase + i);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/tigerskin_rug"), TigerskinRugTile);
+        for (int i = 0; i < 6; i++) TextureRegistries.Terrain.Alias(new($"mdsm:block/tigerskin_rug/{i}"), TigerskinRugMultiBase + i);
 
         // Blocks
         LavenderBlock = RuntimeContent.RegisterBlock(
@@ -178,6 +232,10 @@ public static class WildlifeContent
             new("mdsm:coyoteskin_rug"),
             new("COYOTESKIN RUG", true, false, BlockShape.Carpet, CoyoteskinRugTile, MiningSeconds: 0.2f),
             traits: new BlockTraits(Mining: new(MiningCategory.Fragile, 0.2f), Sound: SoundMaterial.Wool));
+        TigerskinRug = RuntimeContent.RegisterBlock(
+            new("mdsm:tigerskin_rug"),
+            new("TIGERSKIN RUG", true, false, BlockShape.Carpet, TigerskinRugTile, MiningSeconds: 0.2f),
+            traits: new BlockTraits(Mining: new(MiningCategory.Fragile, 0.2f), Sound: SoundMaterial.Wool));
 
         MarshLantern = RuntimeContent.RegisterBlock(
             new("mdsm:marsh_lantern"),
@@ -205,6 +263,8 @@ public static class WildlifeContent
         RuntimeContent.RegisterItem(new("mdsm:wolfskin_rug"), new("WOLFSKIN RUG", Sprite: WolfskinRugSprite, Category: CreativeCategory.ColoredBlocks), WolfskinRug);
         TextureRegistries.Items.Alias(new("mdsm:item/coyoteskin_rug"), CoyoteskinRugSprite);
         RuntimeContent.RegisterItem(new("mdsm:coyoteskin_rug"), new("COYOTESKIN RUG", Sprite: CoyoteskinRugSprite, Category: CreativeCategory.ColoredBlocks), CoyoteskinRug);
+        TextureRegistries.Items.Alias(new("mdsm:item/tigerskin_rug"), TigerskinRugSprite);
+        RuntimeContent.RegisterItem(new("mdsm:tigerskin_rug"), new("TIGERSKIN RUG", Sprite: TigerskinRugSprite, Category: CreativeCategory.ColoredBlocks), TigerskinRug);
         RuntimeContent.RegisterItem(new("mdsm:marsh_lantern"), new("MARSH LANTERN", Category: CreativeCategory.FunctionalBlocks), MarshLantern);
 
         // Helper for standalone items
@@ -253,5 +313,25 @@ public static class WildlifeContent
         FurCoat = RuntimeContent.RegisterItem(new("mdsm:fur_coat"), new("FUR-LINED COAT", StackLimit: 1, Durability: 260, Sprite: FurCoatSprite, Armor: ArmorSlot.Chestplate, ArmorPoints: 5, Category: CreativeCategory.Combat));
         TextureRegistries.Items.Alias(new("mdsm:item/desert_boots"), DesertBootsSprite);
         DesertBoots = RuntimeContent.RegisterItem(new("mdsm:desert_boots"), new("DESERT BOOTS", StackLimit: 1, Durability: 190, Sprite: DesertBootsSprite, Armor: ArmorSlot.Boots, ArmorPoints: 2, Category: CreativeCategory.Combat));
+
+        // Ecosystem expansion items (199..217)
+        TigerPelt = Mat("tiger_pelt", "TIGER PELT", TigerPeltSprite);
+        TigerFang = Mat("tiger_fang", "TIGER FANG", TigerFangSprite);
+        RawRabbit = Food("raw_rabbit", "RAW RABBIT", RawRabbitSprite, 2);
+        CookedRabbit = Food("cooked_rabbit", "COOKED RABBIT", CookedRabbitSprite, 6);
+        RabbitPelt = Mat("rabbit_pelt", "RABBIT PELT", RabbitPeltSprite);
+        RawPheasant = Food("raw_pheasant", "RAW PHEASANT", RawPheasantSprite, 2);
+        CookedPheasant = Food("cooked_pheasant", "COOKED PHEASANT", CookedPheasantSprite, 7);
+        PheasantFeather = Mat("pheasant_feather", "PHEASANT FEATHER", PheasantFeatherSprite);
+        RawTurkey = Food("raw_turkey", "RAW TURKEY", RawTurkeySprite, 3);
+        RoastTurkey = Food("roast_turkey", "ROAST TURKEY", RoastTurkeySprite, 10);
+        TurkeyFeather = Mat("turkey_feather", "TURKEY FEATHER", TurkeyFeatherSprite);
+        SongbirdFeather = Mat("songbird_feather", "SONGBIRD FEATHER", SongbirdFeatherSprite);
+        CrimsonFeather = Mat("crimson_feather", "CRIMSON FEATHER", CrimsonFeatherSprite);
+        BlueJayFeather = Mat("blue_jay_feather", "BLUE JAY FEATHER", BlueJayFeatherSprite);
+        GoldenFeather = Mat("golden_feather", "GOLDEN FEATHER", GoldenFeatherSprite);
+        BlackFeather = Mat("black_feather", "BLACK FEATHER", BlackFeatherSprite);
+        RavenFeather = Mat("raven_feather", "RAVEN FEATHER", RavenFeatherSprite);
+        OwlFeather = Mat("owl_feather", "OWL FEATHER", OwlFeatherSprite);
     }
 }

@@ -25,6 +25,17 @@ internal static class PassiveMobModels
         "Models/Mobs/wolf.bbmodel",
         "Models/Mobs/coyote.bbmodel",
         "Models/Mobs/slime.bbmodel",
+        "Models/Mobs/tiger.bbmodel",
+        "Models/Mobs/rabbit.bbmodel",
+        "Models/Mobs/pheasant.bbmodel",
+        "Models/Mobs/turkey.bbmodel",
+        "Models/Mobs/robin.bbmodel",
+        "Models/Mobs/cardinal.bbmodel",
+        "Models/Mobs/blue_jay.bbmodel",
+        "Models/Mobs/goldfinch.bbmodel",
+        "Models/Mobs/crow.bbmodel",
+        "Models/Mobs/raven.bbmodel",
+        "Models/Mobs/owl.bbmodel",
     };
 
     private static readonly Lazy<BlockbenchModel[]> Models = new(LoadAll);

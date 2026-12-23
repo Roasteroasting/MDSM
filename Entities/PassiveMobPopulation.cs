@@ -172,9 +172,19 @@ public sealed partial class PassiveMobPopulation
             MobSpecies.MountainGoat => ground is BlockType.Stone or BlockType.Gravel or BlockType.Grass or BlockType.Dirt or BlockType.Snow,
             MobSpecies.GrizzlyBear or MobSpecies.Wolf => ground is BlockType.Grass or BlockType.Dirt or BlockType.Snow or BlockType.Stone,
             MobSpecies.MarshFrog or MobSpecies.Slime => ground is BlockType.Grass or BlockType.Dirt or BlockType.Clay || Water.IsWater(ground),
+            MobSpecies.Tiger => ground is BlockType.Grass or BlockType.Dirt or BlockType.Sand,
+            MobSpecies.Rabbit => ground is BlockType.Grass or BlockType.Dirt or BlockType.Snow or BlockType.Sand,
+            MobSpecies.Pheasant or MobSpecies.Turkey => ground is BlockType.Grass or BlockType.Dirt,
+            _ when MobDefinitions.IsFlyingBird(species) => ground is BlockType.Grass or BlockType.Dirt or BlockType.Snow or BlockType.Sand or BlockType.Stone || WoodContent.IsLeaves(ground) || WoodContent.IsLog(ground),
             _ => ground == BlockType.Grass
         };
     }
+    internal static byte SelectCoatVariant(MobSpecies species, Biome biome) => species switch
+    {
+        MobSpecies.Rabbit => biome is Biome.SnowyForest or Biome.IceFlats ? (byte)1 : biome == Biome.DryScrublands ? (byte)2 : (byte)0,
+        MobSpecies.Owl => biome is Biome.SnowyForest or Biome.AlpineHighlands ? (byte)1 : (byte)0,
+        _ => (byte)0
+    };
     internal static bool BiomeAllows(MobSpecies species, Biome biome) => species switch
     {
         MobSpecies.Deer => biome is Biome.Temperate or Biome.WildflowerMeadows,
@@ -185,6 +195,17 @@ public sealed partial class PassiveMobPopulation
         MobSpecies.Wolf => biome is Biome.SnowyForest or Biome.Temperate or Biome.AlpineHighlands,
         MobSpecies.Coyote => biome is Biome.DryScrublands or Biome.Desert,
         MobSpecies.Slime => biome == Biome.WillowFen,
+        MobSpecies.Tiger => biome is Biome.Temperate or Biome.WillowFen or Biome.DryScrublands,
+        MobSpecies.Rabbit => biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.SnowyForest or Biome.IceFlats or Biome.DryScrublands,
+        MobSpecies.Pheasant => biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.DryScrublands,
+        MobSpecies.Turkey => biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.WillowFen,
+        MobSpecies.Robin => biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.WillowFen,
+        MobSpecies.Cardinal => biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.SnowyForest,
+        MobSpecies.BlueJay => biome is Biome.Temperate or Biome.SnowyForest or Biome.AlpineHighlands,
+        MobSpecies.Goldfinch => biome is Biome.WildflowerMeadows or Biome.DryScrublands or Biome.Temperate,
+        MobSpecies.Crow => biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.WillowFen or Biome.DryScrublands or Biome.AlpineHighlands,
+        MobSpecies.Raven => biome is Biome.SnowyForest or Biome.AlpineHighlands or Biome.WillowFen,
+        MobSpecies.Owl => biome is Biome.Temperate or Biome.SnowyForest or Biome.AlpineHighlands or Biome.WillowFen,
         _ => biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.WillowFen
     };
     public void Update(float elapsed, Vector3? playerPosition = null, BoundingBox? playerBounds = null, DroppedItems items = null, ItemId heldItem = default,
@@ -246,6 +267,8 @@ public sealed partial class PassiveMobPopulation
             Vector3 separation = Vector3.Zero;
             Vector3 deerHerdPull = Vector3.Zero;
             int deerHerdCount = 0;
+            Vector3 crowFlockPull = Vector3.Zero;
+            int crowFlockCount = 0;
             PassiveMob glanceMate = null;
             double glanceMateDistSq = 36.0;
             bool checkMateGlance = !nearestPlayerAbs.HasValue || nearestDistSq > 8.5 * 8.5;
@@ -264,6 +287,12 @@ public sealed partial class PassiveMobPopulation
                     deerHerdPull.X -= (float)dx;
                     deerHerdPull.Z -= (float)dz;
                     deerHerdCount++;
+                }
+                else if (mob.Species == MobSpecies.Crow && other.Species == MobSpecies.Crow && horizSq > 6.25 && horizSq < 144.0)
+                {
+                    crowFlockPull.X -= (float)dx;
+                    crowFlockPull.Z -= (float)dz;
+                    crowFlockCount++;
                 }
                 bool breedingPair = mob.LoveSeconds > 0 && other.LoveSeconds > 0
                     && mob.Species == other.Species && !mob.Baby && !other.Baby;
@@ -418,6 +447,66 @@ public sealed partial class PassiveMobPopulation
                     mob.ForcePanic(mob.Position - survivalLocal.Value, 3.0f);
                 }
             }
+            else if (mob.Species == MobSpecies.Tiger && (direction.HasValue || !survivalAbs.HasValue || !survivalLocal.HasValue))
+            {
+                mob.IsStalking = false;
+            }
+            else if (mob.Species == MobSpecies.Tiger && !direction.HasValue && survivalAbs.HasValue && survivalLocal.HasValue)
+            {
+                double dSq = survivalDistSq;
+                Vector3 toP = survivalLocal.Value - mob.Position; toP.Y = 0;
+                float dist = toP.Length();
+                if (mob.IsAggro)
+                {
+                    mob.IsStalking = false;
+                    if (dist > 0.01f) { direction = toP / dist; speedMul = 1.48f; }
+                    if (dist is > 2.2f and < 5.5f && mob.Grounded && mob.AttackCooldown <= 0.35f)
+                        mob.Lunge(toP);
+                    if (dSq <= 2.3f * 2.3f && mob.AttackCooldown <= 0f)
+                    {
+                        mob.TriggerAttackSwing();
+                        mob.AttackCooldown = 1.25f;
+                        onPlayerHit?.Invoke(7, mob.Position);
+                    }
+                }
+                else if (dSq < 4.5 * 4.5)
+                {
+                    mob.AggroSeconds = 20f;
+                    mob.IsStalking = false;
+                }
+                else if (dSq <= 8.5 * 8.5)
+                {
+                    mob.IsStalking = true;
+                    if (dist > 0.01f) { direction = toP / dist; speedMul = 0.78f; }
+                }
+                else mob.IsStalking = false;
+            }
+            else if (mob.Species == MobSpecies.Rabbit && !direction.HasValue && !mob.IsPanicking && survivalAbs.HasValue && survivalLocal.HasValue)
+            {
+                float fleeR = survivalSprinting ? 6.0f : 3.8f;
+                if (!survivalCrouching && !BreedingFood(MobSpecies.Rabbit, heldItem) && survivalDistSq <= fleeR * fleeR)
+                    mob.ForcePanic(mob.Position - survivalLocal.Value, 3.2f);
+            }
+            else if (MobDefinitions.IsGroundGameBird(mob.Species) && !direction.HasValue && mob.FlightState == BirdFlightState.Ground && survivalAbs.HasValue && survivalLocal.HasValue)
+            {
+                float startleR = survivalSprinting ? 6.0f : 3.4f;
+                if (!survivalCrouching && survivalDistSq <= startleR * startleR)
+                    mob.StartFlutterGlide(mob.Position - survivalLocal.Value);
+            }
+            else if (MobDefinitions.IsFlyingBird(mob.Species) && !direction.HasValue && mob.FlightState == BirdFlightState.Ground)
+            {
+                if (survivalAbs.HasValue && survivalLocal.HasValue)
+                {
+                    float startleR = MobDefinitions.IsSongbird(mob.Species) ? (survivalSprinting ? 5.5f : 3.0f) : (survivalSprinting ? 7.0f : 4.0f);
+                    if (!survivalCrouching && survivalDistSq <= startleR * startleR)
+                        mob.StartleToFlight(mob.Position - survivalLocal.Value, _world);
+                }
+                if (mob.Species == MobSpecies.Crow && mob.FlightState == BirdFlightState.Ground && crowFlockCount > 0)
+                {
+                    crowFlockPull /= crowFlockCount;
+                    if (crowFlockPull.LengthSquared() > 1f) { crowFlockPull.Normalize(); direction = crowFlockPull * 0.55f; }
+                }
+            }
 
             if(!direction.HasValue && !mob.IsPanicking && foodTargetAbs.HasValue)
             {
@@ -488,7 +577,7 @@ public sealed partial class PassiveMobPopulation
                     { occupied = true; break; }
                 }
             if (occupied) continue;
-            AddSaved(new MobState(species, feet, _respawnRandom.NextSingle() * MathHelper.TwoPi - MathHelper.Pi, MobDefinitions.Get(species).MaximumHealth));
+            AddSaved(new MobState(species, feet, _respawnRandom.NextSingle() * MathHelper.TwoPi - MathHelper.Pi, MobDefinitions.Get(species).MaximumHealth, CoatVariant: SelectCoatVariant(species, _world.Climate.At(x, z))));
             return true;
         }
         return false;
@@ -529,16 +618,36 @@ public sealed partial class PassiveMobPopulation
             ItemId meat=MeatContent.Drop(mob.Species);int meatCount=mob.Baby||meat==default?0:_random.Next(1,3);
             entities+=meatCount; // Meat is nonstackable, like existing porkchops.
             ItemId bonus = default;
+            int bonusCount = 0;
             if (mob.Species == MobSpecies.DesertFox && !mob.Baby && _random.Next(4) == 0)
             {
                 bonus = _random.Next(3) switch { 0 => Items.Flint, 1 => Items.Bone, _ => WildlifeContent.CopperNugget };
+                bonusCount = 1;
+                entities++;
+            }
+            else if (mob.Species == MobSpecies.Tiger && !mob.Baby)
+            {
+                bonus = WildlifeContent.TigerFang;
+                bonusCount = _random.Next(1, 3);
+                entities += bonusCount;
+            }
+            else if (mob.Species == MobSpecies.Crow && !mob.Baby && _random.Next(4) == 0)
+            {
+                bonus = _random.Next(3) switch { 0 => WildlifeContent.CopperNugget, 1 => Items.Flint, _ => Items.Coal };
+                bonusCount = 1;
+                entities++;
+            }
+            else if (mob.Species == MobSpecies.Raven && !mob.Baby && _random.Next(4) == 0)
+            {
+                bonus = _random.Next(2) == 0 ? WildlifeContent.CopperNugget : Items.IronIngot;
+                bonusCount = 1;
                 entities++;
             }
             if(!items.CanSpawn(entities+(mob.Leash.OwnsLead?1:0)))return false;
             if(mob.Leash.OwnsLead && !TryUnleash(mob,null,items))return false;
             while(count>0){int take=Math.Min(count,limit);items.TrySpawn(new ItemStack(mob.Definition.Drop,take),mob.Position+Vector3.Up*.25f,.35f);count-=take;}
             for(int i=0;i<meatCount;i++)items.TrySpawn(new ItemStack(meat,1),mob.Position+Vector3.Up*.25f,.35f);
-            if (bonus != default) items.TrySpawn(new ItemStack(bonus, 1), mob.Position + Vector3.Up * .25f, .35f);
+            for(int i=0;i<bonusCount;i++)items.TrySpawn(new ItemStack(bonus, 1), mob.Position+Vector3.Up*.25f,.35f);
         }
         mob.Damage(damage, mob.Position - attacker, knockback, creativeAttacker);
         _world.Sounds?.Mob(mob.IsDead?SoundKind.MobDeath:SoundKind.MobHurt,mob);
@@ -658,6 +767,7 @@ public sealed partial class PassiveMobPopulation
         MobSpecies.Cow or MobSpecies.Sheep or MobSpecies.MountainGoat => item==Items.Wheat,
         MobSpecies.Deer => item==Items.Wheat || item==Items.Apple,
         MobSpecies.Pig => item==Items.Carrot || item==Items.Potato,
+        MobSpecies.Rabbit => item==Items.Carrot,
         MobSpecies.Chicken => item==Items.WheatSeeds,
         _ => false
     };

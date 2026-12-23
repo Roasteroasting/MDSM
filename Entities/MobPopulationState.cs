@@ -23,9 +23,9 @@ public sealed record MobPopulationState(int[] Targets, MobRespawnState[] Pending
 
     public void Validate(ReadOnlySpan<int> living)
     {
-        if (Targets == null || (Targets.Length != MobDefinitions.LegacyPassiveCount && Targets.Length != MobDefinitions.TotalSpeciesCount)
+        if (Targets == null || (Targets.Length != MobDefinitions.LegacyPassiveCount && Targets.Length != MobDefinitions.LegacyWildlifeCount && Targets.Length != MobDefinitions.TotalSpeciesCount)
             || Pending == null || Pending.Length > PassiveMobPopulation.MaximumMobs
-            || (living.Length != MobDefinitions.LegacyPassiveCount && living.Length != MobDefinitions.TotalSpeciesCount))
+            || (living.Length != MobDefinitions.LegacyPassiveCount && living.Length != MobDefinitions.LegacyWildlifeCount && living.Length != MobDefinitions.TotalSpeciesCount))
             throw new InvalidDataException("Invalid population metadata layout.");
         Span<int> pendingCounts = stackalloc int[MobDefinitions.TotalSpeciesCount];
         foreach (MobRespawnState respawn in Pending)

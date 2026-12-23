@@ -100,7 +100,14 @@ internal static class IndustrialRecipes
         Shape(2,1,Items.FromBlock(WildlifeContent.FoxskinRug),1,CraftingStation.Standard,WildlifeContent.FoxPelt,WildlifeContent.FoxPelt);
         Shape(2,1,Items.FromBlock(WildlifeContent.WolfskinRug),1,CraftingStation.Standard,WildlifeContent.WolfPelt,WildlifeContent.WolfPelt);
         Shape(2,1,Items.FromBlock(WildlifeContent.CoyoteskinRug),1,CraftingStation.Standard,WildlifeContent.CoyotePelt,WildlifeContent.CoyotePelt);
+        Shape(2,1,Items.FromBlock(WildlifeContent.TigerskinRug),1,CraftingStation.Standard,WildlifeContent.TigerPelt,WildlifeContent.TigerPelt);
         recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.BearPelt)},new(Items.Leather,2),shapeless:false,station:CraftingStation.Standard));
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.TigerPelt)},new(Items.Leather,2),shapeless:false,station:CraftingStation.Standard));
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.RabbitPelt)},new(Items.Leather,1),shapeless:false,station:CraftingStation.Standard));
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.TigerFang)},new(WildlifeContent.BoneMeal,2),shapeless:false,station:CraftingStation.Standard));
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.TigerFang)},new(WildlifeContent.BoneMeal,3),shapeless:false,station:CraftingStation.Mortar));
+        recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.CrimsonFeather)},new(Items.Dye(DyeColor.Red),1),shapeless:false,station:CraftingStation.Standard));
+        Shape(3,2,WildlifeContent.FurBoots,1,CraftingStation.Standard,WildlifeContent.RabbitPelt,default,WildlifeContent.RabbitPelt,Items.Leather,default,Items.Leather);
         recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.WolfPelt)},new(Items.Leather,2),shapeless:false,station:CraftingStation.Standard));
         recipes.Add(new(1,1,new[]{new CraftingIngredient(WildlifeContent.CoyotePelt)},new(Items.Leather,2),shapeless:false,station:CraftingStation.Standard));
         Shape(3,2,WildlifeContent.FurBoots,1,CraftingStation.Standard,WildlifeContent.BearPelt,default,WildlifeContent.BearPelt,Items.Leather,default,Items.Leather);

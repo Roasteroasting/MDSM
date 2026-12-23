@@ -17,9 +17,14 @@ public sealed class PaletteSection
     internal bool IsShared => _shared;
     internal void MarkShared() => _shared = true;
     private void Width(int bits){BitsPerCell=bits;_perWord=bits==0?64:64/bits;_wordShift=System.Numerics.BitOperations.IsPow2((uint)_perWord)?System.Numerics.BitOperations.TrailingZeroCount((uint)_perWord):-1;_mask=bits==0?0:(1UL<<bits)-1;}
+    private static readonly MDSM.Worlds.BlockType[] SingleAir = { MDSM.Worlds.BlockType.Air };
     internal MDSM.Worlds.BlockType TypeAt(int cell)
     {
-        if(_types==null){var types=new MDSM.Worlds.BlockType[_palette.Count];for(int i=0;i<types.Length;i++)types[i]=BlockStates.Get(_palette[i]).Type;_types=types;}
+        if(_types==null)
+        {
+            if(_palette.Count==1 && BlockStates.Get(_palette[0]).Type==MDSM.Worlds.BlockType.Air)_types=SingleAir;
+            else{var types=new MDSM.Worlds.BlockType[_palette.Count];for(int i=0;i<types.Length;i++)types[i]=BlockStates.Get(_palette[i]).Type;_types=types;}
+        }
         return _types[Index(cell)];
     }
     public int BitsPerCell {get;private set;}

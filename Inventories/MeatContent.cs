@@ -16,7 +16,7 @@ public static class MeatContent
     public static bool Raw(ItemId item)=>item==RawBeef||item==RawChicken||item==RawMutton||WildlifeContent.IsWildlifeRawMeat(item);
     public static bool Cooked(ItemId item)=>item==Steak||item==CookedChicken||item==CookedMutton||WildlifeContent.IsWildlifeCookedMeat(item);
     public static int Healing(ItemId item)=>Raw(item)||Cooked(item)?Items.Get(item).FoodHealing:0;
-    public static ItemId Drop(MobSpecies species)=>species switch{MobSpecies.Cow=>RawBeef,MobSpecies.Chicken=>RawChicken,MobSpecies.Sheep=>RawMutton,MobSpecies.Deer=>WildlifeContent.RawVenison,MobSpecies.GrizzlyBear=>WildlifeContent.RawBearMeat,MobSpecies.MountainGoat=>WildlifeContent.RawChevon,MobSpecies.MarshFrog=>WildlifeContent.RawFrogLegs,_=>default};
+    public static ItemId Drop(MobSpecies species)=>species switch{MobSpecies.Cow=>RawBeef,MobSpecies.Chicken=>RawChicken,MobSpecies.Sheep=>RawMutton,MobSpecies.Deer=>WildlifeContent.RawVenison,MobSpecies.GrizzlyBear=>WildlifeContent.RawBearMeat,MobSpecies.MountainGoat=>WildlifeContent.RawChevon,MobSpecies.MarshFrog=>WildlifeContent.RawFrogLegs,MobSpecies.Rabbit=>WildlifeContent.RawRabbit,MobSpecies.Pheasant=>WildlifeContent.RawPheasant,MobSpecies.Turkey=>WildlifeContent.RawTurkey,_=>default};
     internal static void Register()
     {
         ItemId Add(string key,string name,int sprite,int healing){TextureRegistries.Items.Alias(new("mdsm:item/"+key),sprite);return RuntimeContent.RegisterItem(new("mdsm:"+key),new(name,StackLimit:1,Sprite:sprite,Category:CreativeCategory.Food,FoodHealing:healing));}

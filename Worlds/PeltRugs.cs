@@ -7,7 +7,7 @@ public sealed partial class World
 {
     public static (int Width, int Length) RugDimensions(BlockType block)
     {
-        if (block == WildlifeContent.BearskinRug) return (2, 3);
+        if (block == WildlifeContent.BearskinRug || block == WildlifeContent.TigerskinRug) return (2, 3);
         if (block == WildlifeContent.WolfskinRug) return (2, 2);
         if (block == WildlifeContent.CoyoteskinRug || block == WildlifeContent.FoxskinRug) return (1, 2);
         return (1, 1);

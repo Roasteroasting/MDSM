@@ -40,10 +40,10 @@ internal static class LandscapeUpdateChecks
     private static void Completion()
     {
         var input=new CommandLineInput();input.Open();foreach(char c in "/spawn c")input.TextInput(c);
-        C(input.Suggestions.SequenceEqual(new[]{"chicken","cow","coyote"}) && input.SuggestionIndex==-1,"Candidates are hidden until Tab or incorrect.");
+        C(input.Suggestions.SequenceEqual(new[]{"cardinal","chicken","cow","coyote","crow"}) && input.SuggestionIndex==-1,"Candidates are hidden until Tab or incorrect.");
         var cached=input.Suggestions;C(ReferenceEquals(cached,input.Suggestions),"Unchanged command candidates allocate every frame.");
-        input.Complete();C(input.SuggestionIndex==0 && input.Text=="/spawn chicken" && input.Suggestions.Count==3,"Completing erased the other choices.");
-        input.Complete();C(input.SuggestionIndex==1 && input.Suggestions[input.SuggestionIndex]=="cow","Candidate highlight did not track Tab.");input.Complete(true);C(input.SuggestionIndex==0,"Reverse highlight failed.");
+        input.Complete();C(input.SuggestionIndex==0 && input.Text=="/spawn cardinal" && input.Suggestions.Count==5,"Completing erased the other choices.");
+        input.Complete();C(input.SuggestionIndex==1 && input.Suggestions[input.SuggestionIndex]=="chicken","Candidate highlight did not track Tab.");input.Complete(true);C(input.SuggestionIndex==0,"Reverse highlight failed.");
         input.TextInput('x');C(input.Suggestions.Count==0 && input.SuggestionIndex==-1,"Typing retained stale options.");
     }
     private static void Fire()

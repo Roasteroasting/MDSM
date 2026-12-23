@@ -19,7 +19,9 @@ internal static class MobAnimator
         // Gentle breathing & head tracking baseline.
         float breath = MathF.Sin(t * 2.0f) * idleFade;
         float breathBobY = breath * 0.010f;
-        float headYaw = Math.Clamp(mob.HeadYawOffset, -1.05f, 1.05f);
+        float headYaw = mob.Species == MobSpecies.Owl
+            ? Math.Clamp(mob.HeadYawOffset, -2.35f, 2.35f)
+            : Math.Clamp(mob.HeadYawOffset, -1.05f, 1.05f);
         float headPitch = Math.Clamp(mob.HeadPitch, -0.55f, 0.55f);
 
         if (mob.Baby)
@@ -120,7 +122,228 @@ internal static class MobAnimator
             case MobSpecies.Slime:
                 AnimateSlime(pose, mob, t, idleFade);
                 break;
+
+            case MobSpecies.Tiger:
+                AnimateTiger(pose, mob, t, seed, idleFade, breath, breathBobY, phase, walkAmp, headYaw, headPitch);
+                break;
+
+            case MobSpecies.Rabbit:
+                AnimateRabbit(pose, mob, t, seed, idleFade, breath, breathBobY, phase, walkAmp, headYaw, headPitch);
+                break;
+
+            case MobSpecies.Pheasant:
+                AnimateGameBird(pose, mob, t, seed, idleFade, breath, breathBobY, phase, walkAmp, headYaw, headPitch, isTurkey: false);
+                break;
+
+            case MobSpecies.Turkey:
+                AnimateGameBird(pose, mob, t, seed, idleFade, breath, breathBobY, phase, walkAmp, headYaw, headPitch, isTurkey: true);
+                break;
+
+            case MobSpecies.Robin:
+                pose.RootScale *= 0.75f;
+                AnimateFlyingBird(pose, mob, t, seed, idleFade, breath, phase, walkAmp, headYaw, headPitch, isCorvid: false, isOwl: false);
+                break;
+
+            case MobSpecies.Cardinal:
+                pose.RootScale *= 0.76f;
+                AnimateFlyingBird(pose, mob, t, seed, idleFade, breath, phase, walkAmp, headYaw, headPitch, isCorvid: false, isOwl: false);
+                break;
+
+            case MobSpecies.BlueJay:
+                pose.RootScale *= 0.78f;
+                AnimateFlyingBird(pose, mob, t, seed, idleFade, breath, phase, walkAmp, headYaw, headPitch, isCorvid: false, isOwl: false);
+                break;
+
+            case MobSpecies.Goldfinch:
+                pose.RootScale *= 0.72f;
+                AnimateFlyingBird(pose, mob, t, seed, idleFade, breath, phase, walkAmp, headYaw, headPitch, isCorvid: false, isOwl: false);
+                break;
+
+            case MobSpecies.Crow:
+                AnimateFlyingBird(pose, mob, t, seed, idleFade, breath, phase, walkAmp, headYaw, headPitch, isCorvid: true, isOwl: false);
+                break;
+
+            case MobSpecies.Raven:
+                AnimateFlyingBird(pose, mob, t, seed, idleFade, breath, phase, walkAmp, headYaw, headPitch, isCorvid: true, isOwl: false);
+                break;
+
+            case MobSpecies.Owl:
+                AnimateFlyingBird(pose, mob, t, seed, idleFade, breath, phase, walkAmp, headYaw, headPitch, isCorvid: false, isOwl: true);
+                break;
         }
+    }
+
+    private static void AnimateTiger(
+        MobPose pose, PassiveMob mob, float t, float seed, float idleFade,
+        float breath, float breathBobY, float phase, float walkAmp, float headYaw, float headPitch)
+    {
+        bool stalk = mob.IsStalking && !mob.IsAggro;
+        bool pounce = mob.IsAggro && !mob.Grounded;
+        float swing = MathF.Sin(phase) * (stalk ? 0.42f : 0.68f) * walkAmp;
+        float bounceY = MathF.Abs(MathF.Sin(phase)) * (stalk ? 0.015f : 0.036f) * walkAmp;
+        float crouchY = stalk ? -0.10f : mob.IsAggro ? -0.04f : 0f;
+
+        pose.AddOffset("body", new Vector3(0f, breathBobY + bounceY + crouchY, 0f));
+        float pouncePitch = pounce ? Math.Clamp(mob.VelocityY * 0.07f, -0.32f, 0.34f) : 0f;
+        pose.AddRotation("body", pouncePitch + MathF.Cos(phase * 2f) * 0.018f * walkAmp + breath * 0.008f, 0f, MathF.Sin(phase) * 0.025f * walkAmp);
+
+        float swipe = mob.AttackSwingProgress > 0.001f ? MathF.Sin(mob.AttackSwingProgress * MathF.PI) : 0f;
+        pose.AddRotation("head", headPitch + (stalk ? -0.16f : 0f) - 0.34f * swipe, headYaw, 0f);
+
+        float earPin = (stalk || mob.IsAggro) ? -0.50f : 0f;
+        pose.AddRotation("ear_left", earPin, 0f, -MathF.Abs(MathF.Sin(phase)) * 0.08f * walkAmp);
+        pose.AddRotation("ear_right", earPin, 0f, MathF.Abs(MathF.Sin(phase)) * 0.08f * walkAmp);
+
+        // Two-segment serpentine tail wave.
+        float tailSpeed = mob.IsAggro ? 2.6f : stalk ? 1.8f : 1.15f;
+        float t1 = MathF.Sin(t * tailSpeed + seed) * 0.22f * idleFade;
+        float t2 = MathF.Sin(t * tailSpeed + seed - 1.1f) * 0.34f * idleFade;
+        pose.AddRotation("tail", stalk ? 0.10f : MathF.Cos(t * 0.6f) * 0.05f * idleFade, t1, 0f);
+        pose.AddRotation("tail_tip", MathF.Cos(t * tailSpeed + seed - 0.8f) * 0.08f * idleFade, t2, 0f);
+
+        if (pounce)
+        {
+            pose.AddRotation("leg_fl", 0.72f, 0f, 0f);
+            pose.AddRotation("leg_fr", 0.65f, 0f, 0f);
+            pose.AddRotation("leg_bl", -0.82f, 0f, 0f);
+            pose.AddRotation("leg_br", -0.75f, 0f, 0f);
+        }
+        else
+        {
+            pose.AddRotation("leg_fl", swing, 0f, 0f);
+            pose.AddRotation("leg_br", swing, 0f, 0f);
+            pose.AddRotation("leg_fr", -swing, 0f, 0f);
+            pose.AddRotation("leg_bl", -swing, 0f, 0f);
+        }
+    }
+
+    private static void AnimateRabbit(
+        MobPose pose, PassiveMob mob, float t, float seed, float idleFade,
+        float breath, float breathBobY, float phase, float walkAmp, float headYaw, float headPitch)
+    {
+        bool airborne = !mob.Grounded;
+        float snoutTwitch = MathF.Sin(t * 7.5f + seed) * 0.015f * idleFade;
+        pose.AddOffset("snout", new Vector3(0f, snoutTwitch, 0f));
+
+        float earFlick = MathF.Pow(Math.Max(0f, MathF.Sin(t * 0.65f + seed)), 10f) * MathF.Sin(t * 14f) * 0.22f * idleFade;
+        pose.AddRotation("ear_left", -0.10f * walkAmp + earFlick, 0f, -0.08f * walkAmp);
+        pose.AddRotation("ear_right", -0.10f * walkAmp - earFlick * 0.6f, 0f, 0.08f * walkAmp);
+        pose.AddRotation("tail", MathF.Sin(phase * 2f) * 0.14f * walkAmp, 0f, 0f);
+
+        if (airborne)
+        {
+            float pitch = Math.Clamp(mob.VelocityY * 0.09f, -0.35f, 0.42f);
+            pose.AddOffset("body", new Vector3(0f, 0.04f, 0f));
+            pose.AddRotation("body", pitch, 0f, 0f);
+            pose.AddRotation("head", headPitch - pitch * 0.45f, headYaw, 0f);
+            pose.AddRotation("leg_fl", 0.65f, 0f, 0f);
+            pose.AddRotation("leg_fr", 0.65f, 0f, 0f);
+            pose.AddRotation("leg_bl", -0.95f, 0f, 0f);
+            pose.AddRotation("leg_br", -0.95f, 0f, 0f);
+        }
+        else
+        {
+            // Speed-calibrated scamper/walk: alternating front paws + bounding rear pair.
+            float fSwing = MathF.Sin(phase) * 0.65f * walkAmp;
+            float bSwing = MathF.Sin(phase + 0.55f) * 0.72f * walkAmp;
+            float hopBob = MathF.Abs(MathF.Sin(phase)) * 0.032f * walkAmp;
+            pose.AddOffset("body", new Vector3(0f, breathBobY * 0.6f + hopBob, 0f));
+            pose.AddRotation("body", MathF.Cos(phase) * 0.06f * walkAmp, 0f, 0f);
+            pose.AddRotation("head", headPitch + MathF.Sin(phase * 2f) * 0.04f * walkAmp, headYaw, 0f);
+            pose.AddRotation("leg_fl", fSwing, 0f, 0f);
+            pose.AddRotation("leg_fr", -fSwing, 0f, 0f);
+            pose.AddRotation("leg_bl", bSwing, 0f, 0f);
+            pose.AddRotation("leg_br", bSwing * 0.92f, 0f, 0f);
+        }
+    }
+
+    private static void AnimateGameBird(
+        MobPose pose, PassiveMob mob, float t, float seed, float idleFade,
+        float breath, float breathBobY, float phase, float walkAmp, float headYaw, float headPitch, bool isTurkey)
+    {
+        bool flutter = mob.FlightState == BirdFlightState.FlutterGlide;
+        float swing = MathF.Sin(phase) * (isTurkey ? 0.52f : 0.66f) * walkAmp;
+        float bob = MathF.Abs(MathF.Sin(phase)) * (isTurkey ? 0.032f : 0.026f) * walkAmp;
+        pose.AddOffset("body", new Vector3(0f, breathBobY * 0.7f + bob, 0f));
+        pose.AddRotation("body", breath * 0.015f, 0f, MathF.Sin(phase) * (isTurkey ? 0.055f : 0.038f) * walkAmp);
+
+        float peckDip = mob.PeckTimer > 0f ? MathF.Sin(mob.PeckTimer / 0.65f * MathF.PI) * 0.78f : 0f;
+        float headBob = MathF.Cos(phase * 2f) * 0.09f * walkAmp;
+        pose.AddRotation("neck", -peckDip * 0.55f + headBob * 0.4f, headYaw * 0.35f, 0f);
+        pose.AddRotation("head", headPitch - peckDip * 0.45f + headBob * 0.6f, headYaw * 0.65f, 0f);
+
+        if (isTurkey)
+        {
+            float snoodWobble = MathF.Sin(t * 3.8f + seed) * 0.08f * idleFade + MathF.Sin(phase) * 0.16f * walkAmp;
+            pose.AddRotation("snood", 0f, 0f, snoodWobble);
+            float fan = 1f + mob.TailFlare * 0.35f;
+            pose.SetScale("tail", new Vector3(fan, fan, 1f));
+            pose.AddRotation("tail", -mob.TailFlare * 0.25f + MathF.Sin(t * 1.4f) * 0.04f * idleFade, 0f, 0f);
+        }
+        else
+        {
+            pose.AddRotation("tail", MathF.Sin(t * 1.5f + seed) * 0.05f * idleFade + MathF.Sin(phase * 2f) * 0.08f * walkAmp, 0f, 0f);
+        }
+
+        float flap = flutter
+            ? 0.72f + MathF.Sin(mob.WingFlapPhase) * 0.68f
+            : 0.04f * idleFade + MathF.Abs(MathF.Sin(phase)) * 0.16f * walkAmp;
+        pose.AddRotation("wing_left", 0f, 0f, flap);
+        pose.AddRotation("wing_right", 0f, 0f, -flap);
+        pose.AddRotation("leg_left", flutter ? 0.45f : swing, 0f, 0f);
+        pose.AddRotation("leg_right", flutter ? 0.45f : -swing, 0f, 0f);
+    }
+
+    private static void AnimateFlyingBird(
+        MobPose pose, PassiveMob mob, float t, float seed, float idleFade,
+        float breath, float phase, float walkAmp, float headYaw, float headPitch, bool isCorvid, bool isOwl)
+    {
+        bool flying = mob.FlightState == BirdFlightState.Flying;
+        bool perched = mob.FlightState == BirdFlightState.Perched;
+
+        if (isOwl)
+        {
+            if (mob.OwlSleeping)
+            {
+                pose.Hide("eyes_open");
+                pose.Show("eyes_closed");
+            }
+            else
+            {
+                pose.Show("eyes_open");
+                pose.Hide("eyes_closed");
+            }
+            float earPerk = MathF.Sin(t * 0.9f + seed) * 0.05f * idleFade;
+            pose.AddRotation("ear_left", 0f, 0f, earPerk);
+            pose.AddRotation("ear_right", 0f, 0f, -earPerk);
+        }
+
+        if (flying)
+        {
+            float flapAmp = isOwl ? 0.62f : isCorvid ? 0.78f : 0.95f;
+            float flap = 0.25f + MathF.Sin(mob.WingFlapPhase) * flapAmp;
+            pose.AddRotation("body", -0.18f, 0f, mob.FlightBank);
+            pose.AddRotation("wing_left", 0f, 0f, flap);
+            pose.AddRotation("wing_right", 0f, 0f, -flap);
+            pose.AddRotation("tail", -0.15f + MathF.Sin(mob.WingFlapPhase * 0.5f) * 0.08f, 0f, 0f);
+            pose.AddRotation("leg_left", 0.95f, 0f, 0f);
+            pose.AddRotation("leg_right", 0.95f, 0f, 0f);
+            pose.AddRotation("head", headPitch * 0.4f + 0.14f, headYaw * 0.4f, -mob.FlightBank * 0.4f);
+            return;
+        }
+
+        float peckDip = !perched && mob.PeckTimer > 0f ? MathF.Sin(mob.PeckTimer / 0.55f * MathF.PI) * 0.85f : 0f;
+        float hop = !perched ? MathF.Abs(MathF.Sin(phase)) * 0.032f * walkAmp : 0f;
+        float swing = !perched ? MathF.Sin(phase) * (isCorvid ? 0.58f : 0.48f) * walkAmp : 0f;
+
+        pose.AddOffset("body", new Vector3(0f, breath * 0.008f + hop, 0f));
+        pose.AddRotation("body", -peckDip * 0.35f + breath * 0.015f, 0f, perched ? 0f : MathF.Sin(phase) * 0.035f * walkAmp);
+        pose.AddRotation("head", headPitch - peckDip * 0.55f, headYaw, MathF.Sin(t * 0.8f + seed) * (isOwl ? 0.04f : 0.07f) * idleFade);
+        pose.AddRotation("wing_left", 0f, 0f, 0.04f * idleFade);
+        pose.AddRotation("wing_right", 0f, 0f, -0.04f * idleFade);
+        pose.AddRotation("tail", MathF.Sin(t * 2.2f + seed) * 0.06f * idleFade + (peckDip > 0f ? 0.22f : 0f), 0f, 0f);
+        pose.AddRotation("leg_left", swing, 0f, 0f);
+        pose.AddRotation("leg_right", -swing, 0f, 0f);
     }
 
     private static readonly string[] SpiderLegLeft = { "leg_l0", "leg_l1", "leg_l2", "leg_l3" };

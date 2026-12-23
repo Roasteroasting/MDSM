@@ -13,6 +13,8 @@ internal sealed class PassiveMobRenderer : IDisposable
 {
     private readonly GraphicsDevice _device;
     private readonly Texture2D[] _textures = new Texture2D[MobDefinitions.TotalSpeciesCount];
+    private readonly Texture2D[] _rabbitVariants = new Texture2D[3];
+    private readonly Texture2D[] _owlVariants = new Texture2D[2];
     private readonly Texture2D _bowAtlas;
     private readonly LeashRenderer _leashes;
     private readonly MobBreathParticles _breath;
@@ -55,6 +57,11 @@ internal sealed class PassiveMobRenderer : IDisposable
                 throw new ContentLoadException($"{name}.png must be {model.TextureWidth}x{model.TextureHeight} to match its .bbmodel resolution.");
             _textures[i] = source;
         }
+        _rabbitVariants[0] = _textures[(int)MobSpecies.Rabbit];
+        _rabbitVariants[1] = content.Load<Texture2D>("Mobs/rabbit_snow");
+        _rabbitVariants[2] = content.Load<Texture2D>("Mobs/rabbit_sand");
+        _owlVariants[0] = _textures[(int)MobSpecies.Owl];
+        _owlVariants[1] = content.Load<Texture2D>("Mobs/owl_snowy");
         _bowAtlas = content.Load<Texture2D>("Items/items");
         _effect = new AlphaTestEffect(device)
         {
@@ -228,6 +235,36 @@ internal sealed class PassiveMobRenderer : IDisposable
                         PassiveMob mob = population.Entities[i];
                         if (mob.Species == MobSpecies.Slime && !mob.IsDead && _frustum.Intersects(mob.RenderBounds))
                             _slimesToDraw.Add(mob);
+                    }
+                    continue;
+                }
+                if (species == (int)MobSpecies.Rabbit)
+                {
+                    for (int v = 0; v < _rabbitVariants.Length; v++)
+                    {
+                        _builder.Clear();
+                        for (int i = 0; i < population.Entities.Count; i++)
+                        {
+                            PassiveMob mob = population.Entities[i];
+                            if (mob.Species == MobSpecies.Rabbit && (mob.CoatVariant % _rabbitVariants.Length) == v && !mob.IsDead && _frustum.Intersects(mob.RenderBounds))
+                                Append(mob);
+                        }
+                        DrawBatch(_builder, _rabbitVariants[v]);
+                    }
+                    continue;
+                }
+                if (species == (int)MobSpecies.Owl)
+                {
+                    for (int v = 0; v < _owlVariants.Length; v++)
+                    {
+                        _builder.Clear();
+                        for (int i = 0; i < population.Entities.Count; i++)
+                        {
+                            PassiveMob mob = population.Entities[i];
+                            if (mob.Species == MobSpecies.Owl && (mob.CoatVariant % _owlVariants.Length) == v && !mob.IsDead && _frustum.Intersects(mob.RenderBounds))
+                                Append(mob);
+                        }
+                        DrawBatch(_builder, _owlVariants[v]);
                     }
                     continue;
                 }

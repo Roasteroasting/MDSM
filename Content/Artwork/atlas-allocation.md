@@ -228,7 +228,9 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 | 227–230 | 3,14–6,14 | `48,224`–`111,239` | Cutout | Wolfskin Rug (`2×2` multi-block) | Unified `32×32` splayed timber wolf hide (`227 + v*2 + u`). |
 | 231–232 | 7,14–8,14 | `112,224`–`143,239` | Cutout | Coyoteskin Rug (`1×2` multi-block) | Unified `16×32` splayed coyote hide (`231 + v`). |
 | 233–234 | 9,14–10,14 | `144,224`–`175,239` | Cutout | Foxskin Rug (`1×2` multi-block) | Unified `16×32` splayed desert fox hide (`233 + v`). |
-| 235–255 | 11,14–15,15 | `176,224`–`255,255` | Vacant | *(unused / transparent)* | **21 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
+| 235 | 11,14 | `176,224`–`191,239` | Cutout | Tigerskin Rug (legacy 1×1) | Legacy 1×1 `mdsm:tigerskin_rug` (`Support.Y != 0`). Multi-block uses `236–241`. |
+| 236–241 | 12,14–1,15 | `192,224`–`31,255` | Cutout | Tigerskin Rug (`2×3` multi-block) | Unified `32×48` splayed striped tiger hide (`236 + v*2 + u`). |
+| 242–255 | 2,15–15,15 | `32,240`–`255,255` | Vacant | *(unused / transparent)* | **14 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
 
 ---
 
@@ -506,7 +508,10 @@ Keep important pixel detail inside the cropped regions listed below when redesig
 | 188–190 | 12,11–14,11 | `205,188`–`254,203` | Cutout | Wildlife gear | `188` Fur-Lined Boots, `189` Fur-Lined Coat, `190` Desert Boots |
 | 191–194 | 15,11–2,12 | `256,188`–`50,220` | Cutout | Utility & decor | `191` Lavender, `192` Paper, `193` Nametag, `194` Antler Trophy |
 | 195–198 | 3,12–6,12 | `52,205`–`118,220` | Cutout | Pelt rug sprites | `195` Bearskin Rug, `196` Foxskin Rug, `197` Wolfskin Rug, `198` Coyoteskin Rug |
-| 199–255 | 7,12–15,15 | `120,205`–`271,271` | Vacant | *(unused / transparent)* | **57 available fresh item slots.** |
+| 199–201 | 7,12–9,12 | `120,205`–`169,220` | Cutout | Tiger drops & rug | `199` Tiger Pelt, `200` Tigerskin Rug, `201` Tiger Fang |
+| 202–210 | 10,12–2,13 | `171,205`–`50,237` | Cutout | Rabbit, Pheasant & Turkey | `202` Raw Rabbit, `203` Cooked Rabbit, `204` Rabbit Pelt, `205` Raw Pheasant, `206` Cooked Pheasant, `207` Pheasant Feather, `208` Raw Turkey, `209` Roast Turkey, `210` Turkey Feather |
+| 211–217 | 3,13–9,13 | `52,222`–`169,237` | Cutout | Bird feathers | `211` Songbird, `212` Crimson, `213` Blue Jay, `214` Golden, `215` Black, `216` Raven, `217` Owl |
+| 218–255 | 10,13–15,15 | `171,222`–`271,271` | Vacant | *(unused / transparent)* | **38 available fresh item slots.** |
 
 ---
 

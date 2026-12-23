@@ -556,6 +556,7 @@ internal sealed class WorldCommands
             case "goat" or "mountain_goat": species = MobSpecies.MountainGoat; return true;
             case "fox" or "desert_fox": species = MobSpecies.DesertFox; return true;
             case "frog" or "marsh_frog": species = MobSpecies.MarshFrog; return true;
+            case "blue_jay" or "bluejay": species = MobSpecies.BlueJay; return true;
         }
         foreach (MobSpecies candidate in Enum.GetValues<MobSpecies>())
             if (candidate.ToString().Equals(token, StringComparison.OrdinalIgnoreCase)) { species = candidate; return true; }

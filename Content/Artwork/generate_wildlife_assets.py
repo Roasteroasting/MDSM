@@ -355,7 +355,7 @@ class ModelBuilder:
             n1, f1, t1 = boxes[i]
             for j in range(i + 1, len(boxes)):
                 n2, f2, t2 = boxes[j]
-                if {n1, n2} == {"face_awake_c", "face_sleepy_c"}:
+                if {n1, n2} in ({"face_awake_c", "face_sleepy_c"}, {"eyes_open_c", "eyes_closed_c"}):
                     continue
                 for axis in range(3):
                     a1, a2 = (axis + 1) % 3, (axis + 2) % 3

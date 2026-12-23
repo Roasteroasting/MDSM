@@ -6,6 +6,8 @@ using MDSM.Gameplay;
 
 namespace MDSM.Entities;
 
+public enum BirdFlightState : byte { Ground = 0, Perched = 1, Flying = 2, FlutterGlide = 3 }
+
 public sealed class PassiveMob
 {
     private const float Gravity = 18, JumpSpeed = 6.5f;
@@ -69,6 +71,20 @@ public sealed class PassiveMob
     public const float SlimeSplitDuration = 3.2f;
     public string CustomName { get; internal set; }
     public byte HornsRemaining { get; internal set; } = 2;
+    public byte CoatVariant { get; internal set; }
+    public BirdFlightState FlightState { get; internal set; }
+    public float WingFlapPhase { get; internal set; }
+    public float FlightBank { get; internal set; }
+    public bool OwlSleeping { get; internal set; }
+    public float PeckTimer { get; internal set; }
+    public float TailFlare { get; internal set; }
+    public bool IsStalking { get; internal set; }
+    private Vector3 _flightTarget;
+    private float _flightStateTimer;
+    private bool _hasFlightTarget;
+    private float _rabbitHopTimer;
+    private float _peckCooldown;
+    private float _flareCooldown;
     public float AggroSeconds { get; internal set; }
     public float AttackCooldown { get; internal set; }
     public float CrowdSeconds { get; internal set; }
@@ -91,8 +107,8 @@ public sealed class PassiveMob
     {
         get
         {
-            float radius=Baby?Species==MobSpecies.Cow?.75f:Species==MobSpecies.Chicken?.5f:.7f:Species switch{MobSpecies.Cow=>1.2f,MobSpecies.Pig=>1.05f,MobSpecies.Sheep=>1.0f,MobSpecies.Chicken=>.75f,MobSpecies.Spider=>1.25f,MobSpecies.GrizzlyBear=>1.45f,MobSpecies.Deer=>1.15f,MobSpecies.Wolf or MobSpecies.Coyote=>1.25f,MobSpecies.Slime=>IsSlimeSplit?1.35f:.9f,_=>1.05f};
-            float height=Baby?Height+.15f:Species switch{MobSpecies.Chicken=>1.12f,MobSpecies.Cow=>1.88f,MobSpecies.Deer=>1.85f,MobSpecies.Zombie or MobSpecies.Skeleton=>1.95f,_=>Height+.22f};
+            float radius=Baby?Species==MobSpecies.Cow?.75f:Species==MobSpecies.Chicken?.5f:.7f:Species switch{MobSpecies.Cow=>1.2f,MobSpecies.Pig=>1.05f,MobSpecies.Sheep=>1.0f,MobSpecies.Chicken=>.75f,MobSpecies.Spider=>1.25f,MobSpecies.GrizzlyBear=>1.45f,MobSpecies.Deer=>1.15f,MobSpecies.Wolf or MobSpecies.Coyote=>1.25f,MobSpecies.Slime=>IsSlimeSplit?1.35f:.9f,MobSpecies.Tiger=>1.55f,MobSpecies.Rabbit=>.65f,MobSpecies.Pheasant=>1.05f,MobSpecies.Turkey=>.95f,MobSpecies.Robin or MobSpecies.Cardinal or MobSpecies.BlueJay or MobSpecies.Goldfinch=>.55f,MobSpecies.Crow=>.75f,MobSpecies.Raven=>.95f,MobSpecies.Owl=>.80f,_=>1.05f};
+            float height=Baby?Height+.15f:Species switch{MobSpecies.Chicken=>1.12f,MobSpecies.Cow=>1.88f,MobSpecies.Deer=>1.85f,MobSpecies.Zombie or MobSpecies.Skeleton=>1.95f,MobSpecies.Rabbit=>0.98f,MobSpecies.Tiger=>1.45f,MobSpecies.Pheasant=>1.15f,MobSpecies.Turkey=>1.38f,MobSpecies.Robin or MobSpecies.Cardinal or MobSpecies.BlueJay or MobSpecies.Goldfinch=>0.92f,MobSpecies.Crow=>1.05f,MobSpecies.Raven=>1.22f,MobSpecies.Owl=>1.22f,_=>Height+.22f};
             return new(Position+new Vector3(-radius,0,-radius),Position+new Vector3(radius,height,radius));
         }
     }
@@ -131,13 +147,18 @@ public sealed class PassiveMob
         SlimeChilled=state.Species==MobSpecies.Slime && SlimeTamed && state.SlimeChilled;
         CustomName=state.Species==MobSpecies.Slime?WildlifeContent.SanitizeCustomName(state.CustomName):null;
         HornsRemaining=state.Species==MobSpecies.MountainGoat?(byte)Math.Min(state.HornsRemaining,(byte)2):(byte)0;
+        CoatVariant=state.CoatVariant;
         Burning.Restore(state.Burning);
         _random = new Random(aiSeed);
         _decisionSeconds = 0.5f + _random.NextSingle() * 2;
         _hopPauseSeconds = 0.4f + _random.NextSingle() * 1.1f;
+        _flightStateTimer = 2.0f + _random.NextSingle() * 6.0f;
+        _rabbitHopTimer = 0.6f + _random.NextSingle() * 1.4f;
+        _peckCooldown = 2.0f + _random.NextSingle() * 4.0f;
+        _flareCooldown = 4.0f + _random.NextSingle() * 6.0f;
     }
 
-    public MobState CaptureState() => new(Species, Position, Yaw, Health,Sheared,WoolSeconds,BabySeconds,LoveSeconds,BreedCooldown,Bred,EggSeconds,Burning.Capture(),Id,Leash,SlimeColor,SlimeTamed,SlimeChilled,CustomName,HornsRemaining);
+    public MobState CaptureState() => new(Species, Position, Yaw, Health,Sheared,WoolSeconds,BabySeconds,LoveSeconds,BreedCooldown,Bred,EggSeconds,Burning.Capture(),Id,Leash,SlimeColor,SlimeTamed,SlimeChilled,CustomName,HornsRemaining,CoatVariant);
     private void ResetIdleSound()
     {
         _soundSeed=unchecked(_soundSeed*1664525+1013904223);
@@ -244,6 +265,7 @@ public sealed class PassiveMob
         AggroSeconds = 0f;
         CrowdSeconds = 0f;
         _panicSeconds = 0f;
+        IsStalking = false;
         StopCharge();
     }
 
@@ -252,6 +274,7 @@ public sealed class PassiveMob
         float baseRate = species switch
         {
             MobSpecies.GrizzlyBear => 2.35f,
+            MobSpecies.Tiger => 2.45f,
             MobSpecies.Deer => 2.65f,
             MobSpecies.Cow => 2.70f,
             MobSpecies.Sheep => 2.85f,
@@ -259,15 +282,279 @@ public sealed class PassiveMob
             MobSpecies.Skeleton => 2.90f,
             MobSpecies.Wolf => 3.05f,
             MobSpecies.Coyote => 3.20f,
+            MobSpecies.Turkey => 3.20f,
             MobSpecies.MountainGoat => 3.30f,
+            MobSpecies.Owl => 3.50f,
+            MobSpecies.Raven => 3.60f,
             MobSpecies.Pig => 4.10f,
+            MobSpecies.Pheasant => 4.10f,
             MobSpecies.DesertFox => 4.15f,
+            MobSpecies.Crow => 4.30f,
             MobSpecies.Spider => 4.40f,
+            MobSpecies.Rabbit => 4.60f,
             MobSpecies.Chicken => 4.80f,
+            MobSpecies.Robin or MobSpecies.Cardinal or MobSpecies.BlueJay or MobSpecies.Goldfinch => 5.20f,
             MobSpecies.MarshFrog or MobSpecies.Slime => 0f,
             _ => 3.0f
         };
         return baby ? baseRate * 1.45f : baseRate;
+    }
+
+    internal void StartleToFlight(Vector3 away, World world = null)
+    {
+        if (IsDead || !MobDefinitions.IsFlyingBird(Species)) return;
+        away.Y = 0f;
+        if (away.LengthSquared() < 0.0001f)
+            away = new Vector3(-MathF.Sin(Yaw), 0f, -MathF.Cos(Yaw));
+        else away.Normalize();
+        OwlSleeping = false;
+        FlightState = BirdFlightState.Flying;
+        _flightStateTimer = 3.5f + _random.NextSingle() * 3.5f;
+        if (world != null && TryFindNearbyPerch(world, away, out Vector3 perch))
+        {
+            _flightTarget = perch;
+            _hasFlightTarget = true;
+        }
+        else
+        {
+            float dist = 9f + _random.NextSingle() * 7f;
+            float lift = 4.5f + _random.NextSingle() * 3.5f;
+            _flightTarget = Position + away * dist + Vector3.Up * lift;
+            _hasFlightTarget = true;
+        }
+        _velocity.Y = MathF.Max(_velocity.Y, 3.6f);
+        Yaw = MathF.Atan2(-away.X, -away.Z);
+    }
+
+    internal void StartFlutterGlide(Vector3 away)
+    {
+        if (IsDead || !MobDefinitions.IsGroundGameBird(Species)) return;
+        away.Y = 0f;
+        if (away.LengthSquared() < 0.0001f)
+            away = new Vector3(-MathF.Sin(Yaw), 0f, -MathF.Cos(Yaw));
+        else away.Normalize();
+        FlightState = BirdFlightState.FlutterGlide;
+        _flightStateTimer = 1.6f + _random.NextSingle() * 0.8f;
+        float speed = Species == MobSpecies.Pheasant ? 4.4f : 3.4f;
+        _velocity.X = away.X * speed;
+        _velocity.Z = away.Z * speed;
+        _velocity.Y = Species == MobSpecies.Pheasant ? 5.2f : 4.2f;
+        Yaw = MathF.Atan2(-away.X, -away.Z);
+        Grounded = false;
+    }
+
+    private static readonly (int dx, int dz)[] PerchProbeOffsets =
+    {
+        (8, 0), (-8, 0), (0, 8), (0, -8),
+        (10, 7), (-10, 7), (10, -7), (-10, -7),
+        (14, 0), (-14, 0), (0, 14), (0, -14),
+    };
+
+    private bool TryFindNearbyPerch(World world, Vector3 preferDir, out Vector3 perchPos)
+    {
+        perchPos = default;
+        int startIdx = _random.Next(PerchProbeOffsets.Length);
+        int baseX = (int)MathF.Floor(Position.X);
+        int baseZ = (int)MathF.Floor(Position.Z);
+        int minSearchY = Math.Max(1, (int)MathF.Floor(Position.Y) - 2);
+        int maxSearchY = Math.Min(World.Height - 3, (int)MathF.Floor(Position.Y) + 18);
+        bool hasPrefer = preferDir.LengthSquared() > 0.01f;
+        for (int i = 0; i < PerchProbeOffsets.Length; i++)
+        {
+            var (dx, dz) = PerchProbeOffsets[(startIdx + i) % PerchProbeOffsets.Length];
+            if (hasPrefer && dx * preferDir.X + dz * preferDir.Z < -2f) continue;
+            int px = baseX + dx;
+            int pz = baseZ + dz;
+            if (px < world.LocalMinX + 1 || px >= world.LocalMaxX - 1 || pz < world.LocalMinZ + 1 || pz >= world.LocalMaxZ - 1)
+                continue;
+            for (int py = maxSearchY; py >= minSearchY; py--)
+            {
+                BlockType b = world.GetBlock(px, py, pz);
+                bool isPerch = WoodContent.IsLeaves(b) || WoodContent.IsLog(b) || b == BlockType.Fence || b == BlockType.WoodenPlanks
+                    || (py > Position.Y + 2f && world.IsSolid(px, py, pz) && !Water.IsWater(b) && !Lava.IsLava(b));
+                if (!isPerch) continue;
+                if (world.IsSolid(px, py + 1, pz) || world.IsSolid(px, py + 2, pz)) continue;
+                if (Water.IsWater(world.GetBlock(px, py + 1, pz))) continue;
+                perchPos = new Vector3(px + 0.5f, py + 1.0f, pz + 0.5f);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void UpdateBirdFlight(World world, float dt)
+    {
+        bool isOwl = Species == MobSpecies.Owl;
+        bool isRaven = Species == MobSpecies.Raven;
+        bool isGoldfinch = Species == MobSpecies.Goldfinch;
+        bool isDay = world.Time.SunlightLevel >= 10;
+
+        if (FlightState == BirdFlightState.Perched)
+        {
+            _velocity = Vector3.Zero;
+            Walking = false;
+            FlightBank *= MathF.Exp(-8f * dt);
+            WingFlapPhase *= MathF.Exp(-6f * dt);
+            if (isOwl)
+            {
+                OwlSleeping = isDay;
+                if (!isDay && (_flightStateTimer -= dt) <= 0f)
+                {
+                    if (TryFindNearbyPerch(world, Vector3.Zero, out Vector3 next))
+                    { _flightTarget = next; _hasFlightTarget = true; }
+                    else
+                    {
+                        float a = _random.NextSingle() * MathHelper.TwoPi;
+                        _flightTarget = Position + new Vector3(MathF.Cos(a) * 10f, 3f, MathF.Sin(a) * 10f);
+                        _hasFlightTarget = true;
+                    }
+                    FlightState = BirdFlightState.Flying;
+                    _flightStateTimer = 5f + _random.NextSingle() * 5f;
+                    OwlSleeping = false;
+                }
+                return;
+            }
+            OwlSleeping = false;
+            int px = (int)MathF.Floor(Position.X);
+            int py = (int)MathF.Floor(Position.Y - 0.1f);
+            int pz = (int)MathF.Floor(Position.Z);
+            if (py >= 0 && !world.IsSolid(px, py, pz) && !WoodContent.IsLeaves(world.GetBlock(px, py, pz)))
+            {
+                FlightState = BirdFlightState.Flying;
+                _flightStateTimer = 3f;
+                return;
+            }
+            if ((_flightStateTimer -= dt) <= 0f)
+            {
+                if (_random.Next(3) == 0)
+                {
+                    // Drop down briefly to hop/peck on ground
+                    FlightState = BirdFlightState.Ground;
+                    _flightStateTimer = 3.5f + _random.NextSingle() * 5f;
+                }
+                else
+                {
+                    float a = _random.NextSingle() * MathHelper.TwoPi;
+                    Vector3 pref = new(MathF.Cos(a), 0f, MathF.Sin(a));
+                    if (TryFindNearbyPerch(world, pref, out Vector3 next))
+                    { _flightTarget = next; _hasFlightTarget = true; }
+                    else
+                    {
+                        _flightTarget = Position + pref * 9f + Vector3.Up * 2f;
+                        _hasFlightTarget = true;
+                    }
+                    FlightState = BirdFlightState.Flying;
+                    _flightStateTimer = 4f + _random.NextSingle() * 4f;
+                }
+            }
+            return;
+        }
+
+        // BirdFlightState.Flying
+        OwlSleeping = false;
+        float flapSpeed = isOwl ? 7.0f : isRaven ? 8.5f : isGoldfinch ? 22f : 19f;
+        WingFlapPhase = (WingFlapPhase + dt * flapSpeed) % MathHelper.TwoPi;
+
+        if (!_hasFlightTarget || (_flightStateTimer -= dt) <= 0f)
+        {
+            if (isRaven && _random.Next(2) == 0)
+            {
+                // Raven wide slow gliding circle
+                float angle = Yaw + 1.25f;
+                _flightTarget = Position + new Vector3(-MathF.Sin(angle) * 14f, Math.Clamp(world.SurfaceY((int)MathF.Floor(Position.X), (int)MathF.Floor(Position.Z)) + 10f - Position.Y, -3f, 5f), -MathF.Cos(angle) * 14f);
+                _hasFlightTarget = true;
+                _flightStateTimer = 4.5f + _random.NextSingle() * 3.5f;
+            }
+            else if (TryFindNearbyPerch(world, new Vector3(-MathF.Sin(Yaw), 0f, -MathF.Cos(Yaw)), out Vector3 perch))
+            {
+                _flightTarget = perch;
+                _hasFlightTarget = true;
+                _flightStateTimer = 6.0f;
+            }
+            else
+            {
+                FlightState = BirdFlightState.Ground;
+                _flightStateTimer = 3.0f + _random.NextSingle() * 4.0f;
+                _hasFlightTarget = false;
+                return;
+            }
+        }
+
+        Vector3 toTarget = _flightTarget - Position;
+        float distSq = toTarget.LengthSquared();
+        if (distSq <= 0.65f * 0.65f)
+        {
+            int tx = (int)MathF.Floor(_flightTarget.X);
+            int ty = (int)MathF.Floor(_flightTarget.Y - 0.1f);
+            int tz = (int)MathF.Floor(_flightTarget.Z);
+            bool perchable = ty >= 0 && (world.IsSolid(tx, ty, tz) || WoodContent.IsLeaves(world.GetBlock(tx, ty, tz)));
+            Position = _flightTarget;
+            _velocity = Vector3.Zero;
+            _hasFlightTarget = false;
+            FlightBank = 0f;
+            if (perchable)
+            {
+                FlightState = BirdFlightState.Perched;
+                _flightStateTimer = isOwl ? (isDay ? 20f : 4f + _random.NextSingle() * 5f) : 4f + _random.NextSingle() * 7f;
+                OwlSleeping = isOwl && isDay;
+            }
+            else
+            {
+                FlightState = BirdFlightState.Ground;
+                _flightStateTimer = 3f + _random.NextSingle() * 4f;
+            }
+            return;
+        }
+
+        float dist = MathF.Sqrt(distSq);
+        Vector3 dir = toTarget / dist;
+        float flightSpeed = isRaven ? 4.8f : isOwl ? 4.2f : isGoldfinch ? 5.6f : Species == MobSpecies.Crow ? 5.0f : 5.2f;
+        float targetYaw = MathF.Atan2(-dir.X, -dir.Z);
+        float dYaw = MathHelper.WrapAngle(targetYaw - Yaw);
+        Yaw = MathHelper.WrapAngle(Yaw + Math.Clamp(dYaw, -4.5f * dt, 4.5f * dt));
+        float desiredBank = Math.Clamp(-dYaw * 0.7f, -0.45f, 0.45f);
+        FlightBank += (desiredBank - FlightBank) * (1f - MathF.Exp(-6f * dt));
+
+        float undulate = isGoldfinch ? MathF.Sin(AnimTime * 6.5f) * 1.4f : 0f;
+        Vector3 vel = dir * flightSpeed + Vector3.Up * undulate;
+        _velocity = vel;
+        float nx = Math.Clamp(Position.X + vel.X * dt, world.LocalMinX + HalfWidth, world.LocalMaxX - HalfWidth);
+        float nz = Math.Clamp(Position.Z + vel.Z * dt, world.LocalMinZ + HalfWidth, world.LocalMaxZ - HalfWidth);
+        float ny = Math.Clamp(Position.Y + vel.Y * dt, 1f, World.Height - 2f);
+        if (!world.IsSolid((int)MathF.Floor(nx), (int)MathF.Floor(ny), (int)MathF.Floor(nz)))
+            Position = new Vector3(nx, ny, nz);
+        else
+            _flightTarget = Position + Vector3.Up * 3f;
+        Grounded = false;
+        Walking = false;
+        WalkBlend *= MathF.Exp(-10f * dt);
+    }
+
+    private void UpdateFlutterGlide(World world, float dt)
+    {
+        WingFlapPhase = (WingFlapPhase + dt * 22f) % MathHelper.TwoPi;
+        _flightStateTimer -= dt;
+        _velocity.Y = MathF.Max(-2.2f, _velocity.Y - 7.5f * dt);
+        float drag = MathF.Exp(-1.2f * dt);
+        _velocity.X *= drag;
+        _velocity.Z *= drag;
+        Vector3 disp = _velocity * dt;
+        MoveAxis(world, disp.X, 0);
+        MoveAxis(world, disp.Z, 2);
+        Grounded = false;
+        if (MoveAxis(world, disp.Y, 1) && disp.Y < 0f)
+        {
+            Grounded = true;
+            _velocity.Y = 0f;
+            FlightState = BirdFlightState.Ground;
+            _flightStateTimer = 2f + _random.NextSingle() * 3f;
+        }
+        else if (_flightStateTimer <= 0f)
+        {
+            FlightState = BirdFlightState.Ground;
+            _flightStateTimer = 2f;
+        }
+        Walking = false;
     }
 
     internal void Damage(int amount, Vector3 away, bool knockback = true, bool creativeAttacker = false)
@@ -286,6 +573,12 @@ public sealed class PassiveMob
             AggroSeconds = 18f;
             return;
         }
+        if (Species == MobSpecies.Tiger)
+        {
+            AggroSeconds = 22f;
+            IsStalking = false;
+            return;
+        }
         if (Species is MobSpecies.Wolf or MobSpecies.Coyote)
         {
             AggroSeconds = 20f;
@@ -294,6 +587,16 @@ public sealed class PassiveMob
         if (Species == MobSpecies.MountainGoat)
         {
             if (away.LengthSquared() > 0.001f) StartCharge(-away);
+            return;
+        }
+        if (MobDefinitions.IsGroundGameBird(Species))
+        {
+            StartFlutterGlide(away);
+            return;
+        }
+        if (MobDefinitions.IsFlyingBird(Species))
+        {
+            StartleToFlight(away);
             return;
         }
         if (MobDefinitions.IsPassive(Species))
@@ -355,8 +658,9 @@ public sealed class PassiveMob
 
     internal void SetAnimationState(float animTime, float headYawOffset = 0f, float headPitch = 0f, float walkBlend = -1f, float attackSwing = -1f)
     {
+        float yawLim = Species == MobSpecies.Owl ? 2.35f : 1.05f;
         AnimTime = Math.Max(0f, animTime);
-        HeadYawOffset = Math.Clamp(headYawOffset, -1.05f, 1.05f);
+        HeadYawOffset = Math.Clamp(headYawOffset, -yawLim, yawLim);
         HeadPitch = Math.Clamp(headPitch, -0.55f, 0.55f);
         if (walkBlend >= 0f) WalkBlend = Math.Clamp(walkBlend, 0f, 1f);
         if (attackSwing >= 0f)
@@ -371,7 +675,14 @@ public sealed class PassiveMob
         if (!float.IsFinite(elapsed) || elapsed <= 0f) return;
         float dt = Math.Min(elapsed, 0.1f);
         float desiredYaw = 0f, desiredPitch = 0f;
-        if (targetEye.HasValue)
+        float maxYaw = Species == MobSpecies.Owl ? 2.35f : 1.05f;
+        float detectYaw = Species == MobSpecies.Owl ? 2.55f : 1.25f;
+        if (Species == MobSpecies.Owl && OwlSleeping)
+        {
+            desiredYaw = 0f;
+            desiredPitch = -0.10f;
+        }
+        else if (targetEye.HasValue)
         {
             Vector3 eye = Position + Vector3.Up * (Height * 0.78f);
             Vector3 delta = targetEye.Value - eye;
@@ -380,12 +691,12 @@ public sealed class PassiveMob
             {
                 float worldYaw = MathF.Atan2(-delta.X, -delta.Z);
                 float relYaw = MathHelper.WrapAngle(worldYaw - Yaw);
-                if (MathF.Abs(relYaw) <= 1.25f)
+                if (MathF.Abs(relYaw) <= detectYaw)
                 {
                     float horiz = MathF.Sqrt(delta.X * delta.X + delta.Z * delta.Z);
                     // Positive X rotation tips forward (-Z) upward/downward? Check: (0,0,-1) * Rx(a) has y' = +sin(a).
                     // So looking UP (+delta.Y) needs positive X rotation.
-                    desiredYaw = Math.Clamp(relYaw, -1.05f, 1.05f);
+                    desiredYaw = Math.Clamp(relYaw, -maxYaw, maxYaw);
                     desiredPitch = Math.Clamp(MathF.Atan2(delta.Y, Math.Max(0.25f, horiz)), -0.55f, 0.55f);
                 }
             }
@@ -626,10 +937,77 @@ public sealed class PassiveMob
         if (AttackCooldown > 0f) AttackCooldown = Math.Max(0f, AttackCooldown - dt);
         if (_nextChargeCooldown > 0f) _nextChargeCooldown = Math.Max(0f, _nextChargeCooldown - dt);
         if (_nextPounceCooldown > 0f) _nextPounceCooldown = Math.Max(0f, _nextPounceCooldown - dt);
+        if (PeckTimer > 0f) PeckTimer = Math.Max(0f, PeckTimer - dt);
+        if (TailFlare > 0f) TailFlare = Math.Max(0f, TailFlare - dt * 0.55f);
         if (_attackSwingSeconds > 0f)
         {
             _attackSwingSeconds = Math.Max(0f, _attackSwingSeconds - dt);
             AttackSwingProgress = _attackSwingSeconds <= 0f ? 0f : 1f - (_attackSwingSeconds / AttackSwingDuration);
+        }
+
+        // Flying birds & ground game-bird flutter-glide bypass ground walking while airborne/perched.
+        if (MobDefinitions.IsFlyingBird(Species))
+        {
+            if (FlightState is BirdFlightState.Flying or BirdFlightState.Perched)
+            {
+                UpdateBirdFlight(world, dt);
+                return;
+            }
+            if (Species == MobSpecies.Owl && world.Time.SunlightLevel >= 10 && (_flightStateTimer -= dt) <= 0f)
+            {
+                StartleToFlight(new Vector3(-MathF.Sin(Yaw), 0f, -MathF.Cos(Yaw)), world);
+                return;
+            }
+            if (Grounded && !steering.HasValue && (_flightStateTimer -= dt) <= 0f)
+            {
+                if (TryFindNearbyPerch(world, new Vector3(-MathF.Sin(Yaw), 0f, -MathF.Cos(Yaw)), out Vector3 perch))
+                {
+                    _flightTarget = perch;
+                    _hasFlightTarget = true;
+                    FlightState = BirdFlightState.Flying;
+                    _flightStateTimer = 5.5f;
+                    return;
+                }
+                _flightStateTimer = 3.5f + _random.NextSingle() * 3.5f;
+            }
+            if (Grounded && !Walking && (_peckCooldown -= dt) <= 0f)
+            {
+                PeckTimer = 0.55f;
+                _peckCooldown = 2.5f + _random.NextSingle() * 4.0f;
+            }
+        }
+        else if (MobDefinitions.IsGroundGameBird(Species))
+        {
+            if (FlightState == BirdFlightState.FlutterGlide)
+            {
+                UpdateFlutterGlide(world, dt);
+                return;
+            }
+            if (Grounded && !Walking && (_peckCooldown -= dt) <= 0f)
+            {
+                PeckTimer = 0.65f;
+                _peckCooldown = 2.5f + _random.NextSingle() * 4.5f;
+            }
+            if (Species == MobSpecies.Turkey && (_flareCooldown -= dt) <= 0f)
+            {
+                TailFlare = 1.0f;
+                _flareCooldown = 7.0f + _random.NextSingle() * 6.0f;
+            }
+        }
+        else if (Species == MobSpecies.Rabbit && Grounded && (_wandering || _panicSeconds > 0f || steering.HasValue))
+        {
+            _rabbitHopTimer -= dt;
+            if (_rabbitHopTimer <= 0f)
+            {
+                _velocity.Y = _panicSeconds > 0f ? 4.9f : 4.2f;
+                if (_panicSeconds > 0f)
+                {
+                    float zigzag = (_random.Next(2) == 0 ? 1f : -1f) * 0.48f;
+                    float a = MathF.Atan2(-_panicDirection.X, -_panicDirection.Z) + zigzag;
+                    _panicDirection = new Vector3(-MathF.Sin(a), 0f, -MathF.Cos(a));
+                }
+                _rabbitHopTimer = _panicSeconds > 0f ? 0.42f + _random.NextSingle() * 0.25f : 0.95f + _random.NextSingle() * 1.15f;
+            }
         }
 
         bool isSlime = Species == MobSpecies.Slime;

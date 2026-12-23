@@ -3,12 +3,13 @@ using MDSM.Worlds;
 
 namespace MDSM.Inventories;
 
-public readonly record struct CraftingIngredient(ItemId Item, int Count = 1, bool AnyPlanks = false, bool AnyLog = false)
+public readonly record struct CraftingIngredient(ItemId Item, int Count = 1, bool AnyPlanks = false, bool AnyLog = false, bool AnyFeather = false)
 {
     internal bool MatchesItem(ItemId actual)
     {
         if (AnyPlanks) return Items.TryGetBlock(actual, out BlockType pb) && WoodContent.IsPlanks(pb);
         if (AnyLog) return Items.TryGetBlock(actual, out BlockType lb) && WoodContent.IsLog(lb);
+        if (AnyFeather) return WildlifeContent.IsAnyFeather(actual);
         return actual == Item;
     }
 }
@@ -53,7 +54,7 @@ public sealed class ShapedRecipe
             foreach(var need in _ingredients)
             {
                 if(need==default)continue;int total=0,required=0;
-                foreach(var ingredient in _ingredients)if(ingredient.Item==need.Item&&ingredient.AnyPlanks==need.AnyPlanks&&ingredient.AnyLog==need.AnyLog)required+=ingredient.Count;
+                foreach(var ingredient in _ingredients)if(ingredient.Item==need.Item&&ingredient.AnyPlanks==need.AnyPlanks&&ingredient.AnyLog==need.AnyLog&&ingredient.AnyFeather==need.AnyFeather)required+=ingredient.Count;
                 for(int slot=0;slot<grid.SlotCount;slot++)if(need.MatchesItem(grid[slot].Item))total+=grid[slot].Count;
                 if(total<required)return false;
             }
@@ -109,8 +110,10 @@ public static class CraftingRecipes
             recipes.Add(new(w,h,pattern,new ItemStack(output,count)));
         }
         AddAnyWood(2,2,Items.FromBlock(BlockType.CraftingTable),1,P,P,P,P);
-        Add(3,3,Items.RunningBoots,1,Items.Feather,default,Items.Feather,
-            Items.Leather,default,Items.Leather,Items.IronIngot,default,Items.IronIngot);
+        recipes.Add(new(3,3,new[]{
+            new CraftingIngredient(Items.Feather,AnyFeather:true),default,new CraftingIngredient(Items.Feather,AnyFeather:true),
+            new CraftingIngredient(Items.Leather),default,new CraftingIngredient(Items.Leather),
+            new CraftingIngredient(Items.IronIngot),default,new CraftingIngredient(Items.IronIngot)},new(Items.RunningBoots,1)));
         ItemId sand=Items.FromBlock(BlockType.Sand);
         Add(2,2,Items.FromBlock(BlockType.Sandstone),1,sand,sand,sand,sand);
         recipes.Add(new(2,1,new[]{new CraftingIngredient(Items.IronIngot),new CraftingIngredient(Items.Flint)},new(Items.FlintAndSteel,1),true));
@@ -127,7 +130,7 @@ public static class CraftingRecipes
         AddAnyWood(1,2,S,4,P,P);
         AddAnyWood(3,3,Items.FromBlock(BlockType.Chest),1,P,P,P,P,default,P,P,P,P);
         Add(3,3,Items.FromBlock(BlockType.Furnace),1,C,C,C,C,default,C,C,C,C);
-        Add(1,3,Items.Arrow,4,Items.Flint,S,Items.Feather);
+        recipes.Add(new(1,3,new[]{new CraftingIngredient(Items.Flint),new CraftingIngredient(S),new CraftingIngredient(Items.Feather,AnyFeather:true)},new(Items.Arrow,4)));
         Add(3,3,Items.Lead,1,Items.Leather,Items.Leather,default,Items.Leather,T,default,default,default,T);
         Add(2,2,Items.FromBlock(BlockType.WhiteWool),1,T,T,T,T);
         Add(3,3,Items.Bow,1,default,S,T,S,default,T,default,S,T);

@@ -30,6 +30,7 @@ internal static class WildlifeAndSlimeChecks
         HopOnlyLocomotionAndWalkCalibration();
         CreativeModeIgnoreChecks();
         MultiBlockPeltRugChecks();
+        Ecosystem11Checks();
         ZeroAllocationHotLoops();
     }
 
@@ -665,6 +666,213 @@ internal static class WildlifeAndSlimeChecks
         Check(legacyMesh.VertexCount > 0, "Legacy 1x1 rug failed to mesh cleanly.");
     }
 
+    private static void Ecosystem11Checks()
+    {
+        // 1. Biome spawning + Rabbit/Owl coat variants.
+        Check(PassiveMobPopulation.BiomeAllows(MobSpecies.Tiger, Biome.Temperate)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Tiger, Biome.WillowFen)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Tiger, Biome.DryScrublands)
+            && !PassiveMobPopulation.BiomeAllows(MobSpecies.Tiger, Biome.IceFlats), "Tiger biome rules wrong.");
+        Check(PassiveMobPopulation.BiomeAllows(MobSpecies.Rabbit, Biome.IceFlats)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Rabbit, Biome.SnowyForest)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Rabbit, Biome.DryScrublands), "Rabbit biome rules wrong.");
+        Check(PassiveMobPopulation.BiomeAllows(MobSpecies.Pheasant, Biome.WildflowerMeadows)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Turkey, Biome.WillowFen)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Robin, Biome.Temperate)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Cardinal, Biome.SnowyForest)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.BlueJay, Biome.AlpineHighlands)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Goldfinch, Biome.DryScrublands)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Crow, Biome.WildflowerMeadows)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Raven, Biome.IceFlats) == false
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Raven, Biome.SnowyForest)
+            && PassiveMobPopulation.BiomeAllows(MobSpecies.Owl, Biome.SnowyForest), "Bird biome rules wrong.");
+        Check(PassiveMobPopulation.SelectCoatVariant(MobSpecies.Rabbit, Biome.Temperate) == 0
+            && PassiveMobPopulation.SelectCoatVariant(MobSpecies.Rabbit, Biome.SnowyForest) == 1
+            && PassiveMobPopulation.SelectCoatVariant(MobSpecies.Rabbit, Biome.IceFlats) == 1
+            && PassiveMobPopulation.SelectCoatVariant(MobSpecies.Rabbit, Biome.DryScrublands) == 2,
+            "Rabbit coat variant selection wrong.");
+        Check(PassiveMobPopulation.SelectCoatVariant(MobSpecies.Owl, Biome.Temperate) == 0
+            && PassiveMobPopulation.SelectCoatVariant(MobSpecies.Owl, Biome.SnowyForest) == 1
+            && PassiveMobPopulation.SelectCoatVariant(MobSpecies.Owl, Biome.AlpineHighlands) == 1,
+            "Owl coat variant selection wrong.");
+
+        // 2. Rabbit walk/scamper + springy hop.
+        var world = FlatWorld();
+        var rabbit = new PassiveMob(new MobState(MobSpecies.Rabbit, new Vector3(12.5f, 4f, 12.5f), 0f, 4), 7);
+        bool sawWalk = false, sawHop = false;
+        for (int i = 0; i < 60; i++)
+        {
+            rabbit.Update(world, 0.05f, Vector3.UnitX);
+            if (rabbit.Walking && rabbit.WalkPhase > 0f) sawWalk = true;
+            if (!rabbit.Grounded || rabbit.VelocityY > 0.5f) sawHop = true;
+        }
+        Check(sawWalk && sawHop, $"Rabbit must both walk/scamper and hop (sawWalk={sawWalk}, sawHop={sawHop}).");
+
+        // 3. Bird flight/perch transitions & game-bird flutter-glide.
+        var birdWorld = FlatWorld();
+        birdWorld.SetBlock(22, 4, 12, BlockType.WoodLog);
+        birdWorld.SetBlock(22, 5, 12, BlockType.WoodLog);
+        birdWorld.SetBlock(22, 6, 12, BlockType.Leaves);
+        var robin = new PassiveMob(new MobState(MobSpecies.Robin, new Vector3(12.5f, 4f, 12.5f), 0f, 4), 11);
+        robin.StartleToFlight(Vector3.UnitX, birdWorld);
+        Check(robin.FlightState == BirdFlightState.Flying, "Robin did not enter Flying state on startle.");
+        bool leftStart = false, reachedPerchOrGround = false;
+        for (int i = 0; i < 200; i++)
+        {
+            robin.Update(birdWorld, 0.05f);
+            if (robin.Position.Y > 4.5f) leftStart = true;
+            if (i > 5 && robin.FlightState is BirdFlightState.Perched or BirdFlightState.Ground) { reachedPerchOrGround = true; break; }
+        }
+        Check(leftStart && reachedPerchOrGround, $"Robin flight/perch cycle failed (leftStart={leftStart}, settled={reachedPerchOrGround}).");
+
+        var pheasant = new PassiveMob(new MobState(MobSpecies.Pheasant, new Vector3(12.5f, 4f, 18.5f), 0f, 6), 13);
+        pheasant.StartFlutterGlide(Vector3.UnitX);
+        Check(pheasant.FlightState == BirdFlightState.FlutterGlide, "Pheasant did not enter FlutterGlide.");
+        for (int i = 0; i < 80 && pheasant.FlightState == BirdFlightState.FlutterGlide; i++)
+            pheasant.Update(birdWorld, 0.05f);
+        Check(pheasant.FlightState == BirdFlightState.Ground, "Pheasant did not land from FlutterGlide.");
+
+        // 4. Owl daytime roosting vs nocturnal wake/flight & wide ±135° head swivel.
+        var owlWorld = FlatWorld();
+        owlWorld.SetBlock(14, 4, 14, BlockType.WoodLog);
+        owlWorld.SetBlock(14, 5, 14, BlockType.WoodLog);
+        owlWorld.SetBlock(14, 6, 14, BlockType.Leaves);
+        owlWorld.Time.Restore(300); // Bright midday
+        var owl = new PassiveMob(new MobState(MobSpecies.Owl, new Vector3(14.5f, 7f, 14.5f), 0f, 8), 19);
+        owl.FlightState = BirdFlightState.Perched;
+        owl.Update(owlWorld, 0.05f);
+        Check(owl.OwlSleeping, "Owl should sleep while perched during daytime.");
+        owlWorld.Time.Restore(1000); // Deep night
+        bool owlWoke = false;
+        for (int i = 0; i < 200; i++)
+        {
+            owl.Update(owlWorld, 0.05f);
+            if (!owl.OwlSleeping) { owlWoke = true; break; }
+        }
+        Check(owlWoke, "Owl did not wake up at night.");
+        for (int i = 0; i < 60; i++) owl.UpdateHeadTracking(0.05f, new Vector3(17.5f, 8.2f, 17.5f));
+        Check(MathF.Abs(owl.HeadYawOffset) > 1.2f && MathF.Abs(owl.HeadYawOffset) <= 2.351f,
+            $"Owl wide perched head swivel failed (got {owl.HeadYawOffset}).");
+
+        // 5. Tiger ambush stalk + aggro/pounce (7 damage).
+        var tigerWorld = FlatWorld();
+        var tigerPop = new PassiveMobPopulation(tigerWorld);
+        Check(tigerPop.TrySummon(MobSpecies.Tiger, new Vector3(10.5f, 4f, 10.5f)), "Summon Tiger failed.");
+        var tiger = tigerPop.Entities[0];
+        tigerPop.Update(0.05f, playerPosition: new Vector3(16.5f, 4f, 10.5f), playerCreative: false);
+        Check(tiger.IsStalking && !tiger.IsAggro, "Tiger should stalk survival player at ~6 blocks.");
+        int dmgTaken = 0;
+        for (int i = 0; i < 40 && dmgTaken == 0; i++)
+            tigerPop.Update(0.05f, playerPosition: new Vector3(12.0f, 4f, 10.5f), playerCreative: false, onPlayerHit: (d, _) => dmgTaken += d);
+        Check(tiger.IsAggro && dmgTaken == 7, $"Tiger aggro/pounce damage expected 7, got {dmgTaken} (aggro={tiger.IsAggro}).");
+
+        // 6. Strict Creative-mode ignore across ALL 11 new species.
+        MobSpecies[] all11 =
+        {
+            MobSpecies.Tiger, MobSpecies.Rabbit, MobSpecies.Pheasant, MobSpecies.Turkey,
+            MobSpecies.Robin, MobSpecies.Cardinal, MobSpecies.BlueJay, MobSpecies.Goldfinch,
+            MobSpecies.Crow, MobSpecies.Raven, MobSpecies.Owl
+        };
+        var creativeWorld = FlatWorld();
+        var creativePop = new PassiveMobPopulation(creativeWorld);
+        for (int i = 0; i < all11.Length; i++)
+            Check(creativePop.TrySummon(all11[i], new Vector3(10.5f + (i % 4) * 3f, 4f, 10.5f + (i / 4) * 3f)), $"Summon {all11[i]} failed.");
+        int creativeHits = 0;
+        for (int t = 0; t < 20; t++)
+            creativePop.Update(0.05f, playerPosition: new Vector3(11.5f, 4f, 10.5f), playerSprinting: true, playerCreative: true, onPlayerHit: (d, _) => creativeHits += d);
+        Check(creativeHits == 0, "New species damaged a Creative player.");
+        for (int i = 0; i < creativePop.Entities.Count; i++)
+        {
+            var m = creativePop.Entities[i];
+            Check(!m.IsAggro && !m.IsStalking && !m.IsPanicking && m.FlightState == BirdFlightState.Ground,
+                $"{m.Species} reacted to Creative player (aggro={m.IsAggro}, stalk={m.IsStalking}, panic={m.IsPanicking}, flight={m.FlightState}).");
+        }
+        // Creative hit does not aggro Tiger or startle Robin.
+        var cTiger = creativePop.Entities[0];
+        var cRobin = creativePop.Entities[4];
+        cTiger.Damage(1, Vector3.UnitX, knockback: false, creativeAttacker: true);
+        cRobin.Damage(1, Vector3.UnitX, knockback: false, creativeAttacker: true);
+        Check(!cTiger.IsAggro, "Creative attack aggroed Tiger.");
+        Check(cRobin.FlightState == BirdFlightState.Ground, "Creative attack startled Robin.");
+
+        // 7. Drops, smelting, AnyFeather & new crafting recipes.
+        Check(Smelting.Result(WildlifeContent.RawRabbit, BlockType.Furnace) == WildlifeContent.CookedRabbit
+            && Smelting.Result(WildlifeContent.RawPheasant, BlockType.Smoker) == WildlifeContent.CookedPheasant
+            && Smelting.Result(WildlifeContent.RawTurkey, BlockType.Furnace) == WildlifeContent.RoastTurkey,
+            "New game meat smelting failed.");
+        Check(MeatContent.Drop(MobSpecies.Rabbit) == WildlifeContent.RawRabbit
+            && MeatContent.Drop(MobSpecies.Pheasant) == WildlifeContent.RawPheasant
+            && MeatContent.Drop(MobSpecies.Turkey) == WildlifeContent.RawTurkey,
+            "New meat drop mapping wrong.");
+        // AnyFeather: Arrow + RunningBoots accept OwlFeather / CrimsonFeather / BlueJayFeather.
+        var arrowGrid = new CraftingGrid(3, CraftingStation.Standard);
+        arrowGrid.SetSlot(1, new(Items.Flint, 1));
+        arrowGrid.SetSlot(4, new(Items.Stick, 1));
+        arrowGrid.SetSlot(7, new(WildlifeContent.OwlFeather, 1));
+        Check(arrowGrid.Preview.Item == Items.Arrow, "Arrow recipe rejected OwlFeather.");
+        // CrimsonFeather -> Red Dye
+        var dyeGrid = new CraftingGrid(2, CraftingStation.Standard);
+        dyeGrid.SetSlot(0, new(WildlifeContent.CrimsonFeather, 1));
+        Check(dyeGrid.Preview.Item == Items.Dye(DyeColor.Red), "CrimsonFeather -> Red Dye failed.");
+        // TigerFang -> BoneMeal
+        var fangGrid = new CraftingGrid(2, CraftingStation.Standard);
+        fangGrid.SetSlot(0, new(WildlifeContent.TigerFang, 1));
+        Check(fangGrid.Preview.Item == WildlifeContent.BoneMeal && fangGrid.Preview.Count == 2, "TigerFang -> BoneMeal failed.");
+        // RabbitPelt -> Leather
+        var rabGrid = new CraftingGrid(2, CraftingStation.Standard);
+        rabGrid.SetSlot(0, new(WildlifeContent.RabbitPelt, 1));
+        Check(rabGrid.Preview.Item == Items.Leather && rabGrid.Preview.Count == 1, "RabbitPelt -> Leather failed.");
+        // TigerPelt -> TigerskinRug (2x1) & Leather (1x1)
+        var tRugGrid = new CraftingGrid(2, CraftingStation.Standard);
+        tRugGrid.SetSlot(0, new(WildlifeContent.TigerPelt, 1));
+        tRugGrid.SetSlot(1, new(WildlifeContent.TigerPelt, 1));
+        Check(tRugGrid.Preview.Item == Items.FromBlock(WildlifeContent.TigerskinRug), "TigerPelt -> TigerskinRug failed.");
+        var tLeatherGrid = new CraftingGrid(2, CraftingStation.Standard);
+        tLeatherGrid.SetSlot(0, new(WildlifeContent.TigerPelt, 1));
+        Check(tLeatherGrid.Preview.Item == Items.Leather && tLeatherGrid.Preview.Count == 2, "TigerPelt -> 2 Leather failed.");
+        // FurBoots accepts RabbitPelt + Leather
+        var bootGrid = new CraftingGrid(3, CraftingStation.Standard);
+        bootGrid.SetSlot(0, new(WildlifeContent.RabbitPelt, 1));
+        bootGrid.SetSlot(2, new(WildlifeContent.RabbitPelt, 1));
+        bootGrid.SetSlot(3, new(Items.Leather, 1));
+        bootGrid.SetSlot(5, new(Items.Leather, 1));
+        Check(bootGrid.Preview.Item == WildlifeContent.FurBoots, "RabbitPelt + Leather -> FurBoots failed.");
+
+        // 8. 2x3 TigerskinRug placement, obstruction/support reject, non-anchor break -> 1 drop, creative -> 0 drops, state round-trip.
+        var rugWorld = FlatWorld();
+        var drops = new DroppedItems(rugWorld);
+        var dummyBounds = new Player(new(40, 4, 40)).Bounds;
+        Check(rugWorld.PlaceRug(new(10, 4, 10), WildlifeContent.TigerskinRug, 0, dummyBounds), "Place 2x3 TigerskinRug failed.");
+        for (int v = 0; v < 3; v++)
+        for (int u = 0; u < 2; u++)
+            Check(rugWorld.GetBlock(10 + u, 4, 10 + v) == WildlifeContent.TigerskinRug, $"TigerskinRug missing tile ({u},{v}).");
+        rugWorld.SetBlock(15, 4, 12, BlockType.Stone);
+        Check(!rugWorld.PlaceRug(new(14, 4, 10), WildlifeContent.TigerskinRug, 0, dummyBounds), "Obstructed TigerskinRug should fail.");
+        var rugMiner = new MiningController(seed: 3);
+        var rugInv = new Inventory();
+        for (int t = 0; t < 20; t++)
+            if (rugMiner.Update(rugWorld, drops, new BlockHit(new(11, 4, 12), new(0, 1, 0), 1f), true, 0.05f, rugInv, creative: false)) break;
+        for (int v = 0; v < 3; v++)
+        for (int u = 0; u < 2; u++)
+            Check(rugWorld.GetBlock(10 + u, 4, 10 + v) == BlockType.Air, $"TigerskinRug sibling ({u},{v}) remained.");
+        Check(drops.Entities.Count(d => d.Stack.Item == Items.FromBlock(WildlifeContent.TigerskinRug)) == 1,
+            "Breaking 2x3 TigerskinRug must drop exactly 1 item.");
+        Check(rugWorld.PlaceRug(new(20, 4, 10), WildlifeContent.TigerskinRug, 0, dummyBounds), "Re-place TigerskinRug failed.");
+        rugMiner.Reset();
+        for (int t = 0; t < 10; t++)
+            if (rugMiner.Update(rugWorld, drops, new BlockHit(new(21, 4, 12), new(0, 1, 0), 1f), true, 0.2f, rugInv, creative: true)) break;
+        Check(rugWorld.GetBlock(20, 4, 10) == BlockType.Air && drops.Entities.Count(d => d.Stack.Item == Items.FromBlock(WildlifeContent.TigerskinRug)) == 1,
+            "Creative TigerskinRug break left blocks or dropped an item.");
+
+        // 9. Legacy 15-species MobPopulationState + CoatVariant JSON round-trip.
+        var pop15 = new MobPopulationState(new int[MobDefinitions.LegacyWildlifeCount], Array.Empty<MobRespawnState>());
+        pop15.Validate(new int[MobDefinitions.TotalSpeciesCount]);
+        var sandRabbit = new MobState(MobSpecies.Rabbit, new Vector3(4.5f, 3f, 4.5f), 0.1f, 4, Bred: true, CoatVariant: 2);
+        var snowyOwl = new MobState(MobSpecies.Owl, new Vector3(7.5f, 6f, 7.5f), -0.2f, 8, Bred: true, CoatVariant: 1);
+        var decoded = StreamingJson.Decode<MobState[]>(StreamingJson.Encode(new[] { sandRabbit, snowyOwl }));
+        Check(decoded[0].CoatVariant == 2 && decoded[1].CoatVariant == 1, "MobState.CoatVariant JSON round-trip failed.");
+    }
+
     private static void ZeroAllocationHotLoops()
     {
         var world = FlatWorld();
@@ -673,16 +881,19 @@ internal static class WildlifeAndSlimeChecks
         {
             MobSpecies.Deer, MobSpecies.GrizzlyBear, MobSpecies.MountainGoat,
             MobSpecies.DesertFox, MobSpecies.MarshFrog, MobSpecies.Wolf,
-            MobSpecies.Coyote, MobSpecies.Slime
+            MobSpecies.Coyote, MobSpecies.Slime,
+            MobSpecies.Tiger, MobSpecies.Rabbit, MobSpecies.Pheasant, MobSpecies.Turkey,
+            MobSpecies.Robin, MobSpecies.Cardinal, MobSpecies.BlueJay, MobSpecies.Goldfinch,
+            MobSpecies.Crow, MobSpecies.Raven, MobSpecies.Owl
         };
         for (int i = 0; i < testSpecies.Length; i++)
-            Check(pop.TrySummon(testSpecies[i], new Vector3(6.5f + i * 2.5f, 4f, 14.5f)), $"Summon {testSpecies[i]} failed.");
+            Check(pop.TrySummon(testSpecies[i], new Vector3(4.5f + (i % 7) * 3.0f, 4f, 10.5f + (i / 7) * 3.5f)), $"Summon {testSpecies[i]} failed.");
 
         var fireflies = new FireflyParticles();
         var meshBuilder = new CuboidModelBuilder(128, 64);
         Vector3 player = new(16.5f, 4f, 18.5f);
-        // Warm up caches and JIT before measuring steady-state allocations.
-        for (int i = 0; i < 10; i++)
+        // Warm up caches, timers, flight/perch transitions, and JIT before measuring steady-state allocations.
+        for (int i = 0; i < 120; i++)
         {
             pop.Update(0.05f, playerPosition: player);
             fireflies.Update(0.05f, world, player);
@@ -692,7 +903,7 @@ internal static class WildlifeAndSlimeChecks
         }
 
         long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 60; i++)
+        for (int i = 0; i < 120; i++)
         {
             pop.Update(0.05f, playerPosition: player);
             fireflies.Update(0.05f, world, player);

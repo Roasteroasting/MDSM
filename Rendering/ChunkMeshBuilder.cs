@@ -824,6 +824,16 @@ internal sealed partial class ChunkMeshBuilder
         new(5, 18, 11, 22), new(4, 22, 12, 28), new(5, 28, 11, 31), new(6, 31, 10, 32),
         new(2, 8, 4, 11), new(12, 8, 14, 11), new(2, 14, 4, 17), new(12, 14, 14, 17),
     };
+    private static readonly RugRect[] TigerMultiRects =
+    {
+        // Sleeker big-cat 2x3 splayed hide with long striped tail extending to z=48.
+        new(12, 0, 20, 2), new(10, 2, 22, 6), new(9, 6, 23, 8),
+        new(8, 3, 10, 5), new(22, 3, 24, 5),
+        new(6, 8, 26, 16), new(7, 16, 25, 28), new(6, 28, 26, 35), new(9, 35, 23, 38),
+        new(13, 38, 19, 43), new(14, 43, 18, 48),
+        new(3, 9, 6, 14), new(1, 8, 3, 12), new(26, 9, 29, 14), new(29, 8, 31, 12),
+        new(3, 29, 6, 34), new(1, 31, 3, 36), new(26, 29, 29, 34), new(29, 31, 31, 36),
+    };
 
     private static bool RugMaskAt(RugRect[] rects, int x, int z)
     {
@@ -869,6 +879,7 @@ internal sealed partial class ChunkMeshBuilder
         if (u < 0 || u >= rw || v < 0 || v >= rl) return;
         int tile = WildlifeContent.MultiRugTile(block, u, v);
         RugRect[] rects = block == WildlifeContent.BearskinRug ? BearMultiRects
+            : block == WildlifeContent.TigerskinRug ? TigerMultiRects
             : block == WildlifeContent.WolfskinRug ? WolfMultiRects
             : block == WildlifeContent.CoyoteskinRug ? CoyoteMultiRects
             : FoxMultiRects;

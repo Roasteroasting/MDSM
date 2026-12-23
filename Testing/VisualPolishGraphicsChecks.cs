@@ -2718,6 +2718,94 @@ internal static class VisualPolishGraphicsChecks
             {
                 GraphicsDevice.SetRenderTargets(prevRt);
             }
+
+            // 5. Ecosystem 11-mob expansion showcases (62..65).
+            // 62: Tiger + placed 2x3 TigerskinRug
+            World tigerWorld = BuildMeadow();
+            Require(tigerWorld.PlaceRug(new(25, 3, 24), WildlifeContent.TigerskinRug, 0, dummyBounds), "Place TigerskinRug 2x3 failed.");
+            var tigerMobs = new PassiveMobPopulation(tigerWorld, new[]
+            {
+                new MobState(MobSpecies.Tiger, new Vector3(29.8f, 3f, 24.4f), -0.45f, MobDefinitions.Get(MobSpecies.Tiger).MaximumHealth),
+                new MobState(MobSpecies.Tiger, new Vector3(32.8f, 3f, 25.0f), 0.35f, MobDefinitions.Get(MobSpecies.Tiger).MaximumHealth),
+            });
+            for (int i = 0; i < tigerMobs.Entities.Count; i++)
+            {
+                typeof(PassiveMob).GetProperty(nameof(PassiveMob.Grounded))!.SetValue(tigerMobs.Entities[i], true);
+                tigerMobs.Entities[i].SetAnimationState(1.1f + i * 0.6f, headYawOffset: i == 0 ? 0.25f : -0.2f, headPitch: 0.02f, walkBlend: i == 1 ? 0.8f : 0f);
+            }
+            tigerMobs.Entities[1].IsStalking = true;
+            var tigerImg = RenderScene(tigerWorld, new Vector3(29.2f, 5.4f, 18.8f), new Vector3(29.2f, 3.35f, 24.8f), tigerMobs);
+            Require(MeanLuma(tigerImg) > 20.0, "62-tiger-and-rug frame unexpectedly dark.");
+            SaveDump("62-tiger-and-rug.png", tigerImg, w, h);
+
+            // 63: Rabbits (Chestnut, Snow, Sand), Pheasant, and Turkey (with flared tail).
+            World gameWorld = BuildMeadow();
+            var gameMobs = new PassiveMobPopulation(gameWorld, new[]
+            {
+                new MobState(MobSpecies.Rabbit,   new Vector3(25.0f, 3f, 24.0f),  0.40f, MobDefinitions.Get(MobSpecies.Rabbit).MaximumHealth, CoatVariant: 0),
+                new MobState(MobSpecies.Rabbit,   new Vector3(26.4f, 3f, 24.2f),  0.15f, MobDefinitions.Get(MobSpecies.Rabbit).MaximumHealth, CoatVariant: 1),
+                new MobState(MobSpecies.Rabbit,   new Vector3(27.8f, 3f, 24.0f), -0.20f, MobDefinitions.Get(MobSpecies.Rabbit).MaximumHealth, CoatVariant: 2),
+                new MobState(MobSpecies.Pheasant, new Vector3(29.8f, 3f, 24.1f), -0.55f, MobDefinitions.Get(MobSpecies.Pheasant).MaximumHealth),
+                new MobState(MobSpecies.Turkey,   new Vector3(32.0f, 3f, 24.2f),  0.22f, MobDefinitions.Get(MobSpecies.Turkey).MaximumHealth),
+            });
+            for (int i = 0; i < gameMobs.Entities.Count; i++)
+            {
+                typeof(PassiveMob).GetProperty(nameof(PassiveMob.Grounded))!.SetValue(gameMobs.Entities[i], true);
+                gameMobs.Entities[i].SetAnimationState(0.9f + i * 0.4f, headYawOffset: 0.14f, headPitch: 0.04f, walkBlend: 0f);
+            }
+            gameMobs.Entities[4].TailFlare = 1.0f;
+            var gameImg = RenderScene(gameWorld, new Vector3(28.6f, 4.35f, 19.6f), new Vector3(28.6f, 3.45f, 24.1f), gameMobs);
+            Require(MeanLuma(gameImg) > 20.0, "63-rabbit-pheasant-turkey frame unexpectedly dark.");
+            SaveDump("63-rabbit-pheasant-turkey.png", gameImg, w, h);
+
+            // 64: Songbirds close-up (Robin, Cardinal, Blue Jay, Goldfinch — ground & mid-flight).
+            World songWorld = BuildMeadow();
+            var songMobs = new PassiveMobPopulation(songWorld, new[]
+            {
+                new MobState(MobSpecies.Robin,     new Vector3(26.8f, 3.0f, 24.0f),  0.35f, MobDefinitions.Get(MobSpecies.Robin).MaximumHealth),
+                new MobState(MobSpecies.Cardinal,  new Vector3(28.0f, 3.0f, 24.0f),  0.12f, MobDefinitions.Get(MobSpecies.Cardinal).MaximumHealth),
+                new MobState(MobSpecies.BlueJay,   new Vector3(29.2f, 3.0f, 24.0f), -0.18f, MobDefinitions.Get(MobSpecies.BlueJay).MaximumHealth),
+                new MobState(MobSpecies.Goldfinch, new Vector3(30.4f, 3.0f, 24.0f), -0.35f, MobDefinitions.Get(MobSpecies.Goldfinch).MaximumHealth),
+                new MobState(MobSpecies.Cardinal,  new Vector3(27.5f, 4.15f, 24.4f),  0.55f, MobDefinitions.Get(MobSpecies.Cardinal).MaximumHealth),
+                new MobState(MobSpecies.BlueJay,   new Vector3(29.6f, 4.25f, 24.4f), -0.55f, MobDefinitions.Get(MobSpecies.BlueJay).MaximumHealth),
+            });
+            for (int i = 0; i < 4; i++)
+            {
+                typeof(PassiveMob).GetProperty(nameof(PassiveMob.Grounded))!.SetValue(songMobs.Entities[i], true);
+                songMobs.Entities[i].SetAnimationState(1.0f + i * 0.35f, headYawOffset: 0.12f, walkBlend: 0f);
+            }
+            for (int i = 4; i < 6; i++)
+            {
+                songMobs.Entities[i].FlightState = BirdFlightState.Flying;
+                songMobs.Entities[i].WingFlapPhase = i == 4 ? 0.5f : 2.1f;
+                songMobs.Entities[i].FlightBank = i == 4 ? 0.25f : -0.25f;
+            }
+            var songImg = RenderScene(songWorld, new Vector3(28.6f, 3.95f, 20.6f), new Vector3(28.6f, 3.55f, 24.1f), songMobs);
+            Require(MeanLuma(songImg) > 20.0, "64-songbirds frame unexpectedly dark.");
+            SaveDump("64-songbirds.png", songImg, w, h);
+
+            // 65: Corvids & Owls (Crow, Raven, Tawny Owl awake w/ wide swivel, Snowy Owl sleeping, Owl mid-flight).
+            World corvidWorld = BuildMeadow();
+            var corvidMobs = new PassiveMobPopulation(corvidWorld, new[]
+            {
+                new MobState(MobSpecies.Crow,  new Vector3(25.8f, 3.0f, 24.0f),  0.42f, MobDefinitions.Get(MobSpecies.Crow).MaximumHealth),
+                new MobState(MobSpecies.Raven, new Vector3(27.5f, 3.0f, 24.1f),  0.22f, MobDefinitions.Get(MobSpecies.Raven).MaximumHealth),
+                new MobState(MobSpecies.Owl,   new Vector3(29.3f, 3.0f, 24.0f),  0.00f, MobDefinitions.Get(MobSpecies.Owl).MaximumHealth, CoatVariant: 0),
+                new MobState(MobSpecies.Owl,   new Vector3(30.9f, 3.0f, 24.0f), -0.25f, MobDefinitions.Get(MobSpecies.Owl).MaximumHealth, CoatVariant: 1),
+                new MobState(MobSpecies.Owl,   new Vector3(29.0f, 4.55f, 24.5f),  0.45f, MobDefinitions.Get(MobSpecies.Owl).MaximumHealth, CoatVariant: 0),
+            });
+            for (int i = 0; i < 4; i++)
+            {
+                typeof(PassiveMob).GetProperty(nameof(PassiveMob.Grounded))!.SetValue(corvidMobs.Entities[i], true);
+                corvidMobs.Entities[i].SetAnimationState(1.2f + i * 0.4f, headYawOffset: i == 2 ? 1.85f : 0.1f, walkBlend: 0f);
+            }
+            corvidMobs.Entities[3].OwlSleeping = true;
+            corvidMobs.Entities[3].FlightState = BirdFlightState.Perched;
+            corvidMobs.Entities[4].FlightState = BirdFlightState.Flying;
+            corvidMobs.Entities[4].WingFlapPhase = 0.8f;
+            var corvidImg = RenderScene(corvidWorld, new Vector3(28.4f, 4.35f, 19.8f), new Vector3(28.4f, 3.65f, 24.1f), corvidMobs);
+            Require(MeanLuma(corvidImg) > 20.0, "65-corvids-and-owls frame unexpectedly dark.");
+            SaveDump("65-corvids-and-owls.png", corvidImg, w, h);
         }
 
         private void DumpVideoSettings()
