@@ -83,6 +83,8 @@ internal static class TestRunner
         ["--streaming-codec-benchmark"] = Wrap(StreamingRegressionChecks.Benchmark),
         ["--streaming-foundation-test"] = StreamingFoundationChecks.Run,
         ["--streaming-regression-test"] = Wrap(StreamingRegressionChecks.Run),
+        ["--structure-test"] = StructureGenerationChecks.Run,
+        ["--structure-showcase-test"] = StructureShowcaseChecks.Run,
         ["--support-drops-test"] = SupportDropChecks.Run,
         ["--survival-test"] = ProgressionChecks.Run,
         ["--swimming-test"] = Wrap(() => { WaterChecks.Swimming(); WaterChecks.SurfaceBobbing(); }),

@@ -23,7 +23,7 @@ internal sealed partial class WorldCommands
     private const string HelpUsage = "/help [give|spawn|kill|time|weather|season|gamemode|locate|tp|op|deop|precision|items [page]|mobs]";
     private const string WeatherUsage = "/weather [clear|rain]";
     private const string SeasonUsage = "/season <spring|summer|autumn|winter|auto>";
-    private const string Overview = HelpUsage + "\n/give <@p|@a|player> <item> [quantity]\n/spawn <mob> [quantity]\n/kill <@p|@a|player> OR /kill @e [type=<entity>]\n/time set <0-23999|day|noon|sunset|night|midnight|sunrise>\n/time query\n" + WeatherUsage + "\n" + SeasonUsage + "\n/gamemode <survival|creative> [player|@a]\n/locate <dungeon|biome <name>>\n/tp [source] <targetPlayer|x y z>\n/op <player>  /deop <player>\n/precision <modern|legacy>\nTip: Put quotes around names with spaces, e.g. /op \"wd gaster\".";
+    private const string Overview = HelpUsage + "\n/give <@p|@a|player> <item> [quantity]\n/spawn <mob> [quantity]\n/kill <@p|@a|player> OR /kill @e [type=<entity>]\n/time set <0-23999|day|noon|sunset|night|midnight|sunrise>\n/time query\n" + WeatherUsage + "\n" + SeasonUsage + "\n/gamemode <survival|creative> [player|@a]\n/locate <biome <name>|structure [name]>\n/tp [source] <targetPlayer|x y z>\n/op <player>  /deop <player>\n/precision <modern|legacy>\nTip: Put quotes around names with spaces, e.g. /op \"wd gaster\".";
     private static CommandResult Error(string text) => new(false, text);
 
     private readonly record struct CommandTarget(string Name, Player Player, Inventory Inventory, GameSettings Settings, RemotePlayerSession Peer);

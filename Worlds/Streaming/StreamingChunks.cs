@@ -133,6 +133,10 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal int Count=>_loaded.Count;
     internal int InFlight=>_loading.Count+_saving.Count;
     internal Exception Error {get;private set;}
+    internal int ErrorVersion {get;private set;}
+    private void RecordError(Exception e){Error=e;ErrorVersion++;}
+    internal bool HasFailed(ChunkAddress address){Owner();return _failed.Contains(address);}
+    internal void ClearTransientLoadErrors(){Owner();_failed.RemoveWhere(a=>!_loaded.ContainsKey(a));if(_failed.Count==0)Error=null;}
     internal Action<Resident> Published,Retiring;
     internal Func<Resident,byte[]> Capturing;
     internal Func<Resident,ChunkGameplay> CapturingState;
@@ -146,6 +150,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal int CentersRevision=>_centersRevision;
     internal void Dirty(ChunkAddress address){Owner();if(_loaded.TryGetValue(address,out var chunk))chunk.Revision++;}
     internal int GeneratorVersion=>_generator.GenerationVersion;
+    internal IChunkGenerator Generator=>_generator;
     internal MDSM.ContentModel.ContentKey GeneratorKey=>_generator.Key;
     internal StreamingChunks(int seed,string directory,int loaded=12,int render=10,int simulation=6,int generatorVersion=BetaDensityGenerator.Version,MDSM.ContentModel.ContentKey? generatorKey=null)
     {
@@ -214,6 +219,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
             _desiredScratch.Sort(_desiredComparer);
             _residentLimit=centers.Length==1?(2*LoadedDistance+1)*(2*LoadedDistance+1):Math.Max((2*LoadedDistance+1)*(2*LoadedDistance+1),_desiredScratch.Count+64);
             _failed.RemoveWhere(a=>!_wanted.Contains(a)&&!_loaded.ContainsKey(a));
+            if(_failed.Count==0 && Error!=null)Error=null;
             foreach(var job in _loading)if(!_wanted.Contains(job.Address))job.Cancellation.Cancel();
         }
         long updateStart=Stopwatch.GetTimestamp();
@@ -240,14 +246,14 @@ internal sealed class StreamingChunks : IAsyncDisposable
                 }
             }
             catch(OperationCanceledException){}
-            catch(Exception e){Error=e;_failed.Add(job.Address);}
+            catch(Exception e){RecordError(e);_failed.Add(job.Address);}
             job.Cancellation.Dispose();_loading.RemoveAt(i);
         }
         for(int i=_saving.Count-1;i>=0;i--)
         {
             var job=_saving[i];if(!job.Task.IsCompleted)continue;
             try{job.Task.GetAwaiter().GetResult();job.Chunk.SavedRevision=job.Revision;}
-            catch(Exception e){Error=e;_failed.Add(job.Chunk.Address);}
+            catch(Exception e){RecordError(e);_failed.Add(job.Chunk.Address);}
             _saving.RemoveAt(i);
         }
         _evictions.Clear();
@@ -385,7 +391,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
             var job=_saving[i];
             if(!job.Task.IsCompleted)continue;
             if(job.Task.IsCompletedSuccessfully)job.Chunk.SavedRevision=job.Revision;
-            else if(job.Task.Exception!=null){Error=job.Task.Exception.GetBaseException();_failed.Add(job.Chunk.Address);}
+            else if(job.Task.Exception!=null){RecordError(job.Task.Exception.GetBaseException());_failed.Add(job.Chunk.Address);}
             _saving.RemoveAt(i);
         }
         if(success)

@@ -78,7 +78,14 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
             }
             if(!any)continue;
             int baseY=sectionIndex*16;
-            for(int i=0;i<4096;i++)if(matches[section.LocalIndex(i)])TrackAdd(new(chunk.OriginX+(i&15),baseY+(i>>8),chunk.OriginZ+((i>>4)&15)));
+            for(int i=0;i<4096;i++)
+            {
+                int local=section.LocalIndex(i);
+                if(!matches[local])continue;
+                var cell=new Point3(chunk.OriginX+(i&15),baseY+(i>>8),chunk.OriginZ+((i>>4)&15));
+                TrackAdd(cell);
+                if(BlockStates.Get(section.StatePalette[local]).Type==BlockType.Torch)_world.Torches.Add(cell);
+            }
         }
     }
     public IEnumerator<KeyValuePair<Point3,StructureState>> GetEnumerator()=>_cells.Select(p=>new KeyValuePair<Point3,StructureState>(p,Read(p))).GetEnumerator();

@@ -18,6 +18,22 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
     private readonly System.Collections.Generic.Queue<ChunkAddress> _cacheOrder=new();
     private readonly System.Collections.Generic.Dictionary<ChunkAddress,InfiniteCaves> _caveCache=new();
     private readonly System.Collections.Generic.Queue<ChunkAddress> _caveOrder=new();
+    private readonly System.Collections.Generic.Dictionary<(long,long),Generation.Structures.StructureAnchor?> _structureRegions=new();
+    private readonly System.Collections.Generic.Queue<(long,long)> _structureOrder=new();
+    internal bool TryGetStructureRegion(long rx,long rz,out Generation.Structures.StructureAnchor? anchor)
+    {
+        lock(_cacheGate)return _structureRegions.TryGetValue((rx,rz),out anchor);
+    }
+    internal void CacheStructureRegion(long rx,long rz,Generation.Structures.StructureAnchor? anchor)
+    {
+        lock(_cacheGate)
+        {
+            if(_structureRegions.ContainsKey((rx,rz)))return;
+            while(_structureRegions.Count>=256)_structureRegions.Remove(_structureOrder.Dequeue());
+            _structureRegions.Add((rx,rz),anchor);
+            _structureOrder.Enqueue((rx,rz));
+        }
+    }
     internal InfiniteCaves CavesForFeatures(ChunkAddress address,Func<long,int,long,BlockType> terrain,CancellationToken token)
     {
         lock(_cacheGate)if(_caveCache.TryGetValue(address,out var cached))return cached;
@@ -58,6 +74,7 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
         internal readonly List<Point3> Leaves=new();
         internal readonly List<BlockEntityState> Chests=new();
         internal readonly List<LocatedMob> Animals=new();
+        internal readonly List<LocatedMob> Hostiles=new();
         internal readonly Dictionary<(long X,long Z),InfiniteFeatures.Column> Profiles=new();
         internal readonly Dictionary<(long X,long Z),int> Surfaces=new();
         internal readonly byte[] ChunkBiomes=new byte[256];
@@ -75,6 +92,7 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
             Leaves.Clear();
             Chests.Clear();
             Animals.Clear();
+            Hostiles.Clear();
             ClearTrim(Profiles);
             ClearTrim(Surfaces);
             Array.Clear(ChunkBiomes);

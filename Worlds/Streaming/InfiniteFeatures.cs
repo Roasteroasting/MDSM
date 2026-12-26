@@ -22,6 +22,9 @@ internal sealed partial class InfiniteFeatures(
     private readonly List<Point3> _leaves = scratch?.Leaves ?? new();
     private readonly List<BlockEntityState> _chests = scratch?.Chests ?? new();
     private readonly List<LocatedMob> _animals = scratch?.Animals ?? new();
+    private readonly List<LocatedMob> _hostiles = scratch?.Hostiles ?? new();
+    private static readonly ComposableChunkGenerator StructurePipeline =
+        new ComposableChunkGenerator().Add(new Generation.Structures.OverworldStructureStage());
     private readonly Dictionary<(long X, long Z), Column> _profiles = scratch?.Profiles ?? new();
     private readonly Dictionary<(long X, long Z), int> _surfaces = scratch?.Surfaces ?? new();
     private readonly byte[] _chunkBiomes = scratch?.ChunkBiomes ?? new byte[256];
@@ -321,12 +324,27 @@ internal sealed partial class InfiniteFeatures(
         if (terrain.GenerationVersion >= 5) Sugarcane(_caneTimers, ref treeData);
         if (terrain.GenerationVersion >= 5) DesertFlora(ref treeData, _caneTimers);
         CherryBlossoms(ref treeData);
+        if (terrain.GenerationVersion >= BetaDensityGenerator.Version)
+        {
+            var planContext = new Generation.Structures.StructurePlanContext(seed, terrain, _climate, WaterProfile);
+            var stageData = new Generation.Structures.StructureStageData(planContext, _leaves, _chests, _animals, _hostiles, _caneTimers, crops);
+            var genContext = new GenerationContext(seed, address, DimensionConfig.Overworld, cancellation)
+            {
+                Blocks = _blocks,
+                StateData = treeData,
+                StructureData = stageData
+            };
+            StructurePipeline.Run(genContext);
+            treeData = genContext.StateData;
+            crops = stageData.Crops;
+        }
         FreezeSnowyWater(ref treeData);
         var metadata = new ChunkGameplay
         {
             Vegetation = new(_leaves.ToArray(), Array.Empty<CellTimer>(), _caneTimers.ToArray()),
             Containers = _chests.ToArray(),
             Passive = _animals.ToArray(),
+            Hostile = _hostiles.ToArray(),
             Crops = crops
         };
         return new(address, terrain.GenerationVersion, _blocks, Metadata: ChunkGameplay.Encode(metadata), StateData: treeData, DecodedMetadata: metadata);

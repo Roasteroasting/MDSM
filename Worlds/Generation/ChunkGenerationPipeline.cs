@@ -21,6 +21,7 @@ internal sealed class GenerationContext(
     internal CancellationToken Cancellation { get; } = cancellation;
     internal byte[] Blocks { get; set; }
     internal ContentModel.PaletteChunk StateData { get; set; }
+    internal Generation.Structures.StructureStageData StructureData { get; init; }
 }
 
 /// <summary>

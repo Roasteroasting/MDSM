@@ -217,8 +217,8 @@ public partial class Game1
         player.SetFlightEnabled(_creativeFlight.Flying);
         if (Pressed(keyboard, Keys.LeftAlt)) player.ToggleBootSprint();
         if (_creativeFlight.FlightChanged) _pendingJump = false;
-        if (!PrepareWorldSimulation()) return;
         camera.Look(lookDelta.X, lookDelta.Y);
+        if (!PrepareWorldSimulation()) return;
         _session.Sounds.SetListener(camera.Position);
         Vector3 movement = Vector3.Zero;
         if (keyboard.IsKeyDown(Keys.W)) movement += camera.HorizontalForward;
@@ -370,6 +370,7 @@ public partial class Game1
         bool ready = _session.AdvanceStreaming(out bool reframed, _host);
         if (reframed) { _playerAudio.Reset(); _audio.StopAll(); }
         if (!ready) { _notice = _session.StreamingNotice; _noticeSeconds = 1; }
+        else if (_session.ConsumeStreamingWarning(out string warning)) { _notice = warning; _noticeSeconds = 6; }
         return ready;
     }
 

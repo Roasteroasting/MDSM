@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework;
 using MDSM.Inventories;
 using MDSM.Persistence;
 using MDSM.Worlds;
+using MDSM.Worlds.Generation.Structures;
 using MDSM.Worlds.Streaming;
 
 namespace MDSM.Gameplay;
@@ -75,6 +76,89 @@ internal static class ExplorationTools
         return true;
     }
     private static bool Masonry(BlockType block)=>block is BlockType.Cobblestone or BlockType.MossyCobblestone;
+
+    internal static bool NearestStructure(
+        World world,
+        WorldPosition origin,
+        StructureKind? targetKind,
+        out StructureAnchor found,
+        out int distance,
+        out Point3 teleportCell)
+    {
+        found = default;
+        distance = 0;
+        teleportCell = default;
+
+        if (!world.IsInfinite || world.ChunkLifecycle?.Generator is not BetaDensityGenerator gen || gen.GenerationVersion < BetaDensityGenerator.Version)
+            return false;
+
+        long ox = (long)Math.Floor(origin.X);
+        long oz = (long)Math.Floor(origin.Z);
+        long originRx = Coordinates.FloorDiv(ox, StructurePlanner.RegionBlocks);
+        long originRz = Coordinates.FloorDiv(oz, StructurePlanner.RegionBlocks);
+
+        const int maxRing = 32; // 32 * 256 = 8,192 blocks radius
+        double bestDistSq = double.MaxValue;
+        bool hasMatch = false;
+        int stopRing = maxRing;
+
+        var scratch = gen.RentScratch();
+        try
+        {
+            for (int r = 0; r <= stopRing; r++)
+            {
+                for (long rz = originRz - r; rz <= originRz + r; rz++)
+                for (long rx = originRx - r; rx <= originRx + r; rx++)
+                {
+                    if (Math.Abs(rx - originRx) != r && Math.Abs(rz - originRz) != r) continue;
+                    if (targetKind.HasValue && !StructurePlanner.RegionCouldMatchKind(world.Seed, gen.SurfaceClimate, rx, rz, targetKind.Value))
+                        continue;
+
+                    scratch.Reset();
+                    var features = new InfiniteFeatures(gen, world.Seed, new ChunkAddress(rx * StructurePlanner.RegionChunks, rz * StructurePlanner.RegionChunks), System.Threading.CancellationToken.None, null, scratch);
+                    var ctx = new StructurePlanContext(world.Seed, gen, gen.SurfaceClimate, features.WaterProfile);
+                    if (!StructurePlanner.TryPlanRegion(ctx, rx, rz, out var anchor))
+                        continue;
+                    if (targetKind.HasValue && anchor.Kind != targetKind.Value)
+                        continue;
+
+                    double dx = anchor.Origin.X - ox;
+                    double dz = anchor.Origin.Z - oz;
+                    double distSq = dx * dx + dz * dz;
+                    if (distSq < bestDistSq)
+                    {
+                        bestDistSq = distSq;
+                        found = anchor;
+                        hasMatch = true;
+                    }
+                }
+                if (hasMatch && stopRing == maxRing)
+                    stopRing = Math.Min(maxRing, r + 1); // Check one extra ring to avoid corner-diagonal ordering error.
+            }
+        }
+        finally
+        {
+            gen.ReturnScratch(scratch);
+        }
+
+        if (!hasMatch) return false;
+        distance = (int)Math.Round(Math.Sqrt(bestDistSq));
+
+        if (found.Kind == StructureKind.BogShack)
+        {
+            StructureStampContext.RotateOffset(0, 6, found.Rotation, out int dx, out int dz);
+            teleportCell = new(found.Origin.X + dx, Math.Clamp(found.Origin.Y + 1, 2, 125), found.Origin.Z + dz);
+        }
+        else
+        {
+            StructureStampContext.RotateOffset(0, 9, found.Rotation, out int dx, out int dz);
+            long tpX = found.Origin.X + dx;
+            long tpZ = found.Origin.Z + dz;
+            int tpY = Math.Clamp(Math.Max(found.Origin.Y + 1, gen.PlanSurface(tpX, tpZ) + 2), 2, 125);
+            teleportCell = new(tpX, tpY, tpZ);
+        }
+        return true;
+    }
 
     internal static bool NearestBiome(World world, WorldPosition origin, Biome target, out long foundX, out long foundZ, out int distance)
     {

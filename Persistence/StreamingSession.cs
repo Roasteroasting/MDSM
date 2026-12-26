@@ -14,10 +14,21 @@ public sealed partial class GameSession
     internal WorldPosition? PendingTeleport {get;private set;}
     private bool _pendingTeleportAllowFluid;
     internal string StreamingNotice {get;private set;}
+    private int _reportedErrorVersion;
+    internal bool ConsumeStreamingWarning(out string message)
+    {
+        message=null;
+        var life=World.ChunkLifecycle;
+        if(life==null||life.Error==null||life.ErrorVersion==_reportedErrorVersion)return false;
+        _reportedErrorVersion=life.ErrorVersion;
+        message="CHUNK LOAD/SAVE FAILED: "+life.Error.Message;
+        return true;
+    }
     internal bool RequestTeleport(WorldPosition target, bool allowFluid = false)
     {
         if(!World.IsInfinite||!target.Valid||target.Y<0||target.Y>(Player.Creative?1_000_000:Worlds.World.Height+16))return false;
         if(target.X< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.Z< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.X>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth||target.Z>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth)return false;
+        World.ChunkLifecycle?.ClearTransientLoadErrors();
         Boats.DismountLocal(Player);
         PendingTeleport=target;_pendingTeleportAllowFluid=allowFluid;Player.StopMovement();Mining.Reset();Bow.Cancel();Bobbing.Reset();Swing.Reset();Hand.Reset();return true;
     }
@@ -46,8 +57,33 @@ public sealed partial class GameSession
         }
         else World.UpdateStreaming(center);
         if(PendingTeleport.HasValue)Camera.Position=World.LocalPosition(target)+Vector3.Up*Gameplay.Player.StandingEyeHeight;
-        if(World.ChunkLifecycle.Error!=null){StreamingNotice="CHUNK LOAD/SAVE FAILED: "+World.ChunkLifecycle.Error.Message;return false;}
-        bool ready=true;for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++){long bx=(center.X+x)*16,bz=(center.Z+z)*16;if(Coordinates.Valid(bx,bz)&&Coordinates.Valid(bx+15,bz+15))ready&=World.IsLoaded(new(bx,0,bz));}
+        bool centerFailed=World.ChunkLifecycle.HasFailed(center);
+        bool anyNeighborFailed=false;
+        bool ready=true;
+        for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++)
+        {
+            long bx=(center.X+x)*16,bz=(center.Z+z)*16;
+            if(!Coordinates.Valid(bx,bz)||!Coordinates.Valid(bx+15,bz+15))continue;
+            var cell=new ChunkAddress(center.X+x,center.Z+z);
+            if(World.ChunkLifecycle.HasFailed(cell))
+            {
+                anyNeighborFailed=true;
+                if(x==0&&z==0)ready=false;
+            }
+            else if(!World.IsLoaded(new(bx,0,bz)))ready=false;
+        }
+        bool centerLoaded=World.IsLoaded(new(center.BlockX,0,center.BlockZ));
+        if(PendingTeleport.HasValue && ((centerFailed&&!centerLoaded) || (anyNeighborFailed&&!ready)))
+        {
+            PendingTeleport=null;_pendingTeleportAllowFluid=false;
+            StreamingNotice="TELEPORT CANCELLED - CHUNK FAILED TO LOAD"+(World.ChunkLifecycle.Error!=null?": "+World.ChunkLifecycle.Error.Message:".");
+            return false;
+        }
+        if(!PendingTeleport.HasValue && centerFailed && !centerLoaded)
+        {
+            StreamingNotice="CHUNK LOAD/SAVE FAILED: "+(World.ChunkLifecycle.Error?.Message??"terrain unavailable");
+            return false;
+        }
         if(!ready){StreamingNotice="LOADING NEARBY TERRAIN...";return false;}
         if(PendingTeleport is WorldPosition destination)
         {

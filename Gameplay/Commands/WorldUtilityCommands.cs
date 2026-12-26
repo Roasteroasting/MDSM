@@ -7,6 +7,7 @@ using MDSM.Inventories;
 using MDSM.Networking;
 using MDSM.Persistence;
 using MDSM.Worlds;
+using MDSM.Worlds.Generation.Structures;
 using MDSM.Worlds.Streaming;
 
 namespace MDSM.Gameplay;
@@ -26,15 +27,6 @@ internal sealed partial class WorldCommands
 
     private static CommandResult Locate(string[] args, GameSession session, Player senderPlayer)
     {
-        if (args.Length == 2 && args[1].Equals("dungeon", StringComparison.OrdinalIgnoreCase))
-        {
-            using (session.World.TemporaryOrigin(senderPlayer.AbsolutePosition))
-            {
-                var room = ExplorationTools.NearestDungeon(session.World, senderPlayer.Position);
-                if (room is not Point3 p) return Error("No intact chest-bearing dungeon found in this world.");
-                return new(true, FormattableString.Invariant($"Nearest dungeon: {p.X + .5} {p.Y} {p.Z + .5}\n/tp @p {p.X + .5} {p.Y} {p.Z + .5}"));
-            }
-        }
         if (args.Length >= 2 && args[1].Equals("biome", StringComparison.OrdinalIgnoreCase))
         {
             if (args.Length != 3 || !Climate.TryParseBiome(args[2], out Biome targetBiome))
@@ -48,7 +40,54 @@ internal sealed partial class WorldCommands
                 tpY = Math.Max(1, session.World.SurfaceY((int)bx, (int)bz) + 1);
             return new(true, FormattableString.Invariant($"Nearest {Climate.DisplayName(targetBiome)}: {bx} ~ {bz} ({dist} blocks away)\n/tp @p {bx} {tpY} {bz}"));
         }
-        return Error("Usage: /locate dungeon OR /locate biome <" + string.Join("|", Climate.BiomeKeys) + ">");
+        if (args.Length >= 2 && args[1].Equals("structure", StringComparison.OrdinalIgnoreCase))
+        {
+            string usage = "Usage: /locate structure [" + string.Join("|", StructureRegistry.LocateStructureKeys) + "]";
+            if (args.Length > 3) return Error(usage);
+
+            if (args.Length == 3 && (args[2].Equals("dungeon", StringComparison.OrdinalIgnoreCase) || args[2].Equals("mdsm:dungeon", StringComparison.OrdinalIgnoreCase)))
+            {
+                using (session.World.TemporaryOrigin(senderPlayer.AbsolutePosition))
+                {
+                    var room = ExplorationTools.NearestDungeon(session.World, senderPlayer.Position);
+                    if (room is not Point3 p) return Error("No intact chest-bearing dungeon found in this world.");
+                    return new(true, FormattableString.Invariant($"Nearest dungeon: {p.X + .5} {p.Y} {p.Z + .5}\n/tp @p {p.X + .5} {p.Y} {p.Z + .5}"));
+                }
+            }
+
+            if (args.Length == 2 || args[2].Equals("any", StringComparison.OrdinalIgnoreCase))
+            {
+                Point3? dungeonCell = null;
+                double dungeonDistSq = double.MaxValue;
+                using (session.World.TemporaryOrigin(senderPlayer.AbsolutePosition))
+                {
+                    dungeonCell = ExplorationTools.NearestDungeon(session.World, senderPlayer.Position);
+                    if (dungeonCell is Point3 dp)
+                    {
+                        double dx = dp.X + 0.5 - senderPlayer.AbsolutePosition.X;
+                        double dz = dp.Z + 0.5 - senderPlayer.AbsolutePosition.Z;
+                        dungeonDistSq = dx * dx + dz * dz;
+                    }
+                }
+                bool hasOverworld = ExplorationTools.NearestStructure(session.World, senderPlayer.AbsolutePosition, null, out var anyAnchor, out int anyDist, out var anyTp);
+                if (hasOverworld && (!dungeonCell.HasValue || (double)anyDist * anyDist <= dungeonDistSq))
+                    return new(true, FormattableString.Invariant($"Nearest {StructureRegistry.DisplayName(anyAnchor.Kind)} ({StructureRegistry.Key(anyAnchor.Kind)}): {anyAnchor.Origin.X} {anyAnchor.Origin.Y} {anyAnchor.Origin.Z} ({anyDist} blocks away)\n/tp @p {anyTp.X + 0.5} {anyTp.Y} {anyTp.Z + 0.5}"));
+                if (dungeonCell is Point3 bestDungeon)
+                    return new(true, FormattableString.Invariant($"Nearest dungeon: {bestDungeon.X + .5} {bestDungeon.Y} {bestDungeon.Z + .5}\n/tp @p {bestDungeon.X + .5} {bestDungeon.Y} {bestDungeon.Z + .5}"));
+                if (!session.World.IsInfinite || session.World.ChunkLifecycle?.Generator is not BetaDensityGenerator gen || gen.GenerationVersion < BetaDensityGenerator.Version)
+                    return Error("No intact chest-bearing dungeon found in this world. Overworld structures only generate in Infinite worlds.");
+                return Error("No overworld structure was found within search range.");
+            }
+
+            if (!StructureRegistry.TryParse(args[2], out StructureKind targetKind))
+                return Error(usage);
+            if (!session.World.IsInfinite || session.World.ChunkLifecycle?.Generator is not BetaDensityGenerator v5Gen || v5Gen.GenerationVersion < BetaDensityGenerator.Version)
+                return Error("Overworld structures only generate in Infinite worlds.");
+            if (!ExplorationTools.NearestStructure(session.World, senderPlayer.AbsolutePosition, targetKind, out var anchor, out int dist, out var tp))
+                return Error($"Structure {StructureRegistry.DisplayName(targetKind)} ({StructureRegistry.Key(targetKind)}) was not found within search range.");
+            return new(true, FormattableString.Invariant($"Nearest {StructureRegistry.DisplayName(anchor.Kind)} ({StructureRegistry.Key(anchor.Kind)}): {anchor.Origin.X} {anchor.Origin.Y} {anchor.Origin.Z} ({dist} blocks away)\n/tp @p {tp.X + 0.5} {tp.Y} {tp.Z + 0.5}"));
+        }
+        return Error("Usage: /locate biome <" + string.Join("|", Climate.BiomeKeys) + "> OR /locate structure [" + string.Join("|", StructureRegistry.LocateStructureKeys) + "]");
     }
 
     private static CommandResult Time(string[] args, GameSession session, MultiplayerHost host)
@@ -282,7 +321,7 @@ internal sealed partial class WorldCommands
         {
             "give" => new(true, "/give <@p|@a|player> <item name_or_ID> [quantity 1-2304]\nExample: /give @p stone 64\nUse underscores in names, e.g. diamond_pickaxe.\nAll items must fit. Equipment arrives at full durability."),
             "precision" => new(true, "/precision <modern|legacy>\nOptional visual camera snapping at large coordinates.\nModern is the default. Physics, targeting, saves and Far Lands noise are unchanged."),
-            "locate" => new(true, "/locate dungeon - Find nearest intact chest-bearing dungeon.\n/locate biome <name> - Find nearest biome and print a /tp command.\nBiomes: " + string.Join(", ", Climate.BiomeKeys)),
+            "locate" => new(true, "/locate biome <name> - Find nearest biome and print a /tp command.\n/locate structure [name] - Find nearest structure (dungeon or overworld).\nBiomes: " + string.Join(", ", Climate.BiomeKeys) + "\nStructures: " + string.Join(", ", StructureRegistry.LocateStructureKeys)),
             "tp" => new(true, "/tp <player> - Teleport yourself to another player.\n/tp <source|@a> <target> - Teleport player(s) to target.\n/tp [target|@a] <x> <y> <z> - Teleport to coordinates (~ relative).\nUses feet coordinates; preserves health, inventory and facing."),
             "op" => new(true, "/op <player>\nGrant operator permissions to a multiplayer player so they can run commands.\nWrap names containing spaces in quotes, e.g. /op \"wd gaster\"."),
             "deop" => new(true, "/deop <player>\nRevoke operator permissions from a multiplayer player.\nWrap names containing spaces in quotes, e.g. /deop \"wd gaster\"."),

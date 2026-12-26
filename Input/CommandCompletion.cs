@@ -47,8 +47,9 @@ internal static class CommandCompletion
         {
             case "/precision":if(before.Length==1)options.AddRange(new[]{"modern","legacy"});break;
             case "/locate":
-                if(before.Length==1)options.AddRange(new[]{"biome","dungeon"});
+                if(before.Length==1)options.AddRange(new[]{"biome","structure"});
                 else if(before.Length==2 && before[1].Equals("biome",StringComparison.OrdinalIgnoreCase))options.AddRange(MDSM.Worlds.Climate.BiomeKeys);
+                else if(before.Length==2 && before[1].Equals("structure",StringComparison.OrdinalIgnoreCase))options.AddRange(MDSM.Worlds.Generation.Structures.StructureRegistry.LocateStructureKeys);
                 break;
             case "/tp":if(before.Length==1)options.AddRange(new[]{"@p","@s","@a"});if(before.Length>=1&&before.Length<=(before.Length>1&&before[1] is "@p" or "@s" or "@a"?4:3))options.Add("~");break;
             case "/give":

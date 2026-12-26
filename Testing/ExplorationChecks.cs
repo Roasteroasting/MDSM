@@ -60,7 +60,8 @@ internal static class ExplorationChecks
     }
     private static void Locate()
     {
-        var s=CommandChecks.Session();C(!Run(s,"/locate dungeon").Success,"Empty world reported a dungeon.");
+        var s=CommandChecks.Session();C(!Run(s,"/locate structure dungeon").Success,"Empty world reported a dungeon.");
+        C(!Run(s,"/locate dungeon").Success,"Removed standalone /locate dungeon should no longer be accepted.");
         for(int y=0;y<=35;y++)for(int z=10;z<=30;z++)for(int x=10;x<=30;x++)s.World.SetGeneratedBlock(x,y,z,BlockType.Stone);
         for(int y=10;y<=14;y++)for(int z=18;z<=22;z++)for(int x=16;x<=22;x++)s.World.SetGeneratedBlock(x,y,z,BlockType.Air);
         C(DungeonGenerator.TryRoom(s.World,new(20,10,20),new Random(1)),"Fixture room rejected.");
@@ -69,13 +70,13 @@ internal static class ExplorationChecks
         for(int y=10;y<=14;y++)for(int z=78;z<=82;z++)for(int x=76;x<=82;x++)s.World.SetGeneratedBlock(x,y,z,BlockType.Air);
         C(DungeonGenerator.TryRoom(s.World,new(80,10,80),new Random(2)),"Second room fixture rejected.");
         C(ExplorationTools.NearestDungeon(s.World,new(85,10,85))==new Point3(80,10,80),"Locator did not choose the nearest room.");
-        C(Run(s,"/locate dungeon").Message.Contains("/tp @p 20.5 10 20.5"),"Locator omitted usable coordinates.");
+        C(Run(s,"/locate structure dungeon").Message.Contains("/tp @p 20.5 10 20.5"),"Locator omitted usable coordinates.");
         using var data=new MemoryStream();WorldSerializer.Write(data,s.Capture());data.Position=0;var loaded=new GameSession("loaded",WorldSerializer.Read(data));
-        C(loaded.World.GeneratedDungeons.Count==0 && Run(loaded,"/locate dungeon").Success,"Lookup depended on unpersisted generation metadata.");
+        C(loaded.World.GeneratedDungeons.Count==0 && Run(loaded,"/locate structure dungeon").Success,"Lookup depended on unpersisted generation metadata.");
         C(Run(loaded,"/tp @p 20.5 10 20.5").Success,"Reported room center is not a clear destination.");
         s.World.SetBlock(20,9,20,BlockType.Air);C(ExplorationTools.NearestDungeon(s.World,s.Player.Position)==new Point3(80,10,80),"Altered non-intact room was still advertised.");
-        loaded.World.AllowCheats=false;C(!Run(loaded,"/locate dungeon").Success,"Locator bypassed cheats restriction.");
-        foreach(var pair in new[]{("/lo","/locate"),("/locate ","dungeon"),("/tp ","@p"),("/tp @p ","~")})
+        loaded.World.AllowCheats=false;C(!Run(loaded,"/locate structure dungeon").Success,"Locator bypassed cheats restriction.");
+        foreach(var pair in new[]{("/lo","/locate"),("/locate ","structure"),("/locate structure ","dungeon"),("/tp ","@p"),("/tp @p ","~")})
             C(CommandCompletion.Candidates(pair.Item1,pair.Item1.Length,out _,out _).Contains(pair.Item2),"New command completion missing.");
     }
 }
