@@ -22,6 +22,7 @@ public sealed record RemotePlayerRecord(Guid PlayerId, string Name, double X, do
 // Persists per-friend state alongside an Infinite world without modifying world.dat.
 public sealed class RemotePlayerStore
 {
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
     private readonly string _directory;
     public RemotePlayerStore(string worldDirectory)
     {
@@ -75,7 +76,7 @@ public sealed class RemotePlayerStore
         {
             using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, record, new JsonSerializerOptions { WriteIndented = true });
+                JsonSerializer.Serialize(stream, record, WriteOptions);
                 stream.Flush(true);
             }
             if (File.Exists(path)) File.Replace(temp, path, null);

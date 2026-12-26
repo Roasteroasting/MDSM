@@ -75,9 +75,8 @@ internal sealed class NametagEditor : IDisposable
         if (clicked && CancelButton(v).Contains(mouse.Position)) { Close(); return true; }
         if (Pressed(Keys.Enter) || (clicked && ConfirmButton(v).Contains(mouse.Position)))
         {
-            Commit();
-            Close();
-            return true;
+            if (Commit()) { Close(); return true; }
+            return false;
         }
         return false;
     }

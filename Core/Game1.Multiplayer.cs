@@ -299,7 +299,8 @@ public partial class Game1
         _session?.CloseStreaming();
         if (_session != null) _session.Sleep.Cancel(_session.Camera);
 
-        var world = World.OpenRemote(snapshot.Seed);
+        var world = World.OpenRemote(snapshot.Seed, seasons: snapshot.Seasons, currentSeason: snapshot.CurrentSeason,
+            seasonOverride: snapshot.SeasonOverride, noiseBiomes: snapshot.NoiseBiomes);
         world.AllowCheats = snapshot.AllowCheats;
         world.SavedGameMode = snapshot.GameMode;
         world.SavedDifficulty = snapshot.Difficulty;
@@ -319,28 +320,17 @@ public partial class Game1
             world.LocalPosition(snapshot.Spawn), 0, 0, Inventory.CreateNewWorld(), ExactPosition: snapshot.Spawn);
         var session = new GameSession("remote", save);
         session.ApplySettings(_settings);
+        Biome startBiome = session.World.Climate.At((int)MathF.Floor(session.Player.Position.X), (int)MathF.Floor(session.Player.Position.Z));
+        session.World.Time.InitializeSnowBiome(Climate.IsSnowWeatherBiome(startBiome, (int)MathF.Floor(session.Player.Position.Y), session.World.Seasons.Winter));
+        session.PlayerVisual.Reset(session.Player.Position, session.Camera.Yaw);
 
         var renderer = new WorldRenderer(GraphicsDevice, _atlas, world) { SmoothLighting = _settings.SmoothLighting, FancyGraphics = _settings.FancyGraphics };
         _renderer?.Dispose();
         _renderer = renderer;
         _session = session;
-        _audio?.StopAll();
-        _playerAudio.Reset();
-        _hud.InvalidateDebug();
-        _hud.ResetSelectionLabel();
-        _selection = null;
+        ResetSessionTransientState();
         _notice = $"CONNECTED TO {snapshot.HostName}";
         _noticeSeconds = 3;
-        _commandBar.Reset();
-        _autosaveElapsed = 0;
-        _remoteMiningTarget = null;
-        _remoteMiningElapsed = 0;
-        _remoteMiningDuration = 0;
-        _remoteBreakCooldown = 0;
-        _remoteAttackCooldown = 0;
-        _remoteBowDraw = 0;
-        _remoteBoatSteerElapsed = 0;
-        _remoteBoatLastCrouch = false;
         SetState(GameState.Playing);
     }
 
@@ -376,7 +366,8 @@ public partial class Game1
             }
             _session.Player.SetAbsolute(corr.Position);
             _session.Player.RestoreFraction(corr.Health);
-            _session.AdvanceStreaming(out _);
+            _session.AdvanceStreaming(out bool corrReframed);
+            if (corrReframed) { _playerAudio.Reset(); _audio.StopAll(); }
             _session.Camera.Position = _session.Player.EyePosition;
             if (corr.Dead && State != GameState.Death) SetState(GameState.Death);
         }
@@ -394,7 +385,8 @@ public partial class Game1
             if (vitals.Respawned)
             {
                 _session.Player.SetAbsolute(vitals.Position);
-                _session.AdvanceStreaming(out _);
+                _session.AdvanceStreaming(out bool respawnReframed);
+                if (respawnReframed) { _playerAudio.Reset(); _audio.StopAll(); }
                 _session.Camera.Position = _session.Player.EyePosition;
                 if (State == GameState.Death) SetState(GameState.Playing);
             }
@@ -661,7 +653,8 @@ public partial class Game1
         if (interactMob != null && interactMob.NetworkId >= MultiplayerCodec.WorldEntityIdStart)
         {
             bool canInteract = (selected.Item == Items.Shears && interactMob.Species == MobSpecies.Sheep)
-                || (selected.Item == Items.Bucket && interactMob.Species == MobSpecies.Cow)
+                || (selected.Item == Items.Bucket && interactMob.Species is MobSpecies.Cow or MobSpecies.MountainGoat)
+                || (interactMob.Species == MobSpecies.Slime && (selected.Item == CoastalContent.Sugar || selected.Item == WildlifeContent.Lavender || (selected.Item == WildlifeContent.Nametag && !string.IsNullOrEmpty(selected.CustomName))))
                 || (PassiveMobPopulation.IsBreedingFood(selected.Item) && PassiveMobPopulation.BreedingFood(interactMob.Species, selected.Item))
                 || selected.Item == Items.Lead
                 || selected.IsEmpty;
@@ -767,15 +760,13 @@ public partial class Game1
     {
         _connectingClient = false;
         _resolvingEndpoint = null;
-        _pendingSignEditCell = null;
-        _chatFeed.Clear();
         _client?.Dispose();
         _client = null;
         _renderer?.Dispose();
         _renderer = null;
         _session?.CloseStreaming();
+        ResetSessionTransientState();
         _session = null;
-        _selection = null;
         _notice = null;
         if (message != null)
         {

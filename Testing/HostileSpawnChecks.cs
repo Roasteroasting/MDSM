@@ -40,6 +40,13 @@ internal static class HostileSpawnChecks
             int before=population.Entities.Count;
             population.Update((float)(interval+.001),player,arrows);
             Check(population.Entities.Count>=before && population.Entities.Count<=Math.Min(HostilePopulation.Maximum,before+1),"More than one hostile spawned in a cycle.");
+            if (population.Entities.Count > before)
+            {
+                var spawnedMob = population.Entities[^1];
+                float spawnDist = Vector3.Distance(spawnedMob.Position, player.Position);
+                Check(spawnDist >= 24 && spawnDist <= 64 && !world.IntersectsSolid(spawnedMob.Bounds),
+                    $"New spawn escaped distance/clearance restrictions: {spawnedMob.Species} at {spawnedMob.Position} dist={spawnDist:F3}.");
+            }
             var stats=population.LastSpawnSearch;
             Check(stats.CandidateColumns<=128 && stats.FloorChecks<=128*(World.Height-1),"Search work was unbounded.");
             Check(stats.CandidateColumns==stats.Spawned+stats.OutsideWorld+stats.Distance+stats.NoFloor+stats.Blocked+stats.Fluid+stats.Torch+stats.Occupied,"Diagnostic accounting is inconsistent.");
@@ -49,9 +56,10 @@ internal static class HostileSpawnChecks
         foreach(var mob in population.Entities)
         {
             float distance=Vector3.Distance(mob.Position,player.Position);
-            Check(distance>=24 && distance<=64 && !world.IntersectsSolid(mob.Bounds),"Spawn escaped distance/clearance restrictions.");
+            Check(distance<=HostilePopulation.DespawnRadius && !world.IntersectsSolid(mob.Bounds),$"Mob escaped clearance/despawn bounds: {mob.Species} at {mob.Position} dist={distance:F3} solid={world.IntersectsSolid(mob.Bounds)}.");
         }
-        Check(population.ActiveCount==HostilePopulation.Maximum,"New nearby hostiles are not active.");
+        int expectedActive = population.Entities.Count(m => Vector3.DistanceSquared(m.Position, player.Position) <= HostilePopulation.ActiveRadius * HostilePopulation.ActiveRadius);
+        Check(population.ActiveCount == expectedActive && population.ActiveCount > 0, $"Active count mismatch: got {population.ActiveCount}, expected {expectedActive}.");
         var drops=new DroppedItems(world);Check(population.Hit(population.Entities[0],100,player.Position,drops),"Could not remove a hostile for replenishment.");
         population.Update(4.01f,player,arrows);Check(population.Entities.Count==HostilePopulation.Maximum,"Spawning failed to refill a freed slot.");
 

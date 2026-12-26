@@ -135,14 +135,14 @@ internal sealed class MobPathfinder
                 int neighbor = NodeIndex(nx, nz);
                 if (_closedGen[neighbor] == gen) continue;
 
-                if (!TryStep(world, worldX, worldZ, cy, bodyHeight, canClimb, boxes, out int landY, out bool inWater))
+                if (!TryStep(world, worldX, worldZ, cy, bodyHeight, halfWidth, canClimb, boxes, out int landY, out bool inWater))
                     continue;
 
                 // Require both orthogonal cardinal neighbors to be walkable for diagonal moves so mobs do not snag corners.
                 if (dir >= 4)
                 {
-                    if (!TryStep(world, originCellX + (cx + sx) - Radius, originCellZ + cz - Radius, cy, bodyHeight, canClimb, boxes, out int sideY1, out _)
-                        || !TryStep(world, originCellX + cx - Radius, originCellZ + (cz + sz) - Radius, cy, bodyHeight, canClimb, boxes, out int sideY2, out _))
+                    if (!TryStep(world, originCellX + (cx + sx) - Radius, originCellZ + cz - Radius, cy, bodyHeight, halfWidth, canClimb, boxes, out int sideY1, out _)
+                        || !TryStep(world, originCellX + cx - Radius, originCellZ + (cz + sz) - Radius, cy, bodyHeight, halfWidth, canClimb, boxes, out int sideY2, out _))
                         continue;
                     if (Math.Abs(sideY1 - cy) > 1 || Math.Abs(sideY2 - cy) > 1)
                         continue;
@@ -184,7 +184,6 @@ internal sealed class MobPathfinder
             outputWaypoints[written++] = world.AbsolutePosition(new Vector3(wx + 0.5f, wy, wz + 0.5f));
         }
 
-        _ = halfWidth;
         return written;
     }
 
@@ -194,6 +193,7 @@ internal sealed class MobPathfinder
         int z,
         int fromY,
         int bodyHeight,
+        float halfWidth,
         bool canClimb,
         Span<BoundingBox> boxes,
         out int landY,
@@ -203,13 +203,12 @@ internal sealed class MobPathfinder
         landY = fromY;
 
         float maxStepTop = fromY + (canClimb ? 2.001f : 1.001f);
-        // Probe candidate landing heights: flat, step up (+1 / +2 for spiders), and safe drops (-1..-3).
         int maxRise = canClimb ? 2 : 1;
         for (int dy = 0; dy <= maxRise; dy++)
         {
             int y = fromY + dy;
-            if (y < 0 || y >= World.Height) continue;
-            if (!IsStandable(world, x, y, z, bodyHeight, maxStepTop, boxes, out bool water)) continue;
+            if (y < world.MinY || y >= world.MaxY) continue;
+            if (!IsStandable(world, x, y, z, bodyHeight, halfWidth, maxStepTop, boxes, out bool water)) continue;
             landY = y;
             inWater = water;
             return true;
@@ -218,21 +217,16 @@ internal sealed class MobPathfinder
         for (int dy = -1; dy >= -3; dy--)
         {
             int y = fromY + dy;
-            if (y < 0 || y >= World.Height) continue;
-            BlockType belowHead = world.GetBlock(x, fromY, z);
-            if (belowHead == BlockType.Fire || Lava.IsLava(belowHead)) return false;
-            if (dy < -1)
+            if (y < world.MinY || y >= world.MaxY) continue;
+            bool blockedDrop = false;
+            for (int midY = fromY; midY > y; midY--)
             {
-                // Make sure intermediate fall space is clear and non-hazardous.
-                int midY = y + 1;
-                if (midY >= 0 && midY < World.Height)
-                {
-                    BlockType mid = world.GetBlock(x, midY, z);
-                    if (mid == BlockType.Fire || Lava.IsLava(mid) || world.IsSolid(x, midY, z))
-                        continue;
-                }
+                BlockType mid = world.GetBlock(x, midY, z);
+                if (mid == BlockType.Fire || Lava.IsLava(mid) || world.IsSolid(x, midY, z))
+                { blockedDrop = true; break; }
             }
-            if (!IsStandable(world, x, y, z, bodyHeight, maxStepTop, boxes, out bool water)) continue;
+            if (blockedDrop) break;
+            if (!IsStandable(world, x, y, z, bodyHeight, halfWidth, maxStepTop, boxes, out bool water)) continue;
             landY = y;
             inWater = water;
             return true;
@@ -247,12 +241,13 @@ internal sealed class MobPathfinder
         int y,
         int z,
         int bodyHeight,
+        float halfWidth,
         float maxStepTop,
         Span<BoundingBox> boxes,
         out bool inWater)
     {
         inWater = false;
-        if (y < 0 || y + bodyHeight > World.Height) return false;
+        if (y < world.MinY || y + bodyHeight > world.MaxY) return false;
 
         // Check body clearance and hazards.
         for (int h = 0; h < bodyHeight; h++)
@@ -263,7 +258,17 @@ internal sealed class MobPathfinder
             if (world.IsSolid(x, y + h, z)) return false;
         }
 
-        if (y == 0) return false;
+        // For wider entities (e.g., spiders or large bosses), check physical footprint clearance.
+        if (halfWidth > 0.48f)
+        {
+            float cx = x + 0.5f, cz = z + 0.5f;
+            BoundingBox footprint = new(
+                new Vector3(cx - halfWidth, y + 0.05f, cz - halfWidth),
+                new Vector3(cx + halfWidth, y + bodyHeight, cz + halfWidth));
+            if (world.IntersectsSolid(footprint)) return false;
+        }
+
+        if (y == world.MinY) return false;
         int supportY = y - 1;
         BlockType support = world.GetBlock(x, supportY, z);
         if (support == BlockType.Fire || Lava.IsLava(support)) return false;

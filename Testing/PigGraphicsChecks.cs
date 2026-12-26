@@ -101,7 +101,8 @@ internal static class PigGraphicsChecks
                     {
                         Vector3 delta = Session.Mobs.Entities[0].Position + Vector3.Up * 0.5f - Session.Camera.Position;
                         Session.Camera.RestoreOrientation(MathF.Atan2(delta.X, -delta.Z), MathF.Atan2(delta.Y, new Vector2(delta.X, delta.Z).Length()));
-                        Input(left: true, seconds: (float)SimulationClock.StepSeconds);
+                        if (delta.X * delta.X + delta.Z * delta.Z > 6.25f) Input(left: true, seconds: (float)SimulationClock.StepSeconds, keys: Keys.W);
+                        else Input(left: true, seconds: (float)SimulationClock.StepSeconds);
                     }
                     Require(Session.Mobs.Entities.Count == 0 && Session.Items.Entities.Count is 1 or 2
                         && Session.Items.Entities[0].Item == Items.RawPorkchop, "Held LMB could not kill/drop porkchops.");

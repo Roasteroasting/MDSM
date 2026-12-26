@@ -94,17 +94,18 @@ internal static class TerrainBalanceChecks
             world=World.OpenStreamed(173,Path.Combine(directory,"regions"),2,0,0,generatorVersion:version);
             var clock=Stopwatch.StartNew();
             while(!world.IsLoaded(new(0,0,0))){world.UpdateStreaming(new(0,0));if(world.ChunkLifecycle.Error!=null)throw world.ChunkLifecycle.Error;Check(clock.Elapsed.TotalSeconds<30,"Legacy generation stalled.");Thread.Sleep(1);}
-            byte[] old=new BetaDensityGenerator(173,version).GenerateComplete(new(0,0)).Blocks;
-            for(int y=0;y<128;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)Check((byte)world.GetBlock(x,y,z)==old[Coordinates.Index(x,y,z)],"Legacy generator changed.");
+            var oldSnapshot=new BetaDensityGenerator(173,version).GenerateComplete(new(0,0));
+            BlockType Expected(int idx)=>oldSnapshot.StateData!=null?oldSnapshot.StateData.TypeAt(idx):(BlockType)oldSnapshot.Blocks[idx];
+            for(int y=0;y<128;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)Check(world.GetBlock(x,y,z)==Expected(Coordinates.Index(x,y,z)),"Legacy generator changed.");
             InfiniteWorldPersistence.Save(directory,new(world,"Legacy generation",new Vector3(0,100,0),0,0));
             world.ChunkLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();world=null;
             var save=InfiniteWorldPersistence.Load(directory);loaded=save.World;
             Check(loaded.ChunkLifecycle.GeneratorVersion==version,"Legacy world was silently upgraded, risking seams.");
             clock.Restart();
             while(!loaded.IsLoaded(new(0,0,0))){loaded.UpdateStreaming(new(0,0));if(loaded.ChunkLifecycle.Error!=null)throw loaded.ChunkLifecycle.Error;Check(clock.Elapsed.TotalSeconds<30,"Legacy reload stalled.");Thread.Sleep(1);}
-            for(int y=0;y<128;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)Check((byte)loaded.GetBlock(x,y,z)==old[Coordinates.Index(x,y,z)],"Legacy saved chunk changed on reload.");
-            var snapshot=new ChunkSnapshot(new(-1,0),version,old);
-            Check(ChunkSnapshot.Decode(snapshot.Address,snapshot.Encode()).Blocks.SequenceEqual(old),"Legacy chunk record changed.");
+            for(int y=0;y<128;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)Check(loaded.GetBlock(x,y,z)==Expected(Coordinates.Index(x,y,z)),"Legacy saved chunk changed on reload.");
+            var snapshot=new ChunkSnapshot(new(-1,0),version,oldSnapshot.Blocks);
+            Check(ChunkSnapshot.Decode(snapshot.Address,snapshot.Encode()).Blocks.SequenceEqual(oldSnapshot.Blocks),"Legacy chunk record changed.");
             InfiniteWorldPersistence.Save(directory,save);
             loaded.ChunkLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();loaded=null;
             }

@@ -27,9 +27,12 @@ internal sealed class MobBreathParticles : IDisposable
     private readonly Puff[] _puffs = new Puff[MaxPuffs];
     private readonly VertexPositionColor[] _vertices = new VertexPositionColor[MaxPuffs * 6];
     private readonly Dictionary<uint, float> _timers = new();
+    private readonly HashSet<uint> _seenSeeds = new();
+    private readonly List<uint> _deadSeeds = new();
     private readonly BasicEffect _effect;
     private readonly Random _rng = new(0xB4EA74);
     private int _count;
+    private long _lastOriginX = long.MinValue, _lastOriginZ;
 
     public int ActiveCount => _count;
 
@@ -70,12 +73,28 @@ internal sealed class MobBreathParticles : IDisposable
     {
         _count = 0;
         _timers.Clear();
+        _seenSeeds.Clear();
+        _deadSeeds.Clear();
+        _lastOriginX = long.MinValue;
+    }
+
+    internal void Reframe(Vector3 delta)
+    {
+        for (int i = 0; i < _count; i++)
+            _puffs[i].Position += delta;
     }
 
     public void Update(float elapsed, World world, Vector3 cameraPosition, PassiveMobPopulation passive, HostilePopulation hostiles)
     {
         if (!float.IsFinite(elapsed) || elapsed <= 0f) return;
         float dt = Math.Min(elapsed, 0.1f);
+        if (world != null)
+        {
+            if (_lastOriginX != long.MinValue && (_lastOriginX != world.OriginX || _lastOriginZ != world.OriginZ))
+                Reframe(new Vector3(_lastOriginX - world.OriginX, 0f, _lastOriginZ - world.OriginZ));
+            _lastOriginX = world.OriginX;
+            _lastOriginZ = world.OriginZ;
+        }
 
         // Advance active puffs and compact expired entries.
         for (int i = _count - 1; i >= 0; i--)
@@ -94,6 +113,7 @@ internal sealed class MobBreathParticles : IDisposable
 
         if (world == null) return;
 
+        _seenSeeds.Clear();
         if (passive != null)
         {
             for (int i = 0; i < passive.Entities.Count; i++)
@@ -105,7 +125,14 @@ internal sealed class MobBreathParticles : IDisposable
                 TickMob(hostiles.Entities[i], dt, world, cameraPosition);
         }
 
-        if (_timers.Count > 512) _timers.Clear();
+        if (_timers.Count > _seenSeeds.Count)
+        {
+            _deadSeeds.Clear();
+            foreach (uint key in _timers.Keys)
+                if (!_seenSeeds.Contains(key)) _deadSeeds.Add(key);
+            for (int i = 0; i < _deadSeeds.Count; i++)
+                _timers.Remove(_deadSeeds[i]);
+        }
     }
 
     private void TickMob(PassiveMob mob, float dt, World world, Vector3 cameraPosition)
@@ -117,6 +144,7 @@ internal sealed class MobBreathParticles : IDisposable
         if (!CanEmitBreath(mob, world)) return;
 
         uint key = mob.AnimSeed;
+        _seenSeeds.Add(key);
         if (!_timers.TryGetValue(key, out float remaining))
         {
             // Stagger initial exhale phase across mobs so herds don't puff in unison.

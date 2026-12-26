@@ -61,6 +61,11 @@ public sealed class BedSleepController
         camera.Position=ReturnCameraPosition;camera.RestoreOrientation(ReturnYaw,ReturnPitch);camera.PresentationOffset=Vector3.Zero;
         IsSleeping=false;Elapsed=0;
     }
+    internal void Reframe(Vector3 delta)
+    {
+        ReturnCameraPosition += delta;
+        _bedBounds = new BoundingBox(_bedBounds.Min + delta, _bedBounds.Max + delta);
+    }
     internal static bool CanSleepAt(GameSession session, Point3 cell, out Point3 foot, out Point3 head, out byte facing, out string error)
     {
         error = null;

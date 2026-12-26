@@ -181,7 +181,7 @@ internal static class InfiniteWorldPersistence
     private static void Recover(string directory)
     {
         string pending=Path.Combine(directory,"checkpoint.pending"),plan=Path.Combine(pending,"plan");if(!File.Exists(plan))return;
-        PreparedChunk[] entries=StreamingJson.Decode<PreparedChunk[]>(File.ReadAllBytes(plan));if(entries.Length>4225)throw new InvalidDataException("Oversized checkpoint.");
+        PreparedChunk[] entries=StreamingJson.Decode<PreparedChunk[]>(File.ReadAllBytes(plan));if(entries.Length>16384)throw new InvalidDataException("Oversized checkpoint.");
         _=Read(Path.Combine(pending,"manifest"));
         using var regions=new ChunkRegionStore(Path.Combine(directory,"regions"));
         var batch=new List<(ChunkAddress Address,byte[] Payload)>(ChunkRegionStore.MaximumWriteBatch);

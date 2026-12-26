@@ -127,7 +127,7 @@ public sealed partial class World
             if(!Blocks.IsSolid(change.Next))foreach(Point3 direction in Adjacent)
             {
                 Point3 neighbor=p+direction;BlockType block=GetBlock(neighbor.X,neighbor.Y,neighbor.Z);
-                if((block==BlockType.Torch||WoodContent.IsSign(block)) && neighbor+Structure(neighbor).Support==p
+                if((block==BlockType.Torch||WoodContent.IsSign(block)||block==WildlifeContent.AntlerTrophy) && neighbor+Structure(neighbor).Support==p
                     || direction.Y==1 && (WoodContent.IsDoorLower(block) || block==GlassConstruction.Door && (!BlockState(neighbor).Properties.TryGetValue("half",out var half)||half!="top")) || direction.Y==1 && Blocks.Bed(block) || direction.Y==1 && WildlifeContent.IsRug(block)
                     || HouseholdElectrical.IsBlock(block)&&neighbor+HouseholdElectrical.Mount(this,neighbor)==p&&!HouseholdElectrical.Supports(change.Next))
                 {

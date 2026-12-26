@@ -68,6 +68,18 @@ public sealed partial class BlockLighting
         }
     }
     internal void TowerTerrainChanged()=>DirtyTowers(clear:false);
+    internal void TowerTerrainChanged(Point3 cell,int margin=0)
+    {
+        if(_towerSources.Count==0)return;
+        int range=(_towerRadius>0?_towerRadius:Math.Clamp(IndustrialBalance.TowerRadius,16,224))+24+margin;
+        foreach(var s in _towerSources)
+            if(Math.Abs(cell.X-s.X)<=range&&Math.Abs(cell.Z-s.Z)<=range){DirtyTowers(clear:false);return;}
+    }
+    internal void DisposeTowers()
+    {
+        var cancel=_towerCancel;_towerCancel=null;_towerJob=null;
+        if(cancel!=null){try{cancel.Cancel();}catch{}cancel.Dispose();}
+    }
     private void DirtyTowers(bool clear)
     {
         if(_towerSources.Count==0&&_towerPages.Count==0&&_towerJob==null)return;
@@ -90,7 +102,7 @@ public sealed partial class BlockLighting
         foreach(var chunk in _world.Chunks){
             bool near=false;foreach(var s in sources)if(Math.Abs(chunk.OriginX+8-s.X)<=radius+24&&Math.Abs(chunk.OriginZ+8-s.Z)<=radius+24){near=true;break;}
             if(!near)continue;
-            chunks.Add(new(new(chunk.X,chunk.Z),chunk.Storage.Clone(),_world.Industry.RimIndices(chunk)));
+            chunks.Add(new(new(chunk.X,chunk.Z),chunk.Storage.CloneReadOnly(),_world.Industry.RimIndices(chunk)));
         }
         int revision=_towerRevision;var previous=_towerPages;_towerCancel=new();var token=_towerCancel.Token;
         _towerJob=Task.Run(()=>BuildTowerField(chunks,sources,radius,revision,previous,token),token);

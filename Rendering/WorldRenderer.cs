@@ -328,8 +328,8 @@ public sealed partial class WorldRenderer : IDisposable
         }
         foreach (EffectPass pass in _terrainEffect.CurrentTechnique.Passes)
         {
-            pass.Apply();int boundPage=0;
-            Action<int> bindPage=null;
+            pass.Apply();
+            int boundPage = 0;
             for (int i = 0; i < VisibleChunks; i++)
             {
                 ChunkMesh mesh = _visible[i];
@@ -341,12 +341,23 @@ public sealed partial class WorldRenderer : IDisposable
                 }
                 else
                 {
-                    bindPage ??= page => { if (page == boundPage) return; _textureParam.SetValue(_atlas.TerrainPage(page, season, _fancyGraphics)); pass.Apply(); boundPage = page; };
                     if (_world.IsInfinite) ApplyChunkTransform(mesh, in viewProjection, pass);
-                    mesh.Draw(bindPage);
+                    mesh.BindVertexBuffer();
+                    ReadOnlySpan<TextureBatch> batches = mesh.Batches;
+                    for (int bi = 0; bi < batches.Length; bi++)
+                    {
+                        ref readonly TextureBatch batch = ref batches[bi];
+                        if (batch.Page != boundPage)
+                        {
+                            _textureParam.SetValue(_atlas.TerrainPage(batch.Page, season, _fancyGraphics));
+                            pass.Apply();
+                            boundPage = batch.Page;
+                        }
+                        _device.DrawPrimitives(PrimitiveType.TriangleList, batch.Start, batch.Count / 3);
+                    }
                 }
             }
-            if(boundPage!=0){_textureParam.SetValue(terrainTexture);pass.Apply();}
+            if (boundPage != 0) { _textureParam.SetValue(terrainTexture); pass.Apply(); }
         }
         _chunkOffsetParam?.SetValue(Vector3.Zero);
         if (useShadows)
@@ -457,6 +468,7 @@ public sealed partial class WorldRenderer : IDisposable
         _shadowStrengthParam?.SetValue(0f);
         _emissiveBoostParam?.SetValue(0f);
         _psxVertexSnapParam?.SetValue(0f);
+        _device.BlendState = BlendState.Opaque;
         _device.Textures[0] = null;
         _device.Textures[0] = terrainTexture;
     }
@@ -495,6 +507,7 @@ public sealed partial class WorldRenderer : IDisposable
 
     public void Dispose()
     {
+        DrainPendingJobs();
         _world.MeshGeometryChanged-=InvalidateCorner;
         foreach (ChunkMesh mesh in _meshes)
             mesh?.Dispose();

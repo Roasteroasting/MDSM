@@ -13,6 +13,8 @@ internal sealed record ChunkSnapshot(ChunkAddress Address,int GeneratorVersion,b
 {
     private byte[] _blocks = Blocks;
     public byte[] Blocks { get => _blocks ??= StateData == null ? null : MaterializeLegacy(StateData); init => _blocks = value; }
+    internal BlockType BlockAt(int index) => StateData != null ? StateData.TypeAt(index) : (BlockType)_blocks[index];
+    internal int StateAt(int index) => StateData != null ? StateData[index] : MDSM.ContentModel.BlockStates.Default((BlockType)_blocks[index]);
     private static byte[] MaterializeLegacy(MDSM.ContentModel.PaletteChunk states)
     {
         var legacy = new byte[32768];
@@ -57,6 +59,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         internal readonly MDSM.ContentModel.PaletteChunk Storage;
         internal readonly Chunk.CacheSummary? Caches;
         internal byte[] Blocks {get{var bytes=new byte[32768];for(int i=0;i<bytes.Length;i++)bytes[i]=checked((byte)MDSM.ContentModel.BlockStates.Get(Storage[i]).Type);return bytes;}}
+        internal BlockType BlockAt(int index) => Storage.TypeAt(index);
         internal readonly byte[] Metadata;
         internal readonly ChunkGameplay DecodedMetadata;
         internal ChunkGameplay FrozenState;
@@ -228,7 +231,13 @@ internal sealed class StreamingChunks : IAsyncDisposable
                 var snapshot=job.Task.GetAwaiter().GetResult();
                 bool room=_shrinking?wantedLoaded<MaximumResident:_loaded.Count<MaximumResident;
                 if(_wanted.Contains(job.Address)&&!_loaded.ContainsKey(job.Address)&&room)
-                {var resident=new Resident(snapshot,Seasons!=null&&Seasons.Mode!=SeasonsMode.Off);Published?.Invoke(resident);_loaded.Add(job.Address,resident);publishedCount++;if(_shrinking)wantedLoaded++;}
+                {
+                    var resident=new Resident(snapshot,Seasons!=null&&Seasons.Mode!=SeasonsMode.Off);
+                    _loaded.Add(job.Address,resident);
+                    try{Published?.Invoke(resident);}
+                    catch{_loaded.Remove(job.Address);throw;}
+                    publishedCount++;if(_shrinking)wantedLoaded++;
+                }
             }
             catch(OperationCanceledException){}
             catch(Exception e){Error=e;_failed.Add(job.Address);}
@@ -258,7 +267,16 @@ internal sealed class StreamingChunks : IAsyncDisposable
                 else if(PreparingRetirement!=null)pair.Value.FrozenMetadata=PreparingRetirement(pair.Value);
                 else if(CapturingState!=null)pair.Value.FrozenState=CapturingState(pair.Value);
                 else pair.Value.FrozenMetadata=Capturing(pair.Value);
-                pair.Value.Revision++;captures++;
+                if(!pair.Value.Dirty)
+                {
+                    byte[] encodedFrozen=pair.Value.FrozenMetadata??(pair.Value.FrozenState!=null?ChunkGameplay.Encode(pair.Value.FrozenState):null);
+                    if(!MetadataEqual(encodedFrozen,pair.Value.SavedMetadata))
+                    {
+                        pair.Value.FrozenMetadata=encodedFrozen;
+                        pair.Value.Revision++;
+                    }
+                }
+                captures++;
             }
             if(pair.Value.Dirty)
             {
@@ -362,8 +380,14 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal void FinishCheckpoint(bool success)
     {
         Owner();
-        foreach(var job in _saving)if(job.Task.IsCompletedSuccessfully)job.Chunk.SavedRevision=job.Revision;
-        _saving.Clear();
+        for(int i=_saving.Count-1;i>=0;i--)
+        {
+            var job=_saving[i];
+            if(!job.Task.IsCompleted)continue;
+            if(job.Task.IsCompletedSuccessfully)job.Chunk.SavedRevision=job.Revision;
+            else if(job.Task.Exception!=null){Error=job.Task.Exception.GetBaseException();_failed.Add(job.Chunk.Address);}
+            _saving.RemoveAt(i);
+        }
         if(success)
         {
             for(int i=0;i<_checkpointCaptured.Count;i++)

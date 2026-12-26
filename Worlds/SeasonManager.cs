@@ -83,6 +83,14 @@ public sealed class SeasonManager
         if (Profile != previous) Changed?.Invoke(Profile);
     }
 
+    internal void ApplyRemote(Season season)
+    {
+        if (Mode != SeasonsMode.On || !Enum.IsDefined(season)) return;
+        SeasonProfile previous = Profile;
+        Current = season;
+        if (Profile != previous) Changed?.Invoke(Profile);
+    }
+
     internal static Season Resolve(SeasonsMode mode, DateTime localDate)
     {
         if (mode == SeasonsMode.Off) return Season.Summer;

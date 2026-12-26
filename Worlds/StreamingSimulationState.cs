@@ -159,13 +159,15 @@ namespace MDSM.Worlds
                             if (x>0 && x<15 && z>0 && z<15 && y>0 && y<World.Height-1)
                             {
                                 BlockType below=ly>0?section.TypeAt(local-256):prevSection.TypeAt((15*16+z)*16+x);
+                                BlockType nxm=section.TypeAt(local-1),nxp=section.TypeAt(local+1),nzm=section.TypeAt(local-16),nzp=section.TypeAt(local+16);
+                                BlockType above=ly<15?section.TypeAt(local+256):nextSection.TypeAt(z*16+x);
                                 if (!IsSource(b)
                                     || CanDisplaceBlock(below)
-                                    || CanDisplaceBlock(section.TypeAt(local-1))
-                                    || CanDisplaceBlock(section.TypeAt(local+1))
-                                    || CanDisplaceBlock(section.TypeAt(local-16))
-                                    || CanDisplaceBlock(section.TypeAt(local+16))
-                                    || (_lava && Water.IsWater(ly<15?section.TypeAt(local+256):nextSection.TypeAt(z*16+x))))
+                                    || CanDisplaceBlock(nxm)
+                                    || CanDisplaceBlock(nxp)
+                                    || CanDisplaceBlock(nzm)
+                                    || CanDisplaceBlock(nzp)
+                                    || (_lava && (Water.IsWater(above) || Water.IsWater(below) || Water.IsWater(nxm) || Water.IsWater(nxp) || Water.IsWater(nzm) || Water.IsWater(nzp))))
                                     Enqueue(new(chunk.OriginX+x,y,chunk.OriginZ+z));
                             }
                             else
@@ -205,9 +207,12 @@ namespace MDSM.Worlds
         private void Wake(Point3 cell,BlockType block)
         {
             if (!IsFluid(block)) return;
-            if (!IsSource(block) || CanDisplace(cell+Down)) { Enqueue(cell); return; }
+            if (!IsSource(block) || CanDisplace(cell+Down) || (_lava && Water.IsWater(At(cell+Down)))) { Enqueue(cell); return; }
             foreach (Point3 direction in Horizontal)
-                if (CanDisplace(cell+direction)) { Enqueue(cell); return; }
+            {
+                Point3 n=cell+direction;
+                if (CanDisplace(n) || (_lava && Water.IsWater(At(n)))) { Enqueue(cell); return; }
+            }
             if (_lava && Water.IsWater(At(cell+Up))) Enqueue(cell);
         }
     }

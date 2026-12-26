@@ -53,16 +53,20 @@ internal sealed class LeashRenderer(GraphicsDevice device) : IDisposable
             }
         }
         if(_count==0)return;
+        var blend=device.BlendState;
+        var depth=device.DepthStencilState;
         var raster=device.RasterizerState;
         try
         {
+            device.BlendState=BlendState.Opaque;
+            device.DepthStencilState=DepthStencilState.Default;
             device.RasterizerState=RasterizerState.CullNone;
             _effect.View=camera.View;_effect.Projection=camera.Projection(device.Viewport.AspectRatio);
             if(world!=null)UnderwaterView.Fog(_effect,camera,in atmo);
             foreach(var pass in _effect.CurrentTechnique.Passes)
             {pass.Apply();device.DrawUserPrimitives(PrimitiveType.TriangleList,_vertices,0,_count/3);}
         }
-        finally {device.RasterizerState=raster;}
+        finally {device.BlendState=blend;device.DepthStencilState=depth;device.RasterizerState=raster;}
     }
 
     internal static Vector3 RopePoint(Vector3 start,Vector3 end,float t)

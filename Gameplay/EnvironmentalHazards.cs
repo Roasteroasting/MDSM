@@ -56,16 +56,23 @@ public sealed class EnvironmentalHazards
         for(int i=session.Mobs.Entities.Count-1;i>=0;i--)
         {
             var mob=session.Mobs.Entities[i];
-            if(mob.Species==MobSpecies.Slime){mob.Burning.Reset();continue;}
-            if(!session.World.IsSimulated(session.World.GlobalCell(mob.Position)))continue;
+            if(mob.HasImmunity(MobImmunities.Fire)){mob.Burning.Reset();continue;}
+            var abs=mob.AbsolutePosition;
+            if(!session.World.IsSimulated(World.GlobalCell(abs)))continue;
+            using var _=session.World.TemporaryOrigin(abs);
             int damage=mob.Burning.Update(session.World,mob.Bounds,elapsed);
             if(damage>0)session.Mobs.Hit(mob,damage,mob.Position,session.Items,false);
         }
         for(int i=session.Hostiles.Entities.Count-1;i>=0;i--)
         {
-            var mob=session.Hostiles.Entities[i];Vector3 head=new(mob.Position.X,mob.Bounds.Max.Y-.05f,mob.Position.Z);
-            if(!session.World.IsSimulated(session.World.GlobalCell(mob.Position)))continue;
-            bool sun=session.World.Time.SunlightLevel>=11 && session.World.SurfaceY((int)MathF.Floor(head.X),(int)MathF.Floor(head.Z))<head.Y;
+            var mob=session.Hostiles.Entities[i];
+            if(mob.HasImmunity(MobImmunities.Fire)){mob.Burning.Reset();continue;}
+            var abs=mob.AbsolutePosition;
+            if(!session.World.IsSimulated(World.GlobalCell(abs)))continue;
+            using var _=session.World.TemporaryOrigin(abs);
+            Vector3 head=new(mob.Position.X,mob.Bounds.Max.Y-.05f,mob.Position.Z);
+            Point3 headCell=session.World.GlobalCell(head);
+            bool sun=session.World.Time.SunlightLevel>=11 && session.World.SurfaceY(headCell.X,headCell.Z)<head.Y;
             int damage=mob.Burning.Update(session.World,mob.Bounds,elapsed,sun);
             if(damage>0)session.Hostiles.Hit(mob,damage,mob.Position,session.Items,false);
         }

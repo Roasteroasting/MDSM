@@ -36,8 +36,9 @@ public sealed class PlayerAudio
             _peak=Math.Max(_peak,player.Position.Y);
             if(player.Grounded && !_grounded && _peak-player.Position.Y>.15f)
             {
-                world.Sounds?.Block(SoundKind.Land,BlockSounds.Surface(world,player.Position),player.Position);
-                world.Particles.Burst(BlockSounds.Surface(world,player.Position),player.Position,true);
+                BlockType surface = BlockSounds.Surface(world, player.Position);
+                world.Sounds?.Block(SoundKind.Land, surface, player.Position);
+                world.Particles.Burst(surface, player.Position, true);
             }
             if(player.Grounded)
             {

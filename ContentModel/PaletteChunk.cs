@@ -7,12 +7,16 @@ namespace MDSM.ContentModel;
 public sealed class PaletteChunk
 {
     public const int Height=128,CellCount=16*Height*16;
-    private PaletteSection[] _sections=new PaletteSection[Height/16];
+    private PaletteSection[] _sections;
     private bool _shared;
     private WeakReference<byte[]> _legacyView;
     public int Revision {get;private set;}
-    public PaletteChunk(){for(int i=0;i<_sections.Length;i++)_sections[i]=new();}
-    internal MDSM.Worlds.BlockType TypeAt(int cell)=>_sections[cell/PaletteSection.CellCount].TypeAt(cell%PaletteSection.CellCount);
+    public int SectionCount=>_sections.Length;
+    internal bool TryGetSection(int sectionY,out PaletteSection section)
+    {if((uint)sectionY<(uint)_sections.Length){section=_sections[sectionY];return true;}section=null;return false;}
+    public PaletteChunk(){_sections=new PaletteSection[Height/16];for(int i=0;i<_sections.Length;i++)_sections[i]=new();}
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal MDSM.Worlds.BlockType TypeAt(int cell)=>_sections[cell>>12].TypeAt(cell&4095);
     public int PackedBytes {get{int total=0;foreach(var s in _sections)total+=s.PackedBytes;return total;}}
     public bool ContainsAnyInRange(int minimum,int maximum)
     {
@@ -26,11 +30,11 @@ public sealed class PaletteChunk
     public int this[int cell]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get {Validate(cell);return _sections[cell/PaletteSection.CellCount][cell%PaletteSection.CellCount];}
+        get {Validate(cell);return _sections[cell>>12][cell&4095];}
         set
         {
             Validate(cell);
-            int s=cell/PaletteSection.CellCount,local=cell%PaletteSection.CellCount;
+            int s=cell>>12,local=cell&4095;
             if(_sections[s][local]==value)return;
             if(_shared){_sections=(PaletteSection[])_sections.Clone();_shared=false;}
             if(_sections[s].IsShared)_sections[s]=_sections[s].Clone();
@@ -70,7 +74,7 @@ public sealed class PaletteChunk
         }
     }
     internal PaletteSection Section(int index)=>_sections[index];
-    private PaletteChunk(bool empty) { }
+    private PaletteChunk(bool empty) { _sections = new PaletteSection[Height / 16]; }
     private PaletteChunk(PaletteSection[] sharedSections) { _sections = sharedSections; _shared = true; }
     internal static PaletteChunk Uniform(int state)
     {

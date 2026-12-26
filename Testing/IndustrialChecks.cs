@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using MDSM.ContentModel;
 using MDSM.Entities;
 using MDSM.Gameplay;
 using MDSM.Inventories;
@@ -183,12 +184,24 @@ internal static class IndustrialChecks
         foreach (int seed in new[] {173, -907, 137})
         {
             var generator = new BetaDensityGenerator(seed);
-            foreach (var address in addresses)
+            var sampleAddresses = new List<ChunkAddress>(addresses);
+            var seen = new HashSet<ChunkAddress>(addresses);
+            int temperateAdded = 0, meadowAdded = 0;
+            for (long cz = -160; cz <= 160 && (temperateAdded < 2 || meadowAdded < 2); cz += 4)
+            for (long cx = -160; cx <= 160 && (temperateAdded < 2 || meadowAdded < 2); cx += 4)
+            {
+                var candidate = new ChunkAddress(cx, cz);
+                if (seen.Contains(candidate)) continue;
+                Biome b = generator.SurfaceClimate.At(cx * 16 + 8, cz * 16 + 8);
+                if (b == Biome.Temperate && temperateAdded < 2) { sampleAddresses.Add(candidate); seen.Add(candidate); temperateAdded++; }
+                else if (b == Biome.WildflowerMeadows && meadowAdded < 2) { sampleAddresses.Add(candidate); seen.Add(candidate); meadowAdded++; }
+            }
+            foreach (var address in sampleAddresses)
             {
                 var features = new InfiniteFeatures(generator, seed, address, default, Season.Spring);
                 byte[] pre = features.GenerateTerrain();
                 var snapshot = features.Generate();
-                BlockType At(int x, int y, int z) => (BlockType)snapshot.Blocks[Coordinates.Index(x,y,z)];
+                BlockType At(int x, int y, int z) => snapshot.BlockAt(Coordinates.Index(x,y,z));
                 for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) for (int y = 1; y < 127; y++)
                 {
                     BlockType block = At(x,y,z);
@@ -220,7 +233,7 @@ internal static class IndustrialChecks
         reordered.GenerateComplete(new(edge.X + 1, edge.Z), season: Season.Spring);
         var first = reordered.GenerateComplete(edge, season: Season.Spring);
         var second = new BetaDensityGenerator(173).GenerateComplete(edge, season: Season.Spring);
-        Check(first.Blocks.SequenceEqual(second.Blocks) && first.Metadata.SequenceEqual(second.Metadata), "Industrial features depended on chunk order.");
+        Check(Enumerable.Range(0, 32768).All(i => first.StateAt(i) == second.StateAt(i)) && first.Metadata.SequenceEqual(second.Metadata), "Industrial features depended on chunk order.");
         string root = Path.Combine(AppContext.BaseDirectory, ".industrial-check-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         World streamed = null;
@@ -248,10 +261,18 @@ internal static class IndustrialChecks
                 && loadedKiln[0].Count == 2 && loadedKiln.Burn == 74, "Compressed chunk lost the pane or partial kiln firing.");
             streamed.Containers.Update(2);
             Check(loadedKiln[2] == new ItemStack(Items.CeramicPot,1), "Loaded kiln did not resume exactly one firing.");
-            byte[] expected = first.Blocks;
-            expected[Coordinates.Index(14,110,3)] = (byte)BlockType.BrickKiln;
-            expected[Coordinates.Index(15,110,3)] = (byte)pane;
-            Check(streamed.GetChunk(edge.X,edge.Z).Blocks.SequenceEqual(expected),
+            var loadedStorage = streamed.GetChunk(edge.X, edge.Z).Storage;
+            int kilnIdx = Coordinates.Index(14, 110, 3);
+            int paneIdx = Coordinates.Index(15, 110, 3);
+            int kilnHandle = BlockStates.Default(BlockType.BrickKiln);
+            int paneHandle = BlockStates.Default(pane);
+            bool exact = true;
+            for (int i = 0; i < 32768; i++)
+            {
+                int expectedHandle = i == kilnIdx ? kilnHandle : i == paneIdx ? paneHandle : first.StateAt(i);
+                if (loadedStorage[i] != expectedHandle) { exact = false; break; }
+            }
+            Check(exact,
                 "Compressed region did not preserve terrain and edited block IDs exactly.");
         }
         finally

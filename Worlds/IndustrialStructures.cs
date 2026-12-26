@@ -117,11 +117,25 @@ public sealed class IndustrialStructures(World world)
     internal void Detach(ChunkAddress a)
     {
         foreach(var p in _structures.Keys.Where(p=>ChunkAddress.At(p.X,p.Z)==a).ToArray())Remove(p);
-        if(_watchedChunks.TryGetValue(a,out var cells))foreach(var p in cells)_dirty.UnionWith(_watchers[p]);
-        // Retirement runs while blocks are still readable: explicitly shut down
-        // dependent structures now, then revalidate after residency changes.
-        foreach(var p in _dirty)if(_structures.TryGetValue(p,out var s)){s.Complete=false;s.Watts=0;if(s.Block==IndustrialContent.TowerBase)world.Lighting.SetTower(s.Lamp,false);s.Status="WAITING FOR CHUNKS";foreach(var r in s.Rim){RemoveRim(r);world.DirtyDetail(r);world.Lighting.Invalidate(r);}s.Rim.Clear();}
-        LightingRevision++;world.Lighting.TowerTerrainChanged();
+        if(_watchedChunks.TryGetValue(a,out var cells))
+        {
+            var affected=new HashSet<Point3>();
+            foreach(var p in cells)
+                if(_watchers.TryGetValue(p,out var owners))affected.UnionWith(owners);
+            _dirty.UnionWith(affected);
+            // Retirement runs while blocks are still readable: explicitly shut down
+            // only structures depending on the detached chunk, then revalidate.
+            foreach(var p in affected)
+                if(_structures.TryGetValue(p,out var s))
+                {
+                    s.Complete=false;s.Watts=0;
+                    if(s.Block==IndustrialContent.TowerBase)world.Lighting.SetTower(s.Lamp,false);
+                    s.Status="WAITING FOR CHUNKS";
+                    foreach(var r in s.Rim){RemoveRim(r);world.DirtyDetail(r);world.Lighting.Invalidate(r);}
+                    s.Rim.Clear();
+                }
+        }
+        LightingRevision++;world.Lighting.TowerTerrainChanged(new Point3(a.BlockX+8,64,a.BlockZ+8),16);
     }
     internal void Validate()
     {

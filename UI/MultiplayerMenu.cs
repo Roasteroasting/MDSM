@@ -150,6 +150,7 @@ internal sealed partial class MenuController
             {
                 if (Pressed(Keys.Left)) _selectedLan = Math.Max(0, _selectedLan - 1);
                 if (Pressed(Keys.Right)) _selectedLan = Math.Min(_lanGames.Count - 1, _selectedLan + 1);
+                _lanScroll = Math.Clamp(_lanScroll, Math.Max(0, _selectedLan - rows + 1), _selectedLan);
             }
             return MenuAction.None;
         }

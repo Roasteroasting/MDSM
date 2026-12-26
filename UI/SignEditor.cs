@@ -30,27 +30,32 @@ internal sealed class SignEditor:IDisposable
     public void Paste(string text)
     {
         if (_world == null || string.IsNullOrEmpty(text)) return;
+        var draft = new string[4];
+        Array.Copy(_lines, draft, 4);
+        int draftLine = _line;
         bool changed = false;
         int scanned = 0;
         foreach (char c in text)
         {
             if (++scanned > 1024) break;
             if (c == '\r') continue;
-            if (c == '\n') { if (_line < 3) _line++; else break; continue; }
+            if (c == '\n') { if (draftLine < 3) draftLine++; else break; continue; }
             if (c >= ' ' && c <= '~')
             {
-                if (_lines[_line].Length < 24)
+                if (draft[draftLine].Length < 24)
                 {
-                    _lines[_line] += c;
+                    draft[draftLine] += c;
                     changed = true;
                 }
-                if (_line == 3 && _lines[3].Length >= 24) break;
+                if (draftLine == 3 && draft[3].Length >= 24) break;
             }
         }
         if (changed)
         {
-            string joined = string.Join('\n', _lines);
+            string joined = string.Join('\n', draft);
             if (!World.ValidSignText(joined)) return;
+            Array.Copy(draft, _lines, 4);
+            _line = draftLine;
             _world.EditSign(_cell, joined);
             _onEdit?.Invoke(_cell, joined);
         }
@@ -68,13 +73,15 @@ internal sealed class SignEditor:IDisposable
     public void Draw(Viewport v)
     {
         int scale=v.Width>=640?2:1;
+        int rowStep=7*scale+8;
+        int rowHeight=7*scale+6;
         _sprites.Begin(samplerState:SamplerState.PointClamp);
         _sprites.Draw(_pixel,new Rectangle(0,0,v.Width,v.Height),Color.Black*.65f);
-        PixelFont.Draw(_sprites,_pixel,"EDIT SIGN",v.Width/2-27*scale,Math.Max(10,v.Height/2-100),scale,Color.White);
+        PixelFont.Draw(_sprites,_pixel,"EDIT SIGN",v.Width/2-27*scale,Math.Max(10,v.Height/2-104),scale,Color.White);
         for(int i=0;i<4;i++)
         {
-            int y=v.Height/2-40+i*20;
-            _sprites.Draw(_pixel,new Rectangle(v.Width/2-76*scale,y-3,152*scale,16),i==_line?new Color(106,84,55):new Color(72,55,36));
+            int y=v.Height/2-46+i*rowStep;
+            _sprites.Draw(_pixel,new Rectangle(v.Width/2-76*scale,y-3,152*scale,rowHeight),i==_line?new Color(106,84,55):new Color(72,55,36));
             PixelFont.Draw(_sprites,_pixel,_lines[i],v.Width/2-_lines[i].Length*3*scale,y,scale,Color.White);
         }
         Rectangle done=Done(v);_sprites.Draw(_pixel,done,new Color(125,119,107));_sprites.Draw(_pixel,new Rectangle(done.X+2,done.Y+2,done.Width-4,done.Height-4),new Color(65,64,59));

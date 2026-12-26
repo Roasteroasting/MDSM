@@ -8,7 +8,8 @@ internal static class BreathHud
     public static Rectangle Bounds(Viewport viewport, int armorPoints)
     {
         Rectangle area=ClassicHudLayout.Armor(viewport);int scale=ClassicHudLayout.Scale(viewport);
-        return new(area.X,area.Y-(armorPoints>20?20:10)*scale,81*scale,8*scale);
+        int offset = armorPoints > 20 ? 20 : armorPoints > 0 ? 10 : 0;
+        return new(area.X,area.Y-offset*scale,81*scale,8*scale);
     }
     public static void Draw(SpriteBatch sprites, Texture2D pixel, Viewport viewport, int armorPoints, int bubbles)
     {

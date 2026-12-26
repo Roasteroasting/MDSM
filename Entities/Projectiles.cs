@@ -110,11 +110,19 @@ public sealed partial class Projectiles
                 PassiveMob target=null;var ray=new Ray(arrow.Position,delta/Math.Max(length,.000001f));
                 for(int mobIndex=0;!arrow.Hostile && mobIndex<mobs.Entities.Count;mobIndex++)
                 {
-                    var mob=mobs.Entities[mobIndex];if(Vector3.DistanceSquared(mob.Position,arrow.Position)>(length+2)*(length+2))continue;
+                    var mob=mobs.Entities[mobIndex];
+                    float pad=length+mob.EffectiveHalfWidth+mob.EffectiveHeight+1f;
+                    if(Vector3.DistanceSquared(mob.Position,arrow.Position)>pad*pad)continue;
                     float? hit=ray.Intersects(mob.Bounds);if(hit.HasValue && hit.Value<limit && hit.Value<=length && !mob.IsDead){limit=hit.Value;target=mob;}
                 }
                 if(!arrow.Hostile && hostiles!=null)for(int j=0;j<hostiles.Entities.Count;j++)
-                {PassiveMob mob=hostiles.Entities[j];if(Vector3.DistanceSquared(mob.Position,arrow.Position)>(length+2)*(length+2))continue;float? hit=ray.Intersects(mob.Bounds);if(hit.HasValue && hit.Value<limit && hit.Value<=length){limit=hit.Value;target=mob;}}
+                {
+                    PassiveMob mob=hostiles.Entities[j];
+                    if(mob.IsDead)continue;
+                    float pad=length+mob.EffectiveHalfWidth+mob.EffectiveHeight+1f;
+                    if(Vector3.DistanceSquared(mob.Position,arrow.Position)>pad*pad)continue;
+                    float? hit=ray.Intersects(mob.Bounds);if(hit.HasValue && hit.Value<limit && hit.Value<=length){limit=hit.Value;target=mob;}
+                }
                 Player hitPlayer=null;float? playerHit=null;
                 bool canHitPlayers = arrow.Hostile || (pvpEnabled && arrow.Owner != null);
                 if(canHitPlayers)
@@ -154,7 +162,7 @@ public sealed partial class Projectiles
                 else if(target!=null)
                 {
                     if(arrow.Kind==ProjectileKind.Snowball)target.Knockback(arrow.Position-arrow.Velocity);
-                    else if(MobDefinitions.IsHostile(target.Species)?hostiles.Hit(target,arrow.Damage,arrow.Position-arrow.Velocity,drops):mobs.Hit(target,arrow.Damage,arrow.Position-arrow.Velocity,drops))wear(arrow.Bow);
+                    else if(MobDefinitions.IsHostile(target.Species)?hostiles.Hit(target,arrow.Damage,arrow.Position-arrow.Velocity,drops):mobs.Hit(target,arrow.Damage,arrow.Position-arrow.Velocity,drops))wear?.Invoke(arrow.Bow);
                     removed=true;
                 }
                 else if(limit<=length)

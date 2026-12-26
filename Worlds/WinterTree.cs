@@ -6,12 +6,6 @@ internal static class WinterTree
 {
     internal const int Radius = 4;
 
-    private static readonly (int X, int Z)[] Compass8 =
-    {
-        (1, 0), (1, 1), (0, 1), (-1, 1),
-        (-1, 0), (-1, -1), (0, -1), (1, -1)
-    };
-
     internal static bool TryPlace(Point3 root, ulong shape, Func<long, int, long, BlockType> read, Action<long, int, long, BlockType> write, BlockType logBlock = BlockType.WoodLog, BlockType leafBlock = BlockType.Leaves)
     {
         int height = 8 + (int)(shape % 5); // 8..12 blocks tall
@@ -19,34 +13,17 @@ internal static class WinterTree
         if (root.Y < 0 || top + 2 >= World.Height || read(root.X, root.Y, root.Z) != BlockType.Grass) return false;
 
         ulong rng = shape == 0 ? 0x9e3779b97f4a7c15UL : shape;
-        ulong Next()
-        {
-            rng ^= rng >> 12;
-            rng ^= rng << 25;
-            rng ^= rng >> 27;
-            return rng * 0x2545F4914F6CDD1DUL;
-        }
+        ulong Next() => TreeBuilder.NextRng(ref rng);
 
         Span<Point3> wood = stackalloc Point3[96];
         Span<Point3> leaves = stackalloc Point3[4];
         Span<Point3> snowCandidates = stackalloc Point3[48];
         int logs = 0, foliage = 0, snowCount = 0;
 
-        bool InBounds(Point3 p) =>
-            p.Y >= root.Y && p.Y < World.Height - 1 &&
-            Math.Abs(p.X - root.X) <= Radius && Math.Abs(p.Z - root.Z) <= Radius;
+        bool InBounds(Point3 p) => TreeBuilder.InBounds(root, p, Radius);
 
-        bool AddLog(Point3 p, Span<Point3> buf)
-        {
-            if (!InBounds(p)) return false;
-            for (int i = 0; i < logs; i++)
-                if (buf[i] == p) return true;
-            if (logs >= buf.Length) return false;
-            BlockType existing = read(p.X, p.Y, p.Z);
-            if (existing != BlockType.Air && existing != BlockType.Snow) return false;
-            buf[logs++] = p;
-            return true;
-        }
+        bool AddLog(Point3 p, Span<Point3> buf) =>
+            TreeBuilder.AddLog(root, p, Radius, buf, ref logs, read, growing: false, allowLeaves: false);
 
         // Flared grounded buttress roots (2..4 asymmetric roots, never floating on slopes).
         int rootDirStart = (int)(Next() & 3);
@@ -72,7 +49,7 @@ internal static class WinterTree
 
         // Organic slightly leaning/curved trunk (continuous elbows, never disconnected).
         int leanDir = (int)(Next() & 7);
-        var lean = Compass8[leanDir];
+        var lean = TreeBuilder.Compass8[leanDir];
         int kink1Y = root.Y + 3 + (int)(Next() & 1);
         int kink2Y = height >= 10 ? root.Y + 6 + (int)(Next() & 1) : int.MaxValue;
         long tx = root.X, tz = root.Z;
@@ -98,7 +75,7 @@ internal static class WinterTree
             else if (y == kink2Y && (Next() & 1) == 0)
             {
                 int driftIdx = (leanDir + ((Next() & 1) == 0 ? 1 : 7)) & 7;
-                var d = Compass8[driftIdx];
+                var d = TreeBuilder.Compass8[driftIdx];
                 if (d.X != 0 && Math.Abs(tx + d.X - root.X) <= 2)
                 {
                     tx += d.X;
@@ -129,7 +106,7 @@ internal static class WinterTree
             Point3 start = trunkSpine[tierIdx];
 
             int dirIdx = (baseAzimuth + (b * 8) / primaryCount + (int)(Next() & 1)) & 7;
-            var d = Compass8[dirIdx];
+            var d = TreeBuilder.Compass8[dirIdx];
             int reach = b < primaryCount - 1 ? 2 + (int)(Next() % 3) : 2 + (int)(Next() & 1); // 2..4 blocks
 
             Point3 cur = start;
@@ -137,8 +114,8 @@ internal static class WinterTree
             bool climbed = false;
             for (int step = 1; step <= reach; step++)
             {
-                int nx = (int)cur.X + d.X;
-                int nz = (int)cur.Z + d.Z;
+                long nx = cur.X + d.X;
+                long nz = cur.Z + d.Z;
                 int ny = cur.Y;
                 if (Math.Abs(nx - root.X) > Radius || Math.Abs(nz - root.Z) > Radius) break;
                 // Keep limbs gnarly and face-connected (no floating diagonal corner-only blocks).

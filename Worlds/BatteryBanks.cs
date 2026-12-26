@@ -56,11 +56,12 @@ public sealed partial class ElectricalNetwork
         internal void Transfer(double watts,double seconds,bool charge)
         {
             if(_cell!=null){_cell.BatteryFlow(charge?watts:-watts,seconds);return;}
-            double total=_children.Sum(c=>c.Limit(seconds,charge));
-            if(total<=0)return;
-            // Evaluate all branch limits before any charge mutation. Physical
+            // Evaluate all branch limits once before any charge mutation. Physical
             // members never overlap, so every leaf receives one transaction.
-            var weights=_children.Select(c=>c.Limit(seconds,charge)).ToArray();
+            var weights=new double[_children.Length];
+            double total=0;
+            for(int i=0;i<_children.Length;i++){double w=_children[i].Limit(seconds,charge);weights[i]=w;total+=w;}
+            if(total<=0)return;
             for(int i=0;i<_children.Length;i++)if(weights[i]>0)_children[i].Transfer(watts*weights[i]/total,seconds,charge);
         }
     }

@@ -30,7 +30,7 @@ public sealed partial class GameSession
         {
             Projectiles.PrepareReframe();
             Vector3 delta=new(World.OriginX-ox,0,World.OriginZ-oz);World.SetOrigin(ox,oz);Projectiles.FinishReframe();Hostiles.Reframe(delta);
-            foreach(var mob in Mobs.Entities)mob.FrameChanged();World.Weather.Reframe(delta);World.Particles.Reframe(delta);Bobbing.Reframe(delta);Sounds.Clear();
+            foreach(var mob in Mobs.Entities)mob.FrameChanged();World.Weather.Reframe(delta);World.Particles.Reframe(delta);Bobbing.Reframe(delta);Sleep.Reframe(delta);PlayerVisual.Reframe(delta);Sounds.Clear();
             Camera.Position=Player.EyePosition;reframed=true;
         }
         var center=ChunkAddress.At((long)Math.Floor(target.X),(long)Math.Floor(target.Z));
@@ -62,5 +62,5 @@ public sealed partial class GameSession
     }
     private bool _streamClosed;
     internal void CloseStreaming(bool checkpointIsCurrent=false)
-    {if(World.IsInfinite&&World.ChunkLifecycle!=null&&!_streamClosed){try{World.ChunkLifecycle.CloseAsync(checkpointIsCurrent).AsTask().GetAwaiter().GetResult();_streamClosed=true;}catch(AggregateException e){throw new System.IO.IOException("Could not close all Infinite chunk records. The session remains open.",e);}}}
+    {if(World.IsInfinite&&World.ChunkLifecycle!=null&&!_streamClosed){try{World.ChunkLifecycle.CloseAsync(checkpointIsCurrent).AsTask().GetAwaiter().GetResult();_streamClosed=true;World.Lighting.DisposeTowers();}catch(AggregateException e){throw new System.IO.IOException("Could not close all Infinite chunk records. The session remains open.",e);}}}
 }

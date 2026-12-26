@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
@@ -24,9 +25,14 @@ internal sealed class ChunkRegionStore : IDisposable
             if(name.Length!=3||!long.TryParse(name[1],out long x)||!long.TryParse(name[2],out long z))throw new InvalidDataException("Invalid region filename.");
             var region=new ChunkAddress(x,z);
             using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite);ValidateHeader(file,region);var index=ReadIndex(file);
-            for(int slot=0;slot<Slots;slot++)if(BinaryPrimitives.ReadInt64LittleEndian(index.Bytes.AsSpan(8+slot*12))!=0)
+            for(int slot=0;slot<Slots;slot++)
             {
-                var address=new ChunkAddress(checked(x*32+slot%32),checked(z*32+slot/32));byte[] bytes=Read(address);
+                int entry=8+slot*12;
+                long offset=BinaryPrimitives.ReadInt64LittleEndian(index.Bytes.AsSpan(entry));
+                int length=BinaryPrimitives.ReadInt32LittleEndian(index.Bytes.AsSpan(entry+8));
+                if(offset==0 && length==0)continue;
+                var address=new ChunkAddress(checked(x*32+slot%32),checked(z*32+slot/32));
+                byte[] bytes=ReadFromOpenStream(file,address,offset,length);
                 yield return ChunkSnapshot.Decode(address,bytes);
             }
         }
@@ -57,15 +63,19 @@ internal sealed class ChunkRegionStore : IDisposable
         long offset=BinaryPrimitives.ReadInt64LittleEndian(index.Bytes.AsSpan(8+slot*12));
         int length=BinaryPrimitives.ReadInt32LittleEndian(index.Bytes.AsSpan(16+slot*12));
         if(offset==0 && length==0)return null;
+        return ReadFromOpenStream(file,address,offset,length);
+    }
+    private byte[] ReadFromOpenStream(FileStream file,ChunkAddress address,long offset,int length)
+    {
         if(offset<DataStart || length<RecordHeader || length>MaximumPacked+RecordHeader || offset>file.Length-length)throw new InvalidDataException("Invalid region record bounds.");
-        file.Position=offset;byte[] header=new byte[RecordHeader];file.ReadExactly(header);
-        if(BinaryPrimitives.ReadInt32LittleEndian(header)!=1 || BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(4))!=address.X
-            ||BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(12))!=address.Z || BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(20))!=(int)SaveCodec.Zstandard)throw new InvalidDataException("Region record identity/schema mismatch.");
-        int raw=BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(24)),packed=BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(28));
+        file.Position=offset;Span<byte> header=stackalloc byte[RecordHeader];file.ReadExactly(header);
+        if(BinaryPrimitives.ReadInt32LittleEndian(header)!=1 || BinaryPrimitives.ReadInt64LittleEndian(header[4..])!=address.X
+            ||BinaryPrimitives.ReadInt64LittleEndian(header[12..])!=address.Z || BinaryPrimitives.ReadInt32LittleEndian(header[20..])!=(int)SaveCodec.Zstandard)throw new InvalidDataException("Region record identity/schema mismatch.");
+        int raw=BinaryPrimitives.ReadInt32LittleEndian(header[24..]),packed=BinaryPrimitives.ReadInt32LittleEndian(header[28..]);
         if(raw<1||raw>MaximumPayload||packed<1||packed!=length-RecordHeader)throw new InvalidDataException("Invalid compressed chunk length.");
         byte[] decoded=new byte[raw];ReserveEncoded(packed);file.ReadExactly(_encoded.AsSpan(0,packed));
         _codec.Decompress(SaveCodec.Zstandard,_encoded.AsSpan(0,packed),decoded);
-        if(!CryptographicOperations.FixedTimeEquals(SHA256.HashData(decoded),header.AsSpan(32,32)))throw new InvalidDataException("Chunk checksum mismatch.");
+        if(!CryptographicOperations.FixedTimeEquals(SHA256.HashData(decoded),header.Slice(32,32)))throw new InvalidDataException("Chunk checksum mismatch.");
         return decoded;
     }
     internal async Task WriteAsync(ChunkAddress address,ReadOnlyMemory<byte> payload,CancellationToken token=default)
@@ -116,7 +126,7 @@ internal sealed class ChunkRegionStore : IDisposable
                     if(offset==0 && length==0)continue;
                     if(offset<DataStart || length<RecordHeader || length>MaximumPacked+RecordHeader || offset>source.Length-length)throw new InvalidDataException("Invalid compaction record bounds.");
                     var address=new ChunkAddress(checked(region.X*32+slot%32),checked(region.Z*32+slot/32));
-                    _=Read(address); // Validate identity, decoded budget and checksum before replacement.
+                    _=ReadFromOpenStream(source,address,offset,length); // Validate identity, decoded budget and checksum before replacement.
                     source.Position=offset;byte[] record=new byte[length];source.ReadExactly(record);
                     BinaryPrimitives.WriteInt64LittleEndian(index.AsSpan(entry),target.Position);BinaryPrimitives.WriteInt32LittleEndian(index.AsSpan(entry+8),length);target.Write(record);
                 }
@@ -133,14 +143,17 @@ internal sealed class ChunkRegionStore : IDisposable
         Directory.CreateDirectory(_directory);string path=PathFor(region);
         if(!File.Exists(path))Initialize(path,region);
         (byte[] Header, byte[] Packed, int PackedLength)[] prepared = null;
+        try
+        {
         if(records.Length>=4)
         {
             prepared = new (byte[], byte[], int)[records.Length];
             Parallel.For<SaveCompression>(0, records.Length, () => new SaveCompression(), (i, _, codec) =>
             {
                 var (address, payload) = records[i];
-                byte[] packedBuf = new byte[payload.Length + payload.Length / 128 + 4096];
-                int packed = codec.Compress(SaveCodec.Zstandard, payload, packedBuf);
+                int maxPacked = payload.Length + payload.Length / 128 + 4096;
+                byte[] packedBuf = ArrayPool<byte>.Shared.Rent(maxPacked);
+                int packed = codec.Compress(SaveCodec.Zstandard, payload, packedBuf.AsSpan(0, maxPacked));
                 byte[] hdr = new byte[RecordHeader];
                 BinaryPrimitives.WriteInt32LittleEndian(hdr, 1);
                 BinaryPrimitives.WriteInt64LittleEndian(hdr.AsSpan(4), address.X);
@@ -186,6 +199,13 @@ internal sealed class ChunkRegionStore : IDisposable
         }
         file.Flush(true);long generation=checked(BinaryPrimitives.ReadInt64LittleEndian(next)+1);BinaryPrimitives.WriteInt64LittleEndian(next,generation);Seal(next);
         file.Position=Header+(1-current.PageNumber)*Page;file.Write(next);file.Flush(true);
+        }
+        finally
+        {
+            if(prepared!=null)
+                for(int i=0;i<prepared.Length;i++)
+                    if(prepared[i].Packed!=null)ArrayPool<byte>.Shared.Return(prepared[i].Packed);
+        }
     }
     private static void Initialize(string path,ChunkAddress region)
     {

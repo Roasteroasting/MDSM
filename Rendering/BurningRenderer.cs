@@ -36,6 +36,7 @@ internal sealed class BurningRenderer : IDisposable
     private uint _rng = 0xB041CAFEu;
     private float _spawnAccum;
     private long _lastTicks;
+    private long _lastOriginX = long.MinValue, _lastOriginZ;
     private bool _manualTicked;
 
     internal int ActiveParticleCount
@@ -82,11 +83,28 @@ internal sealed class BurningRenderer : IDisposable
     {
         Array.Clear(_particles);
         _spawnAccum = 0f;
+        _lastOriginX = long.MinValue;
+    }
+
+    internal void Reframe(Vector3 delta)
+    {
+        for (int i = 0; i < _particles.Length; i++)
+            if (_particles[i].Life > 0f) _particles[i].Position += delta;
+    }
+
+    private void SyncOrigin(World world)
+    {
+        if (world == null) return;
+        if (_lastOriginX != long.MinValue && (_lastOriginX != world.OriginX || _lastOriginZ != world.OriginZ))
+            Reframe(new Vector3(_lastOriginX - world.OriginX, 0f, _lastOriginZ - world.OriginZ));
+        _lastOriginX = world.OriginX;
+        _lastOriginZ = world.OriginZ;
     }
 
     internal void Tick(float elapsed, World world, Camera camera)
     {
         if (world == null || camera == null || !float.IsFinite(elapsed) || elapsed <= 0f) return;
+        SyncOrigin(world);
         StepParticles(Math.Min(elapsed, 0.1f), world, camera.Position);
         _manualTicked = true;
     }
@@ -182,6 +200,7 @@ internal sealed class BurningRenderer : IDisposable
     public void Draw(Camera camera, World world, bool rainAtmosphere = true)
     {
         if (world == null || camera == null) return;
+        SyncOrigin(world);
 
         long now = Stopwatch.GetTimestamp();
         if (!_manualTicked)

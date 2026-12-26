@@ -187,6 +187,7 @@ internal static class PrototypeChecks
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(checks,GameplayRefinementChecks.All));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Wide registered content, reordered mappings and recoverable migration",RegisteredOverhaulChecks.Isolated)));
         checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Resident snapshot boundaries and immutable registered state copies",StreamingRegressionChecks.Run)));
+        checks=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(checks,("Architecture refactor invariants (Phases 1-6)",ArchitectureRefactorChecks.CheckAll)));
         if (fastOnly)
             checks = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(checks, c => !IsSlowCheck(c.Name)));
         if (!string.IsNullOrEmpty(filter))

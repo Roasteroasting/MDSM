@@ -113,7 +113,13 @@ internal static class GenerationBalanceChecks
             }
             Check(nearCoast,"Natural crop not on a temperate coast.");
         }
-        Check(snapshot.Blocks.Count(b=>b==(byte)BlockType.FarmlandWet)==crops.Length,"Generated unplanted soil.");
+        int wetFarmlandCount = 0;
+        for (int i = 0; i < 32768; i++)
+        {
+            BlockType bt = snapshot.StateData != null ? snapshot.StateData.TypeAt(i) : (BlockType)snapshot.Blocks[i];
+            if (bt == BlockType.FarmlandWet) wetFarmlandCount++;
+        }
+        Check(wetFarmlandCount==crops.Length,"Generated unplanted soil.");
 
         var world=new World(seed,WorldSize.Small,false);
         Point3 offset=new(address.BlockX,0,address.BlockZ);
@@ -127,7 +133,11 @@ internal static class GenerationBalanceChecks
         world.Farming.Update(401);
         foreach(var crop in local)
             Check(world.GetBlock(crop.Cell.X,crop.Cell.Y,crop.Cell.Z)>At(crop.Cell+offset),"Natural crops did not resume growth.");
-        BlockType At(Point3 p)=>(BlockType)snapshot.Blocks[Coordinates.Index(Coordinates.Mod(p.X,16),p.Y,Coordinates.Mod(p.Z,16))];
+        BlockType At(Point3 p)
+        {
+            int idx=Coordinates.Index(Coordinates.Mod(p.X,16),p.Y,Coordinates.Mod(p.Z,16));
+            return snapshot.StateData!=null?snapshot.StateData.TypeAt(idx):(BlockType)snapshot.Blocks[idx];
+        }
     }
 
     private static void Check(bool valid,string message)

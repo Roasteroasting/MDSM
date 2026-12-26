@@ -85,11 +85,11 @@ internal static partial class CoastalChecks
     {
         string root=Path.Combine(AppContext.BaseDirectory,".coastal-"+Guid.NewGuid().ToString("N"));World w=null;var p=new Point3(-16,111,-16);double remaining=0;
         try{
-            w=World.OpenStreamed(173,root,loaded:3,render:1,simulation:1);w.LiveMobs=new PassiveMobPopulation(w);w.LiveDrops=new DroppedItems(w);Pump(new(-1,-1),()=>w.IsLoaded(p)&&w.IsLoaded(p+new Point3(-1,0,0)));
+            w=World.OpenStreamed(173,root,loaded:3,render:1,simulation:1);w.LiveMobs=new PassiveMobPopulation(w);w.LiveDrops=new DroppedItems(w);Pump(new(-1,-1),()=>w.IsLoaded(p)&&w.IsLoaded(p+new Point3(-1,0,0))&&w.IsLoaded(p+new Point3(0,0,-1)));
             Put(w,p+new Point3(0,-1,0),BlockType.Grass);Put(w,p+new Point3(-1,-1,0),BlockType.WaterSource);Put(w,p,BlockType.Air);C(w.TryPlace(p,CoastalContent.Sugarcane,Away),"Negative seam cane planting");
             var owned=w.Vegetation.CaptureOwned(ChunkAddress.At(p.X,p.Z));remaining=owned.Saplings.Single(t=>t.Cell==p).Remaining;
             var concrete=p+new Point3(1,0,0);Put(w,concrete,BlockType.Air);C(StoneMaterials.Place(w,concrete,StoneMaterials.ConcreteItem(14),Away,null),"Streamed red concrete");
-            Pump(new(10,10),()=>!w.IsLoaded(p));w.ChunkLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();w=World.OpenStreamed(173,root,loaded:3,render:1,simulation:1);w.LiveMobs=new PassiveMobPopulation(w);w.LiveDrops=new DroppedItems(w);Pump(new(-1,-1),()=>w.IsLoaded(p)&&w.IsLoaded(p+new Point3(-1,0,0)));
+            Pump(new(10,10),()=>!w.IsLoaded(p));w.ChunkLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();w=World.OpenStreamed(173,root,loaded:3,render:1,simulation:1);w.LiveMobs=new PassiveMobPopulation(w);w.LiveDrops=new DroppedItems(w);Pump(new(-1,-1),()=>w.IsLoaded(p)&&w.IsLoaded(p+new Point3(-1,0,0))&&w.IsLoaded(p+new Point3(0,0,-1)));
             C(w.GetBlock(p.X,p.Y,p.Z)==CoastalContent.Sugarcane&&StoneMaterials.Color(w,concrete)==14,"Registered chunk persisted cane/concrete");Near(w.Vegetation.CaptureOwned(ChunkAddress.At(p.X,p.Z)).Saplings.Single(t=>t.Cell==p).Remaining,remaining,"Dormant deadline changed");
             w.Vegetation.Update(remaining+.01,null);C(w.GetBlock(p.X,p.Y+1,p.Z)==CoastalContent.Sugarcane,"Reloaded cane failed growth");
             // A three-high dormant owner must recheck water edited while its chunk was absent.
@@ -102,8 +102,9 @@ internal static partial class CoastalChecks
     private static void Generation()
     {
         var generator=new BetaDensityGenerator(173);int count=0;
-        for(int z=-6;z<=6&&count<8;z++)for(int x=-6;x<=6&&count<8;x++){
-            var address=new ChunkAddress(x,z);var chunk=generator.GenerateComplete(address,CancellationToken.None);if(chunk.StateData==null)continue;
+        void Inspect(ChunkAddress address)
+        {
+            var chunk=generator.GenerateComplete(address,CancellationToken.None);if(chunk.StateData==null)return;
             var second=generator.GenerateComplete(address,CancellationToken.None);C(second.StateData!=null,"Cane generation nondeterministic");
             for(int i=0;i<32768;i++){
                 C(chunk.StateData[i]==second.StateData[i],"Cane state repeatability");if(chunk.StateData.TypeAt(i)!=CoastalContent.Sugarcane)continue;
@@ -111,6 +112,9 @@ internal static partial class CoastalChecks
                 C(chunk.StateData.TypeAt(Coordinates.Index(lx,y-1,lz)) is BlockType.Grass or BlockType.Sand,"Generated cane substrate");int height=0;while(y+height<128&&chunk.StateData.TypeAt(Coordinates.Index(lx,y+height,lz))==CoastalContent.Sugarcane)height++;C(height is 2 or 3,"Generated cane height");count++;
             }
         }
+        for(int z=-6;z<=6&&count<8;z++)for(int x=-6;x<=6&&count<8;x++)Inspect(new(x,z));
+        for(long cz=-200;cz<=200&&count<8;cz+=3)for(long cx=-200;cx<=200&&count<8;cx+=3)
+            if(generator.SurfaceClimate.At(cx*16+8,cz*16+8)==Biome.WillowFen)Inspect(new(cx,cz));
         C(count>0,"No naturally generated shoreline cane found");Console.WriteLine($"Natural cane fixture: {count} stalks, deterministic registered palettes.");
     }
 }

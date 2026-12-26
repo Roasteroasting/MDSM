@@ -1,6 +1,8 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace MDSM.ContentModel;
 
@@ -9,7 +11,7 @@ public sealed class PaletteSection
 {
     public const int CellCount=16*16*16;
     private List<int> _palette=new();
-    private readonly Dictionary<int,int> _indices=new();
+    private Dictionary<int,int> _indices=new();
     private ulong[] _words=Array.Empty<ulong>();
     private MDSM.Worlds.BlockType[] _types;
     private int _perWord=64,_wordShift=6;private ulong _mask;
@@ -20,12 +22,14 @@ public sealed class PaletteSection
     private static readonly MDSM.Worlds.BlockType[] SingleAir = { MDSM.Worlds.BlockType.Air };
     internal MDSM.Worlds.BlockType TypeAt(int cell)
     {
-        if(_types==null)
+        var types=Volatile.Read(ref _types);
+        if(types==null)
         {
-            if(_palette.Count==1 && BlockStates.Get(_palette[0]).Type==MDSM.Worlds.BlockType.Air)_types=SingleAir;
-            else{var types=new MDSM.Worlds.BlockType[_palette.Count];for(int i=0;i<types.Length;i++)types[i]=BlockStates.Get(_palette[i]).Type;_types=types;}
+            if(_palette.Count==1 && BlockStates.Get(_palette[0]).Type==MDSM.Worlds.BlockType.Air)types=SingleAir;
+            else{types=new MDSM.Worlds.BlockType[_palette.Count];for(int i=0;i<types.Length;i++)types[i]=BlockStates.Get(_palette[i]).Type;}
+            Volatile.Write(ref _types,types);
         }
-        return _types[Index(cell)];
+        return types[Index(cell)];
     }
     public int BitsPerCell {get;private set;}
     public int PaletteCount=>_palette.Count;
@@ -81,7 +85,7 @@ public sealed class PaletteSection
     private int Add(int state)
     {
         if(state<0)throw new ArgumentOutOfRangeException(nameof(state));
-        int id=_palette.Count;_types=null;_palette.Add(state);_indices.Add(state,id);return id;
+        int id=_palette.Count;Volatile.Write(ref _types,null);_palette.Add(state);_indices.Add(state,id);return id;
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Index(int cell)
@@ -115,24 +119,36 @@ public sealed class PaletteSection
     private void Put(int cell,int id)
     {
         if(BitsPerCell==0)return;
-        int per=64/BitsPerCell,shift=cell%per*BitsPerCell;ulong mask=((1UL<<BitsPerCell)-1)<<shift;
-        _words[cell/per]=(_words[cell/per]&~mask)|((ulong)id<<shift);
+        int word=_wordShift>=0?cell>>_wordShift:cell/_perWord;
+        int shift=(cell-word*_perWord)*BitsPerCell;
+        ulong shiftedMask=_mask<<shift;
+        _words[word]=(_words[word]&~shiftedMask)|((ulong)id<<shift);
     }
     private void Repack(int bits)
     {
-        var ids=new int[CellCount];for(int i=0;i<ids.Length;i++)ids[i]=Index(i);
-        Width(bits);int per=64/bits;_words=new ulong[(CellCount+per-1)/per];
-        for(int i=0;i<ids.Length;i++)Put(i,ids[i]);
+        var ids=ArrayPool<int>.Shared.Rent(CellCount);
+        try
+        {
+            for(int i=0;i<CellCount;i++)ids[i]=Index(i);
+            Width(bits);_words=new ulong[(CellCount+_perWord-1)/_perWord];
+            for(int i=0;i<CellCount;i++)Put(i,ids[i]);
+        }
+        finally{ArrayPool<int>.Shared.Return(ids);}
     }
     public void Compact()
     {
         EnsureWritable();
-        var states=new int[CellCount];for(int i=0;i<states.Length;i++)states[i]=this[i];
-        _palette.Clear();_indices.Clear();_words=Array.Empty<ulong>();Width(0);
-        Add(states[0]);for(int i=1;i<states.Length;i++)if(!_indices.ContainsKey(states[i]))Add(states[i]);
-        int bits=_palette.Count<=1?0:32-System.Numerics.BitOperations.LeadingZeroCount((uint)(_palette.Count-1));
-        Width(bits);if(bits>0){int per=64/bits;_words=new ulong[(CellCount+per-1)/per];}
-        for(int i=0;i<states.Length;i++)Put(i,_indices[states[i]]);
+        var states=ArrayPool<int>.Shared.Rent(CellCount);
+        try
+        {
+            for(int i=0;i<CellCount;i++)states[i]=this[i];
+            _palette.Clear();_indices.Clear();Volatile.Write(ref _types,null);_words=Array.Empty<ulong>();Width(0);
+            Add(states[0]);for(int i=1;i<CellCount;i++)if(!_indices.ContainsKey(states[i]))Add(states[i]);
+            int bits=_palette.Count<=1?0:32-System.Numerics.BitOperations.LeadingZeroCount((uint)(_palette.Count-1));
+            Width(bits);if(bits>0)_words=new ulong[(CellCount+_perWord-1)/_perWord];
+            for(int i=0;i<CellCount;i++)Put(i,_indices[states[i]]);
+        }
+        finally{ArrayPool<int>.Shared.Return(states);}
     }
     private PaletteSection(int capacity, bool readOnly)
     {
@@ -155,6 +171,11 @@ public sealed class PaletteSection
     {
         if (!_shared) return;
         _palette = new List<int>(_palette);
+        if (_indices == null)
+        {
+            _indices = new Dictionary<int, int>(_palette.Count);
+            for (int i = 0; i < _palette.Count; i++) _indices.TryAdd(_palette[i], i);
+        }
         _words = _words.Length == 0 ? Array.Empty<ulong>() : (ulong[])_words.Clone();
         _shared = false;
     }

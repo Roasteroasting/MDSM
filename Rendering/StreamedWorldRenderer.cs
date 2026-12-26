@@ -38,6 +38,21 @@ public sealed partial class WorldRenderer
         Array.Resize(ref _visible, capacity);
         _water.EnsureSlotCapacity(capacity);
     }
+    private void DrainPendingJobs()
+    {
+        for (int i = _jobs.Count - 1; i >= 0; i--)
+        {
+            var job = _jobs[i];
+            try
+            {
+                var result = job.Task.GetAwaiter().GetResult();
+                ReturnBuilder(result.Terrain);
+            }
+            catch (Exception) { }
+        }
+        _jobs.Clear();
+    }
+
     private void PrepareStreamed(Camera camera,int budget,bool initial)
     {
         EnsureSlotCapacity(_world.ChunkSlotCapacity);
@@ -59,7 +74,16 @@ public sealed partial class WorldRenderer
         for(int i=_jobs.Count-1;i>=0;i--)
         {
             var job=_jobs[i];if(!job.Task.IsCompleted)continue;
-            var result=job.Task.GetAwaiter().GetResult();_jobs.RemoveAt(i);
+            _jobs.RemoveAt(i);
+            StreamedMeshResult result;
+            try
+            {
+                result=job.Task.GetAwaiter().GetResult();
+            }
+            catch (Exception)
+            {
+                continue;
+            }
             try
             {
                 int slot=job.Source.Slot;

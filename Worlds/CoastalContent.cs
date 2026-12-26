@@ -83,13 +83,15 @@ public static class StoneMaterials
     public static ShapedRecipe DyeRecipe(CraftingGrid grid)
     {
         if(grid.Station!=CraftingStation.Standard||grid.Width!=3)return null;
-        int dye=-1,quantity=0,dyes=0;var cells=new CraftingIngredient[grid.SlotCount];int n=0;
+        int dye=-1,quantity=0,dyes=0;
         for(int i=0;i<grid.SlotCount;i++){
             var s=grid[i];if(s.IsEmpty)continue;
             if(ConcreteItem(s.Item))quantity+=s.Count;
             else {int color=-1;for(int c=0;c<16;c++)if(s.Item==Items.Dye((DyeColor)c))color=c;if(color<0||dye>=0&&dye!=color)return null;dye=color;dyes+=s.Count;}
-            cells[n++]=new(s.Item,s.Count);
         }
-        return dye>=0&&quantity>0&&quantity<=64&&quantity==dyes?new(3,3,cells,new(ConcreteItem(dye),quantity),true):null;
+        if(dye<0||quantity<=0||quantity>64||quantity!=dyes)return null;
+        var cells=new CraftingIngredient[grid.SlotCount];int n=0;
+        for(int i=0;i<grid.SlotCount;i++){var s=grid[i];if(!s.IsEmpty)cells[n++]=new(s.Item,s.Count);}
+        return new(3,3,cells,new(ConcreteItem(dye),quantity),true);
     }
 }

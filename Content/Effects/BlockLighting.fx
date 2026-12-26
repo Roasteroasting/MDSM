@@ -119,17 +119,14 @@ VSOutput VSMain(VSInput input)
         block = (blockByte - 64) * 0.25;
         float level = max(block, max(0, sky - (14 - floor(Daylight + 0.00001))));
         float minimum = 0.025 + 0.12 * Brightness;
-        output.CornerLight = input.Color.r * (minimum + (1 - minimum) * pow(saturate(level / 14), 1.7));
+        output.CornerLight = input.Color.r * (minimum + (1 - minimum) * pow(max(saturate(level / 14), 0.00001), 1.7));
     }
     output.LightLevels = float2(sky, block);
     return output;
 }
 
-float SampleShadow(float3 worldPos, float3 sunDir)
+float SampleShadow(float3 worldPos, float3 sunDir, float3 crossN, float lenSq)
 {
-    // Scale world-space derivatives up so lenSq never underflows below float precision / 0.00001 at view distance.
-    float3 crossN = cross(ddx(worldPos) * 1024.0, ddy(worldPos) * 1024.0);
-    float lenSq = dot(crossN, crossN);
     float3 biasedPos = worldPos;
     float ndotl = 1.0;
     float ndotlFade = 1.0;
@@ -217,6 +214,13 @@ float ValueNoise2D(float2 p)
 
 float4 PSMain(VSOutput input) : COLOR0
 {
+    // Compute screen-space geometric normal derivatives once before clip() and divergent branches.
+    // Scale world-space derivatives up so lenSq never underflows below float precision / 0.00001 at view distance.
+    float3 dPosX = ddx(input.WorldPos) * 1024.0;
+    float3 dPosY = ddy(input.WorldPos) * 1024.0;
+    float3 faceCross = cross(dPosX, dPosY);
+    float faceLenSq = dot(faceCross, faceCross);
+
     float4 tex = tex2D(TextureSampler, input.Uv);
     clip(tex.a * input.Color.a - AlphaCutoff);
     float3 baseTex = tex.rgb;
@@ -255,7 +259,7 @@ float4 PSMain(VSOutput input) : COLOR0
         blockLevel = floor(input.Color.b * 255 + 0.5);
         float level = max(blockLevel, max(0, skyLevel - (14 - floor(Daylight + 0.00001))));
         float minimum = 0.025 + 0.12 * Brightness;
-        float light = minimum + (1 - minimum) * pow(saturate(level / 14), 1.7);
+        float light = minimum + (1 - minimum) * pow(max(saturate(level / 14), 0.00001), 1.7);
         rgb = baseTex * input.Color.r * light;
     }
 
@@ -268,7 +272,7 @@ float4 PSMain(VSOutput input) : COLOR0
         float shadowMask = sunExposure * blockProtect * ShadowStrength;
         if (shadowMask > 0.001)
         {
-            float shadowFactor = SampleShadow(input.WorldPos, ShadowSunDirection);
+            float shadowFactor = SampleShadow(input.WorldPos, ShadowSunDirection, faceCross, faceLenSq);
             float shadowAmt = shadowFactor * shadowMask;
             float3 shadowColor = lerp(float3(1.0, 1.0, 1.0), ShadowTint, shadowAmt);
             rgb *= shadowColor;
@@ -289,14 +293,12 @@ float4 PSMain(VSOutput input) : COLOR0
 
     if (SnowSparkle > 0.001)
     {
-        float3 spCross = cross(ddx(input.WorldPos) * 1024.0, ddy(input.WorldPos) * 1024.0);
-        float spLenSq = dot(spCross, spCross);
-        float3 spNrm = spCross * rsqrt(spLenSq + 0.00001);
+        float3 spNrm = faceCross * rsqrt(faceLenSq + 0.00001);
         float3 toCamS = CameraPosition - input.WorldPos;
         float camDistS = sqrt(dot(toCamS, toCamS) + 0.00001);
         float3 vDirS = toCamS / camDistS;
         if (dot(spNrm, vDirS) < 0.0) spNrm = -spNrm;
-        float isTopFace = step(0.5, spNrm.y) * step(0.00001, spLenSq);
+        float isTopFace = step(0.5, spNrm.y) * step(0.00001, faceLenSq);
 
         float maxC = max(baseTex.r, max(baseTex.g, baseTex.b));
         float minC = min(baseTex.r, min(baseTex.g, baseTex.b));
@@ -320,11 +322,9 @@ float4 PSMain(VSOutput input) : COLOR0
     {
         float skyLit = max(0.0, skyLevel - (14.0 - floor(Daylight + 0.00001)));
         // Pixelated (16x16 block-texel-snapped) patchy puddles on strictly sky-exposed flat top faces only.
-        float3 rainCross = cross(ddx(input.WorldPos) * 1024.0, ddy(input.WorldPos) * 1024.0);
-        float rainLenSq = dot(rainCross, rainCross);
-        if (rainLenSq > 0.00001)
+        if (faceLenSq > 0.00001)
         {
-            float3 nrm = rainCross * rsqrt(rainLenSq + 0.00001);
+            float3 nrm = faceCross * rsqrt(faceLenSq + 0.00001);
             float3 toCam = CameraPosition - input.WorldPos;
             float camDist = sqrt(dot(toCam, toCam) + 0.00001);
             float3 viewDir = toCam / camDist;

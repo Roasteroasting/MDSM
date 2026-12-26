@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using MDSM.ContentModel;
+using MDSM.Worlds.Streaming;
 
 namespace MDSM.Worlds;
 
@@ -11,10 +12,26 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
 {
     private readonly World _world;
     private readonly HashSet<Point3> _cells=new();
+    private readonly Dictionary<ChunkAddress,HashSet<Point3>> _byChunk=new();
     internal StructureStateMap(World world)=>_world=world;
     public int Count=>_cells.Count;
     public IEnumerable<Point3> Keys=>_cells;
     public ICollection<StructureState> Values=>_cells.Select(Read).ToArray();
+    private void TrackAdd(Point3 cell)
+    {
+        if(!_cells.Add(cell))return;
+        var addr=ChunkAddress.At(cell.X,cell.Z);
+        if(!_byChunk.TryGetValue(addr,out var set))_byChunk[addr]=set=new();
+        set.Add(cell);
+    }
+    private bool TrackRemove(Point3 cell)
+    {
+        if(!_cells.Remove(cell))return false;
+        var addr=ChunkAddress.At(cell.X,cell.Z);
+        if(_byChunk.TryGetValue(addr,out var set)&&set.Remove(cell)&&set.Count==0)_byChunk.Remove(addr);
+        return true;
+    }
+    internal bool TryGetChunkCells(ChunkAddress addr,out HashSet<Point3> cells)=>_byChunk.TryGetValue(addr,out cells);
     private StructureState Read(Point3 cell)
     {
         var entry=BlockStates.Get(_world.StateHandle(cell));
@@ -24,7 +41,7 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
     public StructureState this[Point3 cell]
     {
         get=>_cells.Contains(cell)?Read(cell):throw new KeyNotFoundException();
-        set{_world.SetStateHandle(cell,BlockStates.WithGeometry(_world.StateHandle(cell),value));_cells.Add(cell);_world.NotifyBlockStateChanged(cell);}
+        set{_world.SetStateHandle(cell,BlockStates.WithGeometry(_world.StateHandle(cell),value));TrackAdd(cell);_world.NotifyBlockStateChanged(cell);}
     }
     public bool ContainsKey(Point3 cell)=>_cells.Contains(cell);
     public bool TryGetValue(Point3 cell,out StructureState value){if(_cells.Contains(cell)){value=Read(cell);return true;}value=default;return false;}
@@ -32,21 +49,22 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
     public bool TryAdd(Point3 cell,StructureState value){if(_cells.Contains(cell))return false;this[cell]=value;return true;}
     public bool Remove(Point3 cell)
     {
-        if(!_cells.Remove(cell))return false;
+        if(!TrackRemove(cell))return false;
         if(_world.IsLoaded(cell))_world.SetStateHandle(cell,BlockStates.Default(_world.GetBlock(cell.X,cell.Y,cell.Z)));
         return true;
     }
-    internal void Detach(Point3 cell)=>_cells.Remove(cell);
-    internal void AttachIndex(Point3 cell)=>_cells.Add(cell);
+    internal void Detach(Point3 cell)=>TrackRemove(cell);
+    internal void AttachIndex(Point3 cell)=>TrackAdd(cell);
     internal void IndexCell(Point3 cell,BlockStates.Entry entry)
     {
         var type=entry.Type;bool required=WoodContent.IsFenceGate(type)||WoodContent.IsDoorLower(type)||type is BlockType.Torch or BlockType.Bed or BlockType.BedHead||type==WildlifeContent.AntlerTrophy||WildlifeContent.IsRug(type)||World.OrientedBuilding(type);
-        if(required||entry.Facing!=0||entry.Open||WoolMaterials.Block(entry.Type)&&entry.Color!=0)_cells.Add(cell);else _cells.Remove(cell);
+        if(required||entry.Facing!=0||entry.Open||WoolMaterials.Block(entry.Type)&&entry.Color!=0)TrackAdd(cell);else TrackRemove(cell);
     }
     internal void IndexChunk(Chunk chunk)
     {
         Span<bool> stackMatches=stackalloc bool[256];
-        for(int sectionIndex=0;sectionIndex<8;sectionIndex++)
+        int sectionCount=chunk.Storage.SectionCount;
+        for(int sectionIndex=0;sectionIndex<sectionCount;sectionIndex++)
         {
             var section=chunk.Storage.Section(sectionIndex);
             int pCount=section.PaletteCount;
@@ -59,7 +77,8 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
                 matches[n]=match;any|=match;
             }
             if(!any)continue;
-            for(int i=0;i<4096;i++)if(matches[section.LocalIndex(i)])_cells.Add(new(chunk.OriginX+(i&15),sectionIndex*16+(i>>8),chunk.OriginZ+((i>>4)&15)));
+            int baseY=sectionIndex*16;
+            for(int i=0;i<4096;i++)if(matches[section.LocalIndex(i)])TrackAdd(new(chunk.OriginX+(i&15),baseY+(i>>8),chunk.OriginZ+((i>>4)&15)));
         }
     }
     public IEnumerator<KeyValuePair<Point3,StructureState>> GetEnumerator()=>_cells.Select(p=>new KeyValuePair<Point3,StructureState>(p,Read(p))).GetEnumerator();

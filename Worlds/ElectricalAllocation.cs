@@ -14,10 +14,10 @@ internal static class ElectricalAllocation
     {
         var delivered=new double[requested.Length];var active=requested.Select(w=>w>0).ToArray();
         if(!active.Contains(true)||production.All(w=>w<=0))return new(delivered,new double[production.Length]);
-        Flow final=null;
+        var f=new Flow(2+production.Length+requested.Length,production.Length,requested.Length);
         var full=Build(1);
         if(full.Satisfied)
-            return new(full.Demand.Select(e=>e.Initial-e.Remaining).ToArray(),full.Supply.Select(e=>e.Initial-e.Remaining).ToArray());
+            return new(full.Demand.Select(e=>full.UsedOf(e)).ToArray(),full.Supply.Select(e=>full.UsedOf(e)).ToArray());
         for(int round=0;round<=requested.Length;round++)
         {
             double lo=0,hi=1;
@@ -26,22 +26,21 @@ internal static class ElectricalAllocation
                 double ratio=(lo+hi)/2;var trial=Build(ratio);
                 if(trial.Satisfied)lo=ratio;else hi=ratio;
             }
-            final=Build(lo);
             for(int i=0;i<requested.Length;i++)if(active[i])delivered[i]=requested[i]*lo;
             if(lo>1-1e-8||!active.Contains(true))break;
             var cut=Build(Math.Min(1,lo+1e-6));var fromSource=cut.Reachable();bool frozen=false;
             for(int i=0;i<requested.Length;i++)if(active[i]&&!fromSource[1+production.Length+i]){active[i]=false;frozen=true;}
             if(!frozen)break;
         }
-        final=Build(0);
-        var used=new double[production.Length];for(int i=0;i<used.Length;i++)used[i]=production[i]-final.Supply[i].Remaining;
+        var final=Build(0);
+        var used=new double[production.Length];for(int i=0;i<used.Length;i++)used[i]=production[i]-final.RemainingOf(final.Supply[i]);
         // Read actual sink flows, avoiding even numerical creation of a watt.
-        for(int i=0;i<delivered.Length;i++)delivered[i]=final.Demand[i].Initial-final.Demand[i].Remaining;
+        for(int i=0;i<delivered.Length;i++)delivered[i]=final.UsedOf(final.Demand[i]);
         return new(delivered,used);
 
         Flow Build(double ratio)
         {
-            var f=new Flow(2+production.Length+requested.Length,production.Length,requested.Length);
+            f.Reset();
             for(int i=0;i<production.Length;i++)
             {
                 f.Supply[i]=f.Add(0,1+i,production[i]);
@@ -55,31 +54,43 @@ internal static class ElectricalAllocation
             f.Run();return f;
         }
     }
-    private sealed class Edge(int to,int reverse,double capacity)
+    private struct Edge(int to,int reverse,double capacity)
     {public readonly int To=to,Reverse=reverse;public readonly double Initial=capacity;public double Remaining=capacity;}
     private sealed class Flow
     {
         private readonly List<Edge>[] _edges;
         private readonly int[] _level,_next,_queue;
-        public readonly Edge[] Supply,Demand;
+        private readonly bool[] _seen;
+        public readonly EdgeRef[] Supply,Demand;
         public readonly int Sink;
         public double Required,Total;
         public bool Satisfied=>Total+1e-7>=Required;
+        public readonly struct EdgeRef(int from,int index){public readonly int From=from,Index=index;}
         public Flow(int count,int sources,int loads)
         {
             Sink=count-1;_edges=new List<Edge>[count];for(int i=0;i<count;i++)_edges[i]=new();
-            _level=new int[count];_next=new int[count];_queue=new int[count];Supply=new Edge[sources];Demand=new Edge[loads];
+            _level=new int[count];_next=new int[count];_queue=new int[count];_seen=new bool[count];
+            Supply=new EdgeRef[sources];Demand=new EdgeRef[loads];
         }
-        public Edge Add(int from,int to,double capacity)
+        public void Reset()
         {
-            var e=new Edge(to,_edges[to].Count,capacity);var reverse=new Edge(from,_edges[from].Count,0);
-            _edges[from].Add(e);_edges[to].Add(reverse);return e;
+            for(int i=0;i<_edges.Length;i++)_edges[i].Clear();
+            Required=0;Total=0;
         }
+        public EdgeRef Add(int from,int to,double capacity)
+        {
+            int fromIdx=_edges[from].Count,toIdx=_edges[to].Count;
+            _edges[from].Add(new Edge(to,toIdx,capacity));
+            _edges[to].Add(new Edge(from,fromIdx,0));
+            return new EdgeRef(from,fromIdx);
+        }
+        public double RemainingOf(EdgeRef r)=>_edges[r.From][r.Index].Remaining;
+        public double UsedOf(EdgeRef r)=>_edges[r.From][r.Index].Initial-_edges[r.From][r.Index].Remaining;
         public bool[] Reachable()
         {
-            var seen=new bool[_edges.Length];int head=0,tail=0;_queue[tail++]=0;seen[0]=true;
-            while(head<tail)foreach(var e in _edges[_queue[head++]])if(e.Remaining>1e-8&&!seen[e.To]){seen[e.To]=true;_queue[tail++]=e.To;}
-            return seen;
+            Array.Clear(_seen);int head=0,tail=0;_queue[tail++]=0;_seen[0]=true;
+            while(head<tail)foreach(var e in _edges[_queue[head++]])if(e.Remaining>1e-8&&!_seen[e.To]){_seen[e.To]=true;_queue[tail++]=e.To;}
+            return _seen;
         }
         public void Run()
         {
@@ -97,11 +108,15 @@ internal static class ElectricalAllocation
         private double Push(int from,double amount)
         {
             if(from==Sink)return amount;
-            for(;_next[from]<_edges[from].Count;_next[from]++)
+            var list=_edges[from];
+            for(;_next[from]<list.Count;_next[from]++)
             {
-                var e=_edges[from][_next[from]];if(e.Remaining<=1e-8||_level[e.To]!=_level[from]+1)continue;
+                int idx=_next[from];
+                var e=list[idx];if(e.Remaining<=1e-8||_level[e.To]!=_level[from]+1)continue;
                 double pushed=Push(e.To,Math.Min(amount,e.Remaining));if(pushed<=1e-8)continue;
-                e.Remaining-=pushed;_edges[e.To][e.Reverse].Remaining+=pushed;return pushed;
+                e.Remaining-=pushed;list[idx]=e;
+                var revList=_edges[e.To];var rev=revList[e.Reverse];rev.Remaining+=pushed;revList[e.Reverse]=rev;
+                return pushed;
             }
             return 0;
         }

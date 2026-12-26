@@ -59,8 +59,8 @@ public sealed class PrimedTnt
 
         for (int i = 0; i < steps; i++)
         {
-            if (MoveAxis(world, step.X, 0)) Velocity = new Vector3(0, Velocity.Y, Velocity.Z);
-            if (MoveAxis(world, step.Z, 2)) Velocity = new Vector3(Velocity.X, Velocity.Y, 0);
+            if (MoveAxis(world, step.X, 0)) { Velocity = new Vector3(0, Velocity.Y, Velocity.Z); step.X = 0; }
+            if (MoveAxis(world, step.Z, 2)) { Velocity = new Vector3(Velocity.X, Velocity.Y, 0); step.Z = 0; }
             if (MoveAxis(world, step.Y, 1))
             {
                 if (step.Y < 0) Grounded = true;
@@ -134,6 +134,7 @@ public sealed class TntCollection
     public const int Maximum = 64;
     private readonly World _world;
     private readonly List<PrimedTnt> _active = new();
+    private readonly HashSet<uint> _syncIds = new();
     private readonly Random _random = new();
     private uint _nextNetworkId = 1;
 
@@ -215,11 +216,11 @@ public sealed class TntCollection
 
     internal void SyncRemote(ReadOnlySpan<RemoteTntSnapshot> snapshots)
     {
-        var seen = new HashSet<uint>();
+        _syncIds.Clear();
         for (int i = 0; i < snapshots.Length; i++)
         {
             var s = snapshots[i];
-            seen.Add(s.NetworkId);
+            _syncIds.Add(s.NetworkId);
             PrimedTnt tnt = FindByNetworkId(s.NetworkId);
             if (tnt == null)
             {
@@ -234,7 +235,7 @@ public sealed class TntCollection
             }
         }
         for (int i = _active.Count - 1; i >= 0; i--)
-            if (!seen.Contains(_active[i].NetworkId)) _active.RemoveAt(i);
+            if (!_syncIds.Contains(_active[i].NetworkId)) _active.RemoveAt(i);
     }
 
     internal void TickRemoteInterpolation(float dt)

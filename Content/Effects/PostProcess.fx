@@ -89,25 +89,12 @@ float Bayer4x4(float2 pos)
 {
     float x = floor(fmod(pos.x, 4.0));
     float y = floor(fmod(pos.y, 4.0));
-    float index = x + y * 4.0;
-    // 4x4 ordered Bayer matrix encoded via arithmetic for ps_3_0 without int bitwise ops.
-    float value = 0.0;
-    if (index == 0.0) value = 0.0;
-    else if (index == 1.0) value = 8.0;
-    else if (index == 2.0) value = 2.0;
-    else if (index == 3.0) value = 10.0;
-    else if (index == 4.0) value = 12.0;
-    else if (index == 5.0) value = 4.0;
-    else if (index == 6.0) value = 14.0;
-    else if (index == 7.0) value = 6.0;
-    else if (index == 8.0) value = 3.0;
-    else if (index == 9.0) value = 11.0;
-    else if (index == 10.0) value = 1.0;
-    else if (index == 11.0) value = 9.0;
-    else if (index == 12.0) value = 15.0;
-    else if (index == 13.0) value = 7.0;
-    else if (index == 14.0) value = 13.0;
-    else value = 5.0;
+    // Branchless 4x4 ordered Bayer matrix matching [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]] / 16.
+    float x0 = frac(x * 0.5) * 2.0;
+    float x1 = floor(x * 0.5);
+    float y0 = frac(y * 0.5) * 2.0;
+    float y1 = floor(y * 0.5);
+    float value = abs(x0 - y0) * 8.0 + y0 * 4.0 + abs(x1 - y1) * 2.0 + y1;
     return (value / 16.0) - 0.5;
 }
 

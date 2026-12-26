@@ -4,9 +4,22 @@ using MDSM.Audio;
 
 namespace MDSM.Worlds;
 
-public sealed partial class World
+public sealed partial class World : IVoxelVolume
 {
-    public MDSM.ContentModel.ContentKey Dimension {get;internal set;}=new("mdsm:overworld");
+    private DimensionConfig _config = DimensionConfig.Overworld;
+    public DimensionConfig Config
+    {
+        get => _config;
+        internal set => _config = value ?? DimensionConfig.Overworld;
+    }
+    public MDSM.ContentModel.ContentKey Dimension
+    {
+        get => _config.Id;
+        internal set => _config = DimensionRegistry.TryGet(value, out var cfg) ? cfg : _config with { Id = value };
+    }
+    public WorldVerticalBounds VerticalBounds => _config.Bounds;
+    public int MinY => _config.Bounds.MinY;
+    public int MaxY => _config.Bounds.MaxY;
     public const int Height = 128;
     public WorldSize Size { get; }
     public bool IsInfinite=>Size==WorldSize.Infinite;
@@ -189,7 +202,20 @@ public sealed partial class World
     }
 
     public bool Contains(long x, int y, long z) =>
-        y>=0 && y<Height && (IsInfinite?Streaming.Coordinates.Valid(x,z):x>=0 && x<Width && z>=0 && z<Depth);
+        y>=MinY && y<MaxY && (IsInfinite?Streaming.Coordinates.Valid(x,z):x>=0 && x<Width && z>=0 && z<Depth);
+
+    public int GetStateHandle(long x, int y, long z) => StateHandle(new Point3(x, y, z));
+
+    public bool TryGetSection(Streaming.SectionCoord coord, out MDSM.ContentModel.PaletteSection section)
+    {
+        int sectionIndex = coord.Y - VerticalBounds.MinSectionY;
+        if (sectionIndex < 0 || !TryGetChunkAt(coord.BlockX, coord.BlockZ, out var chunk))
+        {
+            section = null;
+            return false;
+        }
+        return chunk.Storage.TryGetSection(sectionIndex, out section);
+    }
 
     public BlockType GetBlock(long x, int y, long z)
     {

@@ -32,6 +32,7 @@ internal sealed class FireflyParticles : IDisposable
     private readonly BasicEffect _effect;
     private uint _rng = 0xF1EF1E5;
     private float _spawnTimer;
+    private long _lastOriginX = long.MinValue, _lastOriginZ;
     public int ActiveCount { get; private set; }
 
     public FireflyParticles(GraphicsDevice device)
@@ -64,12 +65,30 @@ internal sealed class FireflyParticles : IDisposable
         for (int i = 0; i < MaxFireflies; i++) _pool[i].Active = false;
         ActiveCount = 0;
         _spawnTimer = 0f;
+        _lastOriginX = long.MinValue;
+    }
+
+    internal void Reframe(Vector3 delta)
+    {
+        for (int i = 0; i < MaxFireflies; i++)
+        {
+            if (!_pool[i].Active) continue;
+            _pool[i].Position += delta;
+            _pool[i].Anchor += delta;
+        }
     }
 
     public void Update(float elapsed, World world, Vector3 cameraPosition)
     {
         if (!float.IsFinite(elapsed) || elapsed <= 0f) return;
         float dt = Math.Min(elapsed, 0.1f);
+        if (world != null)
+        {
+            if (_lastOriginX != long.MinValue && (_lastOriginX != world.OriginX || _lastOriginZ != world.OriginZ))
+                Reframe(new Vector3(_lastOriginX - world.OriginX, 0f, _lastOriginZ - world.OriginZ));
+            _lastOriginX = world.OriginX;
+            _lastOriginZ = world.OriginZ;
+        }
         bool duskOrNight = world != null && world.Time.SunlightLevel <= 8;
 
         int active = 0;

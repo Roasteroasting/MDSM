@@ -71,9 +71,10 @@ internal static class WaterMeshBuilder
             return !Water.IsWater(b) && !Blocks.IsOpaque(b);
         }
 
-        for (int s = 0; s < 8; s++)
+        int sectionCount = chunk.Storage.SectionCount;
+        for (int s = 0; s < sectionCount; s++)
         {
-            var section = chunk.Storage.Section(s);
+            if (!chunk.Storage.TryGetSection(s, out var section)) continue;
             if (!section.ContainsTypeRange((int)BlockType.WaterSource, (int)BlockType.WaterFlow7)) continue;
             bool uniformWater = section.BitsPerCell == 0 && Water.IsWater(section.TypeAt(0));
             int yBase = s * 16;

@@ -12,21 +12,30 @@ namespace MDSM.Networking;
 internal static class ChunkWireCodec
 {
     public const int SliceSize = 960;
+    [ThreadStatic] private static SaveCompression _threadCodec;
+    [ThreadStatic] private static MemoryStream _threadRawStream;
+    [ThreadStatic] private static byte[] _threadCompressBuffer;
+
+    private static SaveCompression Codec => _threadCodec ??= new SaveCompression();
 
     public static (byte[] Compressed, int UncompressedBytes) Compress(PaletteChunk storage)
     {
-        using var rawStream = new MemoryStream(4096);
+        var rawStream = _threadRawStream ??= new MemoryStream(4096);
+        rawStream.SetLength(0);
+        rawStream.Position = 0;
         for (int i = 0; i < 8; i++)
             RegisteredPaletteCodec.Write(rawStream, storage.Section(i), id => BlockStates.Get(id).State);
-        byte[] raw = rawStream.ToArray();
-        if (raw.Length == 0 || raw.Length > MultiplayerCodec.MaximumUncompressedChunkBytes)
+        int rawLength = (int)rawStream.Length;
+        if (rawLength == 0 || rawLength > MultiplayerCodec.MaximumUncompressedChunkBytes)
             throw new InvalidDataException("Chunk wire payload exceeds size bound.");
-        using var codec = new SaveCompression();
-        byte[] buffer = new byte[raw.Length + raw.Length / 128 + 4096];
-        int written = codec.Compress(SaveCodec.Zstandard, raw, buffer);
+        var raw = rawStream.GetBuffer().AsSpan(0, rawLength);
+        int needed = rawLength + rawLength / 128 + 4096;
+        if (_threadCompressBuffer == null || _threadCompressBuffer.Length < needed)
+            _threadCompressBuffer = new byte[needed];
+        int written = Codec.Compress(SaveCodec.Zstandard, raw, _threadCompressBuffer);
         if (written <= 0 || written > MultiplayerCodec.MaximumCompressedChunkBytes)
             throw new InvalidDataException("Compressed chunk payload exceeds wire limit.");
-        return (buffer.AsSpan(0, written).ToArray(), raw.Length);
+        return (_threadCompressBuffer.AsSpan(0, written).ToArray(), rawLength);
     }
 
     public static PaletteChunk Decompress(ReadOnlySpan<byte> compressed, int uncompressedBytes)
@@ -35,8 +44,7 @@ internal static class ChunkWireCodec
             || uncompressedBytes <= 0 || uncompressedBytes > MultiplayerCodec.MaximumUncompressedChunkBytes)
             throw new InvalidDataException("Invalid compressed chunk dimensions.");
         byte[] raw = new byte[uncompressedBytes];
-        using (var codec = new SaveCompression())
-            codec.Decompress(SaveCodec.Zstandard, compressed, raw);
+        Codec.Decompress(SaveCodec.Zstandard, compressed, raw);
         using var stream = new MemoryStream(raw, false);
         var sections = new PaletteSection[8];
         for (int i = 0; i < 8; i++)

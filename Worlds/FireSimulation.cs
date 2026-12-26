@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
 using MDSM.Audio;
+using MDSM.Worlds.Streaming;
 
 namespace MDSM.Worlds;
 
@@ -119,7 +120,7 @@ public sealed partial class FireSimulation(World world)
         {
             _ticks.Dequeue();LastProcessed++;
             if(!_flames.TryGetValue(next.Cell,out var flame)||flame.Version!=next.Version)continue;
-            if(!world.IsSimulated(next.Cell)){flame.Expires+=1;flame.Due=_time+1;_ticks.Enqueue((next.Cell,flame.Version),flame.Due);continue;}
+            if(!world.IsSimulated(next.Cell)){flame.Expires=Math.Min(flame.Expires+1,_time+18);flame.Due=_time+1;_ticks.Enqueue((next.Cell,flame.Version),flame.Due);continue;}
             Point3 cell=next.Cell;bool wet=world.Weather.ExposedRain(world.Center(cell));Point3? fuel=null;
             flame.Attachment=Attachment(cell);
             foreach(Point3 d in Adjacent)
@@ -142,6 +143,17 @@ public sealed partial class FireSimulation(World world)
                 }
             }
             flame.Version++;flame.Due=_time+1;_ticks.Enqueue((cell,flame.Version),flame.Due);
+        }
+    }
+    internal void CopyChunkTo(ChunkAddress a,Point3 origin,FireSimulation target)
+    {
+        if(_flames.Count==0)return;
+        foreach(var p in _flames)
+        {
+            if(!ChunkGameplay.Owns(a,p.Key))continue;
+            var cell=new Point3(p.Key.X-origin.X,p.Key.Y,p.Key.Z-origin.Z);
+            var f=new Flame{Expires=target._time+Math.Clamp(p.Value.Expires-_time,0,18),Due=target._time+Math.Clamp(p.Value.Due-_time,0,1),Attachment=p.Value.Attachment==FireAttachment.Automatic?target.Infer(cell):p.Value.Attachment};
+            target._flames[cell]=f;target._ticks.Enqueue((cell,0),f.Due);
         }
     }
     public FireState[] Capture()

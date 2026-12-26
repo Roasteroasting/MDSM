@@ -28,7 +28,7 @@ public sealed partial class BlockLighting
     private byte[] _direct;
     private Chunk[] _columns;
     private int[] _columnOffsets;
-    private static readonly byte[] Costs=CreateCosts();
+    private static volatile byte[] _costs=CreateCosts();
     private int[] _queue;
     private int _read,_write,_count;
     private int _fieldStage,_fieldY,_fieldZ,_fieldMaxY; private long _fieldOriginX,_fieldOriginZ;
@@ -72,11 +72,39 @@ public sealed partial class BlockLighting
     }
     public BlockLighting(World world)=>_world=world;
     // Glass and thin open geometry transmit daylight; leaves/water/ice attenuate it.
-    public static int Transmission(BlockType block)=>(uint)block<Costs.Length?Costs[(int)block]:IceContent.IsIce(block)||WoodContent.IsLeaves(block)?1:Blocks.IsOpaque(block)?16:0;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static int Transmission(BlockType block)
+    {
+        var costs=_costs;
+        int id=(int)block;
+        if((uint)id<(uint)costs.Length)
+        {
+            byte cached=costs[id];
+            if(cached!=255)return cached;
+        }
+        return TransmissionSlow(block);
+    }
+    private static int TransmissionSlow(BlockType block)
+    {
+        byte cost=(byte)(IceContent.IsIce(block)||WoodContent.IsLeaves(block)||Water.IsWater(block)?1:Blocks.IsOpaque(block)?16:0);
+        if(!MDSM.Worlds.Blocks.IsDefined(block))return cost;
+        int id=(int)block;
+        var costs=_costs;
+        if(id>=costs.Length)
+        {
+            int next=costs.Length;while(next<=id)next*=2;
+            var grown=new byte[next];Array.Fill(grown,(byte)255);Array.Copy(costs,grown,costs.Length);
+            grown[id]=cost;_costs=grown;
+        }
+        else costs[id]=cost;
+        return cost;
+    }
     private static byte[] CreateCosts()
     {
-        var costs=new byte[242];for(int i=0;i<costs.Length;i++)
-        {BlockType b=(BlockType)i;costs[i]=(byte)(Blocks.IsOpaque(b)?16:b==BlockType.Leaves || Water.IsWater(b)?1:0);}return costs;
+        var costs=new byte[512];Array.Fill(costs,(byte)255);
+        for(int i=0;i<242;i++)
+        {BlockType b=(BlockType)i;costs[i]=(byte)(Blocks.IsOpaque(b)?16:b==BlockType.Leaves || Water.IsWater(b)?1:0);}
+        return costs;
     }
     public int Emission(Point3 p,BlockType block)=>block==IndustrialContent.ArcLamp&&_towerSources.Contains(p)?Maximum:HouseholdElectrical.IsFixture(block)?_world.Household.Level(p):block is BlockType.Torch or BlockType.Fire || block==WildlifeContent.MarshLantern || Lava.IsLava(block)?14
         :(Smelting.Machine(block)||block==BlockType.CoalGenerator) && _world.Containers.Entries.TryGetValue(p,out var entry) && entry.Burn>0?13:0;
@@ -308,7 +336,7 @@ public sealed partial class BlockLighting
     }
     private int CellTransmission(Point3 p,BlockType block)=>WoodContent.IsPlanks(block)&&_world.Industry.HiddenRim(p)?0:Transmission(block);
     internal void Changed(Point3 p,BlockType previous,BlockType next)
-    { if((Transmission(previous)>=16)!=(Transmission(next)>=16))TowerTerrainChanged();if(Transmission(previous)!=Transmission(next) || Emission(p,previous)!=Emission(p,next))Invalidate(p); }
+    { if((Transmission(previous)>=16)!=(Transmission(next)>=16))TowerTerrainChanged(p);if(Transmission(previous)!=Transmission(next) || Emission(p,previous)!=Emission(p,next))Invalidate(p); }
     internal void Invalidate(Point3 p)
     {
         if(_world.IsInfinite)

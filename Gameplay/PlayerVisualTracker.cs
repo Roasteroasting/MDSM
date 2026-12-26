@@ -27,6 +27,11 @@ public sealed class PlayerVisualTracker
         _initialized = true;
     }
 
+    internal void Reframe(Vector3 delta)
+    {
+        _lastPosition += delta;
+    }
+
     public void Update(Player player, Camera camera, float dt)
     {
         if (player == null || camera == null || !float.IsFinite(dt) || dt <= 0f) return;

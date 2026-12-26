@@ -27,8 +27,12 @@ public abstract class NetworkEndpoint : IDisposable
     private readonly NetworkOptions _options;
     private readonly NetManager _manager;
     private readonly Dictionary<int,Session> _sessions=new();
+    private readonly Dictionary<uint,Session> _sessionsById=new();
     private readonly List<Session> _expired=new();
     private readonly Queue<NetworkEvent> _events=new();
+    private long _unconnectedWindowStart=Stopwatch.GetTimestamp();
+    private int _unconnectedCount;
+    private const int MaxUnconnectedRepliesPerSecond=32;
     private Guid _nonce;
     private readonly Guid _serverIdentity=Guid.NewGuid();
     private uint _nextId;
@@ -55,7 +59,7 @@ public abstract class NetworkEndpoint : IDisposable
         listener.PeerConnectedEvent+=Connected;
         listener.PeerDisconnectedEvent+=(peer,info)=>{
             if(_sessions.Remove(peer.Id,out var session))
-            {if(session.Ready)ConnectedCount--;Emit(new(NetworkEventKind.Disconnected,session.Id,info.Reason.ToString()));}
+            {if(session.Id!=0)_sessionsById.Remove(session.Id);if(session.Ready)ConnectedCount--;Emit(new(NetworkEventKind.Disconnected,session.Id,info.Reason.ToString()));}
             else if(ReferenceEquals(_connecting,peer))Emit(new(NetworkEventKind.Disconnected,0,info.Reason.ToString()));
             if(ReferenceEquals(_connecting,peer))_connecting=null;
         };
@@ -63,6 +67,9 @@ public abstract class NetworkEndpoint : IDisposable
         listener.NetworkReceiveUnconnectedEvent+=(remote,reader,_)=>{
             var handler=UnconnectedHandler;
             if(handler==null)return;
+            long now=Stopwatch.GetTimestamp();
+            if(Stopwatch.GetElapsedTime(_unconnectedWindowStart,now).TotalSeconds>=1.0){_unconnectedWindowStart=now;_unconnectedCount=0;}
+            if(++_unconnectedCount>MaxUnconnectedRepliesPerSecond)return;
             var reply=handler(reader.GetRemainingBytesSpan().ToArray());
             if(reply is { Length: > 0 and <= NetworkProtocol.MaximumPacketBytes })
                 _manager.SendUnconnectedMessage(reply,remote);
@@ -102,6 +109,7 @@ public abstract class NetworkEndpoint : IDisposable
         session.Welcome=new byte[36];hello.Payload.Span.CopyTo(session.Welcome);
         _serverIdentity.TryWriteBytes(session.Welcome.AsSpan(16));BinaryPrimitives.WriteUInt32LittleEndian(session.Welcome.AsSpan(32),session.Id);
         _sessions.Add(peer.Id,session);
+        _sessionsById[session.Id]=session;
         // Accept raises PeerConnected synchronously in manual mode; the session
         // must exist before the welcome is sent, rather than in that callback.
         SendInternal(peer,MessageType.Welcome,session.Welcome);
@@ -127,7 +135,8 @@ public abstract class NetworkEndpoint : IDisposable
             {
                 ServerIdentity=new(packet.Payload.Span.Slice(16,16));
                 var ready=new Session(peer,BinaryPrimitives.ReadUInt32LittleEndian(packet.Payload.Span.Slice(32)),_options.PacketsPerSecond){Ready=true};
-                _sessions[peer.Id]=ready;ConnectedCount++;
+                if(session.Id!=0)_sessionsById.Remove(session.Id);
+                _sessions[peer.Id]=ready;_sessionsById[ready.Id]=ready;ConnectedCount++;
                 SendInternal(peer,MessageType.Acknowledge,packet.Payload.Span);Emit(new(NetworkEventKind.Connected,ready.Id));return;
             }
             // Unreliable/sequenced traffic can overtake the ordered acknowledgement; never process it before admission.
@@ -152,7 +161,7 @@ public abstract class NetworkEndpoint : IDisposable
             throw new ArgumentException("Message type is not implemented or not permitted for this endpoint direction.");
         // Validate even when the requested connection no longer exists.
         var bytes=NetworkProtocol.Encode(type,payload);var route=NetworkProtocol.Route(type);
-        foreach(var session in _sessions.Values)if(session.Id==connectionId&&session.Ready)
+        if(_sessionsById.TryGetValue(connectionId,out var session)&&session.Ready)
         {
             Refill(session);if(session.SendBudget<1)return false;session.SendBudget--;
             session.Peer.Send(bytes,route.Channel,route.Delivery);return true;
@@ -160,10 +169,10 @@ public abstract class NetworkEndpoint : IDisposable
         return false;
     }
     public void Disconnect(uint connectionId)
-    {Check();foreach(var session in _sessions.Values)if(session.Id==connectionId){_manager.DisconnectPeer(session.Peer);return;}}
+    {Check();if(_sessionsById.TryGetValue(connectionId,out var session))_manager.DisconnectPeer(session.Peer);}
     private void Drop(Session session,string detail)
     {
-        _sessions.Remove(session.Peer.Id);if(session.Ready)ConnectedCount--;
+        _sessions.Remove(session.Peer.Id);if(session.Id!=0)_sessionsById.Remove(session.Id);if(session.Ready)ConnectedCount--;
         if(ReferenceEquals(_connecting,session.Peer))_connecting=null;
         _manager.DisconnectPeerForce(session.Peer);Emit(new(NetworkEventKind.Disconnected,session.Id,detail));
     }
@@ -189,7 +198,7 @@ public abstract class NetworkEndpoint : IDisposable
         Check();if(!IsRunning)return;
         _manager.Stop();
         foreach(var session in _sessions.Values)Emit(new(NetworkEventKind.Disconnected,session.Id,"Endpoint stopped."));
-        _sessions.Clear();_connecting=null;ConnectedCount=0;
+        _sessions.Clear();_sessionsById.Clear();_connecting=null;ConnectedCount=0;
     }
     public void Dispose()
     {if(_disposed)return;Check();Stop();_events.Clear();_disposed=true;GC.SuppressFinalize(this);}

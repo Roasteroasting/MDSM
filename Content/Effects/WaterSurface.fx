@@ -82,7 +82,7 @@ float4 PSMain(VSOutput input) : COLOR0
     float block = floor(input.Color.b * 255.0 + 0.5);
     float level = max(block, max(0.0, sky - (14.0 - floor(Daylight + 0.00001))));
     float minimum = 0.025 + 0.12 * Brightness;
-    float light = minimum + (1.0 - minimum) * pow(saturate(level / 14.0), 1.7);
+    float light = minimum + (1.0 - minimum) * pow(max(saturate(level / 14.0), 0.00001), 1.7);
 
     float fog;
     float3 fogCol = FogColor;

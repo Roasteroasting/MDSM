@@ -52,6 +52,7 @@ public sealed partial class GameSession
     public CombatController Combat { get; } = new();
     public PassiveMobPopulation Mobs { get; }
     public HostilePopulation Hostiles { get; }
+    public BossEncounterTracker Bosses { get; } = new();
     private bool _deathHandled;
     public bool UndroppedDeathItems { get; private set; }
     private string _equipmentNotice;

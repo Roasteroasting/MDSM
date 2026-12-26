@@ -28,11 +28,17 @@ internal static class CommandCompletion
         start=tokenStart;
         if(inQuotes)
         {
-            while(end<text.Length&&text[end]!='"')end++;
-            if(end<text.Length&&text[end]=='"')end++;
+            while(end<text.Length)
+            {
+                char c=text[end];
+                if(c=='\\'&&end+1<text.Length&&text[end+1] is '"' or '\\'){end+=2;continue;}
+                if(c=='"'){end++;break;}
+                end++;
+            }
         }
         else while(end<text.Length&&!char.IsWhiteSpace(text[end]))end++;
         string prefix=text[start..caret];
+        if(prefix.StartsWith('"'))prefix=prefix[1..];
         string beforeText=text[..start];
         if(!WorldCommands.TryTokenize(beforeText,out string[] before,out _))before=beforeText.Split(' ',StringSplitOptions.RemoveEmptyEntries);
         var options=new List<string>();
@@ -52,8 +58,8 @@ internal static class CommandCompletion
             case "/spawn": if(before.Length==1)foreach(var species in Enum.GetValues<MobSpecies>())options.Add(species.ToString().ToLowerInvariant());break;
             case "/kill":
                 if(before.Length==1)options.AddRange(new[]{"@p","@s","@a","@e"});
-                else if(before.Length==2 && before[1]=="@e")
-                {options.AddRange(new[]{"type=mob","type=passive","type=hostile","type=player","type=item","type=arrow","type=snowball","type=falling_block"});foreach(var species in Enum.GetValues<MobSpecies>())options.Add("type="+species.ToString().ToLowerInvariant());}
+                else if(before.Length==2 && before[1].Equals("@e",StringComparison.OrdinalIgnoreCase))
+                {options.AddRange(new[]{"type=mob","type=passive","type=hostile","type=player","type=item","type=arrow","type=snowball","type=falling_block","type=tnt","type=boat"});foreach(var species in Enum.GetValues<MobSpecies>())options.Add("type="+species.ToString().ToLowerInvariant());}
                 break;
             case "/time":
                 if(before.Length==1)options.AddRange(new[]{"set","query"});

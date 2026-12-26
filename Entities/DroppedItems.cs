@@ -93,7 +93,7 @@ public sealed class DroppedItem
         Span<BoundingBox> boxes=stackalloc BoundingBox[9];
         for(int x=Math.Max(world.LocalMinX,(int)MathF.Floor(bounds.Min.X));x<=Math.Min(world.LocalMaxX-1,(int)MathF.Floor(bounds.Max.X));x++)
         for(int z=Math.Max(world.LocalMinZ,(int)MathF.Floor(bounds.Min.Z));z<=Math.Min(world.LocalMaxZ-1,(int)MathF.Floor(bounds.Max.Z));z++)
-        for(int y=Math.Max(0,(int)MathF.Floor(bounds.Min.Y)-1);y<=Math.Min(World.Height-1,(int)MathF.Floor(bounds.Max.Y));y++)
+        for(int y=Math.Max(world.MinY,(int)MathF.Floor(bounds.Min.Y)-1);y<=Math.Min(world.MaxY-1,(int)MathF.Floor(bounds.Max.Y));y++)
         {
             int count=world.BlockBoxes(world.GlobalCell(x,y,z),boxes,true);
             for(int i=0;i<count;i++)if(World.Overlaps(bounds,boxes[i]))
@@ -102,6 +102,7 @@ public sealed class DroppedItem
                 if(axis==0)next.X=amount>0?Math.Min(next.X,box.Min.X-Radius):Math.Max(next.X,box.Max.X+Radius);
                 else if(axis==1)next.Y=amount>0?Math.Min(next.Y,box.Min.Y-Radius):Math.Max(next.Y,box.Max.Y+Radius);
                 else next.Z=amount>0?Math.Min(next.Z,box.Min.Z-Radius):Math.Max(next.Z,box.Max.Z+Radius);
+                bounds=new BoundingBox(next-new Vector3(Radius),next+new Vector3(Radius));
             }
         }
         next.X=Math.Clamp(next.X,world.LocalMinX+Radius,world.LocalMaxX-Radius);next.Z=Math.Clamp(next.Z,world.LocalMinZ+Radius,world.LocalMaxZ-Radius);
@@ -173,9 +174,9 @@ public sealed partial class DroppedItems
         if (stack.IsEmpty || !CanSpawn() || !float.IsFinite(position.LengthSquared()) || !float.IsFinite(velocity.LengthSquared()) || velocity.LengthSquared()>1600) return false;
         Vector3 clamped = new(
             Math.Clamp(position.X, _world.LocalMinX + DroppedItem.Radius, _world.LocalMaxX - DroppedItem.Radius),
-            Math.Clamp(position.Y, -16f + DroppedItem.Radius, World.Height + 16f),
+            Math.Clamp(position.Y, _world.MinY - 16f + DroppedItem.Radius, _world.MaxY + 16f),
             Math.Clamp(position.Z, _world.LocalMinZ + DroppedItem.Radius, _world.LocalMaxZ - DroppedItem.Radius));
-        var state=new DroppedItemState(stack.Item,stack.Count,clamped,0,pickupDelay,stack.Durability,stack.InstanceId);
+        var state=new DroppedItemState(stack.Item,stack.Count,clamped,0,pickupDelay,stack.Durability,stack.InstanceId,stack.CustomName);
         Validate(state,_world.Size);
         if(BurnsAt(stack.Item, clamped))return true;
         var entity=Make(state);entity.Throw(velocity);_items.Add(entity);
@@ -271,7 +272,7 @@ public sealed partial class DroppedItems
             }
         }
         if (!CanSpawn()) return;
-        var state = new DroppedItemState(stack.Item, stack.Count, _world.LocalPosition(position), 0, 0, stack.Durability, stack.InstanceId);
+        var state = new DroppedItemState(stack.Item, stack.Count, _world.LocalPosition(position), 0, 0, stack.Durability, stack.InstanceId, stack.CustomName);
         var entity = Make(state);
         entity.NetworkId = networkId;
         entity.ApplyRemoteState(_world, position, stack.Count, phase);

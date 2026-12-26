@@ -12,34 +12,61 @@ public static class BlockStates
     private static readonly object Gate=new();
     private static readonly Dictionary<RegisteredBlockState,int> Handles=new();
     private static readonly Dictionary<BlockType,int> Defaults=new();
+    private static volatile int[] _defaultHandles=CreateDefaultHandles();
     private static Entry[][] _pages=Array.Empty<Entry[]>();
     private static int _count;
+    private static int[] CreateDefaultHandles(){var table=new int[512];Array.Fill(table,-1);return table;}
     static BlockStates()
     {
         // Byte-era chunk imports retain these default handles, not their on-disk semantics.
         for(int i=0;i<242;i++)
         {
             var type=(BlockType)i;var state=BuiltInContent.Migrate(type,new(default,0,false,new(0,-1,0)));
-            int handle=Add(Create(state,type));Defaults.Add(type,handle);
+            int handle=Add(Create(state,type));Defaults.Add(type,handle);_defaultHandles[i]=handle;
         }
     }
     private static int Add(Entry entry)
     {
         int handle=_count++;
         if(handle/1024>=_pages.Length){var pages=new Entry[_pages.Length+1][];Array.Copy(_pages,pages,_pages.Length);pages[^1]=new Entry[1024];System.Threading.Volatile.Write(ref _pages,pages);}
-        _pages[handle/1024][handle%1024]=entry;Handles.TryAdd(entry.State,handle);return handle;
+        _pages[handle>>10][handle&1023]=entry;Handles.TryAdd(entry.State,handle);return handle;
     }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public static Entry Get(int handle)
     {
         var pages=System.Threading.Volatile.Read(ref _pages);
-        if(handle<0||handle/1024>=pages.Length||pages[handle/1024][handle%1024] is not Entry entry)throw new ArgumentOutOfRangeException(nameof(handle));
+        int page=handle>>10;
+        if(handle<0||page>=pages.Length||pages[page][handle&1023] is not Entry entry)throw new ArgumentOutOfRangeException(nameof(handle));
         return entry;
     }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public static int Default(BlockType type)
     {
         if((uint)type<242)return (int)type;
+        int id=(int)type;
+        var table=_defaultHandles;
+        if((uint)id<(uint)table.Length){int cached=table[id];if(cached>=0)return cached;}
+        return DefaultSlow(type);
+    }
+    private static int DefaultSlow(BlockType type)
+    {
         if(!Blocks.IsDefined(type))throw new ArgumentException("Undefined block handle.",nameof(type));
-        lock(Gate){if(Defaults.TryGetValue(type,out int handle))return handle;handle=Intern(BuiltInContent.Migrate(type,new(default,0,false,new(0,-1,0))));Defaults.Add(type,handle);return handle;}
+        lock(Gate)
+        {
+            if(Defaults.TryGetValue(type,out int handle))return handle;
+            handle=Intern(BuiltInContent.Migrate(type,new(default,0,false,new(0,-1,0))));
+            Defaults.Add(type,handle);
+            int id=(int)type;
+            var table=_defaultHandles;
+            if(id>=table.Length)
+            {
+                int next=table.Length;while(next<=id)next*=2;
+                var grown=new int[next];Array.Fill(grown,-1);Array.Copy(table,grown,table.Length);
+                grown[id]=handle;_defaultHandles=grown;
+            }
+            else System.Threading.Volatile.Write(ref table[id],handle);
+            return handle;
+        }
     }
     public static int Intern(RegisteredBlockState state)
     {

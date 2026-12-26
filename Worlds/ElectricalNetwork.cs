@@ -317,8 +317,10 @@ public sealed partial class ElectricalNetwork(World world)
         }
         if(!exposed)return 0;
         double day=Math.Clamp(world.Time.SunDirection.Y,0,1)*world.Time.Daylight/14;
-        int x=checked((int)(cell.X-world.OriginX)),z=checked((int)(cell.Z-world.OriginZ));
-        return ElectricalBalance.SolarWatts*day*(world.Weather.Precipitation(x,z)?ElectricalBalance.OvercastMultiplier:1);
+        bool overcast=world.IsInfinite
+            ? Math.Abs(cell.X-world.OriginX)<=1_000_000 && Math.Abs(cell.Z-world.OriginZ)<=1_000_000 && world.Weather.Precipitation((int)(cell.X-world.OriginX),(int)(cell.Z-world.OriginZ))
+            : world.Weather.Precipitation((int)cell.X,(int)cell.Z);
+        return ElectricalBalance.SolarWatts*day*(overcast?ElectricalBalance.OvercastMultiplier:1);
     }
     public void Update(double elapsed)
     {

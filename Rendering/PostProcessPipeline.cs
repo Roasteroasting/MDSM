@@ -98,7 +98,11 @@ internal sealed class PostProcessPipeline : IDisposable
         _sceneActive = false;
         bool wantTonemap = settings.PostProcessing && SupportsHdr;
         bool wantPsx = settings.PsxFilter != PsxFilterMode.Off;
-        if (!wantTonemap && !wantPsx) return false;
+        if (!wantTonemap && !wantPsx)
+        {
+            ReleaseTargets(releaseScene: true, releaseBloom: true);
+            return false;
+        }
 
         int fullW = _device.Viewport.Width;
         int fullH = _device.Viewport.Height;
@@ -120,6 +124,10 @@ internal sealed class PostProcessPipeline : IDisposable
             int bw = Math.Max(1, sceneW / 4);
             int bh = Math.Max(1, sceneH / 4);
             EnsureBloomTargets(bw, bh);
+        }
+        else
+        {
+            ReleaseTargets(releaseScene: false, releaseBloom: true);
         }
 
         _previousTargets = _device.GetRenderTargets();
@@ -254,13 +262,28 @@ internal sealed class PostProcessPipeline : IDisposable
         _bloomB = new RenderTarget2D(_device, width, height, false, SurfaceFormat.HalfVector4, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
     }
 
+    private void ReleaseTargets(bool releaseScene, bool releaseBloom)
+    {
+        if (releaseScene && _sceneTarget != null)
+        {
+            _sceneTexParam.SetValue((Texture2D)null);
+            _sceneTarget.Dispose();
+            _sceneTarget = null;
+            _sceneWidth = _sceneHeight = 0;
+        }
+        if (releaseBloom && (_bloomA != null || _bloomB != null))
+        {
+            _bloomTexParam.SetValue((Texture2D)null);
+            _bloomA?.Dispose();
+            _bloomB?.Dispose();
+            _bloomA = _bloomB = null;
+            _bloomWidth = _bloomHeight = 0;
+        }
+    }
+
     public void Dispose()
     {
-        _sceneTarget?.Dispose();
-        _bloomTexParam.SetValue((Texture2D)null);
-        _bloomA?.Dispose();
-        _bloomB?.Dispose();
-        _sceneTarget = _bloomA = _bloomB = null;
+        ReleaseTargets(releaseScene: true, releaseBloom: true);
         _effect.Dispose();
     }
 }

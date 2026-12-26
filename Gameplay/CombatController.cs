@@ -24,7 +24,7 @@ public static class EntityRaycaster
             limit = distance.Value; selected = pig;
         }
         if(hostiles!=null)for(int i=0;i<hostiles.Entities.Count;i++)
-        {PassiveMob mob=hostiles.Entities[i];float? distance=ray.Intersects(mob.Bounds);if(distance.HasValue && distance.Value<=reach && distance.Value<limit-.00001f){limit=distance.Value;selected=mob;}}
+        {PassiveMob mob=hostiles.Entities[i];if(mob.IsDead)continue;float? distance=ray.Intersects(mob.Bounds);if(distance.HasValue && distance.Value<=reach && distance.Value<limit-.00001f){limit=distance.Value;selected=mob;}}
         return selected;
     }
 }

@@ -61,7 +61,7 @@ internal sealed class WorldSoundtrack(string contentRoot, GameSettings settings,
 
                     double step = Math.Min(elapsed, .25) / FadeSeconds;
                     _routeFade = Math.Clamp(_routeFade + (active && keep ? step : -step), 0, 1);
-                    double endFade = _track == Rain ? 1 :
+                    double endFade = _track == Rain || _stream.Duration <= TimeSpan.Zero ? 1 :
                         Math.Clamp((_stream.Duration - MediaPlayer.PlayPosition).TotalSeconds / FadeSeconds, 0, 1);
                     SetVolume(_routeFade * endFade);
 
@@ -114,7 +114,8 @@ internal sealed class WorldSoundtrack(string contentRoot, GameSettings settings,
         string path = Path.Combine(_root, asset);
         try
         {
-            _stream = Song.FromUri(Path.GetFileNameWithoutExtension(path), new Uri(path));
+            var uri = new UriBuilder { Scheme = Uri.UriSchemeFile, Host = "", Path = Path.GetFullPath(path) }.Uri;
+            _stream = Song.FromUri(Path.GetFileNameWithoutExtension(path), uri);
             _track = track;
             _routeFade = 0;
             MediaPlayer.IsShuffled = false;

@@ -54,7 +54,7 @@ public static class NetworkProtocol
         MessageType.EntityState=>length is >=44 and <=110,
         MessageType.EntityLifecycle=>length is >=5 and <=160,
         MessageType.DiscoveryQuery=>length==4,
-        MessageType.DiscoveryReply=>length is >=14 and <=256,
+        MessageType.DiscoveryReply=>length is >=11 and <=256,
         _=>false
     };
     public static byte[] Encode(MessageType type,ReadOnlySpan<byte> payload)

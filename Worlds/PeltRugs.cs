@@ -60,6 +60,7 @@ public sealed partial class World
                 return false;
         }
         _rugEdit = true;
+        int placed = 0;
         try
         {
             for (int v = 0; v < length; v++)
@@ -67,8 +68,21 @@ public sealed partial class World
             {
                 Point3 off = RugOffset(dir, u, v);
                 Point3 p = new(anchor.X + off.X, anchor.Y, anchor.Z + off.Z);
-                if (!SetBlock(p.X, p.Y, p.Z, block)) return false;
+                if (!SetBlock(p.X, p.Y, p.Z, block))
+                {
+                    int rolled = 0;
+                    for (int rv = 0; rv < length && rolled < placed; rv++)
+                    for (int ru = 0; ru < width && rolled < placed; ru++, rolled++)
+                    {
+                        Point3 ro = RugOffset(dir, ru, rv);
+                        Point3 rp = new(anchor.X + ro.X, anchor.Y, anchor.Z + ro.Z);
+                        SetBlock(rp.X, rp.Y, rp.Z, BlockType.Air);
+                        Structures.Remove(rp);
+                    }
+                    return false;
+                }
                 Structures[p] = new(p, dir, false, new(u, 0, v));
+                placed++;
             }
         }
         finally { _rugEdit = false; }

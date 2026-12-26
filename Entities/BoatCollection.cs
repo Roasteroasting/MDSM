@@ -15,7 +15,21 @@ public sealed class BoatCollection
     public const int Maximum = 128;
     private readonly World _world;
     private readonly List<Boat> _boats = new();
+    private readonly HashSet<uint> _syncIds = new();
     private uint _nextNetworkId = 1;
+
+    private static readonly Vector3[] DismountOffsets =
+    {
+        new(0, Boat.Height + 0.05f, 0),
+        new(1.1f, 0.1f, 0),
+        new(-1.1f, 0.1f, 0),
+        new(0, 0.1f, 1.1f),
+        new(0, 0.1f, -1.1f),
+        new(1.1f, 1.05f, 0),
+        new(-1.1f, 1.05f, 0),
+        new(0, 1.05f, 1.1f),
+        new(0, 1.05f, -1.1f)
+    };
 
     public IReadOnlyList<Boat> Entities => _boats;
     public Boat RidingBoat { get; private set; }
@@ -33,7 +47,12 @@ public sealed class BoatCollection
         }
     }
 
-    public BoatState[] Capture() => _boats.Select(b => b.CaptureState()).ToArray();
+    public BoatState[] Capture()
+    {
+        var result = new BoatState[_boats.Count];
+        for (int i = 0; i < result.Length; i++) result[i] = _boats[i].CaptureState();
+        return result;
+    }
 
     internal LocatedBoat[] CaptureChunk(ChunkAddress a)
     {
@@ -54,6 +73,15 @@ public sealed class BoatCollection
         foreach (var s in states)
         {
             if (_boats.Count >= Maximum) break;
+            bool duplicate = false;
+            for (int i = 0; i < _boats.Count; i++)
+            {
+                if (!_boats[i].HasAnyRider) continue;
+                var a = _boats[i].AbsolutePosition;
+                double dx = a.X - s.Position.X, dy = a.Y - s.Position.Y, dz = a.Z - s.Position.Z;
+                if (dx * dx + dy * dy + dz * dz <= 0.15 * 0.15) { duplicate = true; break; }
+            }
+            if (duplicate) continue;
             using var _ = _world.TemporaryOrigin(s.Position);
             var boat = new Boat(_world, _world.LocalPosition(s.Position), s.State.Yaw, s.State.DamageTaken) { NetworkId = _nextNetworkId++ };
             boat.SetAbsolute(s.Position);
@@ -347,11 +375,11 @@ public sealed class BoatCollection
     {
         RidingBoat = null;
         if (localPlayer != null) localPlayer.InBoat = false;
-        var seen = new HashSet<uint>();
+        _syncIds.Clear();
         for (int i = 0; i < snapshots.Length; i++)
         {
             var s = snapshots[i];
-            seen.Add(s.NetworkId);
+            _syncIds.Add(s.NetworkId);
             Boat boat = FindByNetworkId(s.NetworkId);
             if (boat == null)
             {
@@ -380,7 +408,7 @@ public sealed class BoatCollection
             }
         }
         for (int i = _boats.Count - 1; i >= 0; i--)
-            if (!seen.Contains(_boats[i].NetworkId)) _boats.RemoveAt(i);
+            if (!_syncIds.Contains(_boats[i].NetworkId)) _boats.RemoveAt(i);
     }
 
     internal void TickRemoteInterpolation(float dt, Player localPlayer)
@@ -427,20 +455,9 @@ public sealed class BoatCollection
     {
         Vector3 basePos = boat.Position;
         // Prefer stepping up cleanly onto the boat top or an adjacent dry bank.
-        Vector3[] candidates =
+        for (int i = 0; i < DismountOffsets.Length; i++)
         {
-            basePos + new Vector3(0, Boat.Height + 0.05f, 0),
-            basePos + new Vector3(1.1f, 0.1f, 0),
-            basePos + new Vector3(-1.1f, 0.1f, 0),
-            basePos + new Vector3(0, 0.1f, 1.1f),
-            basePos + new Vector3(0, 0.1f, -1.1f),
-            basePos + new Vector3(1.1f, 1.05f, 0),
-            basePos + new Vector3(-1.1f, 1.05f, 0),
-            basePos + new Vector3(0, 1.05f, 1.1f),
-            basePos + new Vector3(0, 1.05f, -1.1f)
-        };
-        foreach (var c in candidates)
-        {
+            Vector3 c = basePos + DismountOffsets[i];
             if (c.X < world.LocalMinX + Player.HalfWidth || c.X > world.LocalMaxX - Player.HalfWidth
                 || c.Z < world.LocalMinZ + Player.HalfWidth || c.Z > world.LocalMaxZ - Player.HalfWidth
                 || c.Y < 0 || c.Y > World.Height + 14) continue;

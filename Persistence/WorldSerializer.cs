@@ -258,7 +258,13 @@ public static partial class WorldSerializer
                 gravityColumns = new int[columnCount];
                 for (int i = 0; i < columnCount; i++) gravityColumns[i] = BinaryPrimitives.ReadInt32LittleEndian(columnBytes.AsSpan(i * 4));
             }
-            else population = MobPopulationState.FromLiving(pigs, mobs); // Conservative, once-only survivor baseline.
+            else
+            {
+                int[] living = MobPopulationState.LivingCounts(pigs, mobs);
+                int[] legacyTargets = new int[MobDefinitions.SpeciesCount];
+                Array.Copy(living, legacyTargets, legacyTargets.Length);
+                population = new MobPopulationState(legacyTargets, Array.Empty<MobRespawnState>()); // Conservative, once-only survivor baseline.
+            }
             if (metadata.Version >= 7)
             {
                 byte[] countBytes = new byte[4]; source.ReadExactly(countBytes); hash.AppendData(countBytes);

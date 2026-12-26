@@ -100,11 +100,11 @@ internal static class StreamingFoundationChecks
         Pump(new(-1,-1),()=>manager.Ready(-1,-1));C(manager.Set(-1,120,-1,BlockType.Glass),"Loaded chunk edit failed.");
         for(int i=0;i<30;i++)manager.Update(new(i*100,-i*100));
         Pump(new(1000,1000),()=>!manager.TryGet(new(-1,-1),out _) && manager.Ready(16000,16000));
-        Pump(new(-1,-1),()=>manager.TryGet(new(-1,-1),out var chunk) && chunk.Blocks[Coordinates.Index(15,120,15)]==(byte)BlockType.Glass);
+        Pump(new(-1,-1),()=>manager.TryGet(new(-1,-1),out var chunk) && chunk.BlockAt(Coordinates.Index(15,120,15))==BlockType.Glass);
         C(manager.Error==null,"Background job failed.");manager.DisposeAsync().AsTask().GetAwaiter().GetResult();
         var restored=new StreamingChunks(173,path,2,0,0);var timer=Stopwatch.StartNew();
         while(!restored.Ready(-1,-1)){restored.Update(new(-1,-1));if(timer.Elapsed.TotalSeconds>25)throw new Exception("Reload stalled.");Thread.Sleep(1);}
-        C(restored.TryGet(new(-1,-1),out var saved)&&saved.Blocks[Coordinates.Index(15,120,15)]==(byte)BlockType.Glass,"Shutdown lost edited chunk.");restored.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        C(restored.TryGet(new(-1,-1),out var saved)&&saved.BlockAt(Coordinates.Index(15,120,15))==BlockType.Glass,"Shutdown lost edited chunk.");restored.DisposeAsync().AsTask().GetAwaiter().GetResult();
         string blocked=Path.Combine(path,"blocked");File.WriteAllText(blocked,"not a directory");var failing=new StreamingChunks(173,blocked,2,0,0);
         timer.Restart();while(!failing.Ready(0,0)){failing.Update(new(0,0));if(timer.Elapsed.TotalSeconds>25)throw new Exception("Failure fixture load stalled.");Thread.Sleep(1);}
         failing.Set(0,120,0,BlockType.Glass);timer.Restart();
@@ -114,6 +114,6 @@ internal static class StreamingFoundationChecks
         C(failing.TryGet(new(0,0),out retained)&&retained.Dirty,"Failed shutdown discarded the recoverable session.");
         File.Delete(blocked);Directory.CreateDirectory(blocked);failing.RetryFailures();failing.DisposeAsync().AsTask().GetAwaiter().GetResult();
         using var recoveredStore=new ChunkRegionStore(blocked);var recovered=ChunkSnapshot.Decode(new(0,0),recoveredStore.ReadAsync(new(0,0)).GetAwaiter().GetResult());
-        C(recovered.Blocks[Coordinates.Index(0,120,0)]==(byte)BlockType.Glass,"Retried shutdown lost the retained edit.");
+        C(recovered.BlockAt(Coordinates.Index(0,120,0))==BlockType.Glass,"Retried shutdown lost the retained edit.");
     });
 }

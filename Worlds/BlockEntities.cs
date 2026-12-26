@@ -223,6 +223,13 @@ public sealed partial class BlockEntities(World world)
         }
         foreach(Point3 cell in _sleep)_active.Remove(cell);
     }
+    internal void CopyActiveHaloTo(Point3 origin,BlockEntities target)
+    {
+        if(_entries.Count==0)return;
+        foreach(var entry in _entries.Values)
+            if((entry.Burn>0||GlassProcessing.IsVase(entry.Block))&&entry.Cell.X>=origin.X-16&&entry.Cell.X<origin.X+32&&entry.Cell.Z>=origin.Z-16&&entry.Cell.Z<origin.Z+32)
+                target.Restore(new[]{entry.Capture() with{Cell=new(entry.Cell.X-origin.X,entry.Cell.Y,entry.Cell.Z-origin.Z)}});
+    }
     public BlockEntityState[] Capture()
     {
         var result=new BlockEntityState[_entries.Count];int i=0;foreach(var entry in _entries.Values)result[i++]=entry.Capture();

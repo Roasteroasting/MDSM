@@ -88,10 +88,11 @@ public sealed partial class FarmingSimulation(World world)
     }
     internal void InitializeChunk(Chunk chunk)
     {
-        if(chunk==null)return;
+        if(chunk==null || !world.IsSimulated(new(chunk.OriginX,0,chunk.OriginZ)))return;
+        int sections=chunk.Storage.SectionCount;
         if(chunk.Storage.ContainsTypeRange((int)BlockType.FarmlandDry,(int)BlockType.FarmlandWet))
         {
-            for(int s=0;s<8;s++)
+            for(int s=0;s<sections;s++)
             {
                 var section=chunk.Storage.Section(s);
                 if(!section.ContainsTypeRange((int)BlockType.FarmlandDry,(int)BlockType.FarmlandWet))continue;
@@ -110,11 +111,13 @@ public sealed partial class FarmingSimulation(World world)
         for(int dx=-1;dx<=1;dx++)
         {
             if(dx==0 && dz==0)continue;
+            if(!world.IsSimulated(new(chunk.OriginX+dx*Chunk.Size,0,chunk.OriginZ+dz*Chunk.Size)))continue;
             if(!world.TryGetChunkAt(chunk.OriginX+dx*Chunk.Size,chunk.OriginZ+dz*Chunk.Size,out var neighbor))continue;
             if(!neighbor.Storage.ContainsTypeRange((int)BlockType.FarmlandDry,(int)BlockType.FarmlandWet))continue;
             int minX=dx<0?Chunk.Size-HydrationRadius:0,maxX=dx>0?HydrationRadius-1:Chunk.Size-1;
             int minZ=dz<0?Chunk.Size-HydrationRadius:0,maxZ=dz>0?HydrationRadius-1:Chunk.Size-1;
-            for(int s=0;s<8;s++)
+            int nSections=neighbor.Storage.SectionCount;
+            for(int s=0;s<nSections;s++)
             {
                 var section=neighbor.Storage.Section(s);
                 if(!section.ContainsTypeRange((int)BlockType.FarmlandDry,(int)BlockType.FarmlandWet))continue;

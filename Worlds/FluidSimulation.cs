@@ -69,6 +69,14 @@ public sealed partial class FluidSimulation
         if (!IsFluid(current))
         {
             int range = DropSearchDistance;
+            long minCx = Streaming.Coordinates.FloorDiv16(cell.X - range), maxCx = Streaming.Coordinates.FloorDiv16(cell.X + range);
+            long minCz = Streaming.Coordinates.FloorDiv16(cell.Z - range), maxCz = Streaming.Coordinates.FloorDiv16(cell.Z + range);
+            bool anyFluid = false;
+            for (long cz = minCz; cz <= maxCz && !anyFluid; cz++)
+            for (long cx = minCx; cx <= maxCx; cx++)
+                if (_world.TryGetChunkAt(cx * 16, cz * 16, out var c) && (_lava ? c.LavaCount : c.WaterCount) > 0)
+                { anyFluid = true; break; }
+            if (!anyFluid) return;
             for (int dy = 0; dy <= 1; dy++)
             for (int dz = -range; dz <= range; dz++)
             {

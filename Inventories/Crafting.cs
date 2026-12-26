@@ -243,18 +243,40 @@ public static class CraftingRecipes
 public sealed class CraftingGrid
 {
     private readonly ItemStack[] _inputs;
+    private ItemStack _cachedPreview;
+    private bool _previewDirty = true;
     public int Width { get; }
     public CraftingStation Station { get; }
     public int SlotCount => _inputs.Length;
     public ItemStack this[int slot] => _inputs[slot];
-    public void SetSlot(int slot, ItemStack stack) => _inputs[slot] = stack;
+    public void SetSlot(int slot, ItemStack stack)
+    {
+        if (_inputs[slot] == stack) return;
+        _inputs[slot] = stack;
+        _previewDirty = true;
+    }
     public CraftingGrid(int width,CraftingStation station=CraftingStation.Standard)
     {
         if (width is not (2 or 3)) throw new ArgumentOutOfRangeException(nameof(width));
         Width = width; Station=station; _inputs = new ItemStack[width * width];
     }
-    public void Click(int slot, InventoryInteraction interaction, bool right) => _inputs[slot] = interaction.ClickStack(_inputs[slot], right);
-    public ItemStack Preview => PreviewFor(CraftingRecipes.All);
+    public void Click(int slot, InventoryInteraction interaction, bool right)
+    {
+        ItemStack next = interaction.ClickStack(_inputs[slot], right);
+        if (next == _inputs[slot]) return;
+        _inputs[slot] = next;
+        _previewDirty = true;
+    }
+    public ItemStack Preview
+    {
+        get
+        {
+            if (!_previewDirty) return _cachedPreview;
+            _cachedPreview = PreviewFor(CraftingRecipes.All);
+            _previewDirty = false;
+            return _cachedPreview;
+        }
+    }
     public ItemStack PreviewFor(ReadOnlySpan<ShapedRecipe> recipes) => ((StoneMaterials.DyeRecipe(this)??WoolMaterials.DyeRecipe(this))??Find(recipes, out _, out _))?.Output ?? default;
     public bool TryCraft(InventoryInteraction interaction) => TryCraft(interaction, CraftingRecipes.All);
     public bool TryCraft(InventoryInteraction interaction, ReadOnlySpan<ShapedRecipe> recipes)

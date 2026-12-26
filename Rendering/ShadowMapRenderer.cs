@@ -78,8 +78,12 @@ internal sealed class ShadowMapRenderer : IDisposable
         RenderedLastFrame = false;
         ShadowStrength = 0f;
 
-        if (!enabled || !SupportsShadows || camera.Underwater || camera.InLava
-            || atmosphere.SunDirection.Y <= 0.04f || atmosphere.RainCover >= 0.98f)
+        if (!enabled || !SupportsShadows)
+        {
+            if (!enabled) ReleaseTarget();
+            return;
+        }
+        if (camera.Underwater || camera.InLava || atmosphere.SunDirection.Y <= 0.04f || atmosphere.RainCover >= 0.98f)
         {
             return;
         }
@@ -134,7 +138,7 @@ internal sealed class ShadowMapRenderer : IDisposable
             ChunkMesh m = meshes[index];
             if (m == null || !m.HasShadowGeometry) continue;
             revHash = revHash * 31 + m.Chunk.Slot;
-            revHash = revHash * 31 + m.Chunk.Revision;
+            revHash = revHash * 31 + m.UploadedRevision;
             meshCount++;
         }
 
@@ -228,7 +232,6 @@ internal sealed class ShadowMapRenderer : IDisposable
             {
                 pass.Apply();
                 int boundPage = 0;
-                Action<int> bindPage = null;
 
                 foreach (int index in region.Indices)
                 {
@@ -256,14 +259,19 @@ internal sealed class ShadowMapRenderer : IDisposable
                     }
                     else
                     {
-                        bindPage ??= page =>
+                        mesh.BindVertexBuffer();
+                        ReadOnlySpan<TextureBatch> batches = mesh.ShadowBatches;
+                        for (int bi = 0; bi < batches.Length; bi++)
                         {
-                            if (page == boundPage) return;
-                            _textureParam.SetValue(atlas.TerrainPage(page, season, fancy));
-                            pass.Apply();
-                            boundPage = page;
-                        };
-                        mesh.DrawShadow(bindPage);
+                            ref readonly TextureBatch batch = ref batches[bi];
+                            if (batch.Page != boundPage)
+                            {
+                                _textureParam.SetValue(atlas.TerrainPage(batch.Page, season, fancy));
+                                pass.Apply();
+                                boundPage = batch.Page;
+                            }
+                            _device.DrawPrimitives(PrimitiveType.TriangleList, batch.Start, batch.Count / 3);
+                        }
                     }
                 }
 
@@ -315,10 +323,20 @@ internal sealed class ShadowMapRenderer : IDisposable
         _valid = false;
     }
 
+    private void ReleaseTarget()
+    {
+        if (_shadowTarget == null) return;
+        _shadowTarget.Dispose();
+        _shadowTarget = null;
+        _resolution = 0;
+        _valid = false;
+    }
+
     public void Dispose()
     {
         _shadowTarget?.Dispose();
         _shadowTarget = null;
+        _resolution = 0;
         _effect.Dispose();
     }
 }

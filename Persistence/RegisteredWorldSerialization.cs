@@ -32,6 +32,7 @@ public static partial class WorldSerializer
         public MobPopulationState Population {get;init;}
         public ArrowState[] Arrows {get;init;}=Array.Empty<ArrowState>();
         public ArrowState[] Snowballs {get;init;}=Array.Empty<ArrowState>();
+        public BoatState[] Boats {get;init;}=Array.Empty<BoatState>();
         public double Time {get;init;}
         public GameMode Mode {get;init;}
         public Difficulty Difficulty {get;init;}
@@ -48,7 +49,7 @@ public static partial class WorldSerializer
         return new(){Dimension=w.Dimension.Value,Inventory=Enumerable.Range(0,36).Select(i=>inventory[i]).ToArray(),Armor=Enumerable.Range(0,4).Select(inventory.Equipped).ToArray(),Selected=inventory.SelectedSlot,
             Health=save.Health,ExactHealth=save.ExactHealth<0?save.Health:save.ExactHealth,Burning=save.PlayerFire,Drops=save.DroppedItems??Array.Empty<DroppedItemState>(),
             Pigs=save.Pigs??Array.Empty<PigState>(),Mobs=save.Mobs??Array.Empty<MobState>(),Hostiles=save.Hostiles??Array.Empty<MobState>(),Population=save.Population??MobPopulationState.FromLiving(save.Pigs??Array.Empty<PigState>(),save.Mobs??Array.Empty<MobState>()),
-            Arrows=save.Arrows??Array.Empty<ArrowState>(),Snowballs=save.Snowballs??Array.Empty<ArrowState>(),Time=w.Time.Seconds,Mode=w.SavedGameMode??GameMode.Survival,Difficulty=w.SavedDifficulty,Cheats=w.AllowCheats,
+            Arrows=save.Arrows??Array.Empty<ArrowState>(),Snowballs=save.Snowballs??Array.Empty<ArrowState>(),Boats=save.Boats??Array.Empty<BoatState>(),Time=w.Time.Seconds,Mode=w.SavedGameMode??GameMode.Survival,Difficulty=w.SavedDifficulty,Cheats=w.AllowCheats,
             Seasons=w.Seasons.Mode,SeasonOverride=w.Seasons.Override,Weather=w.Weather.Capture(),VariedGeneration=w.Climate.VariedGeneration,NoiseBiomes=w.Climate.NoiseBiomes};
     }
     internal static void WriteRegistered(Stream destination,WorldSave save)
@@ -117,7 +118,7 @@ public static partial class WorldSerializer
         var inventory=new Inventory{SelectedSlot=player.Selected};for(int i=0;i<36;i++)inventory.SetSlot(i,player.Inventory[i]);for(int i=0;i<4;i++)inventory.SetEquipment(i,player.Armor[i]);
         ValidateOwnership(inventory,player.Drops,world.Containers.Capture());world.Time.Restore(player.Time);world.Weather.Restore(player.Weather);world.Climate.VariedGeneration=player.VariedGeneration;world.Climate.NoiseBiomes=player.NoiseBiomes;
         foreach(var chunk in world.Chunks)world.Electricity.Publish(chunk);
-        return new(world,metadata.Name,metadata.PlayerPosition,metadata.Yaw,metadata.Pitch,inventory,player.Drops,player.Health,player.Pigs,player.Mobs,player.Population??MobPopulationState.FromLiving(player.Pigs,player.Mobs),player.Arrows,player.Hostiles,player.ExactHealth,player.Snowballs,player.Burning);
+        return new(world,metadata.Name,metadata.PlayerPosition,metadata.Yaw,metadata.Pitch,inventory,player.Drops,player.Health,player.Pigs,player.Mobs,player.Population??MobPopulationState.FromLiving(player.Pigs,player.Mobs),player.Arrows,player.Hostiles,player.ExactHealth,player.Snowballs,player.Burning,Boats:player.Boats??Array.Empty<BoatState>());
     }
     private static void ValidateRegisteredPlayer(World world,RegisteredPlayer p,Vector3 position,float yaw,float pitch)
     {

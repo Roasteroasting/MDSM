@@ -150,13 +150,18 @@ public sealed partial class World
     {if(_resident.Remove(resident.Address,out var chunk))_slots[chunk.Slot]=null;RefreshResidents();Shelters.Invalidate(resident.Address);Revision++;Lighting.Invalidate(new(resident.Address.BlockX,64,resident.Address.BlockZ));}
     private void RefreshResidents()
     {_residentsDirty=true;ResidentVersion++;}
-    internal static World OpenRemote(int seed,int render=10,SeasonsMode seasons=SeasonsMode.Off)
+    internal static World OpenRemote(int seed,int render=10,SeasonsMode seasons=SeasonsMode.Off,Season currentSeason=Season.Spring,Season? seasonOverride=null,bool noiseBiomes=true)
     {
         var world=new World(seed,WorldSize.Infinite,false,seasons);
         world.IsRemote=true;
         world._remoteRenderDistance=Math.Clamp(render,2,16);
         world.Climate.VariedGeneration=true;
-        world.Climate.NoiseBiomes=true;
+        world.Climate.NoiseBiomes=noiseBiomes;
+        if(seasons==SeasonsMode.On)
+        {
+            if(seasonOverride.HasValue&&Enum.IsDefined(seasonOverride.Value))world.Seasons.RestoreOverride(seasonOverride);
+            else world.Seasons.ApplyRemote(currentSeason);
+        }
         int side=2*(world._remoteRenderDistance+2)+1;
         world._slots=new Chunk[Math.Max(625,side*side)];
         return world;
@@ -210,19 +215,16 @@ public sealed partial class World
     }
     internal bool ApplyRemoteBlockState(Point3 cell,MDSM.ContentModel.RegisteredBlockState state)
     {
-        if(!IsRemote||cell.Y<0||cell.Y>=Height||!TryGetChunkAt(cell.X,cell.Z,out var chunk))return false;
+        if(!IsRemote||cell.Y<MinY||cell.Y>=MaxY||!TryGetChunkAt(cell.X,cell.Z,out var chunk))return false;
         int handle=MDSM.ContentModel.BlockStates.Intern(state);
         var entry=MDSM.ContentModel.BlockStates.Get(handle);
-        long chunkX=Streaming.Coordinates.FloorDiv(cell.X,Chunk.Size),chunkZ=Streaming.Coordinates.FloorDiv(cell.Z,Chunk.Size);
-        int localX=Streaming.Coordinates.Mod(cell.X,Chunk.Size),localZ=Streaming.Coordinates.Mod(cell.Z,Chunk.Size);
-        int idx=(cell.Y*Chunk.Size+localZ)*Chunk.Size+localX;
-        if(chunk.Storage[idx]==handle)return false;
+        long chunkX=Streaming.Coordinates.FloorDiv16(cell.X),chunkZ=Streaming.Coordinates.FloorDiv16(cell.Z);
+        int localX=Streaming.Coordinates.Mod16(cell.X),localZ=Streaming.Coordinates.Mod16(cell.Z);
         BlockType previous=chunk.GetBlock(localX,cell.Y,localZ);
-        chunk.Storage[idx]=handle;
-        chunk.RebuildCaches();
+        if(!chunk.SetStateHandle(localX,cell.Y,localZ,handle))return false;
         Structures.IndexCell(cell,entry);
         Lighting.Changed(cell,previous,entry.Type);
-        Lighting.TowerTerrainChanged();
+        Lighting.TowerTerrainChanged(cell);
         chunk.MarkDirty();chunk.MarkWaterDirty();
         if(localX==0)MarkDirty(chunkX-1,chunkZ);if(localX==Chunk.Size-1)MarkDirty(chunkX+1,chunkZ);
         if(localZ==0)MarkDirty(chunkX,chunkZ-1);if(localZ==Chunk.Size-1)MarkDirty(chunkX,chunkZ+1);

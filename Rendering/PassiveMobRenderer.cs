@@ -40,6 +40,7 @@ internal sealed class PassiveMobRenderer : IDisposable
     private Color _currentSlimeTint = Color.White;
     private Func<string, Color> _slimeCubeTint;
     private readonly System.Collections.Generic.List<PassiveMob> _slimesToDraw = new(16);
+    private readonly System.Collections.Generic.List<PassiveMob> _namedMobsToDraw = new(16);
     private Color ResolveSlimeCubeTint(string cubeName) => cubeName is "face_awake_c" or "face_sleepy_c" ? Color.White : _currentSlimeTint;
 
     internal int LastDrawCalls { get; private set; }
@@ -289,6 +290,7 @@ internal sealed class PassiveMobRenderer : IDisposable
         {
             _bows.Clear();
             _slimesToDraw.Clear();
+            _namedMobsToDraw.Clear();
             for (int b = 0; b < TextureSlotCount; b++)
                 _buckets[b].Clear();
 
@@ -304,6 +306,7 @@ internal sealed class PassiveMobRenderer : IDisposable
                     if (mob.IsDead) continue;
                     if (Vector3.DistanceSquared(mob.Position, camPos) > MaxDrawDistanceSq(mob.Species, fogEnd)) continue;
                     if (!_frustum.Intersects(mob.RenderBounds)) continue;
+                    if (!string.IsNullOrEmpty(mob.CustomName)) _namedMobsToDraw.Add(mob);
                     if (mob.Species == MobSpecies.Slime) _slimesToDraw.Add(mob);
                     else _buckets[TextureSlot(mob)].Add(mob);
                     drawnMobs++;
@@ -318,6 +321,7 @@ internal sealed class PassiveMobRenderer : IDisposable
                     if (mob.IsDead) continue;
                     if (Vector3.DistanceSquared(mob.Position, camPos) > MaxDrawDistanceSq(mob.Species, fogEnd)) continue;
                     if (!_frustum.Intersects(mob.RenderBounds)) continue;
+                    if (!string.IsNullOrEmpty(mob.CustomName)) _namedMobsToDraw.Add(mob);
                     _buckets[TextureSlot(mob)].Add(mob);
                     drawnMobs++;
                 }
@@ -379,7 +383,10 @@ internal sealed class PassiveMobRenderer : IDisposable
             if (_slimesToDraw.Count > 0)
             {
                 DrawSlimes(camera, world, brightness, rainAtmosphere, in atmo);
-                DrawSlimeNameTags(camera, world, in atmo);
+            }
+            if (_namedMobsToDraw.Count > 0)
+            {
+                DrawNameTags(camera, world, in atmo);
             }
             if (world != null)
             {
@@ -503,16 +510,16 @@ internal sealed class PassiveMobRenderer : IDisposable
         }
     }
 
-    private void DrawSlimeNameTags(Camera camera, World world, in WorldAtmosphere atmo)
+    private void DrawNameTags(Camera camera, World world, in WorldAtmosphere atmo)
     {
         Viewport vp = _device.Viewport;
         int scale = Math.Max(1, Math.Min(2, MDSM.UI.ClassicHudLayout.Scale(vp)));
         Matrix view = camera.View;
         Matrix proj = camera.Projection(vp.AspectRatio);
         bool begun = false;
-        for (int i = 0; i < _slimesToDraw.Count; i++)
+        for (int i = 0; i < _namedMobsToDraw.Count; i++)
         {
-            PassiveMob mob = _slimesToDraw[i];
+            PassiveMob mob = _namedMobsToDraw[i];
             if (string.IsNullOrEmpty(mob.CustomName)) continue;
             float maxDist = MathF.Min(32f, atmo.FogEnd(camera));
             if (Vector3.DistanceSquared(camera.Position, mob.Position) > maxDist * maxDist) continue;

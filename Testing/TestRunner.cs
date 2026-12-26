@@ -15,6 +15,7 @@ internal static class TestRunner
         ["--legacy-smoke-test"] = LegacySmokeChecks.Run,
         // Focused CPU suites
         ["--audio-test"] = AudioChecks.Run,
+        ["--architecture-test"] = ArchitectureRefactorChecks.Run,
         ["--advanced-processing-test"] = AdvancedProcessingChecks.Run,
         ["--battery-bank-test"] = Wrap(BatteryBankChecks.Run),
         ["--bed-sleep-test"] = BedSleepChecks.Run,

@@ -189,9 +189,12 @@ public static class LanDiscovery
 // Optional secondary listener on default DiscoveryPort when a host binds a custom port != 26950.
 public sealed class LanDiscoveryResponder : IDisposable
 {
+    private const int MaxRepliesPerSecond = 32;
     private readonly NetManager _manager;
     private readonly Func<ReadOnlyMemory<byte>, byte[]> _handler;
     private long _lastPump;
+    private long _rateWindowStart = Stopwatch.GetTimestamp();
+    private int _rateWindowCount;
     private bool _disposed;
 
     public bool IsRunning => _manager.IsRunning;
@@ -210,6 +213,13 @@ public sealed class LanDiscoveryResponder : IDisposable
         };
         listener.NetworkReceiveUnconnectedEvent += (remote, reader, _) =>
         {
+            long now = Stopwatch.GetTimestamp();
+            if (Stopwatch.GetElapsedTime(_rateWindowStart, now).TotalSeconds >= 1.0)
+            {
+                _rateWindowStart = now;
+                _rateWindowCount = 0;
+            }
+            if (++_rateWindowCount > MaxRepliesPerSecond) return;
             byte[] reply = _handler(reader.GetRemainingBytesSpan().ToArray());
             if (reply is { Length: > 0 and <= NetworkProtocol.MaximumPacketBytes })
                 _manager.SendUnconnectedMessage(reply, remote);

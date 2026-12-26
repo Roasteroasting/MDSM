@@ -30,8 +30,12 @@ public static class SoundCatalog
     public static readonly SoundGroup[] Groups = Create();
     private static readonly Dictionary<(SoundKind,SoundMaterial,int),int> Indices = Index();
     public static int Find(SoundKind kind, SoundMaterial material=SoundMaterial.Stone, int species=0)
-        => Indices[(kind, kind<=SoundKind.Land?material:SoundMaterial.Stone,
-            kind is >=SoundKind.MobIdle and <=SoundKind.MobDeath?species:0)];
+    {
+        var key = (kind, kind<=SoundKind.Land?material:SoundMaterial.Stone,
+            kind is >=SoundKind.MobIdle and <=SoundKind.MobDeath?species:0);
+        if (Indices.TryGetValue(key, out int index)) return index;
+        return Indices[(key.Item1, key.Item2, 0)];
+    }
     private static Dictionary<(SoundKind,SoundMaterial,int),int> Index()
     {
         var result=new Dictionary<(SoundKind,SoundMaterial,int),int>();

@@ -45,7 +45,8 @@ public sealed class Hud : IDisposable
         Vector3 playerPosition, World world, GameTime gameTime, string notification = null, float miningProgress = 0,
         int health = Player.MaximumHealth, bool visible = true, WorldRenderer renderer = null, FrameDiagnostics diagnostics = null,
         float bowPower=0,bool creative=false,BreathMeter breath=null,WorldPosition? exactPosition=null,bool bootSprint=false,
-        string multiplayerDebug=null, IReadOnlyList<string> playerList=null, IReadOnlyList<(string Text, float Alpha)> chatLines=null)
+        string multiplayerDebug=null, IReadOnlyList<string> playerList=null, IReadOnlyList<(string Text, float Alpha)> chatLines=null,
+        IReadOnlyList<MDSM.Entities.BossBarSnapshot> bossBars=null, int chatBottomPadding=0)
     {
         double elapsed = gameTime.ElapsedGameTime.TotalSeconds;
         _selectedLabel.Update(inventory, captured, elapsed);
@@ -139,13 +140,16 @@ public sealed class Hud : IDisposable
                     listScale, i == 0 ? new Color(190, 232, 181) : Color.White);
         }
 
+        if (bossBars is { Count: > 0 })
+            BossBarWidget.Draw(_sprites, _pixel, viewport, bossBars);
+
         if (chatLines is { Count: > 0 })
         {
             int chatScale = width >= 900 ? 2 : 1;
             int lineH = 10 * chatScale;
             int maxW = Math.Min(width - 24, 340 * chatScale);
             int maxChars = Math.Max(12, (maxW - 10 * chatScale) / (6 * chatScale));
-            int bottomY = Math.Max(lineH * chatLines.Count + 12, height - 56 * chatScale);
+            int bottomY = Math.Max(lineH * chatLines.Count + 12, height - 56 * chatScale - Math.Max(0, chatBottomPadding));
             for (int i = 0; i < chatLines.Count; i++)
             {
                 var (line, alpha) = chatLines[i];

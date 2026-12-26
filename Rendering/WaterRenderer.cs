@@ -13,28 +13,61 @@ internal sealed class WaterRenderer : IDisposable
     private readonly GraphicsDevice _device;
     private readonly World _world;
     private readonly Effect _effect;
+    private readonly EffectParameter _viewProjectionParam;
+    private readonly EffectParameter _cameraPositionParam;
+    private readonly EffectParameter _worldOriginOffsetParam;
+    private readonly EffectParameter _timeSecondsParam;
+    private readonly EffectParameter _daylightParam;
+    private readonly EffectParameter _brightnessParam;
+    private readonly EffectParameter _fogColorParam;
+    private readonly EffectParameter _horizonColorParam;
+    private readonly EffectParameter _zenithColorParam;
+    private readonly EffectParameter _sunDirectionParam;
+    private readonly EffectParameter _sunGlowColorParam;
+    private readonly EffectParameter _sunHorizonGlowParam;
+    private readonly EffectParameter _waterFogParam;
+    private readonly EffectParameter _atmosphereFogParam;
+    private readonly EffectParameter _fogStartParam;
+    private readonly EffectParameter _fogEndParam;
+    private readonly EffectParameter _rainCoverParam;
+    private readonly EffectParameter _snowCoverParam;
+    private readonly EffectParameter _waterShallowTintParam;
+    private readonly EffectParameter _waterDeepTintParam;
+    private readonly EffectParameter _waterBrightnessParam;
+    private readonly EffectParameter _outdoorTintStrengthParam;
+    private readonly EffectParameter _outdoorDesatParam;
+    private readonly EffectParameter _outdoorTintParam;
+    private readonly EffectParameter _enhancedWaterParam;
+    private readonly EffectParameter _emissiveBoostParam;
+    private readonly EffectParameter _psxVertexSnapParam;
+    private readonly EffectParameter _aspectRatioParam;
+    private readonly EffectParameter _textureParam;
     public float Brightness { get; set; }=.5f;
     public bool EnhancedWater { get; set; }
     public bool RainAtmosphere { get; set; } = true;
     public float EmissiveBoost { get; set; }
     public float PsxVertexSnap { get; set; }
     private const double RipplePhasePeriod = 20.0 * Math.PI;
+    private const double TimeWrapPeriod = 2000.0 * Math.PI;
     private static float PositiveMod(long value, double period)
     {
         double m = value % period;
         if (m < 0) m += period;
         return (float)m;
     }
+    private static float WrapTime(double seconds)
+    {
+        double m = seconds % TimeWrapPeriod;
+        if (m < 0) m += TimeWrapPeriod;
+        return (float)m;
+    }
     private List<WaterFace>[] _chunks;
     private int[] _revisions;
-    private readonly BoundingFrustum _frustum = new(Matrix.Identity);
-    private List<int> _visible = new(), _nextVisible = new();
     private WaterSortKey[] _order = new WaterSortKey[1024];
     private WaterFace[] _faces = new WaterFace[1024];
     private VertexPositionColorTexture[] _vertices = new VertexPositionColorTexture[6144];
     private DynamicVertexBuffer _buffer;
     private Vector3 _lastPosition;
-    private Matrix _lastViewProjection;
     private int _count;
     private bool _initialized;
     private readonly Texture2D _texture;
@@ -75,6 +108,35 @@ internal sealed class WaterRenderer : IDisposable
         _chunks = new List<WaterFace>[world.ChunkSlotCapacity]; _revisions = new int[world.ChunkSlotCapacity];
         Array.Fill(_revisions, -1);
         _effect = atlas.WaterEffect.Clone();
+        _viewProjectionParam = _effect.Parameters["ViewProjection"];
+        _cameraPositionParam = _effect.Parameters["CameraPosition"];
+        _worldOriginOffsetParam = _effect.Parameters["WorldOriginOffset"];
+        _timeSecondsParam = _effect.Parameters["TimeSeconds"];
+        _daylightParam = _effect.Parameters["Daylight"];
+        _brightnessParam = _effect.Parameters["Brightness"];
+        _fogColorParam = _effect.Parameters["FogColor"];
+        _horizonColorParam = _effect.Parameters["HorizonColor"];
+        _zenithColorParam = _effect.Parameters["ZenithColor"];
+        _sunDirectionParam = _effect.Parameters["SunDirection"];
+        _sunGlowColorParam = _effect.Parameters["SunGlowColor"];
+        _sunHorizonGlowParam = _effect.Parameters["SunHorizonGlow"];
+        _waterFogParam = _effect.Parameters["WaterFog"];
+        _atmosphereFogParam = _effect.Parameters["AtmosphereFog"];
+        _fogStartParam = _effect.Parameters["FogStart"];
+        _fogEndParam = _effect.Parameters["FogEnd"];
+        _rainCoverParam = _effect.Parameters["RainCover"];
+        _snowCoverParam = _effect.Parameters["SnowCover"];
+        _waterShallowTintParam = _effect.Parameters["WaterShallowTint"];
+        _waterDeepTintParam = _effect.Parameters["WaterDeepTint"];
+        _waterBrightnessParam = _effect.Parameters["WaterBrightness"];
+        _outdoorTintStrengthParam = _effect.Parameters["OutdoorTintStrength"];
+        _outdoorDesatParam = _effect.Parameters["OutdoorDesat"];
+        _outdoorTintParam = _effect.Parameters["OutdoorTint"];
+        _enhancedWaterParam = _effect.Parameters["EnhancedWater"];
+        _emissiveBoostParam = _effect.Parameters["EmissiveBoost"];
+        _psxVertexSnapParam = _effect.Parameters["PsxVertexSnap"];
+        _aspectRatioParam = _effect.Parameters["AspectRatio"];
+        _textureParam = _effect.Parameters["Texture"];
     }
 
     internal void EnsureSlotCapacity(int capacity)
@@ -150,7 +212,7 @@ internal sealed class WaterRenderer : IDisposable
                 _buffer.SetData(_vertices, 0, _count * 6, SetDataOptions.Discard);
             }
             _initialized = true; _geometryChanged = false; _regionVersion = _region.Version;
-            _lastPosition = eye; _lastViewProjection = viewProjection;
+            _lastPosition = eye;
         }
         if (_count == 0) return;
         BlendState blend = _device.BlendState; DepthStencilState depth = _device.DepthStencilState;
@@ -164,27 +226,27 @@ internal sealed class WaterRenderer : IDisposable
             _device.Textures[0] = _texture;
             var atmo = WorldAtmosphere.Evaluate(_world.Time, RainAtmosphere);
             bool useAtmo = !camera.Underwater && !camera.InLava;
-            _effect.Parameters["ViewProjection"].SetValue(viewProjection);
-            _effect.Parameters["CameraPosition"].SetValue(eye);
-            _effect.Parameters["WorldOriginOffset"].SetValue(new Vector2(PositiveMod(_world.OriginX, RipplePhasePeriod), PositiveMod(_world.OriginZ, RipplePhasePeriod)));
-            _effect.Parameters["TimeSeconds"].SetValue((float)_world.Weather.MotionSeconds);
-            _effect.Parameters["Daylight"].SetValue(_world.Time.Daylight);
-            _effect.Parameters["Brightness"].SetValue(Brightness);
-            _effect.Parameters["FogColor"].SetValue((camera.InLava ? UnderwaterView.LavaFogColor : camera.Underwater ? UnderwaterView.FogColor : atmo.FogColorByte).ToVector3());
-            _effect.Parameters["HorizonColor"].SetValue(atmo.HorizonColor);
-            _effect.Parameters["ZenithColor"].SetValue(atmo.ZenithColor);
-            _effect.Parameters["SunDirection"].SetValue(atmo.SunDirection);
-            _effect.Parameters["SunGlowColor"].SetValue(atmo.SunGlowColor);
-            _effect.Parameters["SunHorizonGlow"].SetValue(atmo.SunHorizonGlow);
-            _effect.Parameters["WaterFog"].SetValue(camera.Underwater && !camera.InLava ? 1f : 0f);
-            _effect.Parameters["AtmosphereFog"]?.SetValue(useAtmo ? 1f : 0f);
-            _effect.Parameters["FogStart"].SetValue(camera.InLava ? 0f : atmo.FogStart(camera));
-            _effect.Parameters["FogEnd"].SetValue(camera.InLava ? 2.5f : atmo.FogEnd(camera));
-            _effect.Parameters["RainCover"]?.SetValue(useAtmo ? atmo.RainEffect : 0f);
-            _effect.Parameters["SnowCover"]?.SetValue(useAtmo ? MathF.Max(atmo.SnowEffect, atmo.SkyOvercast) : 0f);
-            _effect.Parameters["WaterShallowTint"]?.SetValue(atmo.WaterShallowTint == default ? new Vector3(0.45f, 0.80f, 0.98f) : atmo.WaterShallowTint);
-            _effect.Parameters["WaterDeepTint"]?.SetValue(atmo.WaterDeepTint == default ? new Vector3(0.10f, 0.24f, 0.48f) : atmo.WaterDeepTint);
-            _effect.Parameters["WaterBrightness"]?.SetValue(atmo.WaterBrightness);
+            _viewProjectionParam.SetValue(viewProjection);
+            _cameraPositionParam.SetValue(eye);
+            _worldOriginOffsetParam.SetValue(new Vector2(PositiveMod(_world.OriginX, RipplePhasePeriod), PositiveMod(_world.OriginZ, RipplePhasePeriod)));
+            _timeSecondsParam.SetValue(WrapTime(_world.Weather.MotionSeconds));
+            _daylightParam.SetValue(_world.Time.Daylight);
+            _brightnessParam.SetValue(Brightness);
+            _fogColorParam.SetValue((camera.InLava ? UnderwaterView.LavaFogColor : camera.Underwater ? UnderwaterView.FogColor : atmo.FogColorByte).ToVector3());
+            _horizonColorParam.SetValue(atmo.HorizonColor);
+            _zenithColorParam.SetValue(atmo.ZenithColor);
+            _sunDirectionParam.SetValue(atmo.SunDirection);
+            _sunGlowColorParam.SetValue(atmo.SunGlowColor);
+            _sunHorizonGlowParam.SetValue(atmo.SunHorizonGlow);
+            _waterFogParam.SetValue(camera.Underwater && !camera.InLava ? 1f : 0f);
+            _atmosphereFogParam?.SetValue(useAtmo ? 1f : 0f);
+            _fogStartParam.SetValue(camera.InLava ? 0f : atmo.FogStart(camera));
+            _fogEndParam.SetValue(camera.InLava ? 2.5f : atmo.FogEnd(camera));
+            _rainCoverParam?.SetValue(useAtmo ? atmo.RainEffect : 0f);
+            _snowCoverParam?.SetValue(useAtmo ? MathF.Max(atmo.SnowEffect, atmo.SkyOvercast) : 0f);
+            _waterShallowTintParam?.SetValue(atmo.WaterShallowTint == default ? new Vector3(0.45f, 0.80f, 0.98f) : atmo.WaterShallowTint);
+            _waterDeepTintParam?.SetValue(atmo.WaterDeepTint == default ? new Vector3(0.10f, 0.24f, 0.48f) : atmo.WaterDeepTint);
+            _waterBrightnessParam?.SetValue(atmo.WaterBrightness);
             if (!EnhancedWater)
             {
                 float legacyStrength = atmo.OutdoorTintStrength;
@@ -205,21 +267,21 @@ internal sealed class WaterRenderer : IDisposable
                     else if (atmo.Season == SeasonProfile.Winter) legacyTint = new Vector3(0.76f, 0.86f, 0.98f);
                     else if (atmo.Season == SeasonProfile.NuclearWinter) legacyTint = new Vector3(0.56f, 0.60f, 0.60f);
                 }
-                _effect.Parameters["OutdoorTintStrength"]?.SetValue(useAtmo ? legacyStrength : 0f);
-                _effect.Parameters["OutdoorDesat"]?.SetValue(useAtmo ? legacyDesat : 0f);
-                _effect.Parameters["OutdoorTint"]?.SetValue(useAtmo ? legacyTint : Vector3.One);
+                _outdoorTintStrengthParam?.SetValue(useAtmo ? legacyStrength : 0f);
+                _outdoorDesatParam?.SetValue(useAtmo ? legacyDesat : 0f);
+                _outdoorTintParam?.SetValue(useAtmo ? legacyTint : Vector3.One);
             }
             else
             {
-                _effect.Parameters["OutdoorTintStrength"]?.SetValue(0f);
-                _effect.Parameters["OutdoorDesat"]?.SetValue(0f);
-                _effect.Parameters["OutdoorTint"]?.SetValue(Vector3.One);
+                _outdoorTintStrengthParam?.SetValue(0f);
+                _outdoorDesatParam?.SetValue(0f);
+                _outdoorTintParam?.SetValue(Vector3.One);
             }
-            _effect.Parameters["EnhancedWater"].SetValue(EnhancedWater ? 1f : 0f);
-            _effect.Parameters["EmissiveBoost"].SetValue(EmissiveBoost);
-            _effect.Parameters["PsxVertexSnap"].SetValue(PsxVertexSnap);
-            _effect.Parameters["AspectRatio"].SetValue(_device.Viewport.AspectRatio);
-            _effect.Parameters["Texture"].SetValue(_texture);
+            _enhancedWaterParam.SetValue(EnhancedWater ? 1f : 0f);
+            _emissiveBoostParam.SetValue(EmissiveBoost);
+            _psxVertexSnapParam.SetValue(PsxVertexSnap);
+            _aspectRatioParam.SetValue(_device.Viewport.AspectRatio);
+            _textureParam.SetValue(_texture);
             _device.Textures[0] = null; _device.Textures[0] = _texture;
             _device.SetVertexBuffer(_buffer);
             foreach (EffectPass pass in _effect.CurrentTechnique.Passes)
@@ -262,7 +324,7 @@ internal sealed class WaterRenderer : IDisposable
     {
         _buffer?.Dispose(); _buffer = null; _effect.Dispose(); Array.Clear(_chunks);
         _faces = Array.Empty<WaterFace>(); _vertices = Array.Empty<VertexPositionColorTexture>();
-        _order = Array.Empty<WaterSortKey>(); _visible.Clear(); _nextVisible.Clear();
+        _order = Array.Empty<WaterSortKey>();
         _count = CachedChunks = CachedFaces = 0;
     }
 }

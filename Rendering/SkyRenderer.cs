@@ -16,12 +16,12 @@ internal sealed class SkyRenderer : IDisposable
     private const int MaxCloudRadius = 24;
     private const float CloudAlpha = 0.8f;
 
-    private static readonly BlendState DepthOnlyBlend = new()
+    private readonly BlendState _depthOnlyBlend = new()
     {
         ColorWriteChannels = ColorWriteChannels.None
     };
 
-    private static readonly DepthStencilState CloudColorDepth = new()
+    private readonly DepthStencilState _cloudColorDepth = new()
     {
         DepthBufferEnable = true,
         DepthBufferWriteEnable = false,
@@ -31,6 +31,16 @@ internal sealed class SkyRenderer : IDisposable
     private readonly GraphicsDevice _device;
     private readonly BasicEffect _effect;
     private readonly Effect _skyEffect;
+    private readonly EffectParameter _skyRotVpParam;
+    private readonly EffectParameter _skyZenithParam;
+    private readonly EffectParameter _skyHorizonParam;
+    private readonly EffectParameter _skyGroundParam;
+    private readonly EffectParameter _skySunDirParam;
+    private readonly EffectParameter _skySunGlowParam;
+    private readonly EffectParameter _skySunHorizonGlowParam;
+    private readonly EffectParameter _skyStarVisParam;
+    private readonly EffectParameter _skySnowCoverParam;
+    private readonly EffectParameter _skyOvercastSunParam;
     private readonly VertexPosition[] _skyDomeVertices;
     private readonly VertexPositionColor[] _skyVertices = new VertexPositionColor[12];
     private bool[] _cloudMask = new bool[(MaxCloudRadius * 2 + 1) * (MaxCloudRadius * 2 + 1)];
@@ -51,6 +61,16 @@ internal sealed class SkyRenderer : IDisposable
         if (skyEffect != null)
         {
             _skyEffect = skyEffect.Clone();
+            _skyRotVpParam = _skyEffect.Parameters["RotationViewProjection"];
+            _skyZenithParam = _skyEffect.Parameters["ZenithColor"];
+            _skyHorizonParam = _skyEffect.Parameters["HorizonColor"];
+            _skyGroundParam = _skyEffect.Parameters["GroundColor"];
+            _skySunDirParam = _skyEffect.Parameters["SunDirection"];
+            _skySunGlowParam = _skyEffect.Parameters["SunGlowColor"];
+            _skySunHorizonGlowParam = _skyEffect.Parameters["SunHorizonGlow"];
+            _skyStarVisParam = _skyEffect.Parameters["StarVisibility"];
+            _skySnowCoverParam = _skyEffect.Parameters["SnowCover"];
+            _skyOvercastSunParam = _skyEffect.Parameters["OvercastSunColor"];
             _skyDomeVertices = CreateSkyCube();
         }
     }
@@ -100,16 +120,16 @@ internal sealed class SkyRenderer : IDisposable
             Matrix rotView = camera.View;
             rotView.Translation = Vector3.Zero;
             Matrix rotVp = rotView * camera.Projection(_device.Viewport.AspectRatio);
-            _skyEffect.Parameters["RotationViewProjection"].SetValue(rotVp);
-            _skyEffect.Parameters["ZenithColor"].SetValue(atmosphere.ZenithColor);
-            _skyEffect.Parameters["HorizonColor"].SetValue(atmosphere.HorizonColor);
-            _skyEffect.Parameters["GroundColor"].SetValue(atmosphere.GroundColor);
-            _skyEffect.Parameters["SunDirection"].SetValue(atmosphere.SunDirection);
-            _skyEffect.Parameters["SunGlowColor"].SetValue(atmosphere.SunGlowColor);
-            _skyEffect.Parameters["SunHorizonGlow"].SetValue(atmosphere.SunHorizonGlow);
-            _skyEffect.Parameters["StarVisibility"].SetValue(atmosphere.StarVisibility);
-            _skyEffect.Parameters["SnowCover"]?.SetValue(MathF.Max(atmosphere.SnowEffect, atmosphere.SkyOvercast));
-            _skyEffect.Parameters["OvercastSunColor"]?.SetValue(atmosphere.OvercastSunColor == default ? new Vector3(0.85f, 0.95f, 1.0f) : atmosphere.OvercastSunColor);
+            _skyRotVpParam.SetValue(rotVp);
+            _skyZenithParam.SetValue(atmosphere.ZenithColor);
+            _skyHorizonParam.SetValue(atmosphere.HorizonColor);
+            _skyGroundParam.SetValue(atmosphere.GroundColor);
+            _skySunDirParam.SetValue(atmosphere.SunDirection);
+            _skySunGlowParam.SetValue(atmosphere.SunGlowColor);
+            _skySunHorizonGlowParam.SetValue(atmosphere.SunHorizonGlow);
+            _skyStarVisParam.SetValue(atmosphere.StarVisibility);
+            _skySnowCoverParam?.SetValue(MathF.Max(atmosphere.SnowEffect, atmosphere.SkyOvercast));
+            _skyOvercastSunParam?.SetValue(atmosphere.OvercastSunColor == default ? new Vector3(0.85f, 0.95f, 1.0f) : atmosphere.OvercastSunColor);
             foreach (var pass in _skyEffect.CurrentTechnique.Passes)
             {
                 pass.Apply();
@@ -246,7 +266,7 @@ internal sealed class SkyRenderer : IDisposable
             {
                 // Beta 1.7.3 renderCloudsFancy() two-pass translucent rendering:
                 // Pass 0: depth-only prepass (glColorMask(false)) establishes the nearest cloud surface.
-                _device.BlendState = DepthOnlyBlend;
+                _device.BlendState = _depthOnlyBlend;
                 _device.DepthStencilState = DepthStencilState.Default;
                 foreach (var pass in _effect.CurrentTechnique.Passes)
                 {
@@ -258,7 +278,7 @@ internal sealed class SkyRenderer : IDisposable
                 // premultiplied RGB (including FogColor * Alpha), so BlendState.AlphaBlend blends
                 // 100%-fogged clouds to exact 1.0 * Sky with zero hard cutoff at the far plane.
                 _device.BlendState = BlendState.AlphaBlend;
-                _device.DepthStencilState = CloudColorDepth;
+                _device.DepthStencilState = _cloudColorDepth;
                 foreach (var pass in _effect.CurrentTechnique.Passes)
                 {
                     pass.Apply();
@@ -369,6 +389,8 @@ internal sealed class SkyRenderer : IDisposable
     public void Dispose()
     {
         _cloudBuffer?.Dispose();
+        _depthOnlyBlend.Dispose();
+        _cloudColorDepth.Dispose();
         _skyEffect?.Dispose();
         _effect.Dispose();
     }

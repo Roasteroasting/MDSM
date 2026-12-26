@@ -125,7 +125,8 @@ internal static class MobGraphicsChecks
                 {
                     PassiveMob target = Session.Mobs.Entities[0]; Vector3 delta = target.Position + Vector3.Up * (target.Definition.Height * 0.6f) - Session.Camera.Position;
                     Session.Camera.RestoreOrientation(MathF.Atan2(delta.X, -delta.Z), MathF.Atan2(delta.Y, new Vector2(delta.X, delta.Z).Length()));
-                    Input(left: true, seconds: 1f / 60);
+                    if (delta.X * delta.X + delta.Z * delta.Z > 6.25f) Input(left: true, seconds: 1f / 60, keys: Keys.W);
+                    else Input(left: true, seconds: 1f / 60);
                 }
                 Require(Session.Mobs.Entities.Count == 0 && Session.Items.Entities.Any(d=>d.Item==MobDefinitions.Get(species).Drop&&d.Count is >=1 and <=4)
                     && Session.Items.Entities.Where(d=>d.Item==MeatContent.Drop(species)).Sum(d=>d.Count) is >=1 and <=2, "Real input path failed to kill/drop species " + species);
