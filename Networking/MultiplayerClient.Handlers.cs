@@ -349,7 +349,10 @@ public sealed partial class MultiplayerClient
         else if (WoodContent.IsDoor(after) || WoodContent.IsFenceGate(after) || WoodenTrapdoors.Is(after) || after == GlassConstruction.Door || after == GlassConstruction.Trapdoor)
         {
             bool open = localWorld.Structure(delta.Cell).Open;
-            SoundKind kind = WoodContent.IsFenceGate(after) ? (open ? SoundKind.GateOpen : SoundKind.GateClose) : (open ? SoundKind.DoorOpen : SoundKind.DoorClose);
+            bool isGlassDoor = after == GlassConstruction.Door || after == GlassConstruction.Trapdoor;
+            SoundKind kind = WoodContent.IsFenceGate(after) ? (open ? SoundKind.GateOpen : SoundKind.GateClose)
+                : isGlassDoor ? (open ? SoundKind.GlassDoorOpen : SoundKind.GlassDoorClose)
+                : (open ? SoundKind.DoorOpen : SoundKind.DoorClose);
             localWorld.Sounds?.At(kind, center);
         }
     }

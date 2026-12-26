@@ -484,7 +484,7 @@ public sealed class TntCollection
         _world.Particles.Burst(TntContent.Block, center);
         _world.Particles.Burst(BlockType.Stone, center + new Vector3(0.8f, 0.4f, 0f));
         _world.Particles.Burst(BlockType.Stone, center + new Vector3(-0.8f, 0.4f, 0f));
-        _world.Sounds?.At(SoundKind.Ignite, center);
+        _world.Sounds?.At(SoundKind.Explode, center);
         _world.Sounds?.Block(SoundKind.Break, BlockType.Stone, center);
     }
 

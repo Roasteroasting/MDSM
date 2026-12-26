@@ -30,12 +30,12 @@ public static class HouseholdElectrical
             var mounts=i is 0 or 5?Mounts:i is 1 or 4 or 6?new[]{"west","east","north","south"}:new[]{"ceiling"};
             TextureRegistries.Terrain.Alias(new("mdsm:block/"+keys[i]+"/side"),135+i);
             var properties=new System.Collections.Generic.List<(string Name,string Default,string[] Values)>{("mount",i==5?"floor":i is 1 or 4 or 6?"north":"ceiling",mounts)};if(i==6)properties.Add(("open","false",new[]{"false","true"}));
-            var b=RuntimeContent.RegisterBlock(new("mdsm:"+keys[i]),new(keys[i].Replace('_',' ').ToUpperInvariant(),false,false,BlockShape.Household,135+i,MiningSeconds:.45f),new BlockStateSchema(properties));
+            var b=RuntimeContent.RegisterBlock(new("mdsm:"+keys[i]),new(keys[i].Replace('_',' ').ToUpperInvariant(),false,false,BlockShape.Household,135+i,MiningSeconds:.45f),new BlockStateSchema(properties),new BlockTraits(Sound:i<4?MDSM.Audio.SoundMaterial.Glass:MDSM.Audio.SoundMaterial.Metal));
             RuntimeContent.RegisterItem(new("mdsm:"+keys[i]),new(keys[i].Replace('_',' ').ToUpperInvariant(),Category:CreativeCategory.ElectricalBlocks),b);
             if(i==0)Bulb=b;else if(i==1)WallLamp=b;else if(i==2)CeilingLamp=b;else if(i==3)Lantern=b;else if(i==4)Outlet=b;else if(i==5)Cable=b;else LightSwitch=b;
         }
     }
-    internal static bool ToggleSwitch(World w,Point3 p){if(w.GetBlock(p.X,p.Y,p.Z)!=LightSwitch)return false;var s=w.BlockState(p);var props=s.Properties.ToDictionary(x=>x.Key,x=>x.Value);props["open"]=props["open"]=="true"?"false":"true";w.SetBlockState(p,new(s.Block,props));return true;}
+    internal static bool ToggleSwitch(World w,Point3 p){if(w.GetBlock(p.X,p.Y,p.Z)!=LightSwitch)return false;var s=w.BlockState(p);var props=s.Properties.ToDictionary(x=>x.Key,x=>x.Value);props["open"]=props["open"]=="true"?"false":"true";w.SetBlockState(p,new(s.Block,props));w.Sounds?.At(MDSM.Audio.SoundKind.SwitchClick,w.Center(p));return true;}
     public static Point3 Mount(World w,Point3 p)=>w.BlockState(p).Properties.TryGetValue("mount",out var name)?ElectricalNetwork.Directions[Array.IndexOf(Mounts,name)]:new(0,1,0);
     internal static string MountName(Point3 support){for(int i=0;i<6;i++)if(ElectricalNetwork.Directions[i]==support)return Mounts[i];throw new ArgumentException("Invalid mounting face.");}
     internal static bool Supports(BlockType support)=>Blocks.IsSolid(support)&&Blocks.Get(support).Shape==BlockShape.Cube;

@@ -17,7 +17,7 @@ public static class ItemUse
         player.RestoreHealth(def.FoodHealing);
         if (def.FoodContainer != default) inventory.SetSlot(inventory.SelectedSlot, new(def.FoodContainer, 1));
         else inventory.ConsumeSelected();
-        player.Sounds?.Local(SoundKind.Eat);
+        player.Sounds?.Local(def.FoodContainer == Items.Bucket ? SoundKind.Drink : SoundKind.Eat);
         return true;
     }
 }

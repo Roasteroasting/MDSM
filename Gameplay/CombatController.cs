@@ -32,6 +32,10 @@ public static class EntityRaycaster
 public sealed class CombatController
 {
     public const float AttackCooldown = 0.4f;
+    internal static SoundKind AttackSound(ItemId item)
+        => Items.Get(item).Tool is ToolKind.Sword or ToolKind.Axe || item == Items.Shears
+            ? SoundKind.Swing
+            : SoundKind.PunchSwing;
     private float _cooldown;
     public PassiveMob Target { get; private set; }
 
@@ -54,7 +58,7 @@ public sealed class CombatController
             }
             ItemStack tool=inventory?.Selected??default;int damage=Items.Get(tool.Item).AttackDamage;
             bool hit=MobDefinitions.IsHostile(Target.Species)?hostiles.Hit(Target,damage>0?damage:Random.Shared.Next(1,3),origin,items):damage>0?pigs.Hit(Target,damage,origin,items,true,creative):pigs.Punch(Target,origin,items,creative);
-            if(hit){world.Sounds?.At(SoundKind.Swing,origin);_cooldown=AttackCooldown;if(!creative && inventory!=null && MiningRules.Wears(tool))inventory.WearSelected();}
+            if(hit){world.Sounds?.At(AttackSound(tool.Item),origin);_cooldown=AttackCooldown;if(!creative && inventory!=null && MiningRules.Wears(tool))inventory.WearSelected();}
         }
     }
 }

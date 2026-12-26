@@ -72,7 +72,9 @@ public sealed partial class World
         SetBlockState(p,new(state.Block,values));
         if(b==GlassConstruction.Door){var other=GlassConstruction.Partner(this,p);if(GetBlock(other.X,other.Y,other.Z)==b){var v=BlockState(other).Properties.ToDictionary(x=>x.Key,x=>x.Value);v["open"]=values["open"];SetBlockState(other,new(state.Block,v));DirtyDetail(other);}}
         Shelters.Invalidate(MDSM.Worlds.Streaming.ChunkAddress.At(p.X,p.Z));
-        Sounds?.At(values["open"]=="true"?MDSM.Audio.SoundKind.DoorOpen:MDSM.Audio.SoundKind.DoorClose,Center(p));
+        bool isGlass=b==GlassConstruction.Door||b==GlassConstruction.Trapdoor;
+        bool open=values["open"]=="true";
+        Sounds?.At(isGlass?(open?MDSM.Audio.SoundKind.GlassDoorOpen:MDSM.Audio.SoundKind.GlassDoorClose):(open?MDSM.Audio.SoundKind.DoorOpen:MDSM.Audio.SoundKind.DoorClose),Center(p));
         DirtyDetail(p);return true;
     }
     internal int GlassBoxes(Point3 p,BlockType block,Span<BoundingBox> boxes,bool collision,StructureState? proposed=null,Point3? changedNeighbor=null,BlockType replacement=BlockType.Air)

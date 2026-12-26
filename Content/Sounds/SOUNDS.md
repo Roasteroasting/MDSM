@@ -15,20 +15,25 @@ Audio assets are now a hybrid of:
    modification notices in [THIRD-PARTY-LICENSES.md](../../THIRD-PARTY-LICENSES.md).
 2. **Existing CC0 1.0 recordings** in `Mobs/` (**36** WAVs), `Music/` (**5** OGGs), and
    `Ambient/Rain-Thunder-Ambience.ogg`.
-3. **Original synthesized effects** for the **10** remaining unmapped clips (`Player/eat`,
-   `Water/pour`, `Water/scoop`, `Water/waterflow`, `Interactions/feed`), generated at
-   22,050 Hz mono PCM16 by `Tools/SoundGenerator`.
+3. **Original synthesized effects** generated at 44,100 Hz mono PCM16 by
+   [SynthesizeCustomSounds.py](../../Tools/SynthesizeCustomSounds.py) (stdlib Python DSP with
+   RBJ biquads, formant banks, Karplus-Strong string resonance, Minnaert water/lava bubble
+   physics, glottal pulse excitation, and FM syrinx synthesis) covering **142** WAVs: **17** core
+   interaction/player/water groups (`explode`, `drink`, `eat`, `feed`, `milk`, `pour`, `scoop`,
+   `waterflow`, `lavapour`, `lavascoop`, `punchswing`, `bowdraw`, `bowshoot`, `glassdooropen`,
+   `glassdoorclose`, `switchclick`, `poweron`) and **18** wildlife/bird species (`54` groups /
+   `108` WAVs).
 
-There are **311** catalog WAVs in **123** groups (plus ambient rain and music OGGs):
+There are **447** catalog WAVs in **191** groups (plus ambient rain and music OGGs):
 
 | Directory | Coverage |
 | --- | --- |
 | Blocks/ | Stone, Dirt, Grass, Wood, Sand, Gravel, Glass, Metal, Wool, Leaves, Plant, Snow and Ice; three variations each for hitting, breaking, placing, stepping and landing |
-| Mobs/ | Pig, Cow, Sheep, Chicken, Zombie, Skeleton and Spider; two variations each for idle, hurt and death |
-| Player/ | Damage, death, pickups, jumping and eating |
-| Water/ | Entering, exiting, swimming, nearby active flow, pouring and scooping |
+| Mobs/ | 26 species (7 classic + 19 wildlife/bird/slime); two variations each for idle, hurt and death |
+| Player/ | Damage, death, pickups, jumping, eating and drinking |
+| Water/ | Entering, exiting, swimming, nearby active flow, water pouring/scooping and lava pouring/scooping |
 | Interface/ | Clicks, inventory opening/closing/movement, crafting, equipment and manual drops |
-| Interactions/ | Doors, Gates, Chests, tools breaking, bow draw/fire, arrow impacts, melee swings, shearing, tilling, planting, Furnace ignition/results, feeding and fluid-contact fizz |
+| Interactions/ | Doors, Glass Doors, Gates, Chests, tools breaking, bow draw/fire, arrow impacts, bladed swings, punch swings, shearing, tilling, planting, Furnace ignition/results, feeding, milk, goat horn, TNT explosions, switch clicks, generator startup and fluid-contact fizz |
 | Ambient/ | Looping fire crackle WAVs and rain/thunder ambience OGG |
 
 The shared [catalog](../../Audio/SoundCatalog.cs) defines names, variants, material
@@ -40,7 +45,8 @@ indices are transient and have no relationship to persistent block/item IDs.
 From the project directory:
 
 ```powershell
-dotnet run --project Tools/SoundGenerator -- .
+python Tools/SynthesizeCustomSounds.py --category all
+dotnet run --project Tools/SoundGenerator -- .   # legacy fallback only
 dotnet build
 ```
 

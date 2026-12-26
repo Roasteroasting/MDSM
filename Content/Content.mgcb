@@ -560,6 +560,26 @@
 /copy:Sounds/Interactions/feed-1.wav
 /copy:Sounds/Ambient/firecrackle-0.wav
 /copy:Sounds/Ambient/firecrackle-1.wav
+/copy:Sounds/Interactions/explode-0.wav
+/copy:Sounds/Interactions/explode-1.wav
+/copy:Sounds/Player/drink-0.wav
+/copy:Sounds/Player/drink-1.wav
+/copy:Sounds/Interactions/milk-0.wav
+/copy:Sounds/Interactions/milk-1.wav
+/copy:Sounds/Water/lavascoop-0.wav
+/copy:Sounds/Water/lavascoop-1.wav
+/copy:Sounds/Water/lavapour-0.wav
+/copy:Sounds/Water/lavapour-1.wav
+/copy:Sounds/Interactions/punchswing-0.wav
+/copy:Sounds/Interactions/punchswing-1.wav
+/copy:Sounds/Interactions/glassdooropen-0.wav
+/copy:Sounds/Interactions/glassdooropen-1.wav
+/copy:Sounds/Interactions/glassdoorclose-0.wav
+/copy:Sounds/Interactions/glassdoorclose-1.wav
+/copy:Sounds/Interactions/switchclick-0.wav
+/copy:Sounds/Interactions/switchclick-1.wav
+/copy:Sounds/Interactions/poweron-0.wav
+/copy:Sounds/Interactions/poweron-1.wav
 # End generated procedural sounds
 
 # Prepared runtime audio. Original recordings remain in Sounds/References.

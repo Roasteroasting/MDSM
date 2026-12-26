@@ -494,7 +494,7 @@ public partial class Game1
             {
                 _client.SendAttackEntity(aimPeer.Value, slot);
                 _session.Swing.Trigger();
-                _session.Sounds.At(SoundKind.Swing, camera.Position);
+                _session.Sounds.At(CombatController.AttackSound(_session.Inventory.Selected.Item), camera.Position);
                 _remoteAttackCooldown = CombatController.AttackCooldown;
             }
         }
@@ -507,7 +507,7 @@ public partial class Game1
             {
                 _client.SendAttackEntity(aimMob.NetworkId, slot);
                 _session.Swing.Trigger();
-                _session.Sounds.At(SoundKind.Swing, camera.Position);
+                _session.Sounds.At(CombatController.AttackSound(_session.Inventory.Selected.Item), camera.Position);
                 _remoteAttackCooldown = CombatController.AttackCooldown;
             }
         }
@@ -520,7 +520,7 @@ public partial class Game1
             {
                 _client.SendBoatAction(new(BoatActionKind.Hit, aimBoat.NetworkId, slot, 0, 0, 0, camera.Yaw));
                 _session.Swing.Trigger();
-                _session.Sounds.At(SoundKind.Swing, camera.Position);
+                _session.Sounds.At(CombatController.AttackSound(_session.Inventory.Selected.Item), camera.Position);
                 _remoteAttackCooldown = CombatController.AttackCooldown;
             }
         }
@@ -736,11 +736,11 @@ public partial class Game1
         if (!held && selected.Item == Items.Bucket)
         {
             BlockHit? fluidHit = BlockRaycaster.Cast(world, camera.Position, camera.Forward, includeFluids: true);
-            if (fluidHit is BlockHit fh && world.GetBlock(fh.Cell.X, fh.Cell.Y, fh.Cell.Z) is BlockType.WaterSource or BlockType.LavaSource)
+            if (fluidHit is BlockHit fh && world.GetBlock(fh.Cell.X, fh.Cell.Y, fh.Cell.Z) is BlockType fluidBlock and (BlockType.WaterSource or BlockType.LavaSource))
             {
                 _client.SendBlockPlace(fh.Cell, fh.Normal.X != 0 || fh.Normal.Y != 0 || fh.Normal.Z != 0 ? fh.Normal : new Point3(0, 1, 0), camera.Yaw, slot, selected.Item);
                 _session.Swing.Trigger();
-                _session.Sounds.At(SoundKind.Scoop, world.Center(fh.Cell));
+                _session.Sounds.At(fluidBlock == BlockType.LavaSource ? SoundKind.LavaScoop : SoundKind.Scoop, world.Center(fh.Cell));
                 return;
             }
         }

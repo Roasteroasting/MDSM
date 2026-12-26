@@ -19,7 +19,7 @@ public static class CoastalContent
     internal static void Register()
     {
         TextureRegistries.Terrain.Alias(new("mdsm:block/sugarcane/side"),99);
-        Sugarcane=RuntimeContent.RegisterBlock(new("mdsm:sugarcane"),new("SUGARCANE",false,false,BlockShape.Cross,99,MiningSeconds:0));
+        Sugarcane=RuntimeContent.RegisterBlock(new("mdsm:sugarcane"),new("SUGARCANE",false,false,BlockShape.Cross,99,MiningSeconds:0),traits:new BlockTraits(Sound:MDSM.Audio.SoundMaterial.Plant));
         ItemId Add(string key,string name,int sprite,int limit=64,BlockType? block=null,CreativeCategory? category=null,int healing=0,ItemId container=default)
         {TextureRegistries.Items.Alias(new("mdsm:item/"+key),sprite);return RuntimeContent.RegisterItem(new("mdsm:"+key),new(name,StackLimit:limit,Sprite:sprite,Category:category,FoodHealing:healing,FoodContainer:container),block);}
         Cane=Add("sugarcane","SUGARCANE",120,block:Sugarcane,category:CreativeCategory.NaturalBlocks);

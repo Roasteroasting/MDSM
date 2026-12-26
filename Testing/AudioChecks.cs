@@ -185,6 +185,33 @@ internal static class AudioChecks
         s.World.SetBlock(25,1,25,BlockType.Furnace);var furnace=s.World.Containers.Get(new(25,1,25));furnace.SetSlot(0,new(Items.FromBlock(BlockType.Sand),1));furnace.SetSlot(1,new(Items.Coal,1));
         s.World.Containers.Update(.1);Check(Count(s.Sounds,SoundKind.Ignite)==1,"Furnace ignition missing.");s.World.Containers.Update(10);Check(Count(s.Sounds,SoundKind.Smelt)==1,"Smelting completion missing.");
         s.World.SetBlock(30,1,30,BlockType.WaterSource);s.World.SetBlock(31,1,30,BlockType.LavaSource);Check(Count(s.Sounds,SoundKind.Fizz)==1,"Fluid contact did not hiss exactly once.");
+        // Dedicated sound routing for previously mis-mapped or silent interactions.
+        s.Sounds.Clear();s.Inventory.SetSlot(0,new(CoastalContent.Milk,1));s.Player.TakeDamage(4,false);s.Sounds.Clear();
+        Check(ItemUse.TryConsume(s.Player,s.Inventory,true,false)&&Count(s.Sounds,SoundKind.Drink)==1,"Drinking milk should play Drink, not Eat.");
+        var milkPop=new PassiveMobPopulation(s.World,new[]{new MobState(MobSpecies.Cow,new(25,1,25),0,10)});s.Inventory.SetSlot(0,new(Items.Bucket,1));s.Sounds.Clear();
+        Check(milkPop.TryMilk(milkPop.Entities[0],s.Inventory)&&Count(s.Sounds,SoundKind.Milk)==1,"Milking a cow should play Milk.");
+        Check(CombatController.AttackSound(default)==SoundKind.PunchSwing,"Bare-hand attack should play PunchSwing.");
+        Check(CombatController.AttackSound(Items.Tool(ToolTier.Iron,ToolKind.Sword))==SoundKind.Swing,"Sword attack should play Swing.");
+        s.World.SetBlock(24,1,24,GlassConstruction.Door);s.World.SetBlockState(new(24,1,24),GlassConstruction.State(GlassConstruction.Door,0,0,false,false));s.Sounds.Clear();
+        Check(s.World.Toggle(new(24,1,24))&&Count(s.Sounds,SoundKind.GlassDoorOpen)==1,"Opening glass door should play GlassDoorOpen.");
+        Check(s.World.Toggle(new(24,1,24))&&Count(s.Sounds,SoundKind.GlassDoorClose)==1,"Closing glass door should play GlassDoorClose.");
+        s.World.SetBlock(23,1,24,BlockType.PowerSwitch);s.Sounds.Clear();
+        Check(s.World.Toggle(new(23,1,24))&&Count(s.Sounds,SoundKind.SwitchClick)==1,"Toggling power switch should play SwitchClick.");
+        s.World.SetBlock(23,2,24,BlockType.Stone);
+        Check(HouseholdElectrical.Place(s.World,new(23,2,25),HouseholdElectrical.LightSwitch,new(0,0,-1),s.Player.Bounds),"LightSwitch placement failed.");s.Sounds.Clear();
+        Check(s.World.Toggle(new(23,2,25))&&Count(s.Sounds,SoundKind.SwitchClick)==1,"Toggling light switch should play SwitchClick.");
+        s.World.SetBlock(26,1,26,BlockType.LavaSource);s.Inventory.SetSlot(0,new(Items.Bucket,1));s.Camera.Position=new(26.5f,2.5f,26.5f);s.Camera.RestoreOrientation(0,-MathHelper.PiOver2+.05f);s.Sounds.Clear();
+        Check(SurvivalInteractions.UseBucket(s,null)&&Count(s.Sounds,SoundKind.LavaScoop)==1,"Scooping lava should play LavaScoop.");
+        s.Inventory.SetSlot(0,new(Items.LavaBucket,1));s.Sounds.Clear();
+        Check(SurvivalInteractions.UseBucket(s,new(new(26,0,26),new(0,1,0),1))&&Count(s.Sounds,SoundKind.LavaPour)==1,"Pouring lava should play LavaPour.");
+        s.World.SetBlock(27,1,26,BlockType.WaterSource);s.Inventory.SetSlot(0,new(Items.Bucket,1));s.Camera.Position=new(27.5f,2.5f,26.5f);s.Sounds.Clear();
+        Check(SurvivalInteractions.UseBucket(s,null)&&Count(s.Sounds,SoundKind.Scoop)==1,"Scooping water should play Scoop.");
+        s.Inventory.SetSlot(0,new(Items.WaterBucket,1));s.Sounds.Clear();
+        Check(SurvivalInteractions.UseBucket(s,new(new(27,0,26),new(0,1,0),1))&&Count(s.Sounds,SoundKind.Pour)==1,"Pouring water should play Pour.");
+        s.World.SetBlock(34,1,34,TntContent.Block);s.Sounds.Clear();
+        Check(s.Tnt.TryPrimeBlock(new(34,1,34),0.01f),"TNT prime failed.");s.Sounds.Clear();
+        s.Tnt.Update(0.05f,s.Items,s.Player);
+        Check(Count(s.Sounds,SoundKind.Explode)==1,"TNT detonation should play Explode.");
     }
     public static void Movement()
     {
@@ -240,6 +267,12 @@ internal static class AudioChecks
         Check(BlockSounds.Material(MaterialBlocks.Iron)==SoundMaterial.Metal,"Iron block should use SoundMaterial.Metal.");
         Check(BlockSounds.Material(BlockType.Snow)==SoundMaterial.Snow,"Snow should use SoundMaterial.Snow.");
         Check(BlockSounds.Material(IceContent.Block)==SoundMaterial.Ice,"Ice should use SoundMaterial.Ice.");
+        Check(BlockSounds.Material(CoastalContent.Sugarcane)==SoundMaterial.Plant,"Sugarcane should use SoundMaterial.Plant.");
+        Check(BlockSounds.Material(DesertFloraContent.Brittlebush)==SoundMaterial.Plant,"Brittlebush should use SoundMaterial.Plant.");
+        Check(BlockSounds.Material(DesertFloraContent.DesertMarigold)==SoundMaterial.Plant,"DesertMarigold should use SoundMaterial.Plant.");
+        Check(BlockSounds.Material(DesertFloraContent.PricklyPear)==SoundMaterial.Plant,"PricklyPear should use SoundMaterial.Plant.");
+        Check(BlockSounds.Material(HouseholdElectrical.Bulb)==SoundMaterial.Glass,"Household bulb should use SoundMaterial.Glass.");
+        Check(BlockSounds.Material(HouseholdElectrical.LightSwitch)==SoundMaterial.Metal,"Light switch should use SoundMaterial.Metal.");
 
         // Shifted-origin Infinite world: verify BlockSounds.Surface never misses blocks or falls back to Stone.
         var inf=World.OpenRemote(173,render:2);

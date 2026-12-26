@@ -110,7 +110,7 @@ public sealed partial class PassiveMobPopulation
                 ? new(CoastalContent.Milk, 1)
                 : new(CoastalContent.Milk, existing.Count + 1));
         }
-        _world.Sounds?.At(SoundKind.Scoop, mob.Position);
+        _world.Sounds?.At(SoundKind.Milk, mob.Position);
         return true;
     }
 

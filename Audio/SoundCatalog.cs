@@ -11,7 +11,8 @@ public enum SoundKind
     PlayerHurt, PlayerDeath, Pickup, Jump, WaterEnter, WaterExit, Swim, WaterFlow,
     DoorOpen, DoorClose, GateOpen, GateClose, ChestOpen, ChestClose,
     InventoryOpen, InventoryClose, InventoryMove, Craft, Equip, Click,
-    Eat, Drop, ToolBreak, BowDraw, BowShoot, ArrowHit, Swing, Shear, Till, Plant, Pour, Scoop, Ignite, Smelt, Fizz, Feed, FireCrackle, GoatHorn
+    Eat, Drop, ToolBreak, BowDraw, BowShoot, ArrowHit, Swing, Shear, Till, Plant, Pour, Scoop, Ignite, Smelt, Fizz, Feed, FireCrackle, GoatHorn,
+    Explode, Drink, Milk, LavaScoop, LavaPour, PunchSwing, GlassDoorOpen, GlassDoorClose, SwitchClick, PowerOn
 }
 
 public sealed record SoundGroup(SoundKind Kind, SoundMaterial Material, int Species, string Path,
@@ -68,11 +69,14 @@ public static class SoundCatalog
             if(kind==SoundKind.FireCrackle)
             {result.Add(new(kind,SoundMaterial.Stone,0,"Ambient/firecrackle",SoundCategory.Effects,2,.14f,16,.1,0));continue;}
             bool ui=kind is SoundKind.InventoryOpen or SoundKind.InventoryClose or SoundKind.InventoryMove or SoundKind.Craft or SoundKind.Equip or SoundKind.Click or SoundKind.Drop;
-            string folder=ui?"Interface":kind is SoundKind.WaterEnter or SoundKind.WaterExit or SoundKind.Swim or SoundKind.WaterFlow or SoundKind.Pour or SoundKind.Scoop?"Water"
-                :kind is SoundKind.PlayerHurt or SoundKind.PlayerDeath or SoundKind.Eat or SoundKind.Jump or SoundKind.Pickup?"Player":"Interactions";
+            string folder=ui?"Interface":kind is SoundKind.WaterEnter or SoundKind.WaterExit or SoundKind.Swim or SoundKind.WaterFlow or SoundKind.Pour or SoundKind.Scoop or SoundKind.LavaPour or SoundKind.LavaScoop?"Water"
+                :kind is SoundKind.PlayerHurt or SoundKind.PlayerDeath or SoundKind.Eat or SoundKind.Drink or SoundKind.Jump or SoundKind.Pickup?"Player":"Interactions";
+            float gain=kind==SoundKind.Explode?.95f:kind==SoundKind.SwitchClick?.55f:kind==SoundKind.PowerOn?.7f:ui?.55f:.8f;
+            float range=kind==SoundKind.Explode?48:kind==SoundKind.SwitchClick?16:kind==SoundKind.PowerOn?24:28;
+            double interval=kind==SoundKind.WaterFlow?.5:kind==SoundKind.Swim?.3:kind==SoundKind.PlayerHurt?.12:kind is SoundKind.Explode or SoundKind.SwitchClick?.05:kind==SoundKind.PowerOn?.15:.07;
+            int priority=ui || kind is SoundKind.PlayerDeath or SoundKind.PlayerHurt or SoundKind.Explode?4:2;
             result.Add(new(kind,SoundMaterial.Stone,0,$"{folder}/{kind.ToString().ToLowerInvariant()}",ui?SoundCategory.Interface:SoundCategory.Effects,
-                2,ui?.55f:.8f,28,kind==SoundKind.WaterFlow?.5:kind==SoundKind.Swim?.3:kind==SoundKind.PlayerHurt?.12:.07,
-                ui || kind is SoundKind.PlayerDeath or SoundKind.PlayerHurt?4:2));
+                2,gain,range,interval,priority));
         }
         return result.ToArray();
     }

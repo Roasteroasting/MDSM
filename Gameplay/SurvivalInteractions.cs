@@ -118,13 +118,13 @@ public static class SurvivalInteractions
     public static bool UseBucket(GameSession session,BlockHit? solidHit)
     {
         Inventory inventory=session.Inventory;ItemStack held=inventory.Selected;World world=session.World;var copy=inventory.Clone();
-        Point3 cell;BlockType next;ItemId receive;
+        Point3 cell;BlockType next,targetBlock=BlockType.Air;ItemId receive;
         if(held.Item==Items.Bucket)
         {
             BlockHit? target=BlockRaycaster.Cast(world,session.Camera.Position,session.Camera.Forward,includeFluids:true);
             if(target is not BlockHit fluid)return false;BlockType block=world.GetBlock(fluid.Cell.X,fluid.Cell.Y,fluid.Cell.Z);
             if(block is not (BlockType.WaterSource or BlockType.LavaSource))return false;
-            cell=fluid.Cell;next=BlockType.Air;receive=block==BlockType.WaterSource?Items.WaterBucket:Items.LavaBucket;
+            cell=fluid.Cell;targetBlock=block;next=BlockType.Air;receive=block==BlockType.WaterSource?Items.WaterBucket:Items.LavaBucket;
         }
         else
         {
@@ -134,10 +134,10 @@ public static class SurvivalInteractions
             next=held.Item==Items.WaterBucket?BlockType.WaterSource:BlockType.LavaSource;receive=Items.Bucket;
         }
         if(session.Player.Creative)
-        {bool changed=world.SetBlock(cell.X,cell.Y,cell.Z,next);if(changed)session.Sounds.At(next==BlockType.Air?SoundKind.Scoop:SoundKind.Pour,world.Center(cell));return changed;}
+        {bool changed=world.SetBlock(cell.X,cell.Y,cell.Z,next);if(changed)session.Sounds.At(next==BlockType.Air?(held.Item==Items.Bucket&&targetBlock==BlockType.LavaSource?SoundKind.LavaScoop:SoundKind.Scoop):(next==BlockType.LavaSource?SoundKind.LavaPour:SoundKind.Pour),world.Center(cell));return changed;}
         if(held.Count==1)copy.SetSlot(copy.SelectedSlot,new(receive,1));
         else {copy.ConsumeSelected();if(!copy.Add(new ItemStack(receive,1)).IsEmpty)return false;}
         if(!world.SetBlock(cell.X,cell.Y,cell.Z,next))return false;
-        for(int i=0;i<Inventory.SlotCount;i++)inventory.SetSlot(i,copy[i]);session.Sounds.At(next==BlockType.Air?SoundKind.Scoop:SoundKind.Pour,world.Center(cell));return true;
+        for(int i=0;i<Inventory.SlotCount;i++)inventory.SetSlot(i,copy[i]);session.Sounds.At(next==BlockType.Air?(targetBlock==BlockType.LavaSource?SoundKind.LavaScoop:SoundKind.Scoop):(next==BlockType.LavaSource?SoundKind.LavaPour:SoundKind.Pour),world.Center(cell));return true;
     }
 }

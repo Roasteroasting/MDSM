@@ -293,7 +293,7 @@ public partial class Game1
                 if (_host.HostAttackRemotePlayer(_session, pvpPeer.Value))
                 {
                     _session.Swing.Trigger();
-                    _session.Sounds.At(SoundKind.Swing, camera.Position);
+                    _session.Sounds.At(CombatController.AttackSound(_session.Inventory.Selected.Item), camera.Position);
                     _remoteAttackCooldown = CombatController.AttackCooldown;
                 }
             }

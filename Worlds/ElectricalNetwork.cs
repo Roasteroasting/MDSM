@@ -349,7 +349,7 @@ public sealed partial class ElectricalNetwork(World world)
                 var generator=world.Containers.Get(s.Cell);double before=generator.Burn;
                 s.Watts=generator.Generate(dt);
                 if((before>0)!=(generator.Burn>0))world.Lighting.Invalidate(s.Cell);
-                if(before<=0&&s.Watts>0)world.Sounds?.At(SoundKind.Ignite,world.Center(s.Cell));
+                if(before<=0&&s.Watts>0)world.Sounds?.At(SoundKind.PowerOn,world.Center(s.Cell));
             }
             production[i]=s.Watts;
         }

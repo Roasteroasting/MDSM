@@ -74,7 +74,7 @@ public sealed partial class World
         if(block==BlockType.PowerSwitch)
         {
             var power=Structure(cell);if(!Structures.ContainsKey(cell)&&Structures.Count>=65536)return false;
-            Structures[cell]=power with{Open=!power.Open};Electricity.Invalidate();DirtyDetail(cell);return true;
+            Structures[cell]=power with{Open=!power.Open};Electricity.Invalidate();Sounds?.At(SoundKind.SwitchClick,Center(cell));DirtyDetail(cell);return true;
         }
         if(!WoodContent.IsFenceGate(block)&&!WoodContent.IsDoor(block))return false;
         var state=Structure(cell);Structures[state.Cell]=state with {Open=!state.Open};

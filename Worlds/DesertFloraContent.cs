@@ -72,7 +72,8 @@ public static class DesertFloraContent
 
         Brittlebush = RuntimeContent.RegisterBlock(
             new("mdsm:brittlebush"),
-            new("BRITTLEBUSH", false, false, BlockShape.Cross, BrittlebushTile, MiningSeconds: 0));
+            new("BRITTLEBUSH", false, false, BlockShape.Cross, BrittlebushTile, MiningSeconds: 0),
+            traits: new BlockTraits(Sound: MDSM.Audio.SoundMaterial.Plant));
         BrittlebushItem = RuntimeContent.RegisterItem(
             new("mdsm:brittlebush"),
             new("BRITTLEBUSH", Category: CreativeCategory.NaturalBlocks),
@@ -80,7 +81,8 @@ public static class DesertFloraContent
 
         DesertMarigold = RuntimeContent.RegisterBlock(
             new("mdsm:desert_marigold"),
-            new("DESERT MARIGOLD", false, false, BlockShape.Cross, DesertMarigoldTile, MiningSeconds: 0));
+            new("DESERT MARIGOLD", false, false, BlockShape.Cross, DesertMarigoldTile, MiningSeconds: 0),
+            traits: new BlockTraits(Sound: MDSM.Audio.SoundMaterial.Plant));
         DesertMarigoldItem = RuntimeContent.RegisterItem(
             new("mdsm:desert_marigold"),
             new("DESERT MARIGOLD", Category: CreativeCategory.NaturalBlocks),
@@ -90,7 +92,8 @@ public static class DesertFloraContent
         PricklyPear = RuntimeContent.RegisterBlock(
             pearKey,
             new("PRICKLY PEAR", false, false, BlockShape.Cross, PricklyPearBareTile, MiningSeconds: 0),
-            new BlockStateSchema(new[] { ("fruiting", "false", new[] { "false", "true" }) }));
+            new BlockStateSchema(new[] { ("fruiting", "false", new[] { "false", "true" }) }),
+            traits: new BlockTraits(Sound: MDSM.Audio.SoundMaterial.Plant));
         PricklyPearItem = RuntimeContent.RegisterItem(
             pearKey,
             new("PRICKLY PEAR", Category: CreativeCategory.NaturalBlocks),
