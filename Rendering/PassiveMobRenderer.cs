@@ -65,6 +65,7 @@ internal sealed class PassiveMobRenderer : IDisposable
         {
             MobSpecies.Robin or MobSpecies.Cardinal or MobSpecies.BlueJay or MobSpecies.Goldfinch or MobSpecies.MarshFrog or MobSpecies.Rabbit => MathF.Min(48f, fogEnd + 4f),
             MobSpecies.Chicken or MobSpecies.Pheasant or MobSpecies.Crow or MobSpecies.Owl => MathF.Min(80f, fogEnd + 6f),
+            MobSpecies.Raven => MathF.Min(92f, fogEnd + 6f),
             _ => MathF.Min(128f, fogEnd + 8f)
         };
         return d * d;

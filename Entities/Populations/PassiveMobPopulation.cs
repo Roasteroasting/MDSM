@@ -236,6 +236,9 @@ public sealed partial class PassiveMobPopulation
         _ => biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.WillowFen
     };
 
+    internal const double DefaultActiveRange = 32.0;
+    internal const double BirdActiveRange = 112.0;
+
     public void Update(float elapsed, Vector3? playerPosition = null, BoundingBox? playerBounds = null, DroppedItems items = null, ItemId heldItem = default,
         IReadOnlyList<(uint PeerId, MDSM.Worlds.Streaming.WorldPosition Position, ItemId HeldItem)> extraPlayers = null,
         Action<int, Vector3> onPlayerHit = null, bool playerCrouching = false, bool playerSprinting = false,
@@ -253,7 +256,9 @@ public sealed partial class PassiveMobPopulation
             PassiveMob mob = _mobs[i];
             var mobAbs = mob.AbsolutePosition;
             bool followPet = mob.Species == MobSpecies.Slime && mob.SlimeTamed && !mob.SlimeChilled;
-            if (!followPet && !_world.IsSimulated(World.GlobalCell(mobAbs))) continue;
+            bool isAirborneOrBird = MobDefinitions.IsFlyingBird(mob.Species) || mob.FlightState != BirdFlightState.Ground;
+            var mobCell = World.GlobalCell(mobAbs);
+            if (!followPet && !_world.IsSimulated(mobCell) && !(isAirborneOrBird && _world.IsLoaded(mobCell))) continue;
             if (hasAnyPlayer && !mob.Leash.Active && !followPet)
             {
                 double minDistSq = hostAbs.HasValue ? DistSq(mobAbs, hostAbs.Value) : double.PositiveInfinity;
@@ -265,7 +270,8 @@ public sealed partial class PassiveMobPopulation
                         if (d < minDistSq) minDistSq = d;
                     }
                 }
-                if (minDistSq > 32 * 32)
+                double activeRange = isAirborneOrBird ? BirdActiveRange : DefaultActiveRange;
+                if (minDistSq > activeRange * activeRange)
                 {
                     mob.TickLife(elapsed);
                     mob.LayEgg(elapsed, items);

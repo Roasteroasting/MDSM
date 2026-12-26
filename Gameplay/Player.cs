@@ -18,6 +18,7 @@ public sealed partial class Player
     public const float SeatedEyeHeight = 1.12f;
     public const float MoveSpeed = 4.3f;
     internal const float SprintMultiplier = 1.3f;
+    internal const float DesertBootsMultiplier = 1.65f;
     public const float CreativeFlightBoostMultiplier = 3f;
     public const float Gravity = 28f;
     public const float JumpSpeed = 8.4f;
@@ -29,6 +30,7 @@ public sealed partial class Player
     private bool _flightEnabled = true;
     public bool Flying => Creative && _flightEnabled;
     private bool _bootSprintEnabled = true;
+    private bool _desertBoostAirborne;
     internal bool WearingRunningBoots => _equipment?.Equipped((int)ArmorSlot.Boots).Item == Items.RunningBoots;
     internal bool WearingFurBoots => _equipment?.Equipped((int)ArmorSlot.Boots).Item == WildlifeContent.FurBoots;
     internal bool WearingDesertBoots => _equipment?.Equipped((int)ArmorSlot.Boots).Item == WildlifeContent.DesertBoots;
@@ -158,6 +160,7 @@ public sealed partial class Player
         Position = feetPosition;
         _verticalSpeed = 0;
         _horizontalSpeed = Vector3.Zero;
+        _desertBoostAirborne = false;
         _fluidTickRemaining = 0;
         _latchedInWater = false;
         Grounded = false;

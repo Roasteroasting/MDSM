@@ -32,6 +32,7 @@ internal static class WildlifeAndSlimeChecks
         MultiBlockPeltRugChecks();
         Ecosystem11Checks();
         BirdPerchAndFlightQualityChecks();
+        DesertBootsAndBirdRangeChecks();
         ZeroAllocationHotLoops();
     }
 
@@ -986,5 +987,75 @@ internal static class WildlifeAndSlimeChecks
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Check(allocated == 0, $"Steady-state wildlife/Slime AI + Animator + Model Append + FireflyParticles allocated {allocated} bytes.");
+    }
+
+    private static void DesertBootsAndBirdRangeChecks()
+    {
+        // 1. Desert Boots speed boost on sand and sand-derived blocks (and zero boost on stone/grass or while crouching).
+        static float MeasureTopSpeed(BlockType surface, ItemId boots, bool crouch = false, bool jumpAfterAccel = false)
+        {
+            var world = FlatWorld(surface);
+            var inv = new Inventory();
+            if (boots != default) inv.SetEquipment((int)ArmorSlot.Boots, new ItemStack(boots, 1));
+            var player = new Player(new Vector3(4.5f, 4f, 24.5f), equipment: inv);
+            // Settle onto ground first.
+            for (int i = 0; i < 10; i++) player.Update(world, Vector3.Zero, false, 1f / 120f, crouch: crouch);
+            // Accelerate along +X.
+            for (int i = 0; i < 40; i++) player.Update(world, Vector3.UnitX, false, 1f / 120f, crouch: crouch);
+            if (!jumpAfterAccel) return player.Velocity.X;
+            // Jump off sand/surface and verify airborne momentum does not immediately collapse.
+            player.Update(world, Vector3.UnitX, true, 1f / 120f, crouch: crouch);
+            for (int i = 0; i < 10; i++) player.Update(world, Vector3.UnitX, false, 1f / 120f, crouch: crouch);
+            return player.Velocity.X;
+        }
+
+        float expectedDesert = Player.MoveSpeed * Player.DesertBootsMultiplier;
+        float expectedRunning = Player.MoveSpeed * Player.SprintMultiplier;
+        Check(expectedDesert > expectedRunning + 1.0f, "Desert Boots multiplier must noticeably exceed Running Boots.");
+
+        foreach (BlockType sandSurface in new[] { BlockType.Sand, BlockType.Sandstone, BlockType.Glass, BlockType.GlassSlab })
+        {
+            float desertSpeed = MeasureTopSpeed(sandSurface, WildlifeContent.DesertBoots);
+            Check(desertSpeed >= expectedDesert - 0.1f, $"Desert Boots speed on {sandSurface} too low: {desertSpeed:F3} < {expectedDesert - 0.1f:F3}.");
+        }
+
+        foreach (BlockType normalSurface in new[] { BlockType.Stone, BlockType.Grass })
+        {
+            float desertOnNormal = MeasureTopSpeed(normalSurface, WildlifeContent.DesertBoots);
+            Check(desertOnNormal <= Player.MoveSpeed + 0.05f, $"Desert Boots should not boost speed on {normalSurface}: {desertOnNormal:F3}.");
+        }
+
+        float crouchedOnSand = MeasureTopSpeed(BlockType.Sand, WildlifeContent.DesertBoots, crouch: true);
+        Check(crouchedOnSand <= Player.MoveSpeed * 0.4f, $"Crouching on Sand should disable Desert Boots boost: {crouchedOnSand:F3}.");
+
+        float airborneOnSand = MeasureTopSpeed(BlockType.Sand, WildlifeContent.DesertBoots, jumpAfterAccel: true);
+        Check(airborneOnSand >= expectedDesert - 0.25f, $"Jumping off Sand should preserve Desert Boots momentum: {airborneOnSand:F3}.");
+
+        // 2. Flying birds continue simulating past the old 32-block cutoff (e.g. 64 blocks away), while ground animals stay throttled.
+        var birdWorld = new World(777, WorldSize.Small, false);
+        birdWorld.Climate.VariedGeneration = false;
+        for (int z = 0; z < 96; z++)
+        for (int x = 0; x < 96; x++)
+        {
+            birdWorld.SetBlock(x, 0, z, BlockType.Bedrock);
+            for (int y = 1; y < 4; y++) birdWorld.SetBlock(x, y, z, BlockType.Dirt);
+        }
+        var pop = new PassiveMobPopulation(birdWorld);
+        Check(pop.TrySummon(MobSpecies.Crow, new Vector3(72.5f, 12f, 8.5f)), "Failed to summon Crow.");
+        Check(pop.TrySummon(MobSpecies.Pig, new Vector3(72.5f, 4f, 10.5f)), "Failed to summon Pig.");
+        PassiveMob crow = pop.Entities.Single(m => m.Species == MobSpecies.Crow);
+        PassiveMob pig = pop.Entities.Single(m => m.Species == MobSpecies.Pig);
+        crow.StartleToFlight(Vector3.UnitZ, birdWorld);
+        Vector3 crowStart = crow.Position;
+        Vector3 pigStart = pig.Position;
+        Vector3 farPlayer = new(8.5f, 4f, 8.5f); // 64 blocks away from both mobs
+
+        for (int i = 0; i < 30; i++)
+            pop.Update(0.05f, playerPosition: farPlayer);
+
+        Check(Vector3.Distance(crow.Position, crowStart) > 0.5f,
+            $"Flying Crow at 64 blocks froze in midair (moved only {Vector3.Distance(crow.Position, crowStart):F3}m).");
+        Check(Vector3.Distance(pig.Position, pigStart) < 0.01f,
+            $"Ground Pig at 64 blocks should remain outside DefaultActiveRange (32m), moved {Vector3.Distance(pig.Position, pigStart):F3}m.");
     }
 }

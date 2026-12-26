@@ -192,13 +192,15 @@ public sealed partial class Player
             bool sprinting = BootSprintActive && !touchingWater && !Crouching;
             bool onIce = Grounded && OnIce(world, Position);
             bool onSand = Grounded && OnSand(world, Position);
-            float speed = sprinting ? MoveSpeed * SprintMultiplier : MoveSpeed;
-            if (onSand && WearingDesertBoots) speed *= 1.12f;
+            if (!WearingDesertBoots || touchingWater || Crouching || Flying) _desertBoostAirborne = false;
+            else if (Grounded) _desertBoostAirborne = onSand;
+            bool desertBoost = WearingDesertBoots && !touchingWater && !Crouching && (onSand || _desertBoostAirborne);
+            float speed = desertBoost ? MoveSpeed * DesertBootsMultiplier : sprinting ? MoveSpeed * SprintMultiplier : MoveSpeed;
             float surfaceCap = touchingWater && !Grounded ? 2.0f : speed;
             Vector3 target = movement * surfaceCap * (Crouching ? 0.35f : 1f);
             float iceDecay = WearingFurBoots ? 12f : 2.2f;
             float iceAccel = WearingFurBoots ? 36f : 11.5f;
-            if (sprinting && jumping && movement != Vector3.Zero && !onIce) _horizontalSpeed = target;
+            if ((sprinting || desertBoost) && jumping && movement != Vector3.Zero && !onIce) _horizontalSpeed = target;
             else if (movement.LengthSquared() == 0) _horizontalSpeed *= MathF.Exp(-(Grounded ? (onIce ? iceDecay : 24f) : touchingWater ? 4.46f : 2f) * dt);
             else
             {
@@ -407,16 +409,21 @@ public sealed partial class Player
             || IceContent.IsIce(world.GetBlock((int)MathF.Floor(position.X + eps), y, (int)MathF.Floor(position.Z + eps)));
     }
 
+    internal static bool IsSandOrDerived(BlockType b) =>
+        b is BlockType.Sand or BlockType.Sandstone
+        || Blocks.GlassCube(b)
+        || (GlassProcessing.IsGlass(b) && Blocks.IsSolid(b))
+        || GlassConstruction.Shape(b);
+
     private static bool OnSand(World world, Vector3 position)
     {
         int y = (int)MathF.Floor(position.Y - 0.08f);
         if (y < world.MinY || y >= world.MaxY) return false;
         const float eps = HalfWidth - 0.001f;
-        static bool IsSand(BlockType b) => b is BlockType.Sand or BlockType.Sandstone;
-        return IsSand(world.GetBlock((int)MathF.Floor(position.X), y, (int)MathF.Floor(position.Z)))
-            || IsSand(world.GetBlock((int)MathF.Floor(position.X - eps), y, (int)MathF.Floor(position.Z - eps)))
-            || IsSand(world.GetBlock((int)MathF.Floor(position.X + eps), y, (int)MathF.Floor(position.Z - eps)))
-            || IsSand(world.GetBlock((int)MathF.Floor(position.X - eps), y, (int)MathF.Floor(position.Z + eps)))
-            || IsSand(world.GetBlock((int)MathF.Floor(position.X + eps), y, (int)MathF.Floor(position.Z + eps)));
+        return IsSandOrDerived(world.GetBlock((int)MathF.Floor(position.X), y, (int)MathF.Floor(position.Z)))
+            || IsSandOrDerived(world.GetBlock((int)MathF.Floor(position.X - eps), y, (int)MathF.Floor(position.Z - eps)))
+            || IsSandOrDerived(world.GetBlock((int)MathF.Floor(position.X + eps), y, (int)MathF.Floor(position.Z - eps)))
+            || IsSandOrDerived(world.GetBlock((int)MathF.Floor(position.X - eps), y, (int)MathF.Floor(position.Z + eps)))
+            || IsSandOrDerived(world.GetBlock((int)MathF.Floor(position.X + eps), y, (int)MathF.Floor(position.Z + eps)));
     }
 }
