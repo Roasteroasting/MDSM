@@ -60,7 +60,8 @@ public sealed partial class WorldRenderer : IDisposable
             if(value)_world.MeshGeometryChanged+=InvalidateCorner;else _world.MeshGeometryChanged-=InvalidateCorner;
             // Preserve old GPU geometry until each bounded replacement is ready.
             // No world revision, light propagation, water mesh or save data changes.
-            foreach(int index in _region.Indices)_meshes[index]?.Invalidate();
+            if(_world.IsInfinite)InvalidateAllInfiniteSections();
+            else foreach(int index in _region.Indices)_meshes[index]?.Invalidate();
         }
     }
     private bool _fancyGraphics=true;
@@ -72,12 +73,27 @@ public sealed partial class WorldRenderer : IDisposable
         {
             if(_fancyGraphics==value)return;
             _fancyGraphics=value;_builder.FancyGraphics=value;_building=-1;
-            foreach(int index in _region.Indices)_meshes[index]?.Invalidate();
+            if(_world.IsInfinite)InvalidateAllInfiniteSections();
+            else foreach(int index in _region.Indices)_meshes[index]?.Invalidate();
         }
     }
     private void InvalidateCorner(Point3 cell)
     {
         int x=MDSM.Worlds.Streaming.Coordinates.Mod(cell.X,16),z=MDSM.Worlds.Streaming.Coordinates.Mod(cell.Z,16);
+        if(_world.IsInfinite)
+        {
+            int y=cell.Y&15;
+            if((x==0||x==15)||(z==0||z==15)||(y==0||y==15))
+            {
+                var sc=MDSM.Worlds.Streaming.SectionCoord.At(cell.X,cell.Y,cell.Z);
+                int ox=x==0?-1:x==15?1:0, oz=z==0?-1:z==15?1:0, oy=y==0?-1:y==15?1:0;
+                if(ox!=0&&oz!=0)_world.MarkSectionDirty(new(sc.X+ox,sc.Y,sc.Z+oz));
+                if(ox!=0&&oy!=0)_world.MarkSectionDirty(new(sc.X+ox,sc.Y+oy,sc.Z));
+                if(oz!=0&&oy!=0)_world.MarkSectionDirty(new(sc.X,sc.Y+oy,sc.Z+oz));
+                if(ox!=0&&oy!=0&&oz!=0)_world.MarkSectionDirty(new(sc.X+ox,sc.Y+oy,sc.Z+oz));
+            }
+            return;
+        }
         if((x==0||x==15)&&(z==0||z==15))
             _world.MarkDirty(MDSM.Worlds.Streaming.Coordinates.FloorDiv(cell.X,16)+(x==0?-1:1),MDSM.Worlds.Streaming.Coordinates.FloorDiv(cell.Z,16)+(z==0?-1:1));
     }
@@ -128,9 +144,16 @@ public sealed partial class WorldRenderer : IDisposable
         Prepare(camera, budget,initial:true);
         if(_world.IsInfinite)
         {
-            var p=_world.AbsolutePosition(camera.Position);var c=MDSM.Worlds.Streaming.ChunkAddress.At((long)Math.Floor(p.X),(long)Math.Floor(p.Z));
-            for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++)
-            {long bx=(c.X+x)*16,bz=(c.Z+z)*16;if(!MDSM.Worlds.Streaming.Coordinates.Valid(bx,bz)||!MDSM.Worlds.Streaming.Coordinates.Valid(bx+15,bz+15))continue;if(!_world.TryGetChunkAt(bx,bz,out var chunk)||_meshes[chunk.Slot]==null||_meshes[chunk.Slot].NeedsBuild)return false;}
+            var p=_world.AbsolutePosition(camera.Position);
+            var c=MDSM.Worlds.Streaming.SectionCoord.At((long)Math.Floor(p.X),(int)Math.Floor(p.Y),(long)Math.Floor(p.Z));
+            for(int dy=-2;dy<=2;dy++)
+            for(int dz=-1;dz<=1;dz++)
+            for(int dx=-1;dx<=1;dx++)
+            {
+                var sc=new MDSM.Worlds.Streaming.SectionCoord(c.X+dx,c.Y+dy,c.Z+dz);
+                if(!_world.TryGetCubicSection(sc,out var sec))continue;
+                if(!_sectionBuiltRevisions.TryGetValue(sc,out int rev)||rev!=sec.Revision||_water.SectionNeedsBuild(sec))return false;
+            }
             return true;
         }
         return PendingChunks == 0 && _retiring.Count==0;
@@ -145,9 +168,10 @@ public sealed partial class WorldRenderer : IDisposable
             _lastFoliageProfile = currentProfile;
             _builder.FoliageProfile = currentProfile;
             _building = -1;
-            foreach (int index in _region.Indices) _meshes[index]?.Invalidate();
+            if(_world.IsInfinite)InvalidateAllInfiniteSections();
+            else foreach (int index in _region.Indices) _meshes[index]?.Invalidate();
         }
-        if(_world.IsInfinite){PrepareStreamed(camera,initial?budget:Math.Min(budget,1),initial);return;}
+        if(_world.IsInfinite){PrepareUnifiedSections(camera,initial?budget:Math.Max(budget,4),initial);return;}
         long start = Stopwatch.GetTimestamp();
         _frustum.Matrix = camera.View * camera.Projection(_device.Viewport.AspectRatio);
         if (_region.Update(camera.Position, _device.Viewport.AspectRatio, camera.ViewFarPlane, camera.FieldOfView))
@@ -270,7 +294,7 @@ public sealed partial class WorldRenderer : IDisposable
         Prepare(camera);
         _preparedForShadow = true;
         var atmo = WorldAtmosphere.Evaluate(_world.Time, RainAtmosphere);
-        _shadows.Render(_world, camera, _atlas, _meshes, _region, in atmo, ShadowsEnabled, _fancyGraphics, mobs, passive, hostiles, playerRenderer, localPlayer, remotePlayers);
+        _shadows.Render(_world, camera, _atlas, _meshes, _region, in atmo, ShadowsEnabled, _fancyGraphics, mobs, passive, hostiles, playerRenderer, localPlayer, remotePlayers, _world.IsInfinite ? _sectionMeshes.Values : null);
     }
 
     public void Draw(Camera camera, BlockHit? selection, DroppedItems items = null, float miningProgress = 0, float fallingInterpolation = 1, Point3? miningTarget=null)
@@ -292,11 +316,25 @@ public sealed partial class WorldRenderer : IDisposable
         _preparedForShadow = false;
         var atmo = WorldAtmosphere.Evaluate(_world.Time, RainAtmosphere);
         if(!camera.Underwater && !camera.InLava)_sky.DrawSky(camera,_world.Time,in atmo,EmissiveBoost);
-        foreach (int index in _region.Indices)
+        if (_world.IsInfinite)
         {
-            ChunkMesh mesh = _meshes[index];
-            if (mesh != null && mesh.HasGeometry && _frustum.Intersects(_world.IsInfinite?_world.RelativeBounds(mesh.Chunk):mesh.Bounds))
+            long ox = _world.OriginX, oz = _world.OriginZ;
+            foreach (var mesh in _sectionMeshes.Values)
+            {
+                if (!mesh.HasGeometry || !_frustum.Intersects(mesh.RelativeBounds(ox, oz))) continue;
+                if (VisibleChunks == _visible.Length) Array.Resize(ref _visible, Math.Max(64, _visible.Length * 2));
                 _visible[VisibleChunks++] = mesh;
+            }
+            VisibleCubicSections = VisibleChunks;
+        }
+        else
+        {
+            foreach (int index in _region.Indices)
+            {
+                ChunkMesh mesh = _meshes[index];
+                if (mesh != null && mesh.HasGeometry && _frustum.Intersects(mesh.Bounds))
+                    _visible[VisibleChunks++] = mesh;
+            }
         }
 
         // SpriteBatch changes these states, so restore them every frame.
@@ -358,6 +396,7 @@ public sealed partial class WorldRenderer : IDisposable
                 }
             }
             if (boundPage != 0) { _textureParam.SetValue(terrainTexture); pass.Apply(); }
+            if (_world.IsInfinite) _viewProjectionParam.SetValue(viewProjection);
         }
         _chunkOffsetParam?.SetValue(Vector3.Zero);
         if (useShadows)
@@ -513,6 +552,7 @@ public sealed partial class WorldRenderer : IDisposable
             mesh?.Dispose();
         while(_retiring.TryDequeue(out var old))old.Dispose();_retiringBytes=0;
         Array.Clear(_meshes); BufferBytes = VertexCount = 0; GpuChunks = MeshedChunks = 0;
+        DisposeCubicSections();
         _terrainEffect.Dispose();
         _selectionEffect.Dispose();
         _items.Dispose();

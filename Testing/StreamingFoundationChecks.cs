@@ -34,13 +34,14 @@ internal static class StreamingFoundationChecks
         C(LegacyPerlin.JavaInt(double.NaN)==0 && LegacyPerlin.JavaInt(double.PositiveInfinity)==int.MaxValue && LegacyPerlin.JavaInt(double.NegativeInfinity)==int.MinValue,"Java narrowing mismatch.");
         C(LegacyPerlin.Lattice(-.25)==-1 && LegacyPerlin.Lattice(2147483648.0)==int.MaxValue && LegacyPerlin.Lattice(-2147483649.0)==int.MaxValue,"Negative floor correction did not retain Java integer wrapping.");
         C(Math.Abs(LegacyPerlin.Fade(2))>1,"Out-of-range interpolation was clamped.");
-        var generator=new BetaDensityGenerator(173);var watch=Stopwatch.StartNew();
+        var generator=new BetaDensityGenerator(173,5);var watch=Stopwatch.StartNew();
         foreach(long x in new[]{0,12550821,12550822,12550823,12550824,12550825,-12550821,-12550825,25101648,1000000000000})
         foreach(long z in new[]{0,x})
         {
-            var address=ChunkAddress.At(x,z);byte[] first=generator.Generate(address),second=new BetaDensityGenerator(173).Generate(address);
+            var address=ChunkAddress.At(x,z);byte[] first=generator.Generate(address),second=new BetaDensityGenerator(173,5).Generate(address);
             C(first.SequenceEqual(second),"Chunk generation depends on request order.");
             for(int i=0;i<256;i++)C(first[i]==(byte)BlockType.Bedrock,"Bedrock layer lost.");
+            C(MDSM.Worlds.Generation.DeepUndergroundGenerator.IsBedrock(173,x,-1024,z),"Cubic Overworld bedrock floor lost at y=-1024.");
             C(first.All(b=>Blocks.IsDefined((BlockType)b)),"Unrenderable block ID.");
             Console.WriteLine($"DENSITY {x},{z}: sample={generator.Density(x,64,z):G6}; solid={first.Count(b=>Blocks.IsSolid((BlockType)b))}");
         }

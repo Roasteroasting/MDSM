@@ -36,7 +36,7 @@ public static class BlockRaycaster
         while (distance <= reach)
         {
             Point3 absolute=world.GlobalCell(x,y,z);
-            if(world.IsInfinite && y>=0 && y<World.Height && !world.IsLoaded(absolute))return null;
+            if(world.IsInfinite && y>=world.MinY && y<world.MaxY && !world.IsLoaded(absolute))return null;
             BlockType block=world.GetBlock(x,y,z);
             if (solidOnly ? world.IsSolid(x, y, z) : (Blocks.IsRenderable(block) && (includeFluids || !Lava.Fluid(block))))
             {

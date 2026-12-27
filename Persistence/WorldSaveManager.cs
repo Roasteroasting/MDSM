@@ -96,7 +96,7 @@ public sealed class WorldSaveManager
             var deadline=Stopwatch.StartNew();bool ready=false;
             while(!ready)
             {
-                world.UpdateStreaming(new(0,0));ready=true;
+                world.UpdateStreaming(new MDSM.Worlds.Streaming.ChunkAddress(0,0));ready=true;
                 for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++)ready&=world.IsLoaded(new(x*16,0,z*16));
                 if(world.ChunkLifecycle.Error!=null)throw new IOException("Could not initialize Infinite terrain.",world.ChunkLifecycle.Error);
                 if(deadline.Elapsed.TotalSeconds>60)throw new IOException("Timed out initializing spawn terrain.");if(!ready)System.Threading.Thread.Sleep(1);

@@ -65,6 +65,20 @@ public sealed partial class World
     public Chunk GetChunk(int x,int z)=>GetChunk(Streaming.Coordinates.FloorDiv(OriginX,16)+x,Streaming.Coordinates.FloorDiv(OriginZ,16)+z);
     internal bool TryGetLocalChunk(int x,int z,out Chunk chunk)=>TryGetChunkAt(OriginX+(long)x*16,OriginZ+(long)z*16,out chunk);
     private readonly Dictionary<ChunkAddress,Chunk> _resident;
+    private readonly Dictionary<SectionCoord,CubicSection> _residentSections = new();
+    internal ColumnHeightmapCache Heightmaps { get; private set; }
+    internal int LoadedSectionCount => _residentSections.Count;
+    internal IReadOnlyCollection<CubicSection> LoadedSections => _residentSections.Values;
+    internal int SectionVersion { get; private set; }
+    internal bool TryGetCubicSection(SectionCoord coord, out CubicSection section) => _residentSections.TryGetValue(coord, out section);
+    internal void MarkSectionDirty(SectionCoord coord)
+    {
+        if (_residentSections.TryGetValue(coord, out var sec))
+        {
+            sec.MarkDirty();
+            sec.MarkWaterDirty();
+        }
+    }
     private Chunk[] _residentChunks=Array.Empty<Chunk>();
     private int _residentCount;
     private bool _residentsDirty;
@@ -115,9 +129,68 @@ public sealed partial class World
         world.ChunkLifecycle.PreparingRetirementState=world.PrepareRetirementState;
         world.ChunkLifecycle.IsChunkSimulated=a=>world.IsSimulated(new(a.BlockX,0,a.BlockZ));
         world.ChunkLifecycle.Resuming=r=>{world.RestoreGameplay(r.Address,r.FrozenState??ChunkGameplay.Decode(r.FrozenMetadata),true);world.Structures.IndexChunk(world._resident[r.Address]);world.Electricity.Publish(world._resident[r.Address]);};
+        if (world.ChunkLifecycle.Sections != null)
+        {
+            world.ChunkLifecycle.Sections.PublishedSection = world.PublishSection;
+            world.ChunkLifecycle.Sections.RetiringSection = world.RetireSection;
+            world.ChunkLifecycle.Sections.CapturingSectionState = r => world.CaptureSectionGameplay(r.Coord);
+            world.ChunkLifecycle.Sections.PreparingSectionRetirementState = r => { var s = world.CaptureSectionGameplay(r.Coord); world.DetachSectionGameplay(r.Coord); return s; };
+            world.ChunkLifecycle.Sections.ResumingSection = r => { if (r.FrozenState != null) world.RestoreSectionGameplay(r.Coord, r.FrozenState); };
+        }
         return world;
     }
-    public bool IsLoaded(Point3 cell)=>!IsInfinite?Contains(cell.X,cell.Y,cell.Z):TryGetChunkAt(cell.X,cell.Z,out _);
+    public bool IsLoaded(Point3 cell)=>!IsInfinite?Contains(cell.X,cell.Y,cell.Z):_residentSections.ContainsKey(SectionCoord.At(cell.X,cell.Y,cell.Z));
+    internal void MountSurfaceSections(Chunk chunk)
+    {
+        int sectionCount = chunk.Storage.SectionCount;
+        for (int sy = 0; sy < sectionCount; sy++)
+        {
+            var coord = new SectionCoord(chunk.X, sy, chunk.Z);
+            var storage = chunk.Storage.Section(sy);
+            if (_residentSections.TryGetValue(coord, out var existing))
+            {
+                existing.ShareStorage(storage);
+                existing.RebuildCaches();
+            }
+            else
+            {
+                var sec = new CubicSection(coord, storage);
+                sec.RebuildCaches();
+                _residentSections[coord] = sec;
+            }
+            SectionVersion++;
+        }
+        for (int sy = 0; sy < sectionCount; sy++)
+        {
+            var c = new SectionCoord(chunk.X, sy, chunk.Z);
+            var sec = _residentSections[c];
+            bool hasOpen = !sec.IsCompletelyOpaque;
+            void DirtyIfExposed(SectionCoord n)
+            {
+                if (hasOpen || (_residentSections.TryGetValue(n, out var ns) && !ns.IsCompletelyOpaque))
+                    MarkSectionDirty(n);
+            }
+            DirtyIfExposed(new(c.X - 1, c.Y, c.Z));
+            DirtyIfExposed(new(c.X + 1, c.Y, c.Z));
+            DirtyIfExposed(new(c.X, c.Y, c.Z - 1));
+            DirtyIfExposed(new(c.X, c.Y, c.Z + 1));
+            if (sy == 0) DirtyIfExposed(new(c.X, -1, c.Z));
+            if (hasOpen || sec.HasEmitters) Lighting.InvalidateSection(c);
+        }
+    }
+    private void UnmountSurfaceSections(ChunkAddress address)
+    {
+        for (int sy = 0; sy < Height / 16; sy++)
+        {
+            var c = new SectionCoord(address.X, sy, address.Z);
+            if (_residentSections.Remove(c, out var removed))
+            {
+                SectionVersion++;
+                if (!removed.IsCompletelyOpaque || removed.HasEmitters)
+                    Lighting.InvalidateSection(c);
+            }
+        }
+    }
     internal bool TryGetChunkAt(long x,long z,out Chunk chunk)
     {
         if(IsInfinite)return _resident.TryGetValue(ChunkAddress.At(x,z),out chunk);
@@ -139,15 +212,17 @@ public sealed partial class World
         _slots[chunk.Slot]=chunk;
         if(resident.Caches is Chunk.CacheSummary caches)chunk.ApplyCaches(in caches);else chunk.RebuildCaches();
         _resident.Add(resident.Address,chunk);RefreshResidents();
+        MountSurfaceSections(chunk);
+        Heightmaps?.ApplyLoadedColumn(chunk);
         Shelters.Invalidate(resident.Address);
         try{if(state!=null)RestoreGameplay(resident.Address,state,true);Structures.IndexChunk(chunk);Fluids.EnqueueInitialize(chunk);LavaFlow.EnqueueInitialize(chunk);Farming.InitializeChunk(chunk);}
-        catch{DetachGameplay(resident.Address,true);_resident.Remove(resident.Address);_slots[chunk.Slot]=null;RefreshResidents();throw;}
+        catch{DetachGameplay(resident.Address,true);UnmountSurfaceSections(resident.Address);_resident.Remove(resident.Address);_slots[chunk.Slot]=null;RefreshResidents();throw;}
         Electricity.Publish(chunk);
         Revision++;
         Lighting.Invalidate(new(chunk.OriginX,64,chunk.OriginZ));
     }
     private void Retire(StreamingChunks.Resident resident)
-    {if(_resident.Remove(resident.Address,out var chunk))_slots[chunk.Slot]=null;RefreshResidents();Shelters.Invalidate(resident.Address);Revision++;Lighting.Invalidate(new(resident.Address.BlockX,64,resident.Address.BlockZ));}
+    {if(_resident.Remove(resident.Address,out var chunk)){UnmountSurfaceSections(resident.Address);_slots[chunk.Slot]=null;}RefreshResidents();Shelters.Invalidate(resident.Address);Revision++;Lighting.Invalidate(new(resident.Address.BlockX,64,resident.Address.BlockZ));}
     private void RefreshResidents()
     {_residentsDirty=true;ResidentVersion++;}
     internal static World OpenRemote(int seed,int render=10,SeasonsMode seasons=SeasonsMode.Off,Season currentSeason=Season.Spring,Season? seasonOverride=null,bool noiseBiomes=true)
@@ -173,6 +248,8 @@ public sealed partial class World
         {
             DetachRemoteChunkMetadata(address);
             existing.ShareStorage(storage);existing.RebuildCaches();existing.MarkDirty();existing.MarkWaterDirty();
+            MountSurfaceSections(existing);
+            Heightmaps?.ApplyLoadedColumn(existing);
             Structures.IndexChunk(existing);
         }
         else
@@ -182,6 +259,8 @@ public sealed partial class World
             if(slot<0){slot=_slots.Length;Array.Resize(ref _slots,Math.Max(_slots.Length*2,slot+1));}
             chunk.Slot=slot;_slots[slot]=chunk;
             chunk.ShareStorage(storage);chunk.RebuildCaches();_resident.Add(address,chunk);RefreshResidents();
+            MountSurfaceSections(chunk);
+            Heightmaps?.ApplyLoadedColumn(chunk);
             Structures.IndexChunk(chunk);
         }
         for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)
@@ -195,6 +274,7 @@ public sealed partial class World
     {
         if(!IsRemote||!_resident.Remove(address,out var chunk))return false;
         DetachRemoteChunkMetadata(address);
+        UnmountSurfaceSections(address);
         _slots[chunk.Slot]=null;RefreshResidents();
         Shelters.Invalidate(address);Revision++;
         Lighting.Invalidate(new(address.BlockX,64,address.BlockZ));
@@ -215,27 +295,91 @@ public sealed partial class World
     }
     internal bool ApplyRemoteBlockState(Point3 cell,MDSM.ContentModel.RegisteredBlockState state)
     {
-        if(!IsRemote||cell.Y<MinY||cell.Y>=MaxY||!TryGetChunkAt(cell.X,cell.Z,out var chunk))return false;
+        if(!IsRemote||cell.Y<MinY||cell.Y>=MaxY)return false;
+        var sc=SectionCoord.At(cell.X,cell.Y,cell.Z);
+        if(!_residentSections.TryGetValue(sc,out var section))return false;
         int handle=MDSM.ContentModel.BlockStates.Intern(state);
         var entry=MDSM.ContentModel.BlockStates.Get(handle);
-        long chunkX=Streaming.Coordinates.FloorDiv16(cell.X),chunkZ=Streaming.Coordinates.FloorDiv16(cell.Z);
-        int localX=Streaming.Coordinates.Mod16(cell.X),localZ=Streaming.Coordinates.Mod16(cell.Z);
-        BlockType previous=chunk.GetBlock(localX,cell.Y,localZ);
-        if(!chunk.SetStateHandle(localX,cell.Y,localZ,handle))return false;
+        long chunkX=sc.X,chunkZ=sc.Z;
+        int localX=Streaming.Coordinates.Mod16(cell.X),localY=cell.Y&15,localZ=Streaming.Coordinates.Mod16(cell.Z);
+        BlockType previous=section.GetBlock(localX,localY,localZ);
+        if(!section.SetStateHandle(localX,localY,localZ,handle))return false;
+        if(cell.Y>=0 && TryGetChunkAt(cell.X,cell.Z,out var chunk))
+        {
+            chunk.SyncCellMetadata(localX,cell.Y,localZ,previous,entry.Type);
+            chunk.MarkDirty();chunk.MarkWaterDirty();
+            if(localX==0)MarkDirty(chunkX-1,chunkZ);if(localX==Chunk.Size-1)MarkDirty(chunkX+1,chunkZ);
+            if(localZ==0)MarkDirty(chunkX,chunkZ-1);if(localZ==Chunk.Size-1)MarkDirty(chunkX,chunkZ+1);
+            for(long cz=chunkZ-(localZ==0?1:0);cz<=chunkZ+(localZ==Chunk.Size-1?1:0);cz++)
+            for(long cx=chunkX-(localX==0?1:0);cx<=chunkX+(localX==Chunk.Size-1?1:0);cx++)
+                if(TryGetChunkAt(cx*16,cz*16,out var neighbor))neighbor.MarkWaterDirty();
+        }
+        if(Water.IsWater(previous)||Water.IsWater(entry.Type)||Lava.IsLava(previous)||Lava.IsLava(entry.Type))section.MarkWaterDirty();
+        if(localX==0)MarkSectionDirty(new(sc.X-1,sc.Y,sc.Z));
+        if(localX==15)MarkSectionDirty(new(sc.X+1,sc.Y,sc.Z));
+        if(localZ==0)MarkSectionDirty(new(sc.X,sc.Y,sc.Z-1));
+        if(localZ==15)MarkSectionDirty(new(sc.X,sc.Y,sc.Z+1));
+        if(localY==0)MarkSectionDirty(new(sc.X,sc.Y-1,sc.Z));
+        if(localY==15)MarkSectionDirty(new(sc.X,sc.Y+1,sc.Z));
+        Heightmaps?.NotifyBlockChanged(cell,entry.Type,this);
         Structures.IndexCell(cell,entry);
         Lighting.Changed(cell,previous,entry.Type);
         Lighting.TowerTerrainChanged(cell);
-        chunk.MarkDirty();chunk.MarkWaterDirty();
-        if(localX==0)MarkDirty(chunkX-1,chunkZ);if(localX==Chunk.Size-1)MarkDirty(chunkX+1,chunkZ);
-        if(localZ==0)MarkDirty(chunkX,chunkZ-1);if(localZ==Chunk.Size-1)MarkDirty(chunkX,chunkZ+1);
-        for(long cz=chunkZ-(localZ==0?1:0);cz<=chunkZ+(localZ==Chunk.Size-1?1:0);cz++)
-        for(long cx=chunkX-(localX==0?1:0);cx<=chunkX+(localX==Chunk.Size-1?1:0);cx++)
-            if(TryGetChunkAt(cx*16,cz*16,out var neighbor))neighbor.MarkWaterDirty();
         Shelters.Invalidate(new(chunkX,chunkZ));
         Revision++;
         return true;
     }
+    private void PublishSection(CubicSectionStream.SectionResident resident)
+    {
+        var section = new CubicSection(resident.Coord, resident.Storage);
+        if (resident.Caches is CubicSection.CacheSummary caches) section.ApplyCaches(in caches);
+        else section.RebuildCaches();
+        _residentSections.Add(resident.Coord, section);
+        SectionVersion++;
+        try
+        {
+            if (resident.DecodedMetadata != null && !resident.DecodedMetadata.IsEmpty)
+                RestoreSectionGameplay(resident.Coord, resident.DecodedMetadata);
+            Structures.IndexSection(section);
+        }
+        catch { DetachSectionGameplay(resident.Coord); _residentSections.Remove(resident.Coord); SectionVersion++; throw; }
+        // Neighbor face-sharing invalidation only when at least one side can expose a face.
+        var c = resident.Coord;
+        bool hasOpen = !section.IsCompletelyOpaque;
+        bool hasLight = hasOpen || section.HasEmitters;
+        void DirtyIfExposed(SectionCoord n)
+        {
+            if (hasOpen || (_residentSections.TryGetValue(n, out var ns) && !ns.IsCompletelyOpaque))
+                MarkSectionDirty(n);
+        }
+        DirtyIfExposed(new(c.X - 1, c.Y, c.Z));
+        DirtyIfExposed(new(c.X + 1, c.Y, c.Z));
+        DirtyIfExposed(new(c.X, c.Y, c.Z - 1));
+        DirtyIfExposed(new(c.X, c.Y, c.Z + 1));
+        DirtyIfExposed(new(c.X, c.Y - 1, c.Z));
+        DirtyIfExposed(new(c.X, c.Y + 1, c.Z));
+        Revision++;
+        if (hasLight) Lighting.InvalidateSection(c);
+    }
+    private void RetireSection(CubicSectionStream.SectionResident resident)
+    {
+        if (_residentSections.Remove(resident.Coord, out var removed))
+        {
+            SectionVersion++;
+            Revision++;
+            if (!removed.IsCompletelyOpaque || removed.HasEmitters)
+                Lighting.InvalidateSection(resident.Coord);
+        }
+    }
     internal void UpdateStreaming(ChunkAddress center){if(ChunkLifecycle==null)return;ChunkLifecycle.Update(center);RefreshSimulationWindow();}
+    internal void UpdateSectionStreaming(SectionCoord center){if(ChunkLifecycle==null)return;ChunkLifecycle.UpdateSection(center);RefreshSimulationWindow();}
     internal void UpdateStreamingCenters(ReadOnlySpan<ChunkAddress> centers){if(ChunkLifecycle==null)return;ChunkLifecycle.UpdateCenters(centers);RefreshSimulationWindow();}
+    internal void UpdateSectionStreamingCenters(ReadOnlySpan<SectionCoord> centers){if(ChunkLifecycle==null)return;ChunkLifecycle.UpdateSectionCenters(centers);RefreshSimulationWindow();}
     internal void MarkStreamedDirty(long chunkX,long chunkZ)=>ChunkLifecycle?.Dirty(new(chunkX,chunkZ));
+    internal void MarkStreamedDirty(SectionCoord coord)=>ChunkLifecycle?.Sections?.MarkDirty(coord);
+    internal void MarkStreamedDirty(Point3 cell)
+    {
+        if (cell.Y < 0) MarkStreamedDirty(SectionCoord.At(cell.X, cell.Y, cell.Z));
+        else MarkStreamedDirty(Coordinates.FloorDiv16(cell.X), Coordinates.FloorDiv16(cell.Z));
+    }
 }

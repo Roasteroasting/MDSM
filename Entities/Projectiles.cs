@@ -76,7 +76,7 @@ public sealed partial class Projectiles
     public bool ThrowSnowball(Inventory inventory,Vector3 origin,Vector3 direction,bool creative=false,Player owner=null)
     {
         if(inventory.Selected.Item!=Items.Snowball || _arrows.Count>=Maximum || !float.IsFinite(origin.LengthSquared()) || !float.IsFinite(direction.LengthSquared()) || direction.LengthSquared()<.001f
-            || origin.X<_world.LocalMinX || origin.X>=_world.LocalMaxX || origin.Z<_world.LocalMinZ || origin.Z>=_world.LocalMaxZ || origin.Y<0 || origin.Y>MaximumAltitude)return false;
+            || origin.X<_world.LocalMinX || origin.X>=_world.LocalMaxX || origin.Z<_world.LocalMinZ || origin.Z>=_world.LocalMaxZ || origin.Y<_world.MinY || origin.Y>MaximumAltitude)return false;
         var ball=new ArrowState(origin,Vector3.Normalize(direction)*18,0,0,Guid.NewGuid(),Kind:ProjectileKind.Snowball){Global=_world.IsInfinite?_world.AbsolutePosition(origin):null,Owner=owner};
         Validate(ball,_world);_arrows.Add(ball);if(!creative)inventory.ConsumeSelected();return true;
     }
@@ -84,7 +84,7 @@ public sealed partial class Projectiles
     {
         if(_arrows.Count>=Maximum || bow==Guid.Empty || inventory.Selected.Item!=Items.Bow || inventory.Selected.InstanceId!=bow
             || !float.IsFinite(power) || power<=0 || !float.IsFinite(direction.LengthSquared()) || !float.IsFinite(origin.LengthSquared())
-            || direction.LengthSquared()<.00001f || origin.X<_world.LocalMinX || origin.X>=_world.LocalMaxX || origin.Z<_world.LocalMinZ || origin.Z>=_world.LocalMaxZ || origin.Y<0 || origin.Y>MaximumAltitude)return false;
+            || direction.LengthSquared()<.00001f || origin.X<_world.LocalMinX || origin.X>=_world.LocalMaxX || origin.Z<_world.LocalMinZ || origin.Z>=_world.LocalMaxZ || origin.Y<_world.MinY || origin.Y>MaximumAltitude)return false;
         if(!creative && !inventory.Consume(Items.Arrow))return false;
         direction.Normalize();power=Math.Clamp(power,0,1);
         _arrows.Add(new ArrowState(origin,direction*(12+18*power),0,2+(int)MathF.Round(power*5),creative?Guid.NewGuid():bow){Global=_world.IsInfinite?_world.AbsolutePosition(origin):null,Owner=owner,Collectible=!creative});Sounds?.At(SoundKind.BowShoot,origin);return true;
@@ -174,7 +174,7 @@ public sealed partial class Projectiles
                     }
                     removed=true;
                 }
-                else if(arrow.Age+dt>=Lifetime || next.X<_world.LocalMinX || next.X>=_world.LocalMaxX || next.Z<_world.LocalMinZ || next.Z>=_world.LocalMaxZ || next.Y<0 || next.Y>MaximumAltitude)removed=true;
+                else if(arrow.Age+dt>=Lifetime || next.X<_world.LocalMinX || next.X>=_world.LocalMaxX || next.Z<_world.LocalMinZ || next.Z>=_world.LocalMaxZ || next.Y<_world.MinY || next.Y>MaximumAltitude)removed=true;
                 if(removed && (target!=null || playerHit.HasValue && playerHit.Value<=length || limit<=length))Sounds?.At(SoundKind.ArrowHit,arrow.Position+ray.Direction*Math.Min(length,limit));
                 arrow=arrow with {Global=_world.IsInfinite?_world.AbsolutePosition(next):null,Position=next,Velocity=arrow.Velocity-Vector3.Up*Gravity*dt,Age=arrow.Age+dt};
             }
@@ -191,7 +191,7 @@ public sealed partial class Projectiles
     {
         Vector3 p=state.Position,v=state.Velocity;
         if(!float.IsFinite(p.LengthSquared()) || !float.IsFinite(v.LengthSquared()) || p.X<world.LocalMinX || p.X>=world.LocalMaxX || p.Z<world.LocalMinZ || p.Z>=world.LocalMaxZ
-            || p.Y<0 || p.Y>MaximumAltitude || v.LengthSquared()>100000 || !float.IsFinite(state.Age) || state.Age<0 || state.Age>=Lifetime
+            || p.Y<world.MinY || p.Y>MaximumAltitude || v.LengthSquared()>100000 || !float.IsFinite(state.Age) || state.Age<0 || state.Age>=Lifetime
             || (state.Kind==ProjectileKind.Arrow?state.Damage<1 || state.Damage>7:state.Kind!=ProjectileKind.Snowball || state.Damage!=0 || state.Hostile) || state.Bow==Guid.Empty)throw new InvalidDataException("Invalid projectile state.");
     }
 }

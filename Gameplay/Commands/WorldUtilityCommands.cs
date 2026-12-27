@@ -285,7 +285,7 @@ internal sealed partial class WorldCommands
     {
         error = "Unsafe destination: outside world, blocked, occupied, or in water/lava/fire. Nothing moved.";
         double maxY = target.Player.Creative ? 1_000_000 : World.Height + 16;
-        if (!dest.Valid || dest.Y < 0 || dest.Y > maxY) return false;
+        if (!dest.Valid || dest.Y < session.World.MinY || dest.Y > maxY) return false;
         if (session.World.IsInfinite)
         {
             if (dest.X < -Coordinates.MaximumBlock + Player.HalfWidth || dest.Z < -Coordinates.MaximumBlock + Player.HalfWidth

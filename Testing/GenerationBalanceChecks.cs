@@ -18,7 +18,7 @@ internal static class GenerationBalanceChecks
             foreach(int seed in new[]{173,-907})
             {
                 var old=new BetaDensityGenerator(seed,3);
-                var updated=new BetaDensityGenerator(seed);
+                var updated=new BetaDensityGenerator(seed,5);
                 var climate=new Climate(seed){VariedGeneration=true,NoiseBiomes=true};
                 int diamonds=0,oldChests=0,newChests=0,crops=0,areas=0;
                 var watch=Stopwatch.StartNew();

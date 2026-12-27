@@ -83,7 +83,7 @@ public sealed class DroppedItem
         }
         HorizontalVelocity*=MathF.Exp(-(grounded?8:.8f)*elapsed);
         // Keep void items at their original X/Z, never teleport death drops to spawn.
-        if (Position.Y < -16 + Radius) { Position = new Vector3(Position.X, -16 + Radius, Position.Z); VerticalVelocity = 0; }
+        if (Position.Y < world.MinY - 16 + Radius) { Position = new Vector3(Position.X, world.MinY - 16 + Radius, Position.Z); VerticalVelocity = 0; }
     }
     private bool Move(World world,float amount,int axis)
     {
@@ -371,7 +371,7 @@ public sealed partial class DroppedItems
         if (!Items.IsDefined(state.Item) || state.Count < 1 || state.Count > ItemStack.Maximum
             || !float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z)
             || size!=WorldSize.Infinite && (p.X < DroppedItem.Radius || p.X > size.Width() - DroppedItem.Radius
-            || p.Z < DroppedItem.Radius || p.Z > size.Width() - DroppedItem.Radius) || p.Y < -16 || p.Y > World.Height + 16
+            || p.Z < DroppedItem.Radius || p.Z > size.Width() - DroppedItem.Radius) || p.Y < (size == WorldSize.Infinite ? DimensionConfig.Overworld.Bounds.VoidKillY : -16) || p.Y > World.Height + 16
             || !float.IsFinite(state.VerticalVelocity) || MathF.Abs(state.VerticalVelocity) > 40
             || !float.IsFinite(state.PickupDelay) || state.PickupDelay < 0 || state.PickupDelay > DeliberatePickupDelay)
             throw new InvalidDataException("Save contains an invalid dropped item.");

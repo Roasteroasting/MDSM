@@ -196,7 +196,7 @@ internal static class InfiniteIntegrationChecks
             world.UpdateStreaming(new(7,0));C(world.IsLoaded(new(6,112,4)),"Dormant boundary fixture retired too soon.");
             C(world.SetBlock(6,112,4,BlockType.Air),"Dormant neighbor edit failed.");
             session.ApplySettings(new GameSettings{GameMode=GameMode.Creative,Difficulty=Difficulty.Peaceful});
-            world.UpdateStreaming(new(0,0));C(world.Farming.Count==0&&session.Hostiles.Entities.Count==0,"Dormant crop/hostile state was resurrected after an edit or Peaceful switch.");
+            world.UpdateStreaming(new(0,0));C(!world.Farming.Capture().Any(c=>c.Cell==new Point3(6,112,4))&&session.Hostiles.Entities.Count==0,"Dormant crop/hostile state was resurrected after an edit or Peaceful switch.");
             var far=new ChunkAddress(50,-50);Pump(world,far,()=>!world.IsLoaded(chest)&&world.IsLoaded(new(far.BlockX,0,far.BlockZ)));
             C(world.Containers.Get(chest)==null&&session.Items.Entities.Count==0,"Retired objects retained live ownership.");
             Pump(world,new(0,0),()=>world.IsLoaded(chest)&&world.IsLoaded(new(-16,0,-16))&&world.IsLoaded(new(16,0,16)));
@@ -237,7 +237,7 @@ internal static class InfiniteIntegrationChecks
             C(first.Blocks.SequenceEqual(second.Blocks)&&first.Metadata.SequenceEqual(second.Metadata),"Feature generation changed with request order.");
             var state=StreamingJson.Decode<ChunkGameplay>(first.Metadata);ChunkGameplay.Validate(a,state);
             for(int z=0;z<16;z++)for(int x=0;x<16;x++)for(int y=1;y<128;y++)
-            {var b=(BlockType)first.Blocks[Coordinates.Index(x,y,z)];if(Blocks.Falls(b))C(Blocks.IsSolid((BlockType)first.Blocks[Coordinates.Index(x,y-1,z)]),"Generated gravity block lacks support.");if(b is BlockType.CoalOre or BlockType.IronOre)C(y>=4&&y<=60,"Ore escaped its Y range.");if(b==BlockType.DiamondOre)C(y>=4&&y<=20,"Diamond escaped Y range.");if(b is BlockType.CoalOre or BlockType.IronOre or BlockType.DiamondOre)ores++;if(b is BlockType.Leaves or BlockType.TallGrass or BlockType.Snow or BlockType.Cactus)plants++;}
+            {var b=(BlockType)first.Blocks[Coordinates.Index(x,y,z)];if(Blocks.Falls(b))C(Blocks.IsSolid((BlockType)first.Blocks[Coordinates.Index(x,y-1,z)]),"Generated gravity block lacks support.");if(b==BlockType.CoalOre)C(y>=0&&y<=112,"Coal ore escaped its Y range.");if(b==BlockType.IronOre)C(y>=0&&y<=80,"Iron ore escaped its Y range.");if(b==BlockType.DiamondOre)C(y>=0&&y<=16,"Diamond escaped Y range.");if(b is BlockType.CoalOre or BlockType.IronOre or BlockType.DiamondOre)ores++;if(b is BlockType.Leaves or BlockType.TallGrass or BlockType.Snow or BlockType.Cactus)plants++;}
         }
         C(ores>0&&plants>0,"Infinite feature passes produced no ore/vegetation.");Console.WriteLine($"Complete generation: 10 chunk builds {clock.Elapsed.TotalMilliseconds:F0} ms; {ores} sampled ore cells, {plants} vegetation cells.");
     }

@@ -373,7 +373,7 @@ public static partial class MultiplayerCodec
 
     public static byte[] EncodeBlockDelta(BlockDeltaPacket packet)
     {
-        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height
+        if (packet.Cell.Y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || packet.Cell.Y >= World.Height
             || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z) || packet.State == null)
             throw new ArgumentException("Invalid block delta cell or state.");
         byte[] blockKey = Utf8Bytes(packet.State.Block.Value, MaximumKeyBytes);
@@ -412,7 +412,7 @@ public static partial class MultiplayerCodec
         long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
         int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(o)); o += 4;
         long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
-        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z)) return false;
         if (!TryReadString(data, ref o, MaximumKeyBytes, out string blockKey) || string.IsNullOrEmpty(blockKey) || o >= data.Length) return false;
         int propCount = data[o++];
         if (propCount > 16) return false;
@@ -562,7 +562,7 @@ public static partial class MultiplayerCodec
 
     public static byte[] EncodeBlockBreak(BlockBreakRequestPacket packet)
     {
-        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
+        if (packet.Cell.Y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
             throw new ArgumentException("Invalid block break cell.");
         var buf = new byte[21];
         buf[0] = (byte)InteractionKind.BlockBreak;
@@ -579,14 +579,14 @@ public static partial class MultiplayerCodec
         long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
         int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
         long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
-        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z)) return false;
         packet = new(new Point3(x, y, z));
         return true;
     }
 
     public static byte[] EncodeBlockPlace(BlockPlaceRequestPacket packet)
     {
-        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z)
+        if (packet.Cell.Y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z)
             || Math.Abs(packet.Normal.X) + Math.Abs(packet.Normal.Y) + Math.Abs(packet.Normal.Z) != 1
             || !Finite(packet.Yaw) || packet.HotbarSlot >= 9)
             throw new ArgumentException("Invalid block place request.");
@@ -618,7 +618,7 @@ public static partial class MultiplayerCodec
         byte rawSlot = data[28];
         bool upperHalf = (rawSlot & 0x80) != 0;
         byte slot = (byte)(rawSlot & 0x7F);
-        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z) || Math.Abs(nx) + Math.Abs(ny) + Math.Abs(nz) != 1
+        if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z) || Math.Abs(nx) + Math.Abs(ny) + Math.Abs(nz) != 1
             || !Finite(yaw) || slot >= 9)
             return false;
         int o = 29;
@@ -629,7 +629,7 @@ public static partial class MultiplayerCodec
 
     public static byte[] EncodeBlockUse(BlockUseRequestPacket packet)
     {
-        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
+        if (packet.Cell.Y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
             throw new ArgumentException("Invalid block use cell.");
         var buf = new byte[21];
         buf[0] = (byte)InteractionKind.BlockUse;
@@ -646,14 +646,14 @@ public static partial class MultiplayerCodec
         long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
         int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
         long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
-        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z)) return false;
         packet = new(new Point3(x, y, z));
         return true;
     }
 
     public static byte[] EncodeBedSleep(BedSleepRequestPacket packet)
     {
-        if (packet.Enter && (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z)))
+        if (packet.Enter && (packet.Cell.Y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z)))
             throw new ArgumentException("Invalid bed cell.");
         var buf = new byte[22];
         buf[0] = (byte)InteractionKind.BedSleep;
@@ -672,14 +672,14 @@ public static partial class MultiplayerCodec
         long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(2));
         int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(10));
         long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(14));
-        if (enter && (y < 0 || y >= World.Height || !Coordinates.Valid(x, z))) return false;
+        if (enter && (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z))) return false;
         packet = new(enter, new Point3(x, y, z));
         return true;
     }
 
     public static byte[] EncodeSignEdit(SignEditRequestPacket packet)
     {
-        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
+        if (packet.Cell.Y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
             throw new ArgumentException("Invalid sign cell.");
         byte[] text = Utf8Bytes(packet.Text ?? "", 128);
         var buf = new byte[22 + text.Length];
@@ -699,7 +699,7 @@ public static partial class MultiplayerCodec
         long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
         int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
         long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
-        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z)) return false;
         int o = 21;
         if (!TryReadString(data, ref o, 128, out string text) || o != data.Length) return false;
         packet = new(new Point3(x, y, z), text);
@@ -708,7 +708,7 @@ public static partial class MultiplayerCodec
 
     public static byte[] EncodeSignSync(SignSyncPacket packet)
     {
-        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
+        if (packet.Cell.Y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
             throw new ArgumentException("Invalid sign sync cell.");
         byte[] text = Utf8Bytes(packet.Text ?? "", 128);
         var buf = new byte[22 + text.Length];
@@ -728,7 +728,7 @@ public static partial class MultiplayerCodec
         long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
         int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
         long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
-        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z)) return false;
         int o = 21;
         if (!TryReadString(data, ref o, 128, out string text) || o != data.Length) return false;
         packet = new(new Point3(x, y, z), text);
@@ -838,7 +838,7 @@ public static partial class MultiplayerCodec
             long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
             int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(o)); o += 4;
             long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
-            if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+            if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z)) return false;
             lamps[i] = new Point3(x, y, z);
         }
         packet = new(lamps);

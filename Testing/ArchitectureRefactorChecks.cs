@@ -63,7 +63,8 @@ internal static class ArchitectureRefactorChecks
     private static void CheckCubicAndStorage()
     {
         var ow = DimensionConfig.Overworld;
-        Require(ow.Bounds.MinY == 0 && ow.Bounds.MaxY == World.Height && ow.Bounds.SectionCount == 8, "Unexpected Overworld DimensionConfig bounds.");
+        Require(ow.Bounds.MinY == -1024 && ow.Bounds.MaxY == World.Height && ow.Bounds.SectionCount == 72 && ow.CubicStreaming, "Unexpected Overworld DimensionConfig bounds.");
+        Require(DimensionConfig.LegacyOverworld.Bounds.MinY == 0 && DimensionConfig.LegacyOverworld.Bounds.MaxY == World.Height && !DimensionConfig.LegacyOverworld.CubicStreaming, "Unexpected LegacyOverworld DimensionConfig bounds.");
         Require(DimensionRegistry.TryGet(DimensionConfig.OverworldId, out var resolved) && ReferenceEquals(resolved, ow), "Overworld dimension missing from DimensionRegistry.");
 
         var chunk = new PaletteChunk();

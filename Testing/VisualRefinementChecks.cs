@@ -60,7 +60,7 @@ internal static class VisualRefinementChecks
         var far=new World(173,WorldSize.Infinite,false);far.SetOrigin(12550816,-12550832);
         var resident=new Chunk(far.OriginX/16,far.OriginZ/16);
         var chunks=(System.Collections.Generic.Dictionary<MDSM.Worlds.Streaming.ChunkAddress,Chunk>)typeof(World).GetField("_resident",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(far);
-        chunks.Add(new(resident.X,resident.Z),resident);var farMesh=new ChunkMeshBuilder();
+        chunks.Add(new(resident.X,resident.Z),resident);far.MountSurfaceSections(resident);var farMesh=new ChunkMeshBuilder();
         foreach(var block in new[]{BlockType.Stone,BlockType.Torch,BlockType.GlassPane,BlockType.Fence,BlockType.FenceGate,BlockType.Door,BlockType.Bed})
         {
             resident.SetBlock(8,5,8,block);world.SetGeneratedBlock(8,5,8,block);mesh.BuildBlock(world,new(8,5,8));farMesh.BuildBlock(far,new(far.OriginX+8,5,far.OriginZ+8));

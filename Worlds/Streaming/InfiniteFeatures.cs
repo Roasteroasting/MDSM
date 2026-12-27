@@ -105,7 +105,7 @@ internal sealed partial class InfiniteFeatures(
             return y >= 5 && y <= 58 && Raw(x, y + 5, z) != BlockType.Air
                 && Math.Abs(Noise(seed ^ 0x43415645, x / 24.0, y / 18.0, z / 24.0)) < .13
                 && Math.Abs(Noise(seed ^ 0x54554e4c, x / 33.0, y / 21.0, z / 33.0)) < .16;
-        if (y < 1 || y > 119) return false;
+        if (y < (terrain.GenerationVersion >= 6 ? 0 : 1) || y > 119) return false;
         var at = ChunkAddress.At(x, z);
         if (!_caves.TryGetValue(at, out var caves))
         {
@@ -204,7 +204,7 @@ internal sealed partial class InfiniteFeatures(
     {
         if (y < 0 || y >= 128) return BlockType.Air;
         BlockType original = Raw(x, y, z);
-        if (y == 0) return BlockType.Bedrock;
+        if (y == 0) return terrain.GenerationVersion < 6 ? BlockType.Bedrock : (Blocks.IsSolid(original) ? original : BlockType.Stone);
         if (terrain.GenerationVersion >= 3)
         {
             BlockType shaped = WaterTerrain.At(x, y, z, original, column.Surface);
@@ -324,7 +324,7 @@ internal sealed partial class InfiniteFeatures(
         if (terrain.GenerationVersion >= 5) Sugarcane(_caneTimers, ref treeData);
         if (terrain.GenerationVersion >= 5) DesertFlora(ref treeData, _caneTimers);
         CherryBlossoms(ref treeData);
-        if (terrain.GenerationVersion >= BetaDensityGenerator.Version)
+        if (terrain.GenerationVersion >= 5)
         {
             var planContext = new Generation.Structures.StructurePlanContext(seed, terrain, _climate, WaterProfile);
             var stageData = new Generation.Structures.StructureStageData(planContext, _leaves, _chests, _animals, _hostiles, _caneTimers, crops);
@@ -361,7 +361,7 @@ internal sealed partial class InfiniteFeatures(
             cancellation.ThrowIfCancellationRequested();
             long wx = address.BlockX + x, wz = address.BlockZ + z;
             Column column = Profile(wx, wz);
-            for (int y = 1; y < 128; y++)
+            for (int y = terrain.GenerationVersion >= 6 ? 0 : 1; y < 128; y++)
                 _blocks[Coordinates.Index(x, y, z)] = (byte)TerrainAt(wx, y, wz, column, carve);
             // Only remove stray Dirt sandwiched directly beneath Stone (never strip normal Grass -> Dirt -> Stone hill caps).
             for (int y = 126; y >= 1; y--)

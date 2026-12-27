@@ -42,7 +42,7 @@ public sealed partial class MultiplayerHost
             _dirtyByChunk.Clear();
             foreach (Point3 cell in _dirtyBlocks)
             {
-                if (cell.Y < 0 || cell.Y >= World.Height || !world.IsLoaded(cell)) continue;
+                if (cell.Y < world.MinY || cell.Y >= world.MaxY || !world.IsLoaded(cell)) continue;
                 ChunkAddress chunk = ChunkAddress.At(cell.X, cell.Z);
                 if (!_dirtyByChunk.TryGetValue(chunk, out var list))
                 {

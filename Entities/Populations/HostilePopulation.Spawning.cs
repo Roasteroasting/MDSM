@@ -42,21 +42,39 @@ public sealed partial class HostilePopulation
 
     private bool IsWallCell(long x, int y, long z)
     {
-        if (_world.IsInfinite && !_world.TryGetChunkAt(x, z, out _)) return false;
+        if (_world.IsInfinite && !_world.IsLoaded(new(x, y, z))) return false;
         return IsTrueRoofBlock(_world.GetBlock(x, y, z)) && (y + 1 >= _world.MaxY || IsTrueRoofBlock(_world.GetBlock(x, y + 1, z)));
     }
 
     internal static bool HasTrueRoofAbove(World world, long x, int fromY, long z)
     {
-        if (!world.TryGetChunkAt(x, z, out var chunk)) return false;
-        int lx = Coordinates.Mod16(x);
-        int lz = Coordinates.Mod16(z);
-        int topSolid = chunk.SurfaceY(lx, lz);
-        if (topSolid < fromY) return false;
-        int colOffset = lz * Chunk.Size + lx;
-        for (int y = Math.Max(world.MinY, fromY); y <= topSolid; y++)
-            if (IsTrueRoofBlock(chunk.GetLinear(y * 256 + colOffset)))
-                return true;
+        if (fromY < 0)
+        {
+            for (int y = fromY; y < 0; y++)
+            {
+                if (!world.IsLoaded(new Point3(x, y, z))) break;
+                if (IsTrueRoofBlock(world.GetBlock(x, y, z))) return true;
+            }
+        }
+        if (world.TryGetChunkAt(x, z, out var chunk))
+        {
+            int lx = Coordinates.Mod16(x);
+            int lz = Coordinates.Mod16(z);
+            int topSolid = chunk.SurfaceY(lx, lz);
+            if (topSolid >= fromY)
+            {
+                int colOffset = lz * Chunk.Size + lx;
+                for (int y = Math.Max(0, fromY); y <= topSolid; y++)
+                    if (IsTrueRoofBlock(chunk.GetLinear(y * 256 + colOffset)))
+                        return true;
+            }
+            return false;
+        }
+        if (fromY < 0 && world.IsInfinite && world.Heightmaps != null)
+        {
+            var hm = world.Heightmaps.GetOrCompute(ChunkAddress.At(x, z), world.ChunkLifecycle?.Generator as BetaDensityGenerator);
+            return hm.OccluderY(Coordinates.Mod16(x), Coordinates.Mod16(z)) >= 0;
+        }
         return false;
     }
 

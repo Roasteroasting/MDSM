@@ -236,7 +236,7 @@ internal static class ExplorationTools
         var world=session.World;var player=session.Player;
         if(!float.IsFinite(destination.X)||!float.IsFinite(destination.Y)||!float.IsFinite(destination.Z)
             ||destination.X<world.LocalMinX+Player.HalfWidth||destination.Z<world.LocalMinZ+Player.HalfWidth||destination.X>world.LocalMaxX-Player.HalfWidth||destination.Z>world.LocalMaxZ-Player.HalfWidth
-            ||destination.Y<0||(!player.Creative && destination.Y+Player.BodyHeight>World.Height)||destination.Y>1_000_000)return false;
+            ||destination.Y<world.MinY||(!player.Creative && destination.Y+Player.BodyHeight>World.Height)||destination.Y>1_000_000)return false;
         var bounds=new BoundingBox(destination+new Vector3(-Player.HalfWidth,0,-Player.HalfWidth),destination+new Vector3(Player.HalfWidth,Player.BodyHeight,Player.HalfWidth));
         if(world.IntersectsSolid(bounds)||(!allowFluid && Water.Intersects(world,bounds))||Lava.Intersects(world,bounds)||world.Fire.Contact(bounds))return false;
         foreach(var mob in session.Mobs.Entities)if(World.Overlaps(bounds,mob.Bounds))return false;

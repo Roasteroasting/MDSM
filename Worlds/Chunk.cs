@@ -114,6 +114,34 @@ public sealed partial class Chunk
             _solidTops[column] = top < 0 ? short.MinValue : (short)top;
         }
     }
+    internal void SyncCellMetadata(int x, int y, int z, BlockType previous, BlockType block)
+    {
+        if (MDSM.Worlds.Blocks.DoubleGrass(previous)) DoubleGrassCount--;
+        if (MDSM.Worlds.Blocks.DoubleGrass(block)) DoubleGrassCount++;
+        if (Water.IsWater(previous)) WaterCount--;
+        if (Lava.IsLava(previous)) LavaCount--;
+        if (previous == BlockType.Fire) FireCount--;
+        if (Special(previous)) StructureCount--;
+        if (MDSM.Worlds.Blocks.Crop(previous)) CropCount--;
+        BlockRevision++;
+        if (Water.IsWater(block)) WaterCount++;
+        if (Lava.IsLava(block)) LavaCount++;
+        if (block == BlockType.Fire) FireCount++;
+        if (Special(block)) StructureCount++;
+        if (MDSM.Worlds.Blocks.Crop(block)) CropCount++;
+        if (_solidTops.Length == 0) return;
+        int column = z * Size + x;
+        if (MDSM.Worlds.Blocks.IsSolid(block))
+        {
+            if (y > _solidTops[column]) _solidTops[column] = (short)y;
+        }
+        else if (_solidTops[column] == y)
+        {
+            int top = y - 1;
+            while (top >= 0 && !MDSM.Worlds.Blocks.IsSolid(GetBlock(x, top, z))) top--;
+            _solidTops[column] = top < 0 ? short.MinValue : (short)top;
+        }
+    }
     internal void ShareStorage(MDSM.ContentModel.PaletteChunk storage)=>Storage=storage;
     internal void MarkWaterDirty() => WaterRevision++;
     internal void MarkDirty() => Revision++;

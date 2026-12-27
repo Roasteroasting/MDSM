@@ -22,8 +22,17 @@ internal readonly record struct CornerLight(float Sky,float Block,float Ambient)
 internal sealed partial class ChunkMeshBuilder
 {
     internal bool SmoothLighting {get;set;}
-    private byte SampleLight(Point3 p)=>_lightPage!=null&&p.X>=_lightPage.X-1&&p.X<=_lightPage.X+16&&p.Z>=_lightPage.Z-1&&p.Z<=_lightPage.Z+16
-        ?_lightPage.At(p.X,p.Y,p.Z):_world.Lighting.Packed(p);
+    private byte SampleLight(Point3 p)
+    {
+        if (_sectionLightPage != null)
+        {
+            var c = _sectionLightPage.Coord;
+            if (p.X >= c.BlockX - 1 && p.X <= c.BlockX + 16 && p.Y >= c.BlockY - 1 && p.Y <= c.BlockY + 16 && p.Z >= c.BlockZ - 1 && p.Z <= c.BlockZ + 16)
+                return _sectionLightPage.At(p.X, p.Y, p.Z);
+        }
+        return _lightPage != null && p.X >= _lightPage.X - 1 && p.X <= _lightPage.X + 16 && p.Z >= _lightPage.Z - 1 && p.Z <= _lightPage.Z + 16
+            ? _lightPage.At(p.X, p.Y, p.Z) : _world.Lighting.Packed(p);
+    }
     internal CornerLight Corner(Point3 face,Point3 u,Point3 v)
     {
         byte light=SampleLight(face);

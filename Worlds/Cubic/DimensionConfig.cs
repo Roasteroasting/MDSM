@@ -38,11 +38,23 @@ public sealed record DimensionConfig(
 {
     public static readonly ContentKey OverworldId = new("mdsm:overworld");
 
-    public static readonly DimensionConfig Overworld = new(
+    public static readonly DimensionConfig LegacyOverworld = new(
         Id: OverworldId,
         DefaultGenerator: new("mdsm:beta"),
         Bounds: new(MinY: 0, MaxY: World.Height, VoidKillY: -16, BuildMinY: 0, BuildMaxY: World.Height),
         CubicStreaming: false,
+        HasSkylight: true,
+        AmbientLight: 0,
+        SeaLevel: 63,
+        SeaFluid: BlockType.WaterSource,
+        HasWeather: true,
+        HasDayCycle: true);
+
+    public static readonly DimensionConfig Overworld = new(
+        Id: OverworldId,
+        DefaultGenerator: new("mdsm:beta"),
+        Bounds: new(MinY: -1024, MaxY: World.Height, VoidKillY: -1040, BuildMinY: -1024, BuildMaxY: World.Height),
+        CubicStreaming: true,
         HasSkylight: true,
         AmbientLight: 0,
         SeaLevel: 63,

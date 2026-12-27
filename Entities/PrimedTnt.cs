@@ -199,7 +199,7 @@ public sealed class TntCollection
 
             using var originScope = _world.TemporaryOrigin(abs);
             tnt.UpdatePhysics(_world, dt);
-            if (tnt.Position.Y < -16f)
+            if (tnt.Position.Y < _world.MinY - 16f)
             {
                 tnt.Detonated = true;
                 _active.RemoveAt(i);
@@ -270,7 +270,7 @@ public sealed class TntCollection
             while (intensity > 0f)
             {
                 Point3 cell = _world.GlobalCell((int)MathF.Floor(pos.X), (int)MathF.Floor(pos.Y), (int)MathF.Floor(pos.Z));
-                if (cell.Y < 0)
+                if (cell.Y < _world.MinY)
                 {
                     if (dir.Y <= 0f) break;
                     pos += dir * stepSize;

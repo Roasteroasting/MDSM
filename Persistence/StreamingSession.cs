@@ -26,7 +26,7 @@ public sealed partial class GameSession
     }
     internal bool RequestTeleport(WorldPosition target, bool allowFluid = false)
     {
-        if(!World.IsInfinite||!target.Valid||target.Y<0||target.Y>(Player.Creative?1_000_000:Worlds.World.Height+16))return false;
+        if(!World.IsInfinite||!target.Valid||target.Y<World.MinY||target.Y>(Player.Creative?1_000_000:Worlds.World.Height+16))return false;
         if(target.X< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.Z< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.X>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth||target.Z>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth)return false;
         World.ChunkLifecycle?.ClearTransientLoadErrors();
         Boats.DismountLocal(Player);
@@ -45,6 +45,7 @@ public sealed partial class GameSession
             Camera.Position=Player.EyePosition;reframed=true;
         }
         var center=ChunkAddress.At((long)Math.Floor(target.X),(long)Math.Floor(target.Z));
+        var center3D=SectionCoord.At((long)Math.Floor(target.X),Math.Clamp((int)Math.Floor(target.Y),World.MinY,World.MaxY-1),(long)Math.Floor(target.Z));
         if(World.IsRemote)
         {
             if(!World.IsLoaded(new(center.BlockX,0,center.BlockZ))){Player.StopMovement();StreamingNotice="RECEIVING WORLD CHUNKS...";return false;}
@@ -55,24 +56,28 @@ public sealed partial class GameSession
             host.FillChunkCenters(center,_streamCenters);
             World.UpdateStreamingCenters(CollectionsMarshal.AsSpan(_streamCenters));
         }
-        else World.UpdateStreaming(center);
+        else if(World.Config.CubicStreaming)
+            World.UpdateSectionStreaming(center3D);
+        else
+            World.UpdateStreaming(center);
         if(PendingTeleport.HasValue)Camera.Position=World.LocalPosition(target)+Vector3.Up*Gameplay.Player.StandingEyeHeight;
-        bool centerFailed=World.ChunkLifecycle.HasFailed(center);
+        int checkY = center3D.Y < 0 ? center3D.BlockY : 0;
+        bool centerFailed=World.ChunkLifecycle.HasFailed(center3D);
         bool anyNeighborFailed=false;
         bool ready=true;
         for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++)
         {
             long bx=(center.X+x)*16,bz=(center.Z+z)*16;
             if(!Coordinates.Valid(bx,bz)||!Coordinates.Valid(bx+15,bz+15))continue;
-            var cell=new ChunkAddress(center.X+x,center.Z+z);
-            if(World.ChunkLifecycle.HasFailed(cell))
+            var cell3D=new SectionCoord(center3D.X+x,center3D.Y,center3D.Z+z);
+            if(World.ChunkLifecycle.HasFailed(cell3D))
             {
                 anyNeighborFailed=true;
                 if(x==0&&z==0)ready=false;
             }
-            else if(!World.IsLoaded(new(bx,0,bz)))ready=false;
+            else if(!World.IsLoaded(new(bx,checkY,bz)))ready=false;
         }
-        bool centerLoaded=World.IsLoaded(new(center.BlockX,0,center.BlockZ));
+        bool centerLoaded=World.IsLoaded(new(center.BlockX,checkY,center.BlockZ));
         if(PendingTeleport.HasValue && ((centerFailed&&!centerLoaded) || (anyNeighborFailed&&!ready)))
         {
             PendingTeleport=null;_pendingTeleportAllowFluid=false;

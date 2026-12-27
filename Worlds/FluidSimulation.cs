@@ -72,10 +72,23 @@ public sealed partial class FluidSimulation
             long minCx = Streaming.Coordinates.FloorDiv16(cell.X - range), maxCx = Streaming.Coordinates.FloorDiv16(cell.X + range);
             long minCz = Streaming.Coordinates.FloorDiv16(cell.Z - range), maxCz = Streaming.Coordinates.FloorDiv16(cell.Z + range);
             bool anyFluid = false;
-            for (long cz = minCz; cz <= maxCz && !anyFluid; cz++)
-            for (long cx = minCx; cx <= maxCx; cx++)
-                if (_world.TryGetChunkAt(cx * 16, cz * 16, out var c) && (_lava ? c.LavaCount : c.WaterCount) > 0)
-                { anyFluid = true; break; }
+            if (_world.IsInfinite)
+            {
+                int minSy = cell.Y >> 4;
+                int maxSy = (cell.Y + 1) >> 4;
+                for (int sy = minSy; sy <= maxSy && !anyFluid; sy++)
+                for (long cz = minCz; cz <= maxCz && !anyFluid; cz++)
+                for (long cx = minCx; cx <= maxCx; cx++)
+                    if (_world.TryGetCubicSection(new Streaming.SectionCoord(cx, sy, cz), out var sec) && (_lava ? sec.LavaCount : sec.WaterCount) > 0)
+                    { anyFluid = true; break; }
+            }
+            else
+            {
+                for (long cz = minCz; cz <= maxCz && !anyFluid; cz++)
+                for (long cx = minCx; cx <= maxCx; cx++)
+                    if (_world.TryGetChunkAt(cx * 16, cz * 16, out var c) && (_lava ? c.LavaCount : c.WaterCount) > 0)
+                    { anyFluid = true; break; }
+            }
             if (!anyFluid) return;
             for (int dy = 0; dy <= 1; dy++)
             for (int dz = -range; dz <= range; dz++)
@@ -166,6 +179,7 @@ public sealed partial class FluidSimulation
     private bool NeighborhoodLoaded(Point3 cell)
     {
         if (!_world.IsInfinite) return true;
+        if (cell.Y > _world.MinY && !_world.IsLoaded(new(cell.X, cell.Y - 1, cell.Z))) return false;
         // A Beta flow search can look four steps beyond the first side cell.
         for (long z=cell.Z-5; z<=cell.Z+5; z+=10)
         for (long x=cell.X-5; x<=cell.X+5; x+=10)

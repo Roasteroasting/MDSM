@@ -41,12 +41,12 @@ public sealed partial class FallingBlockSimulation
             if (_active[i].NetworkId == networkId)
             {
                 _active[i].PreviousY = _active[i].Y;
-                _active[i].Y = Math.Clamp(y, 0, World.Height - 1);
+                _active[i].Y = Math.Clamp(y, _world.MinY, _world.MaxY - 1);
                 return;
             }
         }
         if (_active.Count >= MaximumActiveBlocks || !Blocks.Falls(block)) return;
-        var state = new FallingBlockState(block, x, z, Math.Clamp(y, 0, World.Height - 1), 0);
+        var state = new FallingBlockState(block, x, z, Math.Clamp(y, _world.MinY, _world.MaxY - 1), 0);
         var item = new FallingBlock(state) { Index = _active.Count, NetworkId = networkId };
         _active.Add(item);
         Point3 column = new(x, 0, z);
@@ -107,7 +107,7 @@ public sealed partial class FallingBlockSimulation
         foreach (FallingBlockState state in falling)
         {
             if (!Blocks.Falls(state.Block) || (uint)state.X >= _world.Width || (uint)state.Z >= _world.Depth
-                || !double.IsFinite(state.Y) || state.Y < 0 || state.Y > World.Height - 1
+                || !double.IsFinite(state.Y) || state.Y < _world.MinY || state.Y > _world.MaxY - 1
                 || !double.IsFinite(state.DownwardSpeed) || state.DownwardSpeed < 0 || state.DownwardSpeed > TerminalSpeed)
                 throw new InvalidDataException("Invalid falling block state.");
             var position = new Vector3(state.X, (float)state.Y, state.Z);
@@ -194,7 +194,7 @@ public sealed partial class FallingBlockSimulation
                     + TerminalSpeed * (elapsed - accelerating);
                 double speed = Math.Min(TerminalSpeed, block.DownwardSpeed + Acceleration * elapsed);
                 double next = block.Y - distance, floor = 0;
-                for (int y = Math.Min(World.Height - 1, (int)Math.Ceiling(block.Y) - 1); y >= Math.Max(0, (int)Math.Floor(next)); y--)
+                for (int y = Math.Min(_world.MaxY - 1, (int)Math.Ceiling(block.Y) - 1); y >= Math.Max(_world.MinY, (int)Math.Floor(next)); y--)
                     if (_world.IsSolid(block.X, y, block.Z)) { floor = y + 1; break; }
                 bool movingSupport = below != null && below.Y + 1 > floor;
                 double support = movingSupport ? below.Y + 1 : floor;

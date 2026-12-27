@@ -18,7 +18,7 @@ public sealed class EnvironmentalHazards
         Span<BoundingBox> boxes=stackalloc BoundingBox[9];
         for(int x=(int)MathF.Floor(body.Min.X-skin);x<=(int)MathF.Floor(body.Max.X+skin);x++)
         for(int z=(int)MathF.Floor(body.Min.Z-skin);z<=(int)MathF.Floor(body.Max.Z+skin);z++)
-        for(int y=Math.Max(0,(int)MathF.Floor(body.Min.Y));y<=Math.Min(World.Height-1,(int)MathF.Floor(body.Max.Y));y++)
+        for(int y=Math.Max(world.MinY,(int)MathF.Floor(body.Min.Y));y<=Math.Min(world.MaxY-1,(int)MathF.Floor(body.Max.Y));y++)
         {
             if(world.GetBlock(x,y,z)!=BlockType.Cactus)continue;
             int count=world.BlockBoxes(world.GlobalCell(x,y,z),boxes,true);

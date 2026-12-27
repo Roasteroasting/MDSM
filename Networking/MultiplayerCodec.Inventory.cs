@@ -116,7 +116,7 @@ public static partial class MultiplayerCodec
 
     public static byte[] EncodeContainerOpen(ContainerOpenRequestPacket packet)
     {
-        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
+        if (packet.Cell.Y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
             throw new ArgumentException("Invalid container cell.");
         var buf = new byte[21];
         buf[0] = (byte)InteractionKind.ContainerOpen;
@@ -133,7 +133,7 @@ public static partial class MultiplayerCodec
         long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
         int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
         long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
-        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z)) return false;
         packet = new(new Point3(x, y, z));
         return true;
     }
@@ -168,7 +168,7 @@ public static partial class MultiplayerCodec
 
     public static byte[] EncodePickBlock(PickBlockRequestPacket packet)
     {
-        if (packet.Cell.Y < 0 || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
+        if (packet.Cell.Y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || packet.Cell.Y >= World.Height || !Coordinates.Valid(packet.Cell.X, packet.Cell.Z))
             throw new ArgumentException("Invalid pick block cell.");
         var buf = new byte[21];
         buf[0] = (byte)InteractionKind.PickBlock;
@@ -185,7 +185,7 @@ public static partial class MultiplayerCodec
         long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
         int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
         long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
-        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z)) return false;
         packet = new(new Point3(x, y, z));
         return true;
     }
@@ -447,7 +447,7 @@ public static partial class MultiplayerCodec
         long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
         int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(o)); o += 4;
         long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(o)); o += 8;
-        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z)) return false;
         if (!TryReadString(data, ref o, MaximumKeyBytes, out string blockKey) || string.IsNullOrEmpty(blockKey)) return false;
         if (o + 40 > data.Length) return false;
         byte totalSlots = data[o++];
@@ -487,7 +487,7 @@ public static partial class MultiplayerCodec
         long x = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(1));
         int y = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(9));
         long z = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(13));
-        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z)) return false;
+        if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z)) return false;
         packet = new(new Point3(x, y, z));
         return true;
     }
@@ -540,7 +540,7 @@ public static partial class MultiplayerCodec
         double cap = BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(o)); o += 8;
         int batCount = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(o)); o += 4;
         byte ready = data[o++];
-        if (y < 0 || y >= World.Height || !Coordinates.Valid(x, z) || ready > 1
+        if (y < MDSM.Worlds.DimensionConfig.Overworld.Bounds.MinY || y >= World.Height || !Coordinates.Valid(x, z) || ready > 1
             || !Finite(prod) || !Finite(cons) || !Finite(avail) || !Finite(req)
             || !Finite(supply) || !Finite(alloc) || !Finite(flow) || !Finite(cap))
             return false;

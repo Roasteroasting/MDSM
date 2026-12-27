@@ -15,9 +15,30 @@ public sealed partial class World
     }
     private GeometryScope PreserveGeometry(Point3 cell)=>new(this,cell);
     private BlockStates.Entry StructureGeometry(Point3 cell)=>_changingGeometry!=null&&_changingGeometry.TryGetValue(cell,out var prior)?prior:BlockStates.Get(StateHandle(cell));
-    internal int StateHandle(Point3 cell)=>TryGetChunkAt(cell.X,cell.Z,out var chunk)&&cell.Y>=0&&cell.Y<Height?chunk.Storage[(cell.Y*16+Streaming.Coordinates.Mod(cell.Z,16))*16+Streaming.Coordinates.Mod(cell.X,16)]:BlockStates.Default(BlockType.Air);
+    internal int StateHandle(Point3 cell)
+    {
+        if (IsInfinite)
+            return cell.Y >= MinY && cell.Y < MaxY && TryGetCubicSection(Streaming.SectionCoord.At(cell.X, cell.Y, cell.Z), out var sec)
+                ? sec.GetStateHandle(Streaming.Coordinates.Mod16(cell.X), cell.Y & 15, Streaming.Coordinates.Mod16(cell.Z))
+                : BlockStates.Default(BlockType.Air);
+        return TryGetChunkAt(cell.X,cell.Z,out var chunk)&&cell.Y>=0&&cell.Y<Height?chunk.Storage[(cell.Y*16+Streaming.Coordinates.Mod(cell.Z,16))*16+Streaming.Coordinates.Mod(cell.X,16)]:BlockStates.Default(BlockType.Air);
+    }
     internal void SetStateHandle(Point3 cell,int handle)
     {
+        if (IsInfinite)
+        {
+            if (cell.Y < MinY || cell.Y >= MaxY || !TryGetCubicSection(Streaming.SectionCoord.At(cell.X, cell.Y, cell.Z), out var sec))
+                throw new InvalidOperationException("State section is not resident.");
+            int lx = Streaming.Coordinates.Mod16(cell.X), ly = cell.Y & 15, lz = Streaming.Coordinates.Mod16(cell.Z);
+            BlockType prev = sec.GetBlock(lx, ly, lz);
+            if (!sec.SetStateHandle(lx, ly, lz, handle)) return;
+            BlockType next = BlockStates.Get(handle).Type;
+            if (cell.Y >= 0 && TryGetChunkAt(cell.X, cell.Z, out var colChunk))
+                colChunk.SyncCellMetadata(lx, cell.Y, lz, prev, next);
+            Heightmaps?.NotifyBlockChanged(cell, next, this);
+            MarkStreamedDirty(cell);
+            return;
+        }
         if(!TryGetChunkAt(cell.X,cell.Z,out var chunk)||cell.Y<0||cell.Y>=Height)throw new InvalidOperationException("State cell is not resident.");
         chunk.Storage[(cell.Y*16+Streaming.Coordinates.Mod(cell.Z,16))*16+Streaming.Coordinates.Mod(cell.X,16)]=handle;
     }

@@ -60,13 +60,24 @@ internal sealed class MiningCracks : IDisposable
     internal void Draw(World world, Camera camera, Point3 cell, float progress, bool fancy = true)
     {
         int stage = Stage(progress);
-        if (stage < 0 || !world.Contains(cell.X, cell.Y, cell.Z) || !world.TryGetChunkAt(cell.X, cell.Z, out var chunk)) return;
+        if (stage < 0 || !world.Contains(cell.X, cell.Y, cell.Z)) return;
+        int currentRev;
+        if (world.IsInfinite)
+        {
+            if (!world.TryGetCubicSection(MDSM.Worlds.Streaming.SectionCoord.At(cell.X, cell.Y, cell.Z), out var sec)) return;
+            currentRev = sec.Revision;
+        }
+        else
+        {
+            if (!world.TryGetChunkAt(cell.X, cell.Z, out var chunk)) return;
+            currentRev = chunk.Revision;
+        }
         if (camera.InLava && Vector3.DistanceSquared(world.Center(cell), camera.Position) > 2.8f * 2.8f) return;
-        if (_cell != cell || _revision != chunk.Revision || _originX != world.OriginX || _originZ != world.OriginZ)
+        if (_cell != cell || _revision != currentRev || _originX != world.OriginX || _originZ != world.OriginZ)
         {
             _shape.BuildBlock(world, cell);
             _cell = cell;
-            _revision = chunk.Revision;
+            _revision = currentRev;
             _originX = world.OriginX;
             _originZ = world.OriginZ;
             if (_vertices.Length < _shape.VertexCount) Array.Resize(ref _vertices, _shape.Vertices.Length);

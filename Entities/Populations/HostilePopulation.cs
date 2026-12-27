@@ -184,7 +184,7 @@ public sealed partial class HostilePopulation
         if (state.Species is < MobSpecies.Zombie or > MobSpecies.Spider) throw new InvalidDataException("Invalid hostile species.");
         float half = MobDefinitions.Get(state.Species).HalfWidth;
         if (!float.IsFinite(state.Position.LengthSquared()) || !float.IsFinite(state.Yaw) || Math.Abs(state.Yaw) > MathHelper.Pi
-            || state.Health < 1 || state.Health > MobDefinitions.Get(state.Species).MaximumHealth || state.Position.X < world.LocalMinX + half || state.Position.Z < world.LocalMinZ + half || state.Position.X > world.LocalMaxX - half || state.Position.Z > world.LocalMaxZ - half || state.Position.Y < -16 || state.Position.Y > World.Height + 16
+            || state.Health < 1 || state.Health > MobDefinitions.Get(state.Species).MaximumHealth || state.Position.X < world.LocalMinX + half || state.Position.Z < world.LocalMinZ + half || state.Position.X > world.LocalMaxX - half || state.Position.Z > world.LocalMaxZ - half || state.Position.Y < world.MinY - 16 || state.Position.Y > world.MaxY + 16
             || state.BabySeconds != 0 || state.Sheared || state.WoolSeconds != 0 || state.LoveSeconds != 0 || state.BreedCooldown != 0 || state.Bred) throw new InvalidDataException("Invalid hostile mob.");
     }
 }

@@ -88,6 +88,30 @@ public sealed class StructureStateMap : IEnumerable<KeyValuePair<Point3,Structur
             }
         }
     }
+    internal void IndexSection(CubicSection cubic)
+    {
+        var section = cubic.Storage;
+        int pCount = section.PaletteCount;
+        Span<bool> stackMatches = stackalloc bool[256];
+        Span<bool> matches = pCount <= 256 ? stackMatches[..pCount] : new bool[pCount];
+        bool any = false;
+        for (int n = 0; n < pCount; n++)
+        {
+            var entry = BlockStates.Get(section.StatePalette[n]);
+            var type = entry.Type;
+            bool match = WoodContent.IsFenceGate(type) || WoodContent.IsDoorLower(type) || type is BlockType.Torch or BlockType.Bed or BlockType.BedHead || type == WildlifeContent.AntlerTrophy || WildlifeContent.IsRug(type) || World.OrientedBuilding(type) || entry.Facing != 0 || entry.Open || WoolMaterials.Block(entry.Type) && entry.Color != 0;
+            matches[n] = match; any |= match;
+        }
+        if (!any) return;
+        for (int i = 0; i < 4096; i++)
+        {
+            int local = section.LocalIndex(i);
+            if (!matches[local]) continue;
+            var cell = new Point3(cubic.OriginX + (i & 15), cubic.OriginY + (i >> 8), cubic.OriginZ + ((i >> 4) & 15));
+            TrackAdd(cell);
+            if (BlockStates.Get(section.StatePalette[local]).Type == BlockType.Torch) _world.Torches.Add(cell);
+        }
+    }
     public IEnumerator<KeyValuePair<Point3,StructureState>> GetEnumerator()=>_cells.Select(p=>new KeyValuePair<Point3,StructureState>(p,Read(p))).GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator()=>GetEnumerator();
 }

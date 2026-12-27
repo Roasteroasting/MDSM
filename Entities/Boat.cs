@@ -264,14 +264,14 @@ public sealed class Boat
         if (amount == 0) return false;
         Vector3 next = Position;
         if (axis == 0) next.X = Math.Clamp(next.X + amount, world.LocalMinX + HalfWidth, world.LocalMaxX - HalfWidth);
-        else if (axis == 1) next.Y = Math.Clamp(next.Y + amount, 0, World.Height + 16);
+        else if (axis == 1) next.Y = Math.Clamp(next.Y + amount, world.MinY, world.MaxY + 16);
         else next.Z = Math.Clamp(next.Z + amount, world.LocalMinZ + HalfWidth, world.LocalMaxZ - HalfWidth);
 
         BoundingBox bounds = BoundsAt(next);
         Span<BoundingBox> boxes = stackalloc BoundingBox[9];
         bool collided = false;
         for (int x = Math.Max(world.LocalMinX, (int)MathF.Floor(bounds.Min.X)); x <= Math.Min(world.LocalMaxX - 1, (int)MathF.Floor(bounds.Max.X)); x++)
-        for (int y = Math.Max(0, (int)MathF.Floor(bounds.Min.Y) - 1); y <= Math.Min(World.Height - 1, (int)MathF.Floor(bounds.Max.Y)); y++)
+        for (int y = Math.Max(world.MinY, (int)MathF.Floor(bounds.Min.Y) - 1); y <= Math.Min(world.MaxY - 1, (int)MathF.Floor(bounds.Max.Y)); y++)
         for (int z = Math.Max(world.LocalMinZ, (int)MathF.Floor(bounds.Min.Z)); z <= Math.Min(world.LocalMaxZ - 1, (int)MathF.Floor(bounds.Max.Z)); z++)
         {
             int count = world.BlockBoxes(world.GlobalCell(x, y, z), boxes, true);

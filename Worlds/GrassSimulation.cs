@@ -39,9 +39,9 @@ public sealed class GrassSimulation
 
             // Sample mostly column surfaces for natural spread, plus occasional near-player Y for indoor reversion.
             int y = i == SamplesPerTick - 1
-                ? Math.Clamp(center.Y + _random.Next(-6, 5), 1, World.Height - 2)
+                ? Math.Clamp(center.Y + _random.Next(-6, 5), _world.MinY + 1, _world.MaxY - 2)
                 : _world.SurfaceY(x, z);
-            if (y is < 1 or >= World.Height - 1) continue;
+            if (y < _world.MinY + 1 || y >= _world.MaxY - 1) continue;
             TickCell(new Point3(x, y, z));
         }
     }

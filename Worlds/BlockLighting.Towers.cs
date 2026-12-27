@@ -119,7 +119,20 @@ public sealed partial class BlockLighting
     {
         var affected=new HashSet<ChunkAddress>();
         foreach(var a in changed)for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++)affected.Add(new(a.X+x,a.Z+z));
-        foreach(var a in affected){if(_pages.TryGetValue(a,out var page))page.Value.Dirty=true;if(_world.TryGetChunkAt(a.BlockX,a.BlockZ,out var c)){c.MarkDirty();c.MarkWaterDirty();}}
+        foreach(var a in affected)
+        {
+            if(_pages.TryGetValue(a,out var page))page.Value.Dirty=true;
+            if(_world.TryGetChunkAt(a.BlockX,a.BlockZ,out var c)){c.MarkDirty();c.MarkWaterDirty();}
+            if(_world.IsInfinite)
+            {
+                for(int sy=0;sy<World.Height/16;sy++)
+                {
+                    var sc=new SectionCoord(a.X,sy,a.Z);
+                    lock(_secGate){if(_sectionPages.TryGetValue(sc,out var sNode))sNode.Value.Dirty=true;}
+                    _world.MarkSectionDirty(sc);
+                }
+            }
+        }
         _warming=false;
     }
     private static TowerResult BuildTowerField(List<TowerChunk> chunks,Point3[] sources,int radius,int revision,Dictionary<ChunkAddress,byte[]> previous,CancellationToken token)
@@ -170,6 +183,50 @@ public sealed partial class BlockLighting
     }
     private int TowerLevel(Point3 p)
     {return p.Y>=0&&p.Y<World.Height&&_towerPages.TryGetValue(ChunkAddress.At(p.X,p.Z),out var data)?data[(p.Y*16+Coordinates.Mod(p.Z,16))*16+Coordinates.Mod(p.X,16)]:0;}
+    private void MergeTowerSectionPage(SectionPage page)
+    {
+        if (page.Coord.Y < 0) return;
+        if (_towerSnapshot != null && page.Coord.X == 0 && page.Coord.Z == 0)
+        {
+            for (int py = 0; py < SectionPageSide; py++)
+            {
+                int wy = page.Coord.BlockY + py - 1;
+                if ((uint)wy >= World.Height) continue;
+                int srcY = wy * PageSide * PageSide;
+                int dstY = py * SectionPageSide * SectionPageSide;
+                for (int pz = 0; pz < SectionPageSide; pz++)
+                {
+                    int srcRow = srcY + pz * PageSide;
+                    int dstRow = dstY + pz * SectionPageSide;
+                    for (int px = 0; px < SectionPageSide; px++)
+                    {
+                        byte t = _towerSnapshot[srcRow + px];
+                        if (t == 0) continue;
+                        int idx = dstRow + px;
+                        page.Data[idx] = (byte)((page.Data[idx] & 240) | Math.Max(page.Data[idx] & 15, t));
+                    }
+                }
+            }
+            return;
+        }
+        if (_towerPages.Count == 0) return;
+        for (int pz = 0; pz < SectionPageSide; pz++)
+        for (int px = 0; px < SectionPageSide; px++)
+        {
+            long wx = page.Coord.BlockX + px - 1, wz = page.Coord.BlockZ + pz - 1;
+            if (!_towerPages.TryGetValue(ChunkAddress.At(wx, wz), out var data)) continue;
+            int col = Coordinates.Mod16(wz) * 16 + Coordinates.Mod16(wx);
+            for (int py = 0; py < SectionPageSide; py++)
+            {
+                int wy = page.Coord.BlockY + py - 1;
+                if ((uint)wy >= World.Height) continue;
+                byte t = data[wy * 256 + col];
+                if (t == 0) continue;
+                int idx = (py * SectionPageSide + pz) * SectionPageSide + px;
+                page.Data[idx] = (byte)((page.Data[idx] & 240) | Math.Max(page.Data[idx] & 15, t));
+            }
+        }
+    }
     private void MergeTowerPage(Page page)
     {
         if(_towerSnapshot!=null&&page.X==0&&page.Z==0){for(int i=0;i<page.Data.Length;i++)page.Data[i]=(byte)((page.Data[i]&240)|Math.Max(page.Data[i]&15,_towerSnapshot[i]));return;}

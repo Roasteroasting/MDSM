@@ -31,9 +31,13 @@ internal sealed partial class ChunkMeshBuilder
     internal SeasonProfile FoliageProfile { get; set; } = SeasonProfile.Summer;
     private World _world;
     private BlockLighting.Page _lightPage;
+    private BlockLighting.SectionPage _sectionLightPage;
     private Chunk _buildingChunk;
+    private CubicSection _buildingSection;
     private readonly Chunk[] _halo = new Chunk[9];
+    private readonly CubicSection[] _sectionHalo = new CubicSection[27];
     private long _haloOriginX, _haloOriginZ;
+    private int _haloOriginY;
     private int _haloMissingMask;
     private bool _atCoordinateEdge, _hasRims;
     private int _sectionY;
@@ -61,6 +65,20 @@ internal sealed partial class ChunkMeshBuilder
 
     internal void BuildBlock(World world, Point3 cell)
     {
+        if (world.IsInfinite)
+        {
+            var sc = MDSM.Worlds.Streaming.SectionCoord.At(cell.X, cell.Y, cell.Z);
+            if (world.TryGetCubicSection(sc, out var sec))
+            {
+                BeginBuildSection(world, sec);
+                _singleBlock = cell;
+                _buildY = cell.Y;
+                _buildZ = MDSM.Worlds.Streaming.Coordinates.Mod16(cell.Z);
+                try { AdvanceBuild(long.MaxValue); } finally { _singleBlock = null; }
+                return;
+            }
+            if (cell.Y < 0 || !world.TryGetChunkAt(cell.X, cell.Z, out _)) { Clear(); return; }
+        }
         BeginBuild(world, world.GetChunk(MDSM.Worlds.Streaming.Coordinates.FloorDiv(cell.X, 16), MDSM.Worlds.Streaming.Coordinates.FloorDiv(cell.Z, 16)));
         _singleBlock = cell;
         _buildY = cell.Y;
@@ -75,8 +93,11 @@ internal sealed partial class ChunkMeshBuilder
         HasNonShadowGeometry = false;
         _world = null;
         _lightPage = null;
+        _sectionLightPage = null;
         _buildingChunk = null;
+        _buildingSection = null;
         Array.Clear(_halo);
+        Array.Clear(_sectionHalo);
     }
 
     public void AppendCube(BlockType block, Vector3 origin)
@@ -103,6 +124,95 @@ internal sealed partial class ChunkMeshBuilder
             new(1, 0, 0), new(0, 0, 0), new(0, 1, 0), new(1, 1, 0))
     };
 
+    internal static bool IsSectionDefinitelyEmpty(World world, CubicSection section)
+    {
+        if (section.IsEmptyAir) return true;
+        if (!section.IsCompletelyOpaque) return false;
+        var c = section.Coord;
+        int minSecY = world.MinY >> 4;
+        int maxSecY = (World.Height / 16) - 1;
+        // Upper neighbor above sky exposes the top face.
+        if (c.Y + 1 > maxSecY) return false;
+        if (!world.TryGetCubicSection(new(c.X + 1, c.Y, c.Z), out var nx1) || !nx1.IsCompletelyOpaque) return false;
+        if (!world.TryGetCubicSection(new(c.X - 1, c.Y, c.Z), out var nx0) || !nx0.IsCompletelyOpaque) return false;
+        if (!world.TryGetCubicSection(new(c.X, c.Y, c.Z + 1), out var nz1) || !nz1.IsCompletelyOpaque) return false;
+        if (!world.TryGetCubicSection(new(c.X, c.Y, c.Z - 1), out var nz0) || !nz0.IsCompletelyOpaque) return false;
+        if (!world.TryGetCubicSection(new(c.X, c.Y + 1, c.Z), out var ny1) || !ny1.IsCompletelyOpaque) return false;
+        if (c.Y - 1 >= minSecY && (!world.TryGetCubicSection(new(c.X, c.Y - 1, c.Z), out var ny0) || !ny0.IsCompletelyOpaque)) return false;
+        return true;
+    }
+
+    public void BuildSection(World world, CubicSection section)
+    {
+        BeginBuildSection(world, section);
+        if (_buildingSection == null) return;
+        try { AdvanceBuild(long.MaxValue); }
+        finally { _world = null; _buildingSection = null; _sectionLightPage = null; Array.Clear(_sectionHalo); }
+    }
+
+    private void BeginBuildSection(World world, CubicSection section)
+    {
+        VertexCount = TextVertexCount = TranslucentVertexCount = 0;
+        HasMultiPageTextures = false;
+        HasNonShadowGeometry = false;
+        if (section.IsEmptyAir) { _buildingSection = null; _buildingChunk = null; return; }
+        _world = world;
+        _lightPage = null;
+        _buildingChunk = null;
+        _buildingSection = section;
+        _sectionLightPage = world.Lighting.GetSectionPage(section.Coord);
+        _haloOriginX = section.OriginX;
+        _haloOriginY = section.OriginY;
+        _haloOriginZ = section.OriginZ;
+        _buildY = section.OriginY;
+        _buildZ = 0;
+        _sectionY = section.Coord.Y;
+        _sectionEmpty = false;
+        _sectionUniformOpaque = section.Storage.BitsPerCell == 0 && IsUniformPlainOpaque(section.Storage.TypeAt(0));
+        _hasRims = world.Industry.HasAnyRims;
+        Array.Clear(_columnBiomes);
+        Array.Fill(_columnGroundY, short.MinValue);
+        _haloMissingMask = 0;
+        _atCoordinateEdge = world.IsInfinite && (!MDSM.Worlds.Streaming.Coordinates.Valid(section.OriginX - 16, section.OriginZ - 16) || !MDSM.Worlds.Streaming.Coordinates.Valid(section.OriginX + 31, section.OriginZ + 31));
+        int minSecY = world.MinY >> 4;
+        int maxSecY = (World.Height / 16) - 1;
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            int sy = section.Coord.Y + dy;
+            int yBase = (dy + 1) * 9;
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                int zBase = yBase + (dz + 1) * 3;
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int slot = zBase + (dx + 1);
+                    if (dx == 0 && dy == 0 && dz == 0) { _sectionHalo[slot] = section; continue; }
+                    if (sy < minSecY || sy > maxSecY) { _sectionHalo[slot] = null; continue; }
+                    var sc = new MDSM.Worlds.Streaming.SectionCoord(section.Coord.X + dx, sy, section.Coord.Z + dz);
+                    if (world.TryGetCubicSection(sc, out var found))
+                    {
+                        _sectionHalo[slot] = found;
+                        if (world.IsMeshSectionMissing(sc)) _haloMissingMask |= 1 << slot;
+                    }
+                    else
+                    {
+                        _sectionHalo[slot] = null;
+                        _haloMissingMask |= 1 << slot;
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool IsUniformPlainOpaque(BlockType uniform)
+    {
+        BlockDefinition uDef = Blocks.Get(uniform);
+        return !Lava.IsLava(uniform) && uDef.Renderable && uDef.Shape == BlockShape.Cube && uDef.Opaque
+            && !Blocks.GlassCube(uniform) && !World.OrientedBuilding(uniform) && !Blocks.HasPlacementOrientation(uniform)
+            && !HouseholdElectrical.IsBlock(uniform) && !GlassConstruction.Shape(uniform) && !WoodenTrapdoors.Is(uniform)
+            && uniform != StoneMaterials.Concrete && !WoolMaterials.Block(uniform) && !GlassMaterial(uniform);
+    }
+
     public void Build(World world, Chunk chunk)
     {
         BeginBuild(world, chunk);
@@ -116,7 +226,9 @@ internal sealed partial class ChunkMeshBuilder
         HasNonShadowGeometry = false;
         _world = world;
         _lightPage = world.Lighting.GetPage(chunk.X, chunk.Z);
+        _sectionLightPage = null;
         _buildingChunk = chunk;
+        _buildingSection = null;
         _buildY = _buildZ = 0;
         _sectionY = -1;
         _sectionEmpty = _sectionUniformOpaque = false;
@@ -141,8 +253,24 @@ internal sealed partial class ChunkMeshBuilder
 
     private BlockType SampleHaloBlock(long wx, int wy, long wz)
     {
-        if ((uint)wy >= World.Height) return BlockType.Air;
+        if (wy < _world.MinY) return _world.IsInfinite ? BlockType.Bedrock : BlockType.Air;
+        if (wy >= World.Height) return BlockType.Air;
         long dx = wx - _haloOriginX, dz = wz - _haloOriginZ;
+        if (_buildingSection != null)
+        {
+            int dy = wy - _haloOriginY;
+            if ((ulong)(dx + 16) < 48 && (uint)(dy + 16) < 48 && (ulong)(dz + 16) < 48)
+            {
+                if ((ulong)dx < 16 && (uint)dy < 16 && (ulong)dz < 16)
+                    return _buildingSection.GetBlock((int)dx, dy, (int)dz);
+                int gx = (int)(dx + 16) >> 4, gy = (dy + 16) >> 4, gz = (int)(dz + 16) >> 4;
+                CubicSection s = _sectionHalo[gy * 9 + gz * 3 + gx];
+                if (s != null) return s.GetBlock((int)dx & 15, dy & 15, (int)dz & 15);
+                return _atCoordinateEdge && !MDSM.Worlds.Streaming.Coordinates.Valid(wx, wz) ? BlockType.Air : BlockType.Bedrock;
+            }
+            return _world.GetBlock(wx, wy, wz);
+        }
+        if (wy < 0) return _world.IsInfinite ? _world.GetBlock(wx, wy, wz) : BlockType.Air;
         if ((ulong)(dx + 16) < 48 && (ulong)(dz + 16) < 48)
         {
             if ((ulong)dx < 16 && (ulong)dz < 16) return _buildingChunk.GetBlock((int)dx, wy, (int)dz);
@@ -157,8 +285,31 @@ internal sealed partial class ChunkMeshBuilder
 
     internal bool TrySampleHaloBlock(long wx, int wy, long wz, out BlockType block)
     {
-        if ((uint)wy >= World.Height) { block = BlockType.Air; return true; }
+        if (wy >= World.Height) { block = BlockType.Air; return true; }
+        if (wy < _world.MinY) { block = _world.IsInfinite ? BlockType.Bedrock : BlockType.Air; return true; }
         long dx = wx - _haloOriginX, dz = wz - _haloOriginZ;
+        if (_buildingSection != null)
+        {
+            int dy = wy - _haloOriginY;
+            if ((ulong)(dx + 16) < 48 && (uint)(dy + 16) < 48 && (ulong)(dz + 16) < 48)
+            {
+                if ((ulong)dx < 16 && (uint)dy < 16 && (ulong)dz < 16)
+                { block = _buildingSection.GetBlock((int)dx, dy, (int)dz); return true; }
+                int gx = (int)(dx + 16) >> 4, gy = (dy + 16) >> 4, gz = (int)(dz + 16) >> 4;
+                int slot = gy * 9 + gz * 3 + gx;
+                if ((_haloMissingMask & (1 << slot)) != 0) { block = BlockType.Air; return false; }
+                CubicSection s = _sectionHalo[slot];
+                if (s != null) { block = s.GetBlock((int)dx & 15, dy & 15, (int)dz & 15); return true; }
+                block = _atCoordinateEdge && !MDSM.Worlds.Streaming.Coordinates.Valid(wx, wz) ? BlockType.Air : BlockType.Bedrock;
+                return true;
+            }
+            return _world.TryMeshBlock(new(wx, wy, wz), out block);
+        }
+        if (wy < 0)
+        {
+            if (_world.IsInfinite) { block = _world.GetBlock(wx, wy, wz); return true; }
+            block = BlockType.Air; return true;
+        }
         if ((ulong)(dx + 16) < 48 && (ulong)(dz + 16) < 48)
         {
             if ((ulong)dx < 16 && (ulong)dz < 16) { block = _buildingChunk.GetBlock((int)dx, wy, (int)dz); return true; }
@@ -189,14 +340,26 @@ internal sealed partial class ChunkMeshBuilder
         short cached = _columnGroundY[idx];
         if (cached != short.MinValue) return cached;
         int ground = 0;
-        for (int gy = World.Height - 1; gy >= 0; gy--)
+        if (_buildingChunk != null)
         {
-            BlockType b = _buildingChunk.GetBlock(x, gy, z);
-            if (Blocks.IsOpaque(b) && !WoodContent.IsLog(b) && !WoodContent.IsLeaves(b))
+            for (int gy = World.Height - 1; gy >= 0; gy--)
             {
-                ground = gy;
-                break;
+                BlockType b = _buildingChunk.GetBlock(x, gy, z);
+                if (Blocks.IsOpaque(b) && !WoodContent.IsLog(b) && !WoodContent.IsLeaves(b))
+                {
+                    ground = gy;
+                    break;
+                }
             }
+        }
+        else if (_world.Heightmaps != null && _world.Heightmaps.TryGet(MDSM.Worlds.Streaming.ChunkAddress.At(_haloOriginX, _haloOriginZ), out var map))
+        {
+            ground = map.SolidY(x, z);
+            if (ground < 0) ground = 0;
+        }
+        else
+        {
+            ground = Math.Max(0, _world.SurfaceY(_haloOriginX + x, _haloOriginZ + z));
         }
         _columnGroundY[idx] = (short)Math.Clamp(ground, short.MinValue + 1, short.MaxValue);
         return ground;
@@ -206,56 +369,57 @@ internal sealed partial class ChunkMeshBuilder
     {
         World world = _world;
         Chunk chunk = _buildingChunk;
+        CubicSection buildingSec = _buildingSection;
         SeasonProfile activeProfile = FoliageProfile != SeasonProfile.Summer ? FoliageProfile : (world.Seasons?.Profile ?? SeasonProfile.Summer);
         Span<BoundingBox> boxes = stackalloc BoundingBox[9];
         Span<BoundingBox> gateParts = stackalloc BoundingBox[5];
-        int maxBuildY = chunk.Storage.SectionCount * 16;
+        int maxBuildY = buildingSec != null ? buildingSec.OriginY + 16 : chunk.Storage.SectionCount * 16;
         while (_buildY < maxBuildY)
         {
             int y = _buildY, z = _buildZ;
-            int sec = y >> 4;
-            if (sec != _sectionY)
+            if (buildingSec == null)
             {
-                _sectionY = sec;
-                if (chunk.Storage.TryGetSection(sec, out var section))
+                int sec = y >> 4;
+                if (sec != _sectionY)
                 {
-                    if (section.BitsPerCell == 0)
+                    _sectionY = sec;
+                    if (chunk.Storage.TryGetSection(sec, out var section))
                     {
-                        BlockType uniform = section.TypeAt(0);
-                        BlockDefinition uDef = Blocks.Get(uniform);
-                        _sectionEmpty = !Lava.IsLava(uniform) && (!uDef.Renderable || uDef.Shape == BlockShape.Fluid);
-                        _sectionUniformOpaque = !_sectionEmpty && uDef.Opaque && uDef.Shape == BlockShape.Cube
-                            && !Blocks.GlassCube(uniform) && !World.OrientedBuilding(uniform) && !Blocks.HasPlacementOrientation(uniform)
-                            && !HouseholdElectrical.IsBlock(uniform) && !GlassConstruction.Shape(uniform) && !WoodenTrapdoors.Is(uniform)
-                            && uniform != StoneMaterials.Concrete && !WoolMaterials.Block(uniform) && !GlassMaterial(uniform);
+                        if (section.BitsPerCell == 0)
+                        {
+                            BlockType uniform = section.TypeAt(0);
+                            BlockDefinition uDef = Blocks.Get(uniform);
+                            _sectionEmpty = !Lava.IsLava(uniform) && (!uDef.Renderable || uDef.Shape == BlockShape.Fluid);
+                            _sectionUniformOpaque = !_sectionEmpty && IsUniformPlainOpaque(uniform);
+                        }
+                        else
+                        {
+                            _sectionEmpty = _sectionUniformOpaque = false;
+                        }
                     }
                     else
                     {
-                        _sectionEmpty = _sectionUniformOpaque = false;
+                        _sectionEmpty = true;
+                        _sectionUniformOpaque = false;
                     }
                 }
-                else
+                if (!_singleBlock.HasValue && _sectionEmpty && _buildZ == 0 && (y & 15) == 0)
                 {
-                    _sectionEmpty = true;
-                    _sectionUniformOpaque = false;
+                    _buildY += 16;
+                    continue;
                 }
             }
-            if (!_singleBlock.HasValue && _sectionEmpty && _buildZ == 0 && (y & 15) == 0)
-            {
-                _buildY += 16;
-                continue;
-            }
-            bool skipInterior = !_singleBlock.HasValue && !_hasRims && _sectionUniformOpaque && (y & 15) is > 0 and < 15 && z is > 0 and < 15;
+            bool skipInterior = !_singleBlock.HasValue && !_hasRims && (_sectionUniformOpaque || buildingSec != null && buildingSec.IsCompletelyOpaque) && (y & 15) is > 0 and < 15 && z is > 0 and < 15;
             int xStep = skipInterior ? 15 : 1;
             for (int x = 0; x < Chunk.Size; x += xStep)
             {
-                if (_singleBlock.HasValue && _singleBlock.Value.X != chunk.OriginX + x) continue;
-                BlockType block = chunk.GetBlock(x, y, z);
+                if (_singleBlock.HasValue && _singleBlock.Value.X != _haloOriginX + x) continue;
+                BlockType block = buildingSec != null ? buildingSec.GetBlock(x, y - _haloOriginY, z) : chunk.GetBlock(x, y, z);
                 _surfaceBlock = block;
                 BlockDefinition definition = Blocks.Get(block);
                 if (Lava.IsLava(block))
                 {
-                    Point3 cell = new(chunk.OriginX + x, y, chunk.OriginZ + z);
+                    Point3 cell = new(_haloOriginX + x, y, _haloOriginZ + z);
                     Vector3 emitOrigin = GeometryOrigin(cell);
                     foreach (Face face in Faces)
                     {
@@ -273,7 +437,7 @@ internal sealed partial class ChunkMeshBuilder
                 if (!definition.Renderable || definition.Shape == BlockShape.Fluid)
                     continue;
 
-                long worldX = chunk.OriginX + x, worldZ = chunk.OriginZ + z;
+                long worldX = _haloOriginX + x, worldZ = _haloOriginZ + z;
                 bool isLeaf = WoodContent.IsLeaves(block);
                 _snowyLeaves = false;
                 _frostedConifer = false;
@@ -494,9 +658,7 @@ internal sealed partial class ChunkMeshBuilder
     {
         if (_world == null || _singleBlock.HasValue) return color;
         int x = (int)MathF.Floor(position.X), y = (int)MathF.Floor(position.Y), z = (int)MathF.Floor(position.Z);
-        byte packed = _lightPage != null && x >= _lightPage.X - 1 && x <= _lightPage.X + 16 && z >= _lightPage.Z - 1 && z <= _lightPage.Z + 16
-            ? _lightPage.At(x, y, z) : _world.Lighting.Packed(new(x, y, z));
-        return FlatLighting.Encode(color, packed);
+        return FlatLighting.Encode(color, SampleLight(new(x, y, z)));
     }
 
     private static Vector3 RotateCube(Vector3 point, BlockType block, int orientation)

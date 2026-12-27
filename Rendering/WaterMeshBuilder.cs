@@ -100,6 +100,90 @@ internal static class WaterMeshBuilder
         }
     }
 
+    internal static void BuildSection(World world, CubicSection section, List<WaterFace> faces)
+    {
+        faces.Clear();
+        if (section.WaterCount == 0 && !world.Industry.HasAnyRims) return;
+        var storage = section.Storage;
+        if (!storage.ContainsTypeRange((int)BlockType.WaterSource, (int)BlockType.WaterFlow7) && !world.Industry.HasAnyRims)
+            return;
+        var light = world.Lighting.GetSectionPage(section.Coord);
+        long ox = section.OriginX, oz = section.OriginZ;
+        int oy = section.OriginY;
+        bool hasAnyRims = world.Industry.HasAnyRims;
+        bool uniformWater = storage.BitsPerCell == 0 && Water.IsWater(storage.TypeAt(0));
+        bool isInfinite = world.IsInfinite;
+        bool atEdge = isInfinite && (!MDSM.Worlds.Streaming.Coordinates.Valid(ox - 16, oz - 16) || !MDSM.Worlds.Streaming.Coordinates.Valid(ox + 31, oz + 31));
+        int minSecY = world.MinY >> 4;
+        int maxSecY = (World.Height / 16) - 1;
+        CubicSection nPosX = world.TryGetCubicSection(new(section.Coord.X + 1, section.Coord.Y, section.Coord.Z), out var px) ? px : null;
+        CubicSection nNegX = world.TryGetCubicSection(new(section.Coord.X - 1, section.Coord.Y, section.Coord.Z), out var nx) ? nx : null;
+        CubicSection nPosZ = world.TryGetCubicSection(new(section.Coord.X, section.Coord.Y, section.Coord.Z + 1), out var pz) ? pz : null;
+        CubicSection nNegZ = world.TryGetCubicSection(new(section.Coord.X, section.Coord.Y, section.Coord.Z - 1), out var nz) ? nz : null;
+        CubicSection nPosY = section.Coord.Y + 1 <= maxSecY && world.TryGetCubicSection(new(section.Coord.X, section.Coord.Y + 1, section.Coord.Z), out var py) ? py : null;
+        CubicSection nNegY = section.Coord.Y - 1 >= minSecY && world.TryGetCubicSection(new(section.Coord.X, section.Coord.Y - 1, section.Coord.Z), out var ny) ? ny : null;
+
+        BlockType Neighbor(int lx, int ly, int lz)
+        {
+            int wy = oy + ly;
+            if (wy >= World.Height) return BlockType.Air;
+            if (wy < world.MinY) return isInfinite ? BlockType.Bedrock : BlockType.Air;
+            if ((uint)lx < 16 && (uint)ly < 16 && (uint)lz < 16) return section.GetBlock(lx, ly, lz);
+            if (hasAnyRims) return world.Industry.WaterAt(new(ox + lx, wy, oz + lz));
+            CubicSection s = lx < 0 ? nNegX : lx >= 16 ? nPosX : lz < 0 ? nNegZ : lz >= 16 ? nPosZ : ly < 0 ? nNegY : nPosY;
+            if (s != null) return s.GetBlock(lx & 15, ly & 15, lz & 15);
+            if (!isInfinite) return BlockType.Air;
+            return atEdge && !MDSM.Worlds.Streaming.Coordinates.Valid(ox + lx, oz + lz) ? BlockType.Air : BlockType.Bedrock;
+        }
+        bool VisibleFast(int lx, int ly, int lz)
+        {
+            BlockType b = Neighbor(lx, ly, lz);
+            return !Water.IsWater(b) && !Blocks.IsOpaque(b);
+        }
+
+        for (int ly = 0; ly < 16; ly++)
+        {
+            int wy = oy + ly;
+            bool innerY = uniformWater && ly > 0 && ly < 15;
+            for (int lz = 0; lz < 16; lz++)
+            {
+                int xStep = innerY && lz > 0 && lz < 15 ? 15 : 1;
+                long wz = oz + lz;
+                for (int lx = 0; lx < 16; lx += xStep)
+                {
+                    if (!uniformWater && !Water.IsWater(section.GetBlock(lx, ly, lz))) continue;
+                    bool top = VisibleFast(lx, ly + 1, lz), bottom = VisibleFast(lx, ly - 1, lz),
+                        near = VisibleFast(lx, ly, lz - 1), far = VisibleFast(lx, ly, lz + 1),
+                        left = VisibleFast(lx - 1, ly, lz), right = VisibleFast(lx + 1, ly, lz);
+                    if (!(top || bottom || near || far || left || right)) continue;
+                    EmitCellSection(world, light, faces, ox + lx, wy, wz, lx, lz, top, bottom, near, far, left, right);
+                }
+            }
+        }
+    }
+
+    private static void EmitCellSection(World world, BlockLighting.SectionPage light, List<WaterFace> faces, long x, int y, long z, float vx, float vz,
+        bool top, bool bottom, bool near, bool far, bool left, bool right)
+    {
+        if (!(top || bottom || near || far || left || right)) return;
+        byte depth = 1;
+        for (int dy = 1; dy < 15 && y - dy >= world.MinY; dy++)
+        {
+            if (!Water.IsWater(world.GetBlock(x, y - dy, z))) break;
+            depth++;
+        }
+        Vector3 a = new(vx, y + Water.CornerHeight(world, x, y, z), vz);
+        Vector3 b = new(vx + 1, y + Water.CornerHeight(world, x + 1, y, z), vz);
+        Vector3 c = new(vx + 1, y + Water.CornerHeight(world, x + 1, y, z + 1), vz + 1);
+        Vector3 d = new(vx, y + Water.CornerHeight(world, x, y, z + 1), vz + 1);
+        if (top) faces.Add(new WaterFace(d, c, b, a, 1, light.At(x, y + 1, z), Depth: depth));
+        if (near) faces.Add(new WaterFace(new(vx + 1, y, vz), new(vx, y, vz), a, b, 0.9f, light.At(x, y, z - 1), Side: true, Depth: depth));
+        if (far) faces.Add(new WaterFace(new(vx, y, vz + 1), new(vx + 1, y, vz + 1), c, d, 0.9f, light.At(x, y, z + 1), Side: true, Depth: depth));
+        if (left) faces.Add(new WaterFace(new(vx, y, vz), new(vx, y, vz + 1), d, a, 0.78f, light.At(x - 1, y, z), Side: true, Depth: depth));
+        if (right) faces.Add(new WaterFace(new(vx + 1, y, vz + 1), new(vx + 1, y, vz), b, c, 0.78f, light.At(x + 1, y, z), Side: true, Depth: depth));
+        if (bottom) faces.Add(new WaterFace(new(vx, y, vz), new(vx + 1, y, vz), new(vx + 1, y, vz + 1), new(vx, y, vz + 1), 0.5f, light.At(x, y - 1, z), Depth: depth));
+    }
+
     private static void EmitCell(World world, BlockLighting.Page light, List<WaterFace> faces, long x, int y, long z,
         bool top, bool bottom, bool near, bool far, bool left, bool right)
     {

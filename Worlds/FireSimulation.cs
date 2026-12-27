@@ -95,7 +95,7 @@ public sealed partial class FireSimulation(World world)
     {
         if(Count==0)return false;
         Span<BoundingBox> shapes=stackalloc BoundingBox[1];
-        for(int y=Math.Max(0,(int)MathF.Floor(bounds.Min.Y));y<=Math.Min(World.Height-1,(int)bounds.Max.Y);y++)
+        for(int y=Math.Max(world.MinY,(int)MathF.Floor(bounds.Min.Y));y<=Math.Min(world.MaxY-1,(int)bounds.Max.Y);y++)
         for(int z=Math.Max(world.LocalMinZ,(int)MathF.Floor(bounds.Min.Z));z<=Math.Min(world.LocalMaxZ-1,(int)bounds.Max.Z);z++)
         for(int x=Math.Max(world.LocalMinX,(int)MathF.Floor(bounds.Min.X));x<=Math.Min(world.LocalMaxX-1,(int)bounds.Max.X);x++)
             if(world.GetBlock(x,y,z)==BlockType.Fire && SelectionBoxes(world.GlobalCell(x,y,z),shapes)>0 && World.Overlaps(bounds,shapes[0]))return true;

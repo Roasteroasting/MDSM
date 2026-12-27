@@ -153,6 +153,7 @@ internal sealed class WeatherRenderer : IDisposable
         LastSnowFlakeCount = 0;
         LastAmbientParticleCount = 0;
         LastCherryPetalCount = 0;
+        if (camera.Position.Y < -16f) return;
         SeasonProfile season = world.Time.ActiveSeason;
         if (!world.Weather.Active && (camera.Underwater || camera.InLava)) return;
 

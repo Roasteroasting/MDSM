@@ -98,7 +98,7 @@ internal static class SeasonLeadChecks
                 $"Biome mix or continuity failed for seed {seed} at {offset}: {string.Join('/',total)}.");
             Console.WriteLine($"Biome sample seed {seed} at {offset}: {string.Join('/',total)}.");
         }
-        var previous=new BetaDensityGenerator(173,4);var current=new BetaDensityGenerator(173);
+        var previous=new BetaDensityGenerator(173,4);var current=new BetaDensityGenerator(173,5);
         foreach(var chunk in new[]{new ChunkAddress(0,0),new(-36,32),new(784426,-784427)})
             Require(previous.Generate(chunk).SequenceEqual(current.Generate(chunk)),"Biome update changed base density or the Far Lands.");
     }

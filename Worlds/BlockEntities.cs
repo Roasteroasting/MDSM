@@ -196,7 +196,7 @@ public sealed partial class BlockEntities(World world)
         BlockType block=world.GetBlock(cell.X,cell.Y,cell.Z);if(!HasState(block))return null;
         if(_entries.TryGetValue(cell,out var entry))return entry;
         if(_entries.Count>=Maximum)throw new InvalidOperationException("Block container limit reached.");
-        entry=new(cell,block,()=>{if(Smelting.Machine(block))_active.Add(cell);if(GlassProcessing.IsVase(block))world.DirtyDetail(cell);if(world.IsInfinite)world.MarkStreamedDirty(Streaming.Coordinates.FloorDiv(cell.X,16),Streaming.Coordinates.FloorDiv(cell.Z,16));},()=>world.Sounds?.At(SoundKind.Smelt,world.Center(cell)));_entries.Add(cell,entry);if(AdvancedProcessing.Machine(block))world.Electricity.Register(entry);return entry;
+        entry=new(cell,block,()=>{if(Smelting.Machine(block))_active.Add(cell);if(GlassProcessing.IsVase(block))world.DirtyDetail(cell);if(world.IsInfinite)world.MarkStreamedDirty(cell);},()=>world.Sounds?.At(SoundKind.Smelt,world.Center(cell)));_entries.Add(cell,entry);if(AdvancedProcessing.Machine(block))world.Electricity.Register(entry);return entry;
     }
     internal bool CanChange(Point3 cell,BlockType next)
         => (!_entries.TryGetValue(cell,out var existing) || existing.Empty)

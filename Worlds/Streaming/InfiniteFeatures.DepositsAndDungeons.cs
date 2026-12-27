@@ -34,6 +34,24 @@ internal sealed partial class InfiniteFeatures
                     for (int i = 0; i < cellCount; i++) { var p = cells[i]; Write(p.X, p.Y, p.Z, material); }
             }
         }
+        if (terrain.GenerationVersion >= 6)
+        {
+            for (int sy = 0; sy < 8; sy++)
+            {
+                var section = new SectionCoord(address.X, sy, address.Z);
+                Generation.OreDistribution.GenerateSectionOres(
+                    seed,
+                    section,
+                    (wx, wy, wz) => wy >= 0 && wy < 128 && TerrainAt(wx, wy, wz) == BlockType.Stone,
+                    (lx, ly, lz, ore) =>
+                    {
+                        int wy = sy * 16 + ly;
+                        if (wy >= 0 && wy < 128)
+                            _blocks[Coordinates.Index(lx, wy, lz)] = (byte)ore;
+                    });
+            }
+            return;
+        }
         Span<Point3> veinCells = stackalloc Point3[8];
         for (long cz = address.Z - 1; cz <= address.Z + 1; cz++)
         for (long cx = address.X - 1; cx <= address.X + 1; cx++)
@@ -154,6 +172,7 @@ internal sealed partial class InfiniteFeatures
         for (long cx = address.X - 1; cx <= address.X + 1; cx++)
         {
             var copper = new Random(unchecked((int)Hash(seed ^ 0x434f5050, cx, 0, cz)));
+            if (terrain.GenerationVersion < 6)
             for (int attempt = 0; attempt < 4; attempt++)
             {
                 long x = cx * 16 + copper.Next(16), z = cz * 16 + copper.Next(16);

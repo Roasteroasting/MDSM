@@ -93,7 +93,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     private readonly ChunkRegionStore _store;
     private readonly IChunkGenerator _generator;
     private int _owner=Environment.CurrentManagedThreadId;
-    internal void AdoptOwner(){if(_disposed)throw new ObjectDisposedException(nameof(StreamingChunks));_owner=Environment.CurrentManagedThreadId;}
+    internal void AdoptOwner(){if(_disposed)throw new ObjectDisposedException(nameof(StreamingChunks));_owner=Environment.CurrentManagedThreadId;Sections?.AdoptOwner();}
     private ChunkAddress? _center;
     private ChunkAddress[] _centers=Array.Empty<ChunkAddress>();
     private int _centersRevision;
@@ -136,7 +136,11 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal int ErrorVersion {get;private set;}
     private void RecordError(Exception e){Error=e;ErrorVersion++;}
     internal bool HasFailed(ChunkAddress address){Owner();return _failed.Contains(address);}
-    internal void ClearTransientLoadErrors(){Owner();_failed.RemoveWhere(a=>!_loaded.ContainsKey(a));if(_failed.Count==0)Error=null;}
+    internal bool HasFailed(SectionCoord coord){Owner();return coord.Y<0?(Sections!=null&&Sections.HasFailed(coord)):_failed.Contains(coord.Column);}
+    internal void ClearTransientLoadErrors(){Owner();_failed.RemoveWhere(a=>!_loaded.ContainsKey(a));Sections?.ClearTransientLoadErrors();if(_failed.Count==0&&(Sections==null||Sections.Error==null))Error=null;}
+    internal CubicSectionStream Sections {get;}
+    private SectionCoord[] _sectionCenters=Array.Empty<SectionCoord>();
+    internal ReadOnlySpan<SectionCoord> SectionCenters=>_sectionCenters;
     internal Action<Resident> Published,Retiring;
     internal Func<Resident,byte[]> Capturing;
     internal Func<Resident,ChunkGameplay> CapturingState;
@@ -158,6 +162,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         LoadedDistance=loaded;RenderDistance=render;_configuredSimulationDistance=simulation;SimulationDistance=simulation;
         _residentLimit=(2*LoadedDistance+1)*(2*LoadedDistance+1);
         _store=new(directory);_generator=WorldGeneratorRegistry.Create(generatorKey??WorldGeneratorRegistry.Beta,seed,generatorVersion);
+        Sections=new CubicSectionStream(seed,directory,generatorVersion);
     }
     private void Owner(){if(Environment.CurrentManagedThreadId!=_owner)throw new InvalidOperationException("Chunk lifecycle must run on its owner thread.");ObjectDisposedException.ThrowIf(_disposed,this);}
     internal bool TryGet(ChunkAddress address,out Resident resident){Owner();return _loaded.TryGetValue(address,out resident);}
@@ -176,7 +181,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         int index=Coordinates.Index(Coordinates.Mod(x,16),y,Coordinates.Mod(z,16));if(MDSM.ContentModel.BlockStates.Get(chunk.Storage[index]).Type==block)return false;
         chunk.Storage[index]=MDSM.ContentModel.BlockStates.Default(block);chunk.Revision++;return true;
     }
-    internal void RetryFailures(){Owner();_failed.Clear();Error=null;}
+    internal void RetryFailures(){Owner();_failed.Clear();Sections?.RetryFailures();Error=null;}
     internal bool SetRenderDistance(int render)
     {
         Owner();
@@ -193,8 +198,64 @@ internal sealed class StreamingChunks : IAsyncDisposable
         _centersRevision++;
         return true;
     }
+    internal void UpdateSection(SectionCoord center) => UpdateSectionCenters(System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref center, 1));
+    internal void UpdateSectionCenters(ReadOnlySpan<SectionCoord> centers)
+    {
+        Owner();
+        if (centers.IsEmpty) throw new ArgumentException("At least one section center is required.", nameof(centers));
+        if (_checkpointBusy) return;
+        _sectionCenters = centers.ToArray();
+        Sections?.UpdateCenters(centers, LoadedDistance);
+        if (Sections?.Error != null && Error == null) RecordError(Sections.Error);
+
+        // Include surface 2D columns only for centers within vertical load range of y >= 0.
+        int surfaceCount = 0;
+        for (int i = 0; i < centers.Length; i++)
+            if (centers[i].Y + CubicSectionStream.VerticalLoadedRadius >= 0) surfaceCount++;
+
+        if (surfaceCount == 0)
+        {
+            // All players are deep underground: clear surface _wanted so surface columns save & unload!
+            if (_wanted.Count > 0 || _centers.Length > 0)
+            {
+                _desiredDirty = false;
+                _centers = Array.Empty<ChunkAddress>();
+                _center = null;
+                _centersRevision++;
+                _wanted.Clear();
+                _desiredScratch.Clear();
+                _failed.RemoveWhere(a => !_loaded.ContainsKey(a));
+                if (_failed.Count == 0 && (Sections == null || Sections.Error == null) && Error != null) Error = null;
+                foreach (var job in _loading) job.Cancellation.Cancel();
+            }
+            PumpSurfaceLifecycle();
+            return;
+        }
+
+        var surfaceCenters = new ChunkAddress[surfaceCount];
+        int w = 0;
+        for (int i = 0; i < centers.Length; i++)
+            if (centers[i].Y + CubicSectionStream.VerticalLoadedRadius >= 0)
+                surfaceCenters[w++] = centers[i].Column;
+        bool sectionChanged = !_sectionCenters.AsSpan().SequenceEqual(centers);
+        _sectionCenters = centers.ToArray();
+        if (sectionChanged) _centersRevision++;
+        UpdateCentersCore(surfaceCenters);
+    }
+
     internal void Update(ChunkAddress center) => UpdateCenters(System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref center, 1));
     internal void UpdateCenters(ReadOnlySpan<ChunkAddress> centers)
+    {
+        Owner();
+        if (_sectionCenters.Length > 0)
+        {
+            _sectionCenters = Array.Empty<SectionCoord>();
+            _centersRevision++;
+        }
+        UpdateCentersCore(centers);
+    }
+
+    private void UpdateCentersCore(ReadOnlySpan<ChunkAddress> centers)
     {
         Owner();
         if(centers.IsEmpty)throw new ArgumentException("At least one chunk center is required.",nameof(centers));
@@ -222,6 +283,10 @@ internal sealed class StreamingChunks : IAsyncDisposable
             if(_failed.Count==0 && Error!=null)Error=null;
             foreach(var job in _loading)if(!_wanted.Contains(job.Address))job.Cancellation.Cancel();
         }
+        PumpSurfaceLifecycle();
+    }
+    private void PumpSurfaceLifecycle()
+    {
         long updateStart=Stopwatch.GetTimestamp();
         if(_shrinking && _loaded.Count<=MaximumResident)_shrinking=false;
         int wantedLoaded=0;
@@ -406,6 +471,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
             Error=null;_failed.Clear();
         }
         _checkpointCaptured.Clear();
+        Sections?.FinishCheckpoint(success);
         // Failed prepared checkpoints must be recovered before more eviction
         // writes; retrying Save captures current ownership and replays the plan.
         _checkpointBusy=!success;
@@ -428,6 +494,9 @@ internal sealed class StreamingChunks : IAsyncDisposable
             }
             catch(Exception e){errors.Add(e);}
         }
+        ValueTask? sectionsClose=null;
+        if(Sections!=null)
+            try{sectionsClose=Sections.CloseAsync(checkpointIsCurrent, finalize: false);}catch(Exception e){errors.Add(e);}
         try
         {
             foreach(var job in _loading)try{await job.Task.ConfigureAwait(false);}catch(OperationCanceledException){}catch(Exception e){errors.Add(e);}finally{job.Cancellation.Dispose();}
@@ -435,14 +504,17 @@ internal sealed class StreamingChunks : IAsyncDisposable
             // Commit each touched region once with one durable flush instead of re-opening per 64-chunk batch.
             if(pending.Count>0)
                 try{await _store.WriteCheckpointRegionsAsync(pending.ToArray()).ConfigureAwait(false);}catch(Exception e){errors.Add(e);}
+            if(sectionsClose.HasValue)
+                try{await sectionsClose.Value.ConfigureAwait(false);}catch(Exception e){errors.Add(e);}
         }
         finally{_loading.Clear();_saving.Clear();}
         if(errors.Count>0)
         {
             // A failed Save-and-Exit must leave the session recoverable. The
             // caller can fix storage and retry instead of losing dirty blocks.
-            _disposed=false;Error=new AggregateException("Chunk shutdown could not complete all operations.",errors);throw Error;
+            _disposed=false;Sections?.Reopen();Error=new AggregateException("Chunk shutdown could not complete all operations.",errors);throw Error;
         }
+        Sections?.FinalizeClose();
         _store.Dispose();_loaded.Clear();
     }
 }

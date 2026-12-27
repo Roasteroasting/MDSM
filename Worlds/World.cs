@@ -15,7 +15,9 @@ public sealed partial class World : IVoxelVolume
     public MDSM.ContentModel.ContentKey Dimension
     {
         get => _config.Id;
-        internal set => _config = DimensionRegistry.TryGet(value, out var cfg) ? cfg : _config with { Id = value };
+        internal set => _config = !IsInfinite && value == DimensionConfig.OverworldId
+            ? DimensionConfig.LegacyOverworld
+            : DimensionRegistry.TryGet(value, out var cfg) ? cfg : _config with { Id = value };
     }
     public WorldVerticalBounds VerticalBounds => _config.Bounds;
     public int MinY => _config.Bounds.MinY;
@@ -115,8 +117,10 @@ public sealed partial class World : IVoxelVolume
         LavaFlow=new FluidSimulation(this,true);
         Gravity = new FallingBlockSimulation(this);
         Size = size;
+        _config = size == WorldSize.Infinite ? DimensionConfig.Overworld : DimensionConfig.LegacyOverworld;
         if(IsInfinite)
         {
+            Heightmaps = new ColumnHeightmapCache();
             if(generateTerrain)throw new InvalidOperationException("Infinite terrain must be requested through the chunk lifecycle.");
             _chunks=Array.Empty<Chunk>();return;
         }
@@ -195,7 +199,13 @@ public sealed partial class World : IVoxelVolume
 
     public int SurfaceY(long x, long z)
     {
-        if(IsInfinite)return TryGetChunkAt(x,z,out var loaded)?loaded.SurfaceY(Streaming.Coordinates.Mod(x,16),Streaming.Coordinates.Mod(z,16)):-1;
+        if(IsInfinite)
+        {
+            if(TryGetChunkAt(x,z,out var loaded))return loaded.SurfaceY(Streaming.Coordinates.Mod(x,16),Streaming.Coordinates.Mod(z,16));
+            if(Heightmaps!=null && ChunkLifecycle?.Generator is Streaming.BetaDensityGenerator gen)
+                return Heightmaps.GetOrCompute(Streaming.ChunkAddress.At(x,z),gen).SolidY(Streaming.Coordinates.Mod(x,16),Streaming.Coordinates.Mod(z,16));
+            return -1;
+        }
         if (x<0 || x>=Width || z<0 || z>=Depth)
             return -1;
         return GetChunk(x / Chunk.Size, z / Chunk.Size).SurfaceY((int)(x % Chunk.Size), (int)(z % Chunk.Size));
@@ -208,19 +218,31 @@ public sealed partial class World : IVoxelVolume
 
     public bool TryGetSection(Streaming.SectionCoord coord, out MDSM.ContentModel.PaletteSection section)
     {
-        int sectionIndex = coord.Y - VerticalBounds.MinSectionY;
-        if (sectionIndex < 0 || !TryGetChunkAt(coord.BlockX, coord.BlockZ, out var chunk))
+        if (IsInfinite)
+        {
+            if (_residentSections.TryGetValue(coord, out var cubic))
+            {
+                section = cubic.Storage;
+                return true;
+            }
+            section = null;
+            return false;
+        }
+        if (!TryGetChunkAt(coord.BlockX, coord.BlockZ, out var chunk))
         {
             section = null;
             return false;
         }
-        return chunk.Storage.TryGetSection(sectionIndex, out section);
+        return chunk.Storage.TryGetSection(coord.Y, out section);
     }
 
     public BlockType GetBlock(long x, int y, long z)
     {
         if(!Contains(x,y,z))return BlockType.Air;
-        if(IsInfinite)return TryGetChunkAt(x,z,out var chunk)?chunk.GetBlock(Streaming.Coordinates.Mod(x,16),y,Streaming.Coordinates.Mod(z,16)):BlockType.Bedrock;
+        if(IsInfinite)
+            return _residentSections.TryGetValue(Streaming.SectionCoord.At(x,y,z), out var sec)
+                ? sec.GetBlock(Streaming.Coordinates.Mod16(x), y & 15, Streaming.Coordinates.Mod16(z))
+                : BlockType.Bedrock;
         return _chunks[checked((int)((z / Chunk.Size) * ChunksX + x / Chunk.Size))].GetBlock((int)(x % Chunk.Size),y,(int)(z % Chunk.Size));
     }
 
@@ -231,7 +253,7 @@ public sealed partial class World : IVoxelVolume
 
     private bool SetBlockCore(long x,int y,long z,BlockType block)
     {
-        if (!Contains(x, y, z) || IsInfinite && !TryGetChunkAt(x,z,out _) || !Blocks.IsDefined(block)
+        if (!Contains(x, y, z) || IsInfinite && !IsLoaded(new Point3(x,y,z)) || !Blocks.IsDefined(block)
             || !_plantEdit && block==BlockType.DoubleTallGrassLower && (!Contains(x,y+1,z) || GetBlock(x,y+1,z)!=BlockType.Air || GetBlock(x,y-1,z)!=BlockType.Grass)
             || !_plantEdit && block==BlockType.DoubleTallGrassUpper && GetBlock(x,y-1,z)!=BlockType.DoubleTallGrassLower
             || WoodContent.IsSapling(block) && !Vegetation.CanPlant
@@ -243,56 +265,121 @@ public sealed partial class World : IVoxelVolume
 
         long chunkX = Streaming.Coordinates.FloorDiv(x,Chunk.Size), chunkZ = Streaming.Coordinates.FloorDiv(z,Chunk.Size);
         int localX = Streaming.Coordinates.Mod(x,Chunk.Size), localZ = Streaming.Coordinates.Mod(z,Chunk.Size);
-        Chunk chunk = GetChunk(chunkX, chunkZ);
-        BlockType previous = chunk.GetBlock(localX, y, localZ);
-        Point3? glassPartner=previous==GlassConstruction.Door?GlassConstruction.Partner(this,new(x,y,z)):null;
-        using var oldGeometry=PreserveGeometry(new(x,y,z));
-        chunk.SetBlock(localX, y, localZ, block);
-        if(WoodContent.IsFence(previous))LiveMobs?.FenceRemoved(new(x,y,z));
-        if(Seasons.Mode!=SeasonsMode.Off && ShelterCache.AffectsEnclosure(previous,block))Shelters.Invalidate(new(chunkX,chunkZ));
-        if(IsInfinite)MarkStreamedDirty(chunkX,chunkZ);
-        Lighting.Changed(new(x,y,z),previous,block);
         Point3 changedCell=new(x,y,z);
-        if(IsInfinite)ReconcileDormantBlock(changedCell,previous,block);
+        BlockType previous;
+        Point3? glassPartner=null;
+        using var oldGeometry=PreserveGeometry(changedCell);
+        Chunk chunk = null;
+        CubicSection section = null;
+        if (IsInfinite)
+        {
+            var sc = Streaming.SectionCoord.At(x, y, z);
+            section = _residentSections[sc];
+            int ly = y & 15;
+            previous = section.GetBlock(localX, ly, localZ);
+            glassPartner = previous == GlassConstruction.Door ? GlassConstruction.Partner(this, changedCell) : null;
+            section.SetStateHandle(localX, ly, localZ, MDSM.ContentModel.BlockStates.Default(block));
+            if (y >= 0 && TryGetChunkAt(x, z, out chunk))
+                chunk.SyncCellMetadata(localX, y, localZ, previous, block);
+            Heightmaps?.NotifyBlockChanged(changedCell, block, this);
+        }
+        else
+        {
+            chunk = GetChunk(chunkX, chunkZ);
+            previous = chunk.GetBlock(localX, y, localZ);
+            glassPartner = previous == GlassConstruction.Door ? GlassConstruction.Partner(this, changedCell) : null;
+            chunk.SetBlock(localX, y, localZ, block);
+        }
+        if(WoodContent.IsFence(previous))LiveMobs?.FenceRemoved(changedCell);
+        if(Seasons.Mode!=SeasonsMode.Off && ShelterCache.AffectsEnclosure(previous,block))Shelters.Invalidate(new(chunkX,chunkZ));
+        if(IsInfinite)MarkStreamedDirty(changedCell);
+        Lighting.Changed(changedCell,previous,block);
+        if(IsInfinite && y >= 0)ReconcileDormantBlock(changedCell,previous,block);
         if(block==BlockType.Air && Blocks.IsRenderable(previous) && !Lava.Fluid(previous)
             && _blockChangeRoot!=changedCell && _doorPartnerEdit!=changedCell && !(_plantEdit && Blocks.DoubleGrass(previous)) && !(_bedEdit && Blocks.Bed(previous)))
             Sounds?.Block(SoundKind.Break,previous,Center(changedCell));
-        Electricity.Changed(new(x,y,z),previous,block);
+        Electricity.Changed(changedCell,previous,block);
         Industry.Changed(changedCell,previous,block);
         // Surface cable can wrap diagonally across a chunk corner.
         if(previous==HouseholdElectrical.Cable||block==HouseholdElectrical.Cable)DirtyDetail(changedCell);
-        Containers.Changed(new Point3(x,y,z),block);
-        Vegetation.Changed(new Point3(x,y,z),previous,block);
-        DetailChanged(new Point3(x,y,z),previous,block);
+        Containers.Changed(changedCell,block);
+        Vegetation.Changed(changedCell,previous,block);
+        DetailChanged(changedCell,previous,block);
         if(glassPartner is Point3 gp&&GetBlock(gp.X,gp.Y,gp.Z)==previous)SetBlock(gp.X,gp.Y,gp.Z,BlockType.Air);
-        var glassAbove=new Point3(x,y+1,z);
         if(!Blocks.IsSolid(block)&&GetBlock(x,y+1,z)==GlassConstruction.Door)SetBlock(x,y+1,z,BlockType.Air);
-        Fire.Changed(new(x,y,z),previous,block);
-        PairedPlantChanged(new Point3(x,y,z),previous,block);
+        Fire.Changed(changedCell,previous,block);
+        PairedPlantChanged(changedCell,previous,block);
         // Air/fluid both expose terrain faces; changing a flow level only invalidates water.
         bool terrainChanged = !(previous == BlockType.Air || Water.IsWater(previous))
             || !(block == BlockType.Air || Water.IsWater(block));
-        if (terrainChanged)
+        bool fluidChanged = Water.IsWater(previous) || Water.IsWater(block) || Lava.IsLava(previous) || Lava.IsLava(block);
+        if (IsInfinite)
         {
-            chunk.MarkDirty();
-            // Only face-sharing neighbors can gain or lose an exposed face.
-            if (localX == 0) MarkDirty(chunkX - 1, chunkZ);
-            if (localX == Chunk.Size - 1) MarkDirty(chunkX + 1, chunkZ);
-            if (localZ == 0) MarkDirty(chunkX, chunkZ - 1);
-            if (localZ == Chunk.Size - 1) MarkDirty(chunkX, chunkZ + 1);
-            MeshGeometryChanged?.Invoke(changedCell);
+            var sc = section.Coord;
+            int ly = y & 15;
+            if (terrainChanged)
+            {
+                section.MarkDirty();
+                if (localX == 0) MarkSectionDirty(new(sc.X - 1, sc.Y, sc.Z));
+                if (localX == 15) MarkSectionDirty(new(sc.X + 1, sc.Y, sc.Z));
+                if (localZ == 0) MarkSectionDirty(new(sc.X, sc.Y, sc.Z - 1));
+                if (localZ == 15) MarkSectionDirty(new(sc.X, sc.Y, sc.Z + 1));
+                if (ly == 0) MarkSectionDirty(new(sc.X, sc.Y - 1, sc.Z));
+                if (ly == 15) MarkSectionDirty(new(sc.X, sc.Y + 1, sc.Z));
+                if (chunk != null)
+                {
+                    chunk.MarkDirty();
+                    if (localX == 0 && TryGetChunkAt((chunkX - 1) * 16, chunkZ * 16, out var nx0)) nx0.MarkDirty();
+                    if (localX == 15 && TryGetChunkAt((chunkX + 1) * 16, chunkZ * 16, out var nx1)) nx1.MarkDirty();
+                    if (localZ == 0 && TryGetChunkAt(chunkX * 16, (chunkZ - 1) * 16, out var nz0)) nz0.MarkDirty();
+                    if (localZ == 15 && TryGetChunkAt(chunkX * 16, (chunkZ + 1) * 16, out var nz1)) nz1.MarkDirty();
+                }
+                MeshGeometryChanged?.Invoke(changedCell);
+            }
+            if (fluidChanged)
+            {
+                for (int sy = sc.Y - (ly == 0 ? 1 : 0); sy <= sc.Y + (ly == 15 ? 1 : 0); sy++)
+                for (long cz = chunkZ - (localZ == 0 ? 1 : 0); cz <= chunkZ + (localZ == 15 ? 1 : 0); cz++)
+                for (long cx = chunkX - (localX == 0 ? 1 : 0); cx <= chunkX + (localX == 15 ? 1 : 0); cx++)
+                    if (_residentSections.TryGetValue(new(cx, sy, cz), out var nsec))
+                    {
+                        nsec.MarkWaterDirty();
+                        if (Lava.IsLava(previous) || Lava.IsLava(block)) nsec.MarkDirty();
+                    }
+            }
+            if (chunk != null)
+            {
+                for (long cz = chunkZ - (localZ == 0 ? 1 : 0); cz <= chunkZ + (localZ == 15 ? 1 : 0); cz++)
+                for (long cx = chunkX - (localX == 0 ? 1 : 0); cx <= chunkX + (localX == 15 ? 1 : 0); cx++)
+                    if (TryGetChunkAt(cx * 16, cz * 16, out var neighbor))
+                    {
+                        neighbor.MarkWaterDirty();
+                        if (Lava.IsLava(previous) || Lava.IsLava(block)) neighbor.MarkDirty();
+                    }
+            }
         }
-        // Shared water corners also depend on diagonally adjacent chunks.
-        for (long cz = chunkZ - (localZ == 0 ? 1 : 0); cz <= chunkZ + (localZ == Chunk.Size - 1 ? 1 : 0); cz++)
-        for (long cx = chunkX - (localX == 0 ? 1 : 0); cx <= chunkX + (localX == Chunk.Size - 1 ? 1 : 0); cx++)
-            if(IsInfinite)
-            {if(TryGetChunkAt(cx*16,cz*16,out var neighbor)){neighbor.MarkWaterDirty();if(Lava.IsLava(previous)||Lava.IsLava(block))neighbor.MarkDirty();}}
-            else if (cx>=0 && cx<ChunksX && cz>=0 && cz<ChunksZ)
-            {GetChunk(cx, cz).MarkWaterDirty();if(Lava.IsLava(previous)||Lava.IsLava(block))GetChunk(cx,cz).MarkDirty();}
+        else
+        {
+            if (terrainChanged)
+            {
+                chunk.MarkDirty();
+                // Only face-sharing neighbors can gain or lose an exposed face.
+                if (localX == 0) MarkDirty(chunkX - 1, chunkZ);
+                if (localX == Chunk.Size - 1) MarkDirty(chunkX + 1, chunkZ);
+                if (localZ == 0) MarkDirty(chunkX, chunkZ - 1);
+                if (localZ == Chunk.Size - 1) MarkDirty(chunkX, chunkZ + 1);
+                MeshGeometryChanged?.Invoke(changedCell);
+            }
+            // Shared water corners also depend on diagonally adjacent chunks.
+            for (long cz = chunkZ - (localZ == 0 ? 1 : 0); cz <= chunkZ + (localZ == Chunk.Size - 1 ? 1 : 0); cz++)
+            for (long cx = chunkX - (localX == 0 ? 1 : 0); cx <= chunkX + (localX == Chunk.Size - 1 ? 1 : 0); cx++)
+                if (cx>=0 && cx<ChunksX && cz>=0 && cz<ChunksZ)
+                {GetChunk(cx, cz).MarkWaterDirty();if(Lava.IsLava(previous)||Lava.IsLava(block))GetChunk(cx,cz).MarkDirty();}
+        }
         Revision++;
         Fluids.Changed(changedCell,block);
         LavaFlow.Changed(changedCell,block);
-        if(Lava.Fluid(block))ResolveFluidContact(new Point3(x,y,z));
+        if(Lava.Fluid(block))ResolveFluidContact(changedCell);
         Gravity.Changed(x, z, previous, block);
         if (!Blocks.SupportsPlant(block,GetBlock(x,y+1,z)) && Blocks.Get(GetBlock(x, y + 1, z)).NeedsGrass)
             SetBlock(x, y + 1, z, BlockType.Air);
@@ -317,7 +404,12 @@ public sealed partial class World : IVoxelVolume
 
     internal void MarkDirty(long x, long z)
     {
-        if(IsInfinite){if(TryGetChunkAt(x*16,z*16,out var chunk)){chunk.MarkDirty();chunk.MarkWaterDirty();}return;}
+        if(IsInfinite)
+        {
+            if(TryGetChunkAt(x*16,z*16,out var chunk)){chunk.MarkDirty();chunk.MarkWaterDirty();}
+            for(int sy=0;sy<Height/16;sy++)MarkSectionDirty(new Streaming.SectionCoord(x,sy,z));
+            return;
+        }
         if (x>=0 && x<ChunksX && z>=0 && z<ChunksZ)
             _chunks[checked((int)(z * ChunksX + x))].MarkDirty();
     }
@@ -377,7 +469,7 @@ public sealed partial class World : IVoxelVolume
     {
         Span<BoundingBox> boxes=stackalloc BoundingBox[9];
         for (int x = Math.Max(LocalMinX, (int)MathF.Floor(bounds.Min.X)); x <= Math.Min(LocalMaxX - 1, (int)MathF.Floor(bounds.Max.X)); x++)
-        for (int y = Math.Max(0, (int)MathF.Floor(bounds.Min.Y)-1); y <= Math.Min(Height - 1, (int)MathF.Floor(bounds.Max.Y)); y++)
+        for (int y = Math.Max(MinY, (int)MathF.Floor(bounds.Min.Y)-1); y <= Math.Min(MaxY - 1, (int)MathF.Floor(bounds.Max.Y)); y++)
         for (int z = Math.Max(LocalMinZ, (int)MathF.Floor(bounds.Min.Z)); z <= Math.Min(LocalMaxZ - 1, (int)MathF.Floor(bounds.Max.Z)); z++)
         {int count=BlockBoxes(GlobalCell(x,y,z),boxes,true);for(int i=0;i<count;i++)if(Overlaps(bounds,boxes[i]))return true;}
 

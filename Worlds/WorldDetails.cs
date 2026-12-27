@@ -86,7 +86,16 @@ public sealed partial class World
     internal void DirtyDetail(Point3 cell)
     {
         if(IsInfinite)
-        {long cx=Streaming.Coordinates.FloorDiv(cell.X,16),cz=Streaming.Coordinates.FloorDiv(cell.Z,16);MarkStreamedDirty(cx,cz);for(long z=cz-1;z<=cz+1;z++)for(long x=cx-1;x<=cx+1;x++)if(TryGetChunkAt(x*16,z*16,out var chunk)){chunk.MarkDirty();chunk.MarkWaterDirty();}return;}
+        {
+            var sc=Streaming.SectionCoord.At(cell.X,cell.Y,cell.Z);
+            MarkStreamedDirty(cell);
+            for(int dy=-1;dy<=1;dy++)for(long z=sc.Z-1;z<=sc.Z+1;z++)for(long x=sc.X-1;x<=sc.X+1;x++)
+                MarkSectionDirty(new(x,sc.Y+dy,z));
+            if(cell.Y>=0)
+                for(long z=sc.Z-1;z<=sc.Z+1;z++)for(long x=sc.X-1;x<=sc.X+1;x++)
+                    if(TryGetChunkAt(x*16,z*16,out var chunk)){chunk.MarkDirty();chunk.MarkWaterDirty();}
+            return;
+        }
         Revision++;for(long z=Math.Max(0,cell.Z/16-1);z<=Math.Min(ChunksZ-1,cell.Z/16+1);z++)for(long x=Math.Max(0,cell.X/16-1);x<=Math.Min(ChunksX-1,cell.X/16+1);x++){GetChunk(x,z).MarkDirty();GetChunk(x,z).MarkWaterDirty();}
     }
     public bool PlaceStructure(Point3 cell,BlockType block,byte facing,Point3 support,BoundingBox player)
@@ -260,12 +269,12 @@ public sealed partial class World
 public sealed class TorchIndex
 {
     private readonly Dictionary<Point3,HashSet<Point3>> _cells=new();
-    private static Point3 Bucket(Point3 p)=>new(p.X/16,p.Y/16,p.Z/16);
+    private static Point3 Bucket(Point3 p)=>new(Streaming.Coordinates.FloorDiv16(p.X),(int)Streaming.Coordinates.FloorDiv(p.Y,16),Streaming.Coordinates.FloorDiv16(p.Z));
     public void Add(Point3 p){Point3 key=Bucket(p);if(!_cells.TryGetValue(key,out var set))_cells[key]=set=new();set.Add(p);}
     public void Remove(Point3 p){Point3 key=Bucket(p);if(_cells.TryGetValue(key,out var set)){set.Remove(p);if(set.Count==0)_cells.Remove(key);}}
     public bool Protected(Vector3 position)
     {
-        Point3 key=Bucket(new((int)position.X,(int)position.Y,(int)position.Z));
+        Point3 key=Bucket(new((long)MathF.Floor(position.X),(int)MathF.Floor(position.Y),(long)MathF.Floor(position.Z)));
         for(int y=key.Y-1;y<=key.Y+1;y++)for(long z=key.Z-1;z<=key.Z+1;z++)for(long x=key.X-1;x<=key.X+1;x++)
             if(_cells.TryGetValue(new(x,y,z),out var set))foreach(Point3 p in set)if(Vector3.DistanceSquared(position,new(p.X+.5f,p.Y+.5f,p.Z+.5f))<=225)return true;
         return false;

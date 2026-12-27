@@ -45,11 +45,11 @@ internal sealed class MobPathfinder
 
         int originCellX = (int)MathF.Floor(startPos.X);
         int originCellZ = (int)MathF.Floor(startPos.Z);
-        int startY = Math.Clamp((int)MathF.Floor(startPos.Y + 0.05f), 0, World.Height - 1);
+        int startY = Math.Clamp((int)MathF.Floor(startPos.Y + 0.05f), world.MinY, world.MaxY - 1);
 
         int relGoalX = (int)MathF.Floor(goalPos.X) - originCellX;
         int relGoalZ = (int)MathF.Floor(goalPos.Z) - originCellZ;
-        int goalY = Math.Clamp((int)MathF.Floor(goalPos.Y + 0.05f), 0, World.Height - 1);
+        int goalY = Math.Clamp((int)MathF.Floor(goalPos.Y + 0.05f), world.MinY, world.MaxY - 1);
 
         // Clamp distant targets onto the local window border so long chases route around local obstacles.
         const int maxGoalOffset = Radius - 1;

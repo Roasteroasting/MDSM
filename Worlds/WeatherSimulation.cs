@@ -74,7 +74,7 @@ public sealed class Weather
         {
             _meltTick%=0.25;
             int cx=(int)MathF.Floor(center.X),cy=(int)MathF.Floor(center.Y),cz=(int)MathF.Floor(center.Z);
-            int yMin=Math.Max(_world.MinY+1,cy-4),yMax=Math.Min(_world.MaxY-1,cy+4);
+            int yMin=Math.Max(0,cy-4),yMax=Math.Min(_world.MaxY-1,cy+4);
             for(int i=0;i<25;i++)
             {
                 int idx=_meltCursor++;
@@ -89,10 +89,13 @@ public sealed class Weather
                     TryMeltCell(chunk,lx,solidY,lz,x,z);
                     if(solidY+1<_world.MaxY)TryMeltCell(chunk,lx,solidY+1,lz,x,z);
                 }
-                for(int y=yMin;y<=yMax;y++)
+                if(yMin<=yMax)
                 {
-                    if(y==solidY || y==solidY+1)continue;
-                    TryMeltCell(chunk,lx,y,lz,x,z);
+                    for(int y=yMin;y<=yMax;y++)
+                    {
+                        if(y==solidY || y==solidY+1)continue;
+                        TryMeltCell(chunk,lx,y,lz,x,z);
+                    }
                 }
             }
         }
@@ -111,6 +114,7 @@ public sealed class Weather
     }
     private void TryMeltCell(Chunk chunk,int lx,int y,int lz,int x,int z)
     {
+        if((uint)y>=World.Height)return;
         BlockType b=chunk.GetBlock(lx,y,lz);
         if(b!=BlockType.Snow && !IceContent.IsIce(b))return;
         if(!_world.Lighting.TryCachedPacked(new Point3(_world.OriginX+x,y,_world.OriginZ+z),out byte meltPacked) || (meltPacked&15)<HeatMeltLightThreshold)return;

@@ -73,7 +73,8 @@ internal sealed class ShadowMapRenderer : IDisposable
         HostilePopulation hostiles = null,
         RemotePlayerRenderer playerRenderer = null,
         PlayerVisualState? localPlayer = null,
-        IReadOnlyList<RemotePlayerVisual> remotePlayers = null)
+        IReadOnlyList<RemotePlayerVisual> remotePlayers = null,
+        IReadOnlyCollection<ChunkMesh> sectionMeshes = null)
     {
         RenderedLastFrame = false;
         ShadowStrength = 0f;
@@ -130,16 +131,30 @@ internal sealed class ShadowMapRenderer : IDisposable
         long snapY = (long)Math.Floor(projY / worldUnitsPerTexel);
         long snapZ = (long)Math.Floor(projZ / DepthSnapStep);
 
-        // Compute fast revision checksum over shadow-casting region meshes.
+        // Compute fast revision checksum over shadow-casting region/section meshes.
         int revHash = 17;
         int meshCount = 0;
-        foreach (int index in region.Indices)
+        if (world.IsInfinite && sectionMeshes != null)
         {
-            ChunkMesh m = meshes[index];
-            if (m == null || !m.HasShadowGeometry) continue;
-            revHash = revHash * 31 + m.Chunk.Slot;
-            revHash = revHash * 31 + m.UploadedRevision;
-            meshCount++;
+            foreach (var m in sectionMeshes)
+            {
+                if (!m.HasShadowGeometry || m.SectionCoord.Value.BlockY < -32) continue;
+                revHash = revHash * 31 + m.SectionCoord.Value.GetHashCode();
+                revHash = revHash * 31 + m.UploadedRevision;
+                meshCount++;
+            }
+            if (meshCount == 0 && camera.Position.Y < -32f) return;
+        }
+        else
+        {
+            foreach (int index in region.Indices)
+            {
+                ChunkMesh m = meshes[index];
+                if (m == null || !m.HasShadowGeometry) continue;
+                revHash = revHash * 31 + m.Chunk.Slot;
+                revHash = revHash * 31 + m.UploadedRevision;
+                meshCount++;
+            }
         }
 
         Vector3 snappedCenter = focus
@@ -233,44 +248,78 @@ internal sealed class ShadowMapRenderer : IDisposable
                 pass.Apply();
                 int boundPage = 0;
 
-                foreach (int index in region.Indices)
+                if (world.IsInfinite && sectionMeshes != null)
                 {
-                    ChunkMesh mesh = meshes[index];
-                    if (mesh == null || !mesh.HasShadowGeometry) continue;
-                    BoundingBox bounds = world.IsInfinite ? world.RelativeBounds(mesh.Chunk) : mesh.Bounds;
-                    if (!_lightFrustum.Intersects(bounds)) continue;
-
-                    if (world.IsInfinite)
+                    foreach (ChunkMesh mesh in sectionMeshes)
                     {
-                        var offset = new Vector3(mesh.Chunk.OriginX - world.OriginX, 0f, mesh.Chunk.OriginZ - world.OriginZ);
+                        if (!mesh.HasShadowGeometry || mesh.SectionCoord.Value.BlockY < -32) continue;
+                        if (!_lightFrustum.Intersects(mesh.RelativeBounds(world.OriginX, world.OriginZ))) continue;
+
+                        var offset = new Vector3(mesh.OriginX - world.OriginX, 0f, mesh.OriginZ - world.OriginZ);
                         _chunkOffsetParam.SetValue(offset);
                         pass.Apply();
-                    }
 
-                    if (mesh.ShadowSinglePageZero)
-                    {
-                        if (boundPage != 0)
+                        if (mesh.ShadowSinglePageZero)
                         {
-                            _textureParam.SetValue(terrainTexture);
-                            boundPage = 0;
-                            pass.Apply();
-                        }
-                        mesh.DrawShadowSinglePage0();
-                    }
-                    else
-                    {
-                        mesh.BindVertexBuffer();
-                        ReadOnlySpan<TextureBatch> batches = mesh.ShadowBatches;
-                        for (int bi = 0; bi < batches.Length; bi++)
-                        {
-                            ref readonly TextureBatch batch = ref batches[bi];
-                            if (batch.Page != boundPage)
+                            if (boundPage != 0)
                             {
-                                _textureParam.SetValue(atlas.TerrainPage(batch.Page, season, fancy));
+                                _textureParam.SetValue(terrainTexture);
+                                boundPage = 0;
                                 pass.Apply();
-                                boundPage = batch.Page;
                             }
-                            _device.DrawPrimitives(PrimitiveType.TriangleList, batch.Start, batch.Count / 3);
+                            mesh.DrawShadowSinglePage0();
+                        }
+                        else
+                        {
+                            mesh.BindVertexBuffer();
+                            ReadOnlySpan<TextureBatch> batches = mesh.ShadowBatches;
+                            for (int bi = 0; bi < batches.Length; bi++)
+                            {
+                                ref readonly TextureBatch batch = ref batches[bi];
+                                if (batch.Page != boundPage)
+                                {
+                                    _textureParam.SetValue(atlas.TerrainPage(batch.Page, season, fancy));
+                                    pass.Apply();
+                                    boundPage = batch.Page;
+                                }
+                                _device.DrawPrimitives(PrimitiveType.TriangleList, batch.Start, batch.Count / 3);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (int index in region.Indices)
+                    {
+                        ChunkMesh mesh = meshes[index];
+                        if (mesh == null || !mesh.HasShadowGeometry) continue;
+                        if (!_lightFrustum.Intersects(mesh.Bounds)) continue;
+
+                        if (mesh.ShadowSinglePageZero)
+                        {
+                            if (boundPage != 0)
+                            {
+                                _textureParam.SetValue(terrainTexture);
+                                boundPage = 0;
+                                pass.Apply();
+                            }
+                            mesh.DrawShadowSinglePage0();
+                        }
+                        else
+                        {
+                            mesh.BindVertexBuffer();
+                            ReadOnlySpan<TextureBatch> batches = mesh.ShadowBatches;
+                            for (int bi = 0; bi < batches.Length; bi++)
+                            {
+                                ref readonly TextureBatch batch = ref batches[bi];
+                                if (batch.Page != boundPage)
+                                {
+                                    _textureParam.SetValue(atlas.TerrainPage(batch.Page, season, fancy));
+                                    pass.Apply();
+                                    boundPage = batch.Page;
+                                }
+                                _device.DrawPrimitives(PrimitiveType.TriangleList, batch.Start, batch.Count / 3);
+                            }
                         }
                     }
                 }

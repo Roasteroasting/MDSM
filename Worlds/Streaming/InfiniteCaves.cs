@@ -24,7 +24,7 @@ internal sealed class InfiniteCaves
     }
     internal readonly byte[] Mask=new byte[32768];
     internal int CarvedCells {get;private set;}
-    internal InfiniteCaves(int seed,ChunkAddress chunk,Func<long,int,long,BlockType> terrain,CancellationToken token)
+    internal InfiniteCaves(int seed,ChunkAddress chunk,Func<long,int,long,BlockType> terrain,CancellationToken token,bool connectToDeep=false)
     {
         for(long cz=chunk.Z-8;cz<=chunk.Z+8;cz++)for(long cx=chunk.X-8;cx<=chunk.X+8;cx++)
         {
@@ -60,7 +60,7 @@ internal sealed class InfiniteCaves
             // Compare relative doubles; absolute positions remain precise within
             // the engine's supported coordinate range. Never scan remote cells.
             if(x+radius<chunk.BlockX||x-radius>chunk.BlockX+16||z+radius<chunk.BlockZ||z-radius>chunk.BlockZ+16)return;
-            int loY=Math.Max(1,(int)Math.Floor(y-radius*verticalScale)),hiY=Math.Min(119,(int)Math.Ceiling(y+radius*verticalScale));
+            int loY=Math.Max(connectToDeep?0:1,(int)Math.Floor(y-radius*verticalScale)),hiY=Math.Min(119,(int)Math.Ceiling(y+radius*verticalScale));
             if(loY>hiY)return;
             long loX=(long)Math.Floor(x-radius),hiX=(long)Math.Ceiling(x+radius),loZ=(long)Math.Floor(z-radius),hiZ=(long)Math.Ceiling(z+radius);
             // Check the whole section (not merely this chunk's clipped part) so

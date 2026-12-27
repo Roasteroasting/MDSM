@@ -63,6 +63,9 @@ internal sealed class WaterRenderer : IDisposable
     }
     private List<WaterFace>[] _chunks;
     private int[] _revisions;
+    private readonly Dictionary<MDSM.Worlds.Streaming.SectionCoord, List<WaterFace>> _sectionFaces = new();
+    private readonly Dictionary<MDSM.Worlds.Streaming.SectionCoord, int> _sectionRevisions = new();
+    private int _sectionWaterVersion = -1;
     private WaterSortKey[] _order = new WaterSortKey[1024];
     private WaterFace[] _faces = new WaterFace[1024];
     private VertexPositionColorTexture[] _vertices = new VertexPositionColorTexture[6144];
@@ -89,6 +92,50 @@ internal sealed class WaterRenderer : IDisposable
             _geometryChanged |= _chunks[index].Count>0;
         }
         _chunks[index] = null; _revisions[index] = -1;
+    }
+    internal bool SectionNeedsBuild(CubicSection section)
+        => (section.WaterCount > 0 || _world.Industry.HasAnyRims) && (!_sectionRevisions.TryGetValue(section.Coord, out int rev) || rev != section.WaterRevision);
+    internal void EvictSection(MDSM.Worlds.Streaming.SectionCoord coord)
+    {
+        if (_sectionFaces.Remove(coord, out var faces))
+        {
+            CachedChunks--;
+            CachedFaces -= faces.Count;
+            _geometryChanged |= faces.Count > 0;
+        }
+        _sectionRevisions.Remove(coord);
+        _sectionWaterVersion++;
+    }
+    internal void UploadPreparedSection(MDSM.Worlds.Streaming.SectionCoord coord, List<WaterFace> faces, int revision)
+    {
+        if (_sectionFaces.Remove(coord, out var old))
+        {
+            CachedChunks--;
+            CachedFaces -= old.Count;
+            _geometryChanged |= old.Count > 0;
+        }
+        _sectionRevisions[coord] = revision;
+        if (faces != null && faces.Count > 0)
+        {
+            _sectionFaces[coord] = faces;
+            CachedChunks++;
+            CachedFaces += faces.Count;
+            _geometryChanged = true;
+        }
+        _sectionWaterVersion++;
+    }
+    internal void PrepareSection(CubicSection section)
+    {
+        if (!SectionNeedsBuild(section)) return;
+        if (section.WaterCount == 0 && !_world.Industry.HasAnyRims)
+        {
+            EvictSection(section.Coord);
+            _sectionRevisions[section.Coord] = section.WaterRevision;
+            return;
+        }
+        var faces = new List<WaterFace>();
+        WaterMeshBuilder.BuildSection(_world, section, faces);
+        UploadPreparedSection(section.Coord, faces, section.WaterRevision);
     }
     internal void PrepareChunk(int index)
     {
@@ -165,13 +212,24 @@ internal sealed class WaterRenderer : IDisposable
         Matrix projection = camera.Projection(_device.Viewport.AspectRatio), viewProjection = camera.View * projection;
         if (_ownsRegion)
         {
-            if (_region.Update(camera.Position, _device.Viewport.AspectRatio, camera.ViewFarPlane, camera.FieldOfView)) foreach (int index in _region.Removed) Evict(index);
-            // Standalone water checks use the same bounded region. Gameplay shares terrain's upload budget.
-            foreach (int index in _region.Indices) PrepareChunk(index);
+            if (_world.IsInfinite)
+            {
+                var stale = new List<MDSM.Worlds.Streaming.SectionCoord>();
+                foreach (var coord in _sectionRevisions.Keys)
+                    if (!_world.TryGetCubicSection(coord, out _)) stale.Add(coord);
+                foreach (var coord in stale) EvictSection(coord);
+                foreach (var sec in _world.LoadedSections) PrepareSection(sec);
+            }
+            else
+            {
+                if (_region.Update(camera.Position, _device.Viewport.AspectRatio, camera.ViewFarPlane, camera.FieldOfView)) foreach (int index in _region.Removed) Evict(index);
+                // Standalone water checks use the same bounded region. Gameplay shares terrain's upload budget.
+                foreach (int index in _region.Indices) PrepareChunk(index);
+            }
         }
         if(_originX!=_world.OriginX||_originZ!=_world.OriginZ){_geometryChanged=true;_originX=_world.OriginX;_originZ=_world.OriginZ;}
         Vector3 eye = camera.ViewPosition;
-        bool faceSetChanged = !_initialized || _geometryChanged || _regionVersion != _region.Version;
+        bool faceSetChanged = !_initialized || _geometryChanged || (_world.IsInfinite ? _regionVersion != _sectionWaterVersion : _regionVersion != _region.Version);
         bool movedEnough = !_initialized || Vector3.DistanceSquared(eye, _lastPosition) > 0.25f;
         // Pure camera rotation (yaw/pitch) never changes water face order or visible chunk residency;
         // only rebuild/sort/upload when geometry/region changes or camera translates >= 0.5 blocks.
@@ -180,14 +238,32 @@ internal sealed class WaterRenderer : IDisposable
             if (faceSetChanged)
             {
                 _count = 0;
-                foreach (int index in _region.Indices)
+                if (_world.IsInfinite)
                 {
-                    if (_chunks[index] == null || _chunks[index].Count == 0) continue;
-                    Vector3 offset = _world.IsInfinite ? new Vector3(_world.ChunkAtSlot(index).OriginX - _world.OriginX, 0, _world.ChunkAtSlot(index).OriginZ - _world.OriginZ) : Vector3.Zero;
-                    foreach (WaterFace face in _chunks[index])
+                    foreach (var pair in _sectionFaces)
                     {
-                        if (_count == _faces.Length) Array.Resize(ref _faces, _faces.Length * 2);
-                        _faces[_count++] = face with { A = face.A + offset, B = face.B + offset, C = face.C + offset, D = face.D + offset };
+                        var list = pair.Value;
+                        if (list == null || list.Count == 0) continue;
+                        var coord = pair.Key;
+                        Vector3 offset = new(coord.BlockX - _world.OriginX, 0, coord.BlockZ - _world.OriginZ);
+                        foreach (WaterFace face in list)
+                        {
+                            if (_count == _faces.Length) Array.Resize(ref _faces, _faces.Length * 2);
+                            _faces[_count++] = face with { A = face.A + offset, B = face.B + offset, C = face.C + offset, D = face.D + offset };
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (int index in _region.Indices)
+                    {
+                        if (_chunks[index] == null || _chunks[index].Count == 0) continue;
+                        Vector3 offset = Vector3.Zero;
+                        foreach (WaterFace face in _chunks[index])
+                        {
+                            if (_count == _faces.Length) Array.Resize(ref _faces, _faces.Length * 2);
+                            _faces[_count++] = face with { A = face.A + offset, B = face.B + offset, C = face.C + offset, D = face.D + offset };
+                        }
                     }
                 }
             }
@@ -211,7 +287,7 @@ internal sealed class WaterRenderer : IDisposable
                 }
                 _buffer.SetData(_vertices, 0, _count * 6, SetDataOptions.Discard);
             }
-            _initialized = true; _geometryChanged = false; _regionVersion = _region.Version;
+            _initialized = true; _geometryChanged = false; _regionVersion = _world.IsInfinite ? _sectionWaterVersion : _region.Version;
             _lastPosition = eye;
         }
         if (_count == 0) return;
@@ -323,6 +399,7 @@ internal sealed class WaterRenderer : IDisposable
     public void Dispose()
     {
         _buffer?.Dispose(); _buffer = null; _effect.Dispose(); Array.Clear(_chunks);
+        _sectionFaces.Clear(); _sectionRevisions.Clear();
         _faces = Array.Empty<WaterFace>(); _vertices = Array.Empty<VertexPositionColorTexture>();
         _order = Array.Empty<WaterSortKey>();
         _count = CachedChunks = CachedFaces = 0;

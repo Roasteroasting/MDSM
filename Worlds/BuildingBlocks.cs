@@ -42,7 +42,7 @@ public sealed partial class World
     public bool EditSign(Point3 cell,string text)
     {
         if(!WoodContent.IsSign(GetBlock(cell.X,cell.Y,cell.Z)) || !ValidSignText(text))return false;
-        if(!Signs.TryGetValue(cell,out var prior)||prior!=text){Signs[cell]=text;MarkDirty(Streaming.Coordinates.FloorDiv(cell.X,16),Streaming.Coordinates.FloorDiv(cell.Z,16));if(IsInfinite)MarkStreamedDirty(Streaming.Coordinates.FloorDiv(cell.X,16),Streaming.Coordinates.FloorDiv(cell.Z,16));Revision++;SignChanged?.Invoke(cell,text);}return true;
+        if(!Signs.TryGetValue(cell,out var prior)||prior!=text){Signs[cell]=text;if(IsInfinite){var sc=Streaming.SectionCoord.At(cell.X,cell.Y,cell.Z);MarkStreamedDirty(cell);MarkSectionDirty(sc);if(cell.Y>=0&&TryGetChunkAt(cell.X,cell.Z,out var c))c.MarkDirty();}else{MarkDirty(Streaming.Coordinates.FloorDiv(cell.X,16),Streaming.Coordinates.FloorDiv(cell.Z,16));}Revision++;SignChanged?.Invoke(cell,text);}return true;
     }
     public static bool ValidSignText(string text)
     {

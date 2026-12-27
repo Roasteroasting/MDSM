@@ -17,7 +17,7 @@ public readonly record struct LeashState(LeashAnchor Anchor,Point3 Fence=default
     {
         if(!Enum.IsDefined(Anchor) || OwnsLead && id==Guid.Empty
             || Anchor!=LeashAnchor.Fence && Fence!=default
-            || Anchor==LeashAnchor.Fence && (Fence.Y<0 || Fence.Y>=World.Height || !Worlds.Streaming.Coordinates.Valid(Fence.X,Fence.Z)))
+            || Anchor==LeashAnchor.Fence && (Fence.Y<DimensionConfig.Overworld.Bounds.MinY || Fence.Y>=World.Height || !Worlds.Streaming.Coordinates.Valid(Fence.X,Fence.Z)))
             throw new InvalidDataException("Invalid passive mob leash.");
     }
 }

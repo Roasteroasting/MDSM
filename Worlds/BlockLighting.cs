@@ -47,6 +47,7 @@ public sealed partial class BlockLighting
         if(_columnOffsets!=null)ArrayPool<int>.Shared.Return(_columnOffsets);
         if(_columns!=null)ArrayPool<Chunk>.Shared.Return(_columns,true);
         if(_pooledSnapshotData!=null){ArrayPool<byte>.Shared.Return(_pooledSnapshotData);_pooledSnapshotData=null;_snapshotPage=null;}
+        ReleaseSectionWorkerScratch();
         _light=_cost=_queued=_direct=null;_queue=_columnOffsets=null;_columns=null;_warming=false;
     }
     private long _warmX,_warmZ,_warmMinX,_warmMaxX,_warmMinZ,_warmMaxZ;
@@ -57,7 +58,7 @@ public sealed partial class BlockLighting
     // the same overlapping neighborhood once for each of nine adjacent meshes.
     private readonly Dictionary<int,Rectangle> _edits=new();
     public int CachedChunks=>_pages.Count;
-    public long CachedBytes=>(long)_pages.Count*PageSide*PageSide*World.Height+(long)_towerPages.Count*Chunk.BlockCount;
+    public long CachedBytes=>(long)_pages.Count*PageSide*PageSide*World.Height+(long)_sectionPages.Count*SectionPageLength+(long)_towerPages.Count*Chunk.BlockCount;
     public int BuiltPages { get; private set; }
     public int IncrementalUpdates {get;private set;}
     internal sealed class Page
@@ -111,7 +112,8 @@ public sealed partial class BlockLighting
     public byte Packed(Point3 p)
     {
         if(p.Y>=World.Height)return 0xe0;
-        if(!_world.Contains(p.X,p.Y,p.Z))return p.Y<0?(byte)0:(byte)0xe0;
+        if(!_world.Contains(p.X,p.Y,p.Z))return p.Y<_world.MinY?(byte)0:(byte)0xe0;
+        if(_world.IsInfinite)return GetSectionPage(SectionCoord.At(p.X,p.Y,p.Z)).At(p.X,p.Y,p.Z);
         return GetPage(Coordinates.FloorDiv(p.X,16),Coordinates.FloorDiv(p.Z,16)).At(p.X,p.Y,p.Z);
     }
     public int Effective(Point3 p)
@@ -131,7 +133,55 @@ public sealed partial class BlockLighting
     private byte SampleRenderPacked(Point3 p)
     {
         if(p.Y>=World.Height)return 0xe0;
-        if(p.Y<0)return 0;
+        if(p.Y<_world.MinY)return 0;
+        if(_world.IsInfinite)
+        {
+            var sc = SectionCoord.At(p.X, p.Y, p.Z);
+            lock (_secGate)
+            {
+                if (_sectionPages.TryGetValue(sc, out var node))
+                {
+                    _sectionLru.Remove(node);
+                    _sectionLru.AddLast(node);
+                    var secPage = node.Value;
+                    byte packed = secPage.At(p.X, p.Y, p.Z);
+                    if (packed == 0 && Transmission(_world.GetBlock(p.X, p.Y, p.Z)) >= 16)
+                    {
+                        int sky = 0, block = 0;
+                        SampleCachedSectionNeighbor(secPage, p.X - 1, p.Y, p.Z, ref sky, ref block);
+                        SampleCachedSectionNeighbor(secPage, p.X + 1, p.Y, p.Z, ref sky, ref block);
+                        SampleCachedSectionNeighbor(secPage, p.X, p.Y, p.Z - 1, ref sky, ref block);
+                        SampleCachedSectionNeighbor(secPage, p.X, p.Y, p.Z + 1, ref sky, ref block);
+                        SampleCachedSectionNeighbor(secPage, p.X, p.Y - 1, p.Z, ref sky, ref block);
+                        SampleCachedSectionNeighbor(secPage, p.X, p.Y + 1, p.Z, ref sky, ref block);
+                        return (byte)((sky << 4) | block);
+                    }
+                    return packed;
+                }
+            }
+            if (p.Y >= 0 && _pages.TryGetValue(ChunkAddress.At(p.X, p.Z), out var cachedPage))
+            {
+                Touch(cachedPage);
+                Page page = cachedPage.Value;
+                byte packed = page.At(p.X, p.Y, p.Z);
+                if (packed == 0 && Transmission(_world.GetBlock(p.X, p.Y, p.Z)) >= 16)
+                {
+                    int sky = 0, block = 0;
+                    SampleCachedNeighbor(page, p.X - 1, p.Y, p.Z, ref sky, ref block);
+                    SampleCachedNeighbor(page, p.X + 1, p.Y, p.Z, ref sky, ref block);
+                    SampleCachedNeighbor(page, p.X, p.Y, p.Z - 1, ref sky, ref block);
+                    SampleCachedNeighbor(page, p.X, p.Y, p.Z + 1, ref sky, ref block);
+                    SampleCachedNeighbor(page, p.X, p.Y - 1, p.Z, ref sky, ref block);
+                    SampleCachedNeighbor(page, p.X, p.Y + 1, p.Z, ref sky, ref block);
+                    return (byte)((sky << 4) | block);
+                }
+                return packed;
+            }
+            if (p.Y < 0) return 0;
+            int secFallbackSky = FallbackSkyLevel(p);
+            int secFallbackBlock = Math.Clamp(TowerLevel(p), 0, Maximum);
+            return (byte)((secFallbackSky << 4) | secFallbackBlock);
+        }
         if(!_world.IsInfinite)
         {
             byte packed=Packed(p);
@@ -176,6 +226,14 @@ public sealed partial class BlockLighting
     {
         if(!_world.Contains(x,y,z)||Transmission(_world.GetBlock(x,y,z))>=16)return;
         byte n=Packed(new(x,y,z));
+        int ns=n>>4,nb=n&15;
+        if(ns>sky)sky=ns;
+        if(nb>block)block=nb;
+    }
+    private void SampleCachedSectionNeighbor(SectionPage page,long x,int y,long z,ref int sky,ref int block)
+    {
+        if(Transmission(_world.GetBlock(x,y,z))>=16)return;
+        byte n=page.At(x,y,z);
         int ns=n>>4,nb=n&15;
         if(ns>sky)sky=ns;
         if(nb>block)block=nb;
@@ -230,19 +288,36 @@ public sealed partial class BlockLighting
     internal bool TryPacked(Point3 p,out byte packed)
     {
         if(p.Y>=World.Height){packed=0xe0;return true;}
-        if(p.Y<0){packed=0;return true;}
+        if(p.Y<_world.MinY){packed=0;return true;}
         if(_world.IsInfinite)
         {
-            var chunkAddr=ChunkAddress.At(p.X,p.Z);
-            if(!_pages.TryGetValue(chunkAddr,out var cached)||cached.Value.Dirty||!cached.Value.Complete)
-            {packed=0;return false;}
-            for(long dz=-1;dz<=1;dz++)
-            for(long dx=-1;dx<=1;dx++)
-                if(!_world.TryGetChunkAt((chunkAddr.X+dx)*16,(chunkAddr.Z+dz)*16,out _))
-                {packed=0;return false;}
-            Touch(cached);
-            packed=cached.Value.At(p.X,p.Y,p.Z);
-            return true;
+            var sc = SectionCoord.At(p.X, p.Y, p.Z);
+            lock (_secGate)
+            {
+                if (_sectionPages.TryGetValue(sc, out var node))
+                {
+                    if (node.Value.Dirty || !node.Value.Complete) { packed = 0; return false; }
+                    _sectionLru.Remove(node);
+                    _sectionLru.AddLast(node);
+                    packed = node.Value.At(p.X, p.Y, p.Z);
+                    return true;
+                }
+            }
+            if (p.Y >= 0)
+            {
+                var chunkAddr = ChunkAddress.At(p.X, p.Z);
+                if (!_pages.TryGetValue(chunkAddr, out var cached) || cached.Value.Dirty || !cached.Value.Complete)
+                { packed = 0; return false; }
+                for (long dz = -1; dz <= 1; dz++)
+                for (long dx = -1; dx <= 1; dx++)
+                    if (!_world.TryGetChunkAt((chunkAddr.X + dx) * 16, (chunkAddr.Z + dz) * 16, out _))
+                    { packed = 0; return false; }
+                Touch(cached);
+                packed = cached.Value.At(p.X, p.Y, p.Z);
+                return true;
+            }
+            packed = 0;
+            return false;
         }
         packed=Packed(p);
         return true;
@@ -256,12 +331,31 @@ public sealed partial class BlockLighting
     internal bool TryCachedPacked(Point3 p,out byte packed)
     {
         if(p.Y>=World.Height){packed=0xe0;return true;}
-        if(p.Y<0){packed=0;return true;}
-        if(!_world.IsInfinite){packed=Packed(p);return true;}
-        if(!_pages.TryGetValue(ChunkAddress.At(p.X,p.Z),out var cached)||cached.Value.Dirty)
-        {packed=0;return false;}
-        Touch(cached);
-        packed=cached.Value.At(p.X,p.Y,p.Z);
+        if(p.Y<_world.MinY){packed=0;return true;}
+        if(_world.IsInfinite)
+        {
+            var sc = SectionCoord.At(p.X, p.Y, p.Z);
+            lock (_secGate)
+            {
+                if (_sectionPages.TryGetValue(sc, out var node))
+                {
+                    if (node.Value.Dirty) { packed = 0; return false; }
+                    _sectionLru.Remove(node);
+                    _sectionLru.AddLast(node);
+                    packed = node.Value.At(p.X, p.Y, p.Z);
+                    return true;
+                }
+            }
+            if (p.Y >= 0 && _pages.TryGetValue(ChunkAddress.At(p.X, p.Z), out var cached) && !cached.Value.Dirty)
+            {
+                Touch(cached);
+                packed = cached.Value.At(p.X, p.Y, p.Z);
+                return true;
+            }
+            packed = 0;
+            return false;
+        }
+        packed=Packed(p);
         return true;
     }
     internal bool TryCachedEffective(Point3 p,out int level)
@@ -341,6 +435,7 @@ public sealed partial class BlockLighting
     {
         if(_world.IsInfinite)
         {
+            InvalidateSection(SectionCoord.At(p.X,p.Y,p.Z));
             long cx=Coordinates.FloorDiv(p.X,16),cz=Coordinates.FloorDiv(p.Z,16);
             for(long z=cz-1;z<=cz+1;z++)for(long x=cx-1;x<=cx+1;x++)
             {

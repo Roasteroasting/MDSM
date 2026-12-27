@@ -11,6 +11,8 @@ internal sealed class ChunkMesh : IDisposable
 {
     private readonly GraphicsDevice _device;
     private readonly Chunk _chunk;
+    private readonly MDSM.Worlds.Streaming.SectionCoord? _sectionCoord;
+    private readonly Microsoft.Xna.Framework.BoundingBox _sectionBounds;
     private DynamicVertexBuffer _vertices, _text, _translucent;
     private int _revision = -1;
     private int _vertexCount, _textCount, _translucentCount, _shadowVertexCount;
@@ -24,14 +26,28 @@ internal sealed class ChunkMesh : IDisposable
     private static readonly List<TextureBatch> _allBatchScratch = new(8);
     private static readonly List<TextureBatch> _shadowBatchScratch = new(8);
 
-    public Microsoft.Xna.Framework.BoundingBox Bounds => _chunk.Bounds;
+    public Microsoft.Xna.Framework.BoundingBox Bounds => _chunk != null ? _chunk.Bounds : _sectionBounds;
     public bool HasGeometry => _vertexCount > 0 || _textCount > 0 || _translucentCount > 0;
     internal bool HasShadowGeometry => _shadowVertexCount > 0;
     internal bool HasText => _textCount > 0;
     internal bool HasTranslucent => _translucentCount > 0;
     internal Chunk Chunk => _chunk;
+    internal MDSM.Worlds.Streaming.SectionCoord? SectionCoord => _sectionCoord;
+    internal long OriginX => _chunk != null ? _chunk.OriginX : _sectionCoord.Value.BlockX;
+    internal long OriginZ => _chunk != null ? _chunk.OriginZ : _sectionCoord.Value.BlockZ;
+    internal Microsoft.Xna.Framework.BoundingBox RelativeBounds(long originX, long originZ)
+    {
+        if (_chunk != null)
+        {
+            var p = new Microsoft.Xna.Framework.Vector3(_chunk.OriginX - originX, 0, _chunk.OriginZ - originZ);
+            return new(p, p + new Microsoft.Xna.Framework.Vector3(16, 128, 16));
+        }
+        var sc = _sectionCoord.Value;
+        var sp = new Microsoft.Xna.Framework.Vector3(sc.BlockX - originX, sc.BlockY, sc.BlockZ - originZ);
+        return new(sp, sp + new Microsoft.Xna.Framework.Vector3(16, 16, 16));
+    }
     internal int UploadedRevision => _revision;
-    internal bool NeedsBuild => _revision != _chunk.Revision;
+    internal bool NeedsBuild => _chunk != null && _revision != _chunk.Revision;
     internal bool SmoothLighting { get; private set; }
     internal bool FancyGraphics { get; private set; } = true;
     internal SeasonProfile FoliageProfile { get; private set; } = SeasonProfile.Summer;
@@ -47,6 +63,13 @@ internal sealed class ChunkMesh : IDisposable
     {
         _device = device;
         _chunk = chunk;
+    }
+
+    public ChunkMesh(GraphicsDevice device, MDSM.Worlds.Streaming.SectionCoord coord, Microsoft.Xna.Framework.BoundingBox bounds)
+    {
+        _device = device;
+        _sectionCoord = coord;
+        _sectionBounds = bounds;
     }
 
     public bool Update(World world, ChunkMeshBuilder builder)

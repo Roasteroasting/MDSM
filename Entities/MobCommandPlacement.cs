@@ -19,12 +19,12 @@ internal static class MobCommandPlacement
             int x = (int)MathF.Floor(player.X + MathF.Cos(angle) * radius);
             int z = (int)MathF.Floor(player.Z + MathF.Sin(angle) * radius);
             if (x < world.LocalMinX+2 || z < world.LocalMinZ+2 || x >= world.LocalMaxX - 2 || z >= world.LocalMaxZ - 2) continue;
-            int preferred = Math.Clamp((int)MathF.Floor(player.Y), 1, World.Height - 1);
+            int preferred = Math.Clamp((int)MathF.Floor(player.Y), world.MinY + 1, world.MaxY - 1);
             for (int offset = 0; offset <= 16; offset++)
             for (int side = 0; side < (offset == 0 ? 1 : 2); side++)
             {
                 int y = preferred + (side == 0 ? -offset : offset);
-                if (y < 1 || y + MobDefinitions.Get(species).Height > World.Height || !world.IsSolid(x, y - 1, z)) continue;
+                if (y < world.MinY + 1 || y + MobDefinitions.Get(species).Height > world.MaxY || !world.IsSolid(x, y - 1, z)) continue;
                 Vector3 candidate = new(x + .5f, y, z + .5f);
                 BoundingBox bounds = PassiveMob.BoundsAt(species, candidate);
                 if (world.IntersectsSolid(bounds) || !world.IntersectsSolid(new(bounds.Min - Vector3.Up * .05f, bounds.Max - Vector3.Up * .05f))

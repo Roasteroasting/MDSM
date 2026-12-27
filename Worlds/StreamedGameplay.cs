@@ -19,12 +19,102 @@ public sealed partial class World
     {
         if(!IsInfinite)return true;
         if(ChunkLifecycle==null || !IsLoaded(p))return false;
-        var a=ChunkAddress.At(p.X,p.Z);
         int radius=ChunkLifecycle.SimulationDistance;
+        var secCenters=ChunkLifecycle.SectionCenters;
+        if(secCenters.Length>0)
+        {
+            var sc=SectionCoord.At(p.X,p.Y,p.Z);
+            for(int i=0;i<secCenters.Length;i++)
+                if(Math.Abs(sc.X-secCenters[i].X)<=radius && Math.Abs(sc.Z-secCenters[i].Z)<=radius
+                    && (p.Y>=0 || Math.Abs(sc.Y-secCenters[i].Y)<=CubicSectionStream.VerticalSimulationRadius))
+                    return true;
+            return false;
+        }
+        var a=ChunkAddress.At(p.X,p.Z);
         var centers=ChunkLifecycle.Centers;
         for(int i=0;i<centers.Length;i++)
             if(Math.Abs(a.X-centers[i].X)<=radius && Math.Abs(a.Z-centers[i].Z)<=radius)return true;
         return false;
+    }
+    internal ChunkGameplay CaptureSectionGameplay(SectionCoord sc)
+    {
+        BlockEntityState[] containers = Array.Empty<BlockEntityState>();
+        if (Containers.Entries.Count > 0 || Containers.Unknown.Count > 0)
+        {
+            List<BlockEntityState> found = null;
+            foreach (var c in Containers.Entries.Values) if (ChunkGameplay.OwnsSection(sc, c.Cell)) (found ??= new()).Add(c.Capture());
+            foreach (var c in Containers.Unknown.Values) if (ChunkGameplay.OwnsSection(sc, c.Cell)) (found ??= new()).Add(c);
+            if (found != null) containers = found.ToArray();
+        }
+        SignState[] signs = Array.Empty<SignState>();
+        if (Signs.Count > 0)
+        {
+            List<SignState> found = null;
+            foreach (var s in Signs) if (ChunkGameplay.OwnsSection(sc, s.Key)) (found ??= new()).Add(new SignState(s.Key, s.Value));
+            if (found != null) signs = found.ToArray();
+        }
+        LocatedMob[] passive = Array.Empty<LocatedMob>();
+        if (LiveMobs != null && LiveMobs.Entities.Count > 0)
+        {
+            List<LocatedMob> found = null;
+            foreach (var m in LiveMobs.CaptureChunk(sc.Column)) if (ChunkGameplay.OwnsSection(sc, m.Position)) (found ??= new()).Add(m);
+            if (found != null) passive = found.ToArray();
+        }
+        LocatedMob[] hostile = Array.Empty<LocatedMob>();
+        if (LiveHostiles != null && LiveHostiles.Entities.Count > 0)
+        {
+            List<LocatedMob> found = null;
+            foreach (var m in LiveHostiles.CaptureChunk(sc.Column)) if (ChunkGameplay.OwnsSection(sc, m.Position)) (found ??= new()).Add(m);
+            if (found != null) hostile = found.ToArray();
+        }
+        LocatedDrop[] drops = Array.Empty<LocatedDrop>();
+        if (LiveDrops != null && LiveDrops.Entities.Count > 0)
+        {
+            List<LocatedDrop> found = null;
+            foreach (var d in LiveDrops.CaptureChunk(sc.Column)) if (ChunkGameplay.OwnsSection(sc, d.Position)) (found ??= new()).Add(d);
+            if (found != null) drops = found.ToArray();
+        }
+        if (containers.Length == 0 && signs.Length == 0 && passive.Length == 0 && hostile.Length == 0 && drops.Length == 0)
+            return ChunkGameplay.Empty;
+        return new ChunkGameplay { Containers = containers, Signs = signs, Passive = passive, Hostile = hostile, Drops = drops };
+    }
+    internal void RestoreSectionGameplay(SectionCoord sc, ChunkGameplay state)
+    {
+        if (state == null || state.IsEmpty) return;
+        if (SavedDifficulty == MDSM.Core.Difficulty.Peaceful && state.Hostile.Length > 0)
+            state = state with { Hostile = Array.Empty<LocatedMob>() };
+        foreach (var s in state.Signs) if (ValidSignText(s.Text)) Signs[s.Cell] = s.Text;
+        if (state.Containers.Length > 0) Containers.Restore(state.Containers);
+        if (state.Passive.Length > 0) LiveMobs?.AttachChunk(state.Passive, Array.Empty<MobRespawnState>());
+        if (state.Hostile.Length > 0) LiveHostiles?.AttachChunk(state.Hostile);
+        if (state.Drops.Length > 0) LiveDrops?.AttachChunk(state.Drops);
+    }
+    internal void DetachSectionGameplay(SectionCoord sc)
+    {
+        if (Structures.Count > 0)
+        {
+            List<Point3> remove = null;
+            foreach (var p in Structures.Keys) if (ChunkGameplay.OwnsSection(sc, p)) (remove ??= new()).Add(p);
+            if (remove != null) foreach (var p in remove) { Torches.Remove(p); Structures.Detach(p); }
+        }
+        if (Signs.Count > 0)
+        {
+            List<Point3> remove = null;
+            foreach (var p in Signs.Keys) if (ChunkGameplay.OwnsSection(sc, p)) (remove ??= new()).Add(p);
+            if (remove != null) foreach (var p in remove) Signs.Remove(p);
+        }
+        if (Containers.Entries.Count > 0)
+        {
+            List<Point3> remove = null;
+            foreach (var p in Containers.Entries.Keys) if (ChunkGameplay.OwnsSection(sc, p)) (remove ??= new()).Add(p);
+            if (remove != null) foreach (var p in remove) Containers.Detach(p);
+        }
+        if (Containers.Unknown.Count > 0)
+        {
+            List<Point3> remove = null;
+            foreach (var p in Containers.Unknown.Keys) if (ChunkGameplay.OwnsSection(sc, p)) (remove ??= new()).Add(p);
+            if (remove != null) foreach (var p in remove) Containers.Unknown.Remove(p);
+        }
     }
     internal ChunkGameplay CaptureGameplay(ChunkAddress a)
     {

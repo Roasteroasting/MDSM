@@ -37,7 +37,7 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
     internal InfiniteCaves CavesForFeatures(ChunkAddress address,Func<long,int,long,BlockType> terrain,CancellationToken token)
     {
         lock(_cacheGate)if(_caveCache.TryGetValue(address,out var cached))return cached;
-        var caves=new InfiniteCaves(_seed,address,terrain,token);
+        var caves=new InfiniteCaves(_seed,address,terrain,token,GenerationVersion>=6);
         lock(_cacheGate)
         {
             if(_caveCache.TryGetValue(address,out var cached))return cached;
@@ -56,7 +56,7 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
             _featureTerrain.Add(address,blocks);_cacheOrder.Enqueue(address);return blocks;
         }
     }
-    internal const int Version=5,SeaLevel=63;
+    internal const int Version=6,SeaLevel=63;
     internal readonly WaterFeaturePlans WaterPlans=new();
     internal Climate SurfaceClimate {get;}
     internal Climate BasinClimate {get;}
@@ -234,7 +234,7 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
             double p1=LegacyPerlin.Lerp(LegacyPerlin.Lerp(samples[S(sx,sy+1,sz)],samples[S(sx+1,sy+1,sz)],fx),
                 LegacyPerlin.Lerp(samples[S(sx,sy+1,sz+1)],samples[S(sx+1,sy+1,sz+1)],fx),fz);
             double density=LegacyPerlin.Lerp(p0,p1,fy);
-            blocks[Coordinates.Index(x,y,z)]=(byte)(y==0?BlockType.Bedrock:density>0?BlockType.Stone:y<SeaLevel?BlockType.WaterSource:BlockType.Air);
+            blocks[Coordinates.Index(x,y,z)]=(byte)(y==0&&GenerationVersion<6?BlockType.Bedrock:density>0?BlockType.Stone:y<SeaLevel?BlockType.WaterSource:BlockType.Air);
         }
         // Paint exposed solid surfaces without filling overhangs/caves.
         for(int z=0;z<16;z++)for(int x=0;x<16;x++)

@@ -300,7 +300,7 @@ namespace MDSM.Worlds
             return found==null?Array.Empty<Point3>():found.ToArray();
         }
         internal void RestoreChunk(Point3[] columns,FallingBlockState[] falling)
-        {foreach(var p in columns)Enqueue(p);foreach(var s in falling){if(!Blocks.Falls(s.Block)||!double.IsFinite(s.Y)||s.Y<0||s.Y>127||!double.IsFinite(s.DownwardSpeed)||s.DownwardSpeed<0||s.DownwardSpeed>TerminalSpeed)throw new System.IO.InvalidDataException("Invalid falling block.");Add(s);}}
+        {foreach(var p in columns)Enqueue(p);foreach(var s in falling){if(!Blocks.Falls(s.Block)||!double.IsFinite(s.Y)||s.Y<DimensionConfig.Overworld.Bounds.MinY||s.Y>127||!double.IsFinite(s.DownwardSpeed)||s.DownwardSpeed<0||s.DownwardSpeed>TerminalSpeed)throw new System.IO.InvalidDataException("Invalid falling block.");Add(s);}}
         internal void DetachChunk(ChunkAddress a)
         {
             if(_columns.Count>0 && _queued.RemoveWhere(p=>ChunkGameplay.Owns(a,p))>0)
