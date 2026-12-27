@@ -36,8 +36,27 @@ public sealed partial class World
         MDSM.ContentModel.PaletteChunk.Uniform(MDSM.ContentModel.BlockStates.Default(BlockType.Bedrock));
     private static readonly MDSM.ContentModel.PaletteSection MissingBedrockSection =
         new(MDSM.ContentModel.BlockStates.Default(BlockType.Bedrock));
+    private static readonly MDSM.ContentModel.PaletteSection MissingAirSection =
+        new(MDSM.ContentModel.BlockStates.Default(BlockType.Air));
 
     internal long MeshOriginX, MeshOriginZ;
+    internal BetaDensityGenerator SnapshotTerrainGen;
+    internal ColumnHeightmapCache LiveHeightmaps;
+    internal long SnapshotCenterChunkX, SnapshotCenterChunkZ;
+
+    internal void PopulateMissingSnapshotHeightmaps()
+    {
+        if (Heightmaps == null || LiveHeightmaps == null || SnapshotTerrainGen == null) return;
+        for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            var localAddr = new ChunkAddress(dx, dz);
+            if (Heightmaps.TryGet(localAddr, out _)) continue;
+            var srcCol = new ChunkAddress(SnapshotCenterChunkX + dx, SnapshotCenterChunkZ + dz);
+            var map = LiveHeightmaps.GetOrCompute(srcCol, SnapshotTerrainGen);
+            if (map != null) Heightmaps.SetForSnapshot(localAddr, map);
+        }
+    }
 
     internal World SectionMeshSnapshot(CubicSection center)
     {
@@ -46,17 +65,21 @@ public sealed partial class World
         copy.MeshOriginX = center.OriginX;
         copy.MeshOriginZ = center.OriginZ;
         copy.Heightmaps = new ColumnHeightmapCache();
+        copy.LiveHeightmaps = Heightmaps;
+        copy.SnapshotTerrainGen = ChunkLifecycle?.Generator as BetaDensityGenerator;
+        copy.SnapshotCenterChunkX = center.Coord.X;
+        copy.SnapshotCenterChunkZ = center.Coord.Z;
 
         int minSecY = MinY >> 4;
         int maxSecY = (MaxY >> 4) - 1;
-        var gen = ChunkLifecycle?.Generator as BetaDensityGenerator;
 
         for (int dz = -1; dz <= 1; dz++)
         for (int dx = -1; dx <= 1; dx++)
         {
             var srcCol = new ChunkAddress(center.Coord.X + dx, center.Coord.Z + dz);
-            var map = Heightmaps?.GetOrCompute(srcCol, gen);
-            if (map != null) copy.Heightmaps.SetForSnapshot(new ChunkAddress(dx, dz), map);
+            ColumnHeightmap map = null;
+            if (Heightmaps != null && Heightmaps.TryGet(srcCol, out map))
+                copy.Heightmaps.SetForSnapshot(new ChunkAddress(dx, dz), map);
 
             for (int dy = -1; dy <= 1; dy++)
             {
@@ -69,6 +92,13 @@ public sealed partial class World
                     var cloned = new CubicSection(localCoord, src.Storage.CloneReadOnly());
                     cloned.CopyCachesFrom(src);
                     copy._residentSections[localCoord] = cloned;
+                }
+                else if (sy >= Height / 16)
+                {
+                    // Unloaded upper sky sections must NEVER act as an opaque bedrock roof over mountains.
+                    copy._residentSections[localCoord] = new CubicSection(localCoord, MissingAirSection);
+                    if (map == null || sy * 16 <= map.HighestNonAirY + 16)
+                        (copy._meshMissingSections ??= new()).Add(localCoord);
                 }
                 else
                 {

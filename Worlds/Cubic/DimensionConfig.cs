@@ -53,7 +53,7 @@ public sealed record DimensionConfig(
     public static readonly DimensionConfig Overworld = new(
         Id: OverworldId,
         DefaultGenerator: new("mdsm:beta"),
-        Bounds: new(MinY: -1024, MaxY: World.Height, VoidKillY: -1040, BuildMinY: -1024, BuildMaxY: World.Height),
+        Bounds: new(MinY: -1024, MaxY: 1_048_576, VoidKillY: -1040, BuildMinY: -1024, BuildMaxY: 1_048_576),
         CubicStreaming: true,
         HasSkylight: true,
         AmbientLight: 0,

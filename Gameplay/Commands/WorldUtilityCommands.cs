@@ -34,7 +34,9 @@ internal sealed partial class WorldCommands
             if (!ExplorationTools.NearestBiome(session.World, senderPlayer.AbsolutePosition, targetBiome, out long bx, out long bz, out int dist))
                 return Error($"Biome {Climate.DisplayName(targetBiome)} was not found within search range in this world.");
             int tpY = 96;
-            if (session.World.IsInfinite && session.World.TryGetChunkAt(bx, bz, out var chunk))
+            if (session.World.IsInfinite && session.World.ChunkLifecycle?.Generator is BetaDensityGenerator planGen)
+                tpY = Math.Max(64, planGen.PlanSurface(bx, bz) + 2);
+            else if (session.World.IsInfinite && session.World.TryGetChunkAt(bx, bz, out var chunk))
                 tpY = Math.Max(64, chunk.SurfaceY(Coordinates.Mod(bx, 16), Coordinates.Mod(bz, 16)) + 1);
             else if (!session.World.IsInfinite && session.World.Contains(bx, 0, bz))
                 tpY = Math.Max(1, session.World.SurfaceY((int)bx, (int)bz) + 1);
@@ -284,7 +286,7 @@ internal sealed partial class WorldCommands
     private static bool TryTeleportTarget(CommandTarget target, WorldPosition dest, GameSession session, MultiplayerHost host, bool allowFluid, out string error)
     {
         error = "Unsafe destination: outside world, blocked, occupied, or in water/lava/fire. Nothing moved.";
-        double maxY = target.Player.Creative ? 1_000_000 : World.Height + 16;
+        double maxY = target.Player.Creative ? session.World.MaxY - 2 : session.World.MaxY + 16;
         if (!dest.Valid || dest.Y < session.World.MinY || dest.Y > maxY) return false;
         if (session.World.IsInfinite)
         {
@@ -332,7 +334,108 @@ internal sealed partial class WorldCommands
             "weather" => new(true, WeatherUsage + "\nQuery the current weather, clear active precipitation,\nor start rain (snow in snowy biomes) centered on you."),
             "season" => new(true, SeasonUsage + "\nRequires Seasons: On and Allow Cheats: On.\nManual overrides persist with the world; use /season auto (or reset) to resume the local calendar."),
             "gamemode" => new(true, "/gamemode <survival|creative> [player|@a]\nDefaults to yourself. Specify a player name for one player, or @a for everyone.\nPreserves inventory and equipment."),
+            "fullbright" => new(true, "/fullbright [on|off]\nRenders the world at max visual brightness without changing actual light levels or mob spawning."),
+            "gottadigfast" => new(true, "/gottadigfast [on|off]\nIn Creative mode, removes repeat break/place cooldown while holding click. Does nothing in Survival."),
+            "noclip" => new(true, "/noclip [on|off]\nDisables block collision so you can fly freely through terrain."),
+            "gottagofast" => new(true, "/gottagofast <multiplier|default>\nSets movement/flight speed to default (1x) or a positive float multiplier.\nDisables Creative fast-flight boost whenever speed is not default."),
+            "fill" => new(true, "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>\nFills an inclusive 3D box (optional commas allowed, ~ relative coords supported). Max 65,536 blocks."),
+            "chunkborders" => new(true, "/chunkborders [on|off]\nToggles 3D wireframe chunk column and 16x16x16 cubic section borders around the player."),
             _ => Error("Unknown help topic. Use /help.")
         };
+    }
+
+    private static bool TryParseToggle(string[] args, bool current, out bool next)
+    {
+        next = !current;
+        if (args.Length == 1) return true;
+        if (args.Length != 2) return false;
+        switch (args[1].ToLowerInvariant())
+        {
+            case "on" or "true" or "1": next = true; return true;
+            case "off" or "false" or "0": next = false; return true;
+            default: return false;
+        }
+    }
+
+    private static CommandResult FullbrightCommand(string[] args, GameSession session, RemotePlayerSession senderPeer)
+    {
+        if (senderPeer != null) return Error("/fullbright is a local visual setting and can only be toggled by the host.");
+        if (!TryParseToggle(args, session.Fullbright, out bool enabled)) return Error("Usage: /fullbright [on|off]");
+        session.Fullbright = enabled;
+        return new(true, enabled
+            ? "Fullbright enabled (visual only; world light levels unchanged)."
+            : "Fullbright disabled.");
+    }
+
+    private static CommandResult GottaDigFastCommand(string[] args, GameSession session, RemotePlayerSession senderPeer)
+    {
+        if (senderPeer != null) return Error("/gottadigfast is only supported for the local player.");
+        if (!TryParseToggle(args, session.GottaDigFast, out bool enabled)) return Error("Usage: /gottadigfast [on|off]");
+        session.GottaDigFast = enabled;
+        return new(true, enabled
+            ? "GottaDigFast enabled (Creative break/place cooldown removed; Survival unaffected)."
+            : "GottaDigFast disabled.");
+    }
+
+    private static CommandResult NoclipCommand(string[] args, GameSession session, Player senderPlayer)
+    {
+        if (!TryParseToggle(args, senderPlayer.Noclip, out bool enabled)) return Error("Usage: /noclip [on|off]");
+        senderPlayer.Noclip = enabled;
+        if (enabled) senderPlayer.SetFlightEnabled(true);
+        else if (!senderPlayer.Creative) senderPlayer.SetFlightEnabled(false);
+        return new(true, enabled ? "Noclip enabled (block collision disabled)." : "Noclip disabled.");
+    }
+
+    private static CommandResult GottaGoFastCommand(string[] args, Player senderPlayer)
+    {
+        if (args.Length != 2) return Error("Usage: /gottagofast <multiplier|default>");
+        string token = args[1].Trim().ToLowerInvariant();
+        if (token == "default")
+        {
+            senderPlayer.SetSpeedMultiplier(1f);
+            return new(true, "Speed reset to default (1x). Creative fast-flight boost re-enabled.");
+        }
+        if (!float.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out float mult) || !float.IsFinite(mult) || mult <= 0f)
+            return Error("Speed multiplier must be 'default' or a positive number (negative and zero values are rejected).");
+        senderPlayer.SetSpeedMultiplier(mult);
+        if (!senderPlayer.HasCustomSpeed)
+            return new(true, "Speed reset to default (1x). Creative fast-flight boost re-enabled.");
+        return new(true, FormattableString.Invariant($"Speed set to {senderPlayer.SpeedMultiplier:0.###}x. Creative fast-flight boost disabled."));
+    }
+
+    private static CommandResult FillCommand(string[] args, GameSession session, Player senderPlayer)
+    {
+        const string usage = "Usage: /fill <x1> <y1> <z1> <x2> <y2> <z2> <block> (commas optional)";
+        // Flatten optional commas inside/between coordinate tokens (e.g. "0,64,0" or "0, 64, 0,").
+        var parts = new System.Collections.Generic.List<string>(8);
+        for (int i = 1; i < args.Length; i++)
+        {
+            foreach (string sub in args[i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                parts.Add(sub);
+        }
+        if (parts.Count != 7) return Error(usage);
+        var origin = senderPlayer.AbsolutePosition;
+        if (!Coordinate(parts[0], origin.X, out double x1)
+            || !Coordinate(parts[1], origin.Y, out double y1)
+            || !Coordinate(parts[2], origin.Z, out double z1)
+            || !Coordinate(parts[3], origin.X, out double x2)
+            || !Coordinate(parts[4], origin.Y, out double y2)
+            || !Coordinate(parts[5], origin.Z, out double z2))
+            return Error("Fill coordinates must be finite numbers, ~, or offsets such as ~5.");
+        if (!TryBlock(parts[6], out BlockType block))
+            return Error($"Unknown block '{parts[6]}'.");
+        var p1 = new Point3((long)Math.Floor(x1), (int)Math.Floor(y1), (long)Math.Floor(z1));
+        var p2 = new Point3((long)Math.Floor(x2), (int)Math.Floor(y2), (long)Math.Floor(z2));
+        if (!session.World.FillBox(p1, p2, block, out int changed, out string fillErr))
+            return Error(fillErr);
+        return new(true, $"Filled {changed} block(s) with {block}.");
+    }
+
+    private static CommandResult ChunkBordersCommand(string[] args, GameSession session, RemotePlayerSession senderPeer)
+    {
+        if (senderPeer != null) return Error("/chunkborders is a local visual overlay and can only be toggled by the host.");
+        if (!TryParseToggle(args, session.ChunkBorders, out bool enabled)) return Error("Usage: /chunkborders [on|off]");
+        session.ChunkBorders = enabled;
+        return new(true, enabled ? "Chunk and cubic section borders enabled." : "Chunk and cubic section borders disabled.");
     }
 }

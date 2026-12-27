@@ -42,10 +42,26 @@ internal static class CommandCompletion
         string beforeText=text[..start];
         if(!WorldCommands.TryTokenize(beforeText,out string[] before,out _))before=beforeText.Split(' ',StringSplitOptions.RemoveEmptyEntries);
         var options=new List<string>();
-        if(before.Length==0)options.AddRange(new[]{"/give","/spawn","/kill","/time","/weather","/season","/gamemode","/help","/locate","/tp","/precision","/op","/deop"});
+        if(before.Length==0)options.AddRange(new[]{"/give","/spawn","/kill","/time","/weather","/season","/gamemode","/help","/locate","/tp","/precision","/fullbright","/gottadigfast","/noclip","/gottagofast","/fill","/chunkborders","/op","/deop"});
         else switch(before[0].ToLowerInvariant())
         {
             case "/precision":if(before.Length==1)options.AddRange(new[]{"modern","legacy"});break;
+            case "/fullbright":
+            case "/gottadigfast":
+            case "/noclip":
+            case "/chunkborders":
+                if(before.Length==1)options.AddRange(new[]{"on","off"});break;
+            case "/gottagofast":
+                if(before.Length==1)options.AddRange(new[]{"default","0.5","1","2","5","10"});break;
+            case "/fill":
+                if(before.Length>=1&&before.Length<=6)options.Add("~");
+                else if(before.Length==7)
+                {
+                    options.AddRange(new[]{"air","water","lava","stone","bedrock","snow_block"});
+                    foreach(var item in Items.Obtainable)
+                        if(Items.TryGetBlock(item,out _))options.Add(WorldCommands.Key(Items.Name(item)));
+                }
+                break;
             case "/locate":
                 if(before.Length==1)options.AddRange(new[]{"biome","structure"});
                 else if(before.Length==2 && before[1].Equals("biome",StringComparison.OrdinalIgnoreCase))options.AddRange(MDSM.Worlds.Climate.BiomeKeys);
@@ -71,7 +87,7 @@ internal static class CommandCompletion
                 if(before.Length==1)options.AddRange(new[]{"survival","creative"});
                 else if(before.Length==2)options.AddRange(new[]{"@p","@s","@a"});
                 break;
-            case "/help":if(before.Length==1)options.AddRange(new[]{"give","spawn","kill","time","weather","season","gamemode","locate","tp","precision","op","deop","items","mobs"});break;
+            case "/help":if(before.Length==1)options.AddRange(new[]{"give","spawn","kill","time","weather","season","gamemode","locate","tp","precision","fullbright","gottadigfast","noclip","gottagofast","fill","chunkborders","op","deop","items","mobs"});break;
         }
         options.RemoveAll(s=>!s.StartsWith(prefix,StringComparison.OrdinalIgnoreCase));options.Sort(StringComparer.Ordinal);return options.ToArray();
     }

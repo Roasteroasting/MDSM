@@ -19,7 +19,8 @@ public partial class Game1
     protected override void EndDraw()
     {
         base.EndDraw();
-        _framePacer.EndFrame();
+        if (!_settings.VSync)
+            _framePacer.EndFrame();
         bool inGameplay = _creation != null || _created.HasValue
             || (_session != null && State is GameState.Playing or GameState.Inventory or GameState.Command or GameState.SignEditing or GameState.NametagEditing or GameState.Sleeping);
         _frameLimiter.Wait(_settings, inGameplay, IsActive, IsHosting || IsMultiplayerClient);
@@ -35,6 +36,9 @@ public partial class Game1
             _session.Camera.PresentationOffset = Camera.PrecisionOffset(_session.World.AbsolutePosition(_session.Camera.Position), _settings.LegacyVisualPrecision);
             _session.Camera.UpdateThirdPerson(_session.World);
             _renderer.Brightness = _settings.Brightness;
+            _renderer.Fullbright = _session.Fullbright;
+            _renderer.ShowChunkBorders = _session.ChunkBorders;
+            float entityBrightness = _session.Fullbright ? MDSM.Rendering.WorldRenderer.FullbrightBrightness : _settings.Brightness;
             _renderer.SmoothLighting = _settings.SmoothLighting;
             _renderer.FancyGraphics = _settings.FancyGraphics;
             _renderer.ShadowsEnabled = _settings.SunShadows;
@@ -90,15 +94,15 @@ public partial class Game1
                 _renderer.Draw(_session.Camera, State == GameState.Playing && _presentation.HudVisible ? _selection : null, _session.Items, progress, _fallingInterpolation, miningCell);
                 terrainMs = Stopwatch.GetElapsedTime(tTerrain0).TotalMilliseconds;
                 long tMobs0 = Stopwatch.GetTimestamp();
-                _mobRenderer.Draw(_session.Camera, _session.Mobs, _session.Hostiles, _session.World, _settings.Brightness,
+                _mobRenderer.Draw(_session.Camera, _session.Mobs, _session.Hostiles, _session.World, entityBrightness,
                     _session.Player.Position + new Vector3(0, 1.28f, 0) + _session.Camera.Right * .22f, _settings.RainAtmosphere);
                 if (localPlayerVisual.HasValue)
-                    _remotePlayers.DrawLocalPlayer(_session.Camera, localPlayerVisual.Value, _session.World, _settings.Brightness, _settings.RainAtmosphere);
+                    _remotePlayers.DrawLocalPlayer(_session.Camera, localPlayerVisual.Value, _session.World, entityBrightness, _settings.RainAtmosphere);
                 if (activeRemotes is { Count: > 0 } remotes)
-                    _remotePlayers.Draw(_session.Camera, remotes, _session.World, _settings.Brightness, GraphicsDevice.Viewport, _presentation.HudVisible, _settings.RainAtmosphere);
-                _projectileRenderer.Draw(_session.Camera, _session.Projectiles, _session.World, _settings.Brightness, _settings.RainAtmosphere);
-                _boatRenderer.Draw(_session.Camera, _session.Boats, _session.World, _settings.Brightness, _settings.RainAtmosphere);
-                _tntRenderer.Draw(_session.Camera, _session.Tnt, _session.World, _settings.Brightness, _settings.RainAtmosphere);
+                    _remotePlayers.Draw(_session.Camera, remotes, _session.World, entityBrightness, GraphicsDevice.Viewport, _presentation.HudVisible, _settings.RainAtmosphere);
+                _projectileRenderer.Draw(_session.Camera, _session.Projectiles, _session.World, entityBrightness, _settings.RainAtmosphere);
+                _boatRenderer.Draw(_session.Camera, _session.Boats, _session.World, entityBrightness, _settings.RainAtmosphere);
+                _tntRenderer.Draw(_session.Camera, _session.Tnt, _session.World, entityBrightness, _settings.RainAtmosphere);
                 mobsMs = Stopwatch.GetElapsedTime(tMobs0).TotalMilliseconds;
                 _renderer.DrawWater(_session.Camera);
                 waterMs = _renderer.LastWaterMilliseconds;
@@ -122,7 +126,7 @@ public partial class Game1
                 {
                     float alpha = _simulationClock.Fraction;
                     _firstPerson.Draw(State, _session.Inventory,
-                        BlockLighting.Visibility(_session.World.Lighting.ForRendering(_session.Camera.Position), _settings.Brightness),
+                        BlockLighting.Visibility(_session.World.Lighting.ForRendering(_session.Camera.Position), entityBrightness),
                         walkingBob: _session.Camera.PresentationTransform,
                         equip: _session.Hand.EquipTransform(alpha),
                         bowPower: bowPower,

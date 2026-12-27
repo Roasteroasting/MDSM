@@ -43,7 +43,7 @@ internal sealed partial class ChunkMeshBuilder
     private int _sectionY;
     private bool _sectionEmpty, _sectionUniformOpaque;
     private readonly byte[] _columnBiomes = new byte[Chunk.Size * Chunk.Size];
-    private readonly short[] _columnGroundY = new short[Chunk.Size * Chunk.Size];
+    private readonly int[] _columnGroundY = new int[Chunk.Size * Chunk.Size];
     internal static readonly Color SnowyLeafTint = new(248, 250, 255);
     internal static readonly Color ConiferFrostSideTint = new(226, 240, 255);
     internal static readonly Color ConiferFrostTopTint = new(236, 246, 255);
@@ -130,7 +130,7 @@ internal sealed partial class ChunkMeshBuilder
         if (!section.IsCompletelyOpaque) return false;
         var c = section.Coord;
         int minSecY = world.MinY >> 4;
-        int maxSecY = (World.Height / 16) - 1;
+        int maxSecY = (world.MaxY >> 4) - 1;
         // Upper neighbor above sky exposes the top face.
         if (c.Y + 1 > maxSecY) return false;
         if (!world.TryGetCubicSection(new(c.X + 1, c.Y, c.Z), out var nx1) || !nx1.IsCompletelyOpaque) return false;
@@ -171,11 +171,11 @@ internal sealed partial class ChunkMeshBuilder
         _sectionUniformOpaque = section.Storage.BitsPerCell == 0 && IsUniformPlainOpaque(section.Storage.TypeAt(0));
         _hasRims = world.Industry.HasAnyRims;
         Array.Clear(_columnBiomes);
-        Array.Fill(_columnGroundY, short.MinValue);
+        Array.Fill(_columnGroundY, int.MinValue);
         _haloMissingMask = 0;
         _atCoordinateEdge = world.IsInfinite && (!MDSM.Worlds.Streaming.Coordinates.Valid(section.OriginX - 16, section.OriginZ - 16) || !MDSM.Worlds.Streaming.Coordinates.Valid(section.OriginX + 31, section.OriginZ + 31));
         int minSecY = world.MinY >> 4;
-        int maxSecY = (World.Height / 16) - 1;
+        int maxSecY = (world.MaxY >> 4) - 1;
         for (int dy = -1; dy <= 1; dy++)
         {
             int sy = section.Coord.Y + dy;
@@ -234,7 +234,7 @@ internal sealed partial class ChunkMeshBuilder
         _sectionEmpty = _sectionUniformOpaque = false;
         _hasRims = world.Industry.HasAnyRims;
         Array.Clear(_columnBiomes);
-        Array.Fill(_columnGroundY, short.MinValue);
+        Array.Fill(_columnGroundY, int.MinValue);
         _haloOriginX = chunk.OriginX;
         _haloOriginZ = chunk.OriginZ;
         _haloMissingMask = 0;
@@ -254,7 +254,7 @@ internal sealed partial class ChunkMeshBuilder
     private BlockType SampleHaloBlock(long wx, int wy, long wz)
     {
         if (wy < _world.MinY) return _world.IsInfinite ? BlockType.Bedrock : BlockType.Air;
-        if (wy >= World.Height) return BlockType.Air;
+        if (wy >= _world.MaxY) return BlockType.Air;
         long dx = wx - _haloOriginX, dz = wz - _haloOriginZ;
         if (_buildingSection != null)
         {
@@ -285,7 +285,7 @@ internal sealed partial class ChunkMeshBuilder
 
     internal bool TrySampleHaloBlock(long wx, int wy, long wz, out BlockType block)
     {
-        if (wy >= World.Height) { block = BlockType.Air; return true; }
+        if (wy >= _world.MaxY) { block = BlockType.Air; return true; }
         if (wy < _world.MinY) { block = _world.IsInfinite ? BlockType.Bedrock : BlockType.Air; return true; }
         long dx = wx - _haloOriginX, dz = wz - _haloOriginZ;
         if (_buildingSection != null)
@@ -337,8 +337,8 @@ internal sealed partial class ChunkMeshBuilder
     private int ColumnTerrainGroundY(int x, int z)
     {
         int idx = z * Chunk.Size + x;
-        short cached = _columnGroundY[idx];
-        if (cached != short.MinValue) return cached;
+        int cached = _columnGroundY[idx];
+        if (cached != int.MinValue) return cached;
         int ground = 0;
         if (_buildingChunk != null)
         {
@@ -361,7 +361,7 @@ internal sealed partial class ChunkMeshBuilder
         {
             ground = Math.Max(0, _world.SurfaceY(_haloOriginX + x, _haloOriginZ + z));
         }
-        _columnGroundY[idx] = (short)Math.Clamp(ground, short.MinValue + 1, short.MaxValue);
+        _columnGroundY[idx] = ground;
         return ground;
     }
 

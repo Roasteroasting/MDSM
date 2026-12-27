@@ -248,18 +248,38 @@ public sealed partial class World
     {
         if(!IsInfinite || LiveMobs==null || ChunkLifecycle==null)return;
         // Publication/retirement replaces the resident array; walking across a
-        // chunk boundary changes Center. Nothing else changes this ownership
-        // window, so avoid hundreds of dictionary probes on every render tick.
+        // chunk boundary changes Center. Time-slice wake/sleep transitions so a
+        // border crossing never spikes the main thread past a 165Hz frame budget.
         if(_simulationResidentVersion==ResidentVersion&&_simulationCentersRevision==ChunkLifecycle.CentersRevision)return;
-        _simulationResidentVersion=ResidentVersion;_simulationCentersRevision=ChunkLifecycle.CentersRevision;Electricity.Invalidate();
+        long start=System.Diagnostics.Stopwatch.GetTimestamp();
+        int changed=0;
+        bool remaining=false;
+        Electricity.Invalidate();
         foreach(var chunk in Chunks)
         {
             var a=new ChunkAddress(chunk.X,chunk.Z);
             if(ChunkLifecycle.TryGet(a,out var resident) && (resident.FrozenState!=null || resident.FrozenMetadata!=null))continue;
             bool active=IsSimulated(new(chunk.OriginX,0,chunk.OriginZ));
-            if(active && _sleeping.ContainsKey(a))
-            {var state=CaptureGameplay(a);DetachGameplay(a,false);_sleeping.Remove(a);RestoreGameplay(a,state,false,validate:false);Fluids.EnqueueInitialize(chunk);LavaFlow.EnqueueInitialize(chunk);}
-            else if(!active && !_sleeping.ContainsKey(a)){var snapshot=CaptureGameplay(a);DetachGameplay(a,false);_sleeping[a]=snapshot;}
+            bool isSleeping=_sleeping.ContainsKey(a);
+            if(active==!isSleeping)continue;
+            if(changed>=2 || (changed>0 && System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds>=0.45))
+            {remaining=true;break;}
+            if(active && isSleeping)
+            {
+                var frozen = _sleeping[a];
+                _sleeping.Remove(a);
+                RestoreGameplay(a,frozen,false,validate:false);
+                Fluids.EnqueueInitialize(chunk);LavaFlow.EnqueueInitialize(chunk);
+            }
+            else
+            {
+                var snapshot=CaptureGameplay(a);
+                DetachGameplay(a,false);
+                _sleeping[a]=snapshot;
+            }
+            changed++;
         }
+        if(!remaining)
+        {_simulationResidentVersion=ResidentVersion;_simulationCentersRevision=ChunkLifecycle.CentersRevision;}
     }
 }

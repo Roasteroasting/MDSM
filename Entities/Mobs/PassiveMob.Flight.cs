@@ -76,10 +76,29 @@ public sealed partial class PassiveMob
         Grounded = false;
     }
 
+    private static bool IsBirdFluidHazard(World world, int x, int y, int z)
+    {
+        BlockType b = world.GetBlock(x, y, z);
+        return Water.IsWater(b) || Lava.IsLava(b);
+    }
+
+    private static bool HasWaterBelow(World world, int x, int y, int z, int depth = 4)
+    {
+        for (int dy = 0; dy <= depth; dy++)
+        {
+            int py = y - dy;
+            if (py < world.MinY) return false;
+            BlockType b = world.GetBlock(x, py, z);
+            if (Water.IsWater(b) || Lava.IsLava(b)) return true;
+            if (Blocks.IsSolid(b)) return false;
+        }
+        return false;
+    }
+
     private static bool IsBirdObstacle(World world, int x, int y, int z)
     {
         BlockType b = world.GetBlock(x, y, z);
-        return b != BlockType.Air && (WoodContent.IsLeaves(b) || Blocks.IsSolid(b));
+        return b != BlockType.Air && (WoodContent.IsLeaves(b) || Blocks.IsSolid(b) || Water.IsWater(b) || Lava.IsLava(b));
     }
 
     internal static bool IsValidOpenPerch(World world, int px, int py, int pz, float minElevatedY)
@@ -88,8 +107,9 @@ public sealed partial class PassiveMob
         if (px < world.LocalMinX + 1 || px >= world.LocalMaxX - 1 || pz < world.LocalMinZ + 1 || pz >= world.LocalMaxZ - 1)
             return false;
         BlockType b = world.GetBlock(px, py, pz);
+        if (Water.IsWater(b) || Lava.IsLava(b)) return false;
         bool isPerch = WoodContent.IsLeaves(b) || WoodContent.IsLog(b) || WoodContent.IsFence(b) || WoodContent.IsPlanks(b)
-            || (py > minElevatedY && world.IsSolid(px, py, pz) && !Water.IsWater(b) && !Lava.IsLava(b));
+            || (py > minElevatedY && world.IsSolid(px, py, pz));
         if (!isPerch) return false;
         // Require 2 clear Air blocks directly above the perch.
         if (world.GetBlock(px, py + 1, pz) != BlockType.Air || world.GetBlock(px, py + 2, pz) != BlockType.Air)
@@ -105,17 +125,27 @@ public sealed partial class PassiveMob
 
     private Vector3 PickSoaringTarget(World world, bool highSoar)
     {
-        float angle = Yaw + (_random.NextSingle() - 0.5f) * 1.8f + (highSoar ? 1.1f : 0.4f);
-        float radius = highSoar ? 14f + _random.NextSingle() * 6f : 10f + _random.NextSingle() * 6f;
-        int tx = (int)MathF.Floor(Position.X - MathF.Sin(angle) * radius);
-        int tz = (int)MathF.Floor(Position.Z - MathF.Cos(angle) * radius);
-        tx = Math.Clamp(tx, world.LocalMinX + 2, world.LocalMaxX - 3);
-        tz = Math.Clamp(tz, world.LocalMinZ + 2, world.LocalMaxZ - 3);
-        int surf = Math.Max(world.MinY + 1, world.SurfaceY(tx, tz));
-        float minAlt = highSoar ? surf + 10f : surf + 6f;
-        float maxAlt = highSoar ? surf + 16f : surf + 11f;
-        float targetY = Math.Clamp(minAlt + _random.NextSingle() * (maxAlt - minAlt), world.MinY + 3f, world.MaxY - 4f);
-        return new Vector3(tx + 0.5f, targetY, tz + 0.5f);
+        Vector3 fallback = default;
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            float angle = Yaw + (_random.NextSingle() - 0.5f) * (attempt == 0 ? 1.8f : MathHelper.TwoPi) + (highSoar ? 1.1f : 0.4f);
+            float radius = highSoar ? 14f + _random.NextSingle() * 6f : 10f + _random.NextSingle() * 6f;
+            int tx = (int)MathF.Floor(Position.X - MathF.Sin(angle) * radius);
+            int tz = (int)MathF.Floor(Position.Z - MathF.Cos(angle) * radius);
+            tx = Math.Clamp(tx, world.LocalMinX + 2, world.LocalMaxX - 3);
+            tz = Math.Clamp(tz, world.LocalMinZ + 2, world.LocalMaxZ - 3);
+            int surf = Math.Max(world.MinY + 1, world.SurfaceY(tx, tz));
+            int waterY = Math.Max(surf, (int)MathF.Ceiling(BlockParticles.FindWaterSurfaceY(world, new Vector3(tx + 0.5f, surf, tz + 0.5f))));
+            bool overWater = HasWaterBelow(world, tx, waterY + 1, tz, 6);
+            int baseAlt = overWater ? waterY : surf;
+            float minAlt = highSoar ? baseAlt + 10f : baseAlt + 6f;
+            float maxAlt = highSoar ? baseAlt + 16f : baseAlt + 11f;
+            float targetY = Math.Clamp(minAlt + _random.NextSingle() * (maxAlt - minAlt), world.MinY + 3f, world.MaxY - 4f);
+            Vector3 candidate = new(tx + 0.5f, targetY, tz + 0.5f);
+            if (!overWater) return candidate;
+            fallback = candidate;
+        }
+        return fallback;
     }
 
     private bool TryFindNearbyPerch(World world, Vector3 preferDir, out Vector3 perchPos)
@@ -188,7 +218,7 @@ public sealed partial class PassiveMob
             OwlSleeping = false;
             if ((_flightStateTimer -= dt) <= 0f)
             {
-                if (!isRaven && _random.Next(10) == 0)
+                if (!isRaven && _random.Next(10) == 0 && !HasWaterBelow(world, px, py, pz, 16))
                 {
                     FlightState = BirdFlightState.Ground;
                     _flightStateTimer = 3.0f + _random.NextSingle() * 2.5f;
@@ -216,12 +246,15 @@ public sealed partial class PassiveMob
         int cz = (int)MathF.Floor(Position.Z);
 
         bool insideObstacle = IsBirdObstacle(world, cx, cy, cz) || IsBirdObstacle(world, cx, cy + 1, cz);
-        if (insideObstacle)
+        bool inWaterNow = IsBirdFluidHazard(world, cx, cy, cz) || IsBirdFluidHazard(world, cx, cy - 1, cz);
+        if (insideObstacle || inWaterNow)
         {
-            float nyUp = Math.Clamp(Position.Y + 4.8f * dt, world.MinY + 1f, world.MaxY - 2f);
+            float climbRate = inWaterNow ? 5.5f : 4.8f;
+            float nyUp = Math.Clamp(Position.Y + climbRate * dt, world.MinY + 1f, world.MaxY - 2f);
             Position = new Vector3(Position.X, nyUp, Position.Z);
-            _takeoffClimbSeconds = MathF.Max(_takeoffClimbSeconds, 0.4f);
-            _velocity = new Vector3(0f, 4.8f, 0f);
+            _takeoffClimbSeconds = MathF.Max(_takeoffClimbSeconds, inWaterNow ? 0.55f : 0.4f);
+            if (inWaterNow) SetFlightTargetLocal(world, PickSoaringTarget(world, isRaven || isOwl));
+            _velocity = new Vector3(0f, climbRate, 0f);
             Grounded = false;
             Walking = false;
             return;
@@ -309,12 +342,22 @@ public sealed partial class PassiveMob
         float fwdZ = Position.Z - MathF.Cos(Yaw) * 1.1f;
         int fx = (int)MathF.Floor(fwdX);
         int fz = (int)MathF.Floor(fwdZ);
+        int fx2 = (int)MathF.Floor(Position.X - MathF.Sin(Yaw) * 2.6f);
+        int fz2 = (int)MathF.Floor(Position.Z - MathF.Cos(Yaw) * 2.6f);
+        bool waterAheadOrBelow = HasWaterBelow(world, cx, cy - 1, cz, 3)
+            || HasWaterBelow(world, fx, cy, fz, 3)
+            || HasWaterBelow(world, fx2, cy, fz2, 3);
         bool blockedAhead = IsBirdObstacle(world, fx, cy, fz) || IsBirdObstacle(world, fx, cy + 1, fz);
 
         float undulate = isGoldfinch ? MathF.Sin(AnimTime * 6.5f) * 1.2f : 0f;
         Vector3 vel = blockedAhead
             ? new Vector3(dir.X * flightSpeed * 0.3f, 4.5f, dir.Z * flightSpeed * 0.3f)
             : dir * flightSpeed + Vector3.Up * undulate;
+        if (waterAheadOrBelow)
+        {
+            vel.Y = MathF.Max(vel.Y, 3.8f);
+            Yaw = MathHelper.WrapAngle(Yaw + 1.4f * dt);
+        }
         _velocity = vel;
 
         float nx = Math.Clamp(Position.X + vel.X * dt, world.LocalMinX + HalfWidth, world.LocalMaxX - HalfWidth);

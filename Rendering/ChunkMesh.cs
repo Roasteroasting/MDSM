@@ -196,7 +196,7 @@ internal sealed class ChunkMesh : IDisposable
     {
         if (count > 0)
         {
-            if (buffer == null || buffer.VertexCount < count || buffer.VertexCount > Math.Max(step * 4, count * 2))
+            if (buffer == null || buffer.VertexCount < count || buffer.VertexCount > Math.Max(step * 8, count * 4))
             {
                 // Leave room for edits instead of reallocating after every added face.
                 // A modest edit margin avoids the up-to-100% waste of power-of-two capacities.

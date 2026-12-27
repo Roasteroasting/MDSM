@@ -9,7 +9,7 @@ using MDSM.Persistence;
 
 namespace MDSM.Worlds.Streaming;
 
-internal sealed record ChunkSnapshot(ChunkAddress Address,int GeneratorVersion,byte[] Blocks,bool FromDisk=false,byte[] Metadata=null,MDSM.ContentModel.PaletteChunk StateData=null,Chunk.CacheSummary? Caches=null,ChunkGameplay DecodedMetadata=null)
+internal sealed record ChunkSnapshot(ChunkAddress Address,int GeneratorVersion,byte[] Blocks,bool FromDisk=false,byte[] Metadata=null,MDSM.ContentModel.PaletteChunk StateData=null,Chunk.CacheSummary? Caches=null,ChunkGameplay DecodedMetadata=null,CubicSection.CacheSummary[] SectionCaches=null)
 {
     private byte[] _blocks = Blocks;
     public byte[] Blocks { get => _blocks ??= StateData == null ? null : MaterializeLegacy(StateData); init => _blocks = value; }
@@ -58,6 +58,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         internal readonly ChunkAddress Address;
         internal readonly MDSM.ContentModel.PaletteChunk Storage;
         internal readonly Chunk.CacheSummary? Caches;
+        internal readonly CubicSection.CacheSummary[] SectionCaches;
         internal byte[] Blocks {get{var bytes=new byte[32768];for(int i=0;i<bytes.Length;i++)bytes[i]=checked((byte)MDSM.ContentModel.BlockStates.Get(Storage[i]).Type);return bytes;}}
         internal BlockType BlockAt(int index) => Storage.TypeAt(index);
         internal readonly byte[] Metadata;
@@ -73,6 +74,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
             Address=snapshot.Address;
             Storage=snapshot.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(snapshot.Blocks);
             Caches=snapshot.Caches;
+            SectionCaches=snapshot.SectionCaches;
             Metadata=snapshot.Metadata;
             DecodedMetadata=snapshot.DecodedMetadata;
             SavedMetadata=snapshot.Metadata;
@@ -136,7 +138,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
     internal int ErrorVersion {get;private set;}
     private void RecordError(Exception e){Error=e;ErrorVersion++;}
     internal bool HasFailed(ChunkAddress address){Owner();return _failed.Contains(address);}
-    internal bool HasFailed(SectionCoord coord){Owner();return coord.Y<0?(Sections!=null&&Sections.HasFailed(coord)):_failed.Contains(coord.Column);}
+    internal bool HasFailed(SectionCoord coord){Owner();return coord.Y<0||coord.Y>=8?(Sections!=null&&Sections.HasFailed(coord)):_failed.Contains(coord.Column);}
     internal void ClearTransientLoadErrors(){Owner();_failed.RemoveWhere(a=>!_loaded.ContainsKey(a));Sections?.ClearTransientLoadErrors();if(_failed.Count==0&&(Sections==null||Sections.Error==null))Error=null;}
     internal CubicSectionStream Sections {get;}
     private SectionCoord[] _sectionCenters=Array.Empty<SectionCoord>();
@@ -162,7 +164,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         LoadedDistance=loaded;RenderDistance=render;_configuredSimulationDistance=simulation;SimulationDistance=simulation;
         _residentLimit=(2*LoadedDistance+1)*(2*LoadedDistance+1);
         _store=new(directory);_generator=WorldGeneratorRegistry.Create(generatorKey??WorldGeneratorRegistry.Beta,seed,generatorVersion);
-        Sections=new CubicSectionStream(seed,directory,generatorVersion);
+        Sections=new CubicSectionStream(seed,directory,generatorVersion,(_generator as BetaDensityGenerator)?.SurfaceClimate);
     }
     private void Owner(){if(Environment.CurrentManagedThreadId!=_owner)throw new InvalidOperationException("Chunk lifecycle must run on its owner thread.");ObjectDisposedException.ThrowIf(_disposed,this);}
     internal bool TryGet(ChunkAddress address,out Resident resident){Owner();return _loaded.TryGetValue(address,out resident);}
@@ -208,10 +210,10 @@ internal sealed class StreamingChunks : IAsyncDisposable
         Sections?.UpdateCenters(centers, LoadedDistance);
         if (Sections?.Error != null && Error == null) RecordError(Sections.Error);
 
-        // Include surface 2D columns only for centers within vertical load range of y >= 0.
+        // Include surface 2D columns for centers within vertical load range of y=0..127 (up to y~640 for Alpine views).
         int surfaceCount = 0;
         for (int i = 0; i < centers.Length; i++)
-            if (centers[i].Y + CubicSectionStream.VerticalLoadedRadius >= 0) surfaceCount++;
+            if (centers[i].Y + CubicSectionStream.VerticalLoadedRadius >= 0 && centers[i].Y <= 40) surfaceCount++;
 
         if (surfaceCount == 0)
         {
@@ -235,7 +237,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         var surfaceCenters = new ChunkAddress[surfaceCount];
         int w = 0;
         for (int i = 0; i < centers.Length; i++)
-            if (centers[i].Y + CubicSectionStream.VerticalLoadedRadius >= 0)
+            if (centers[i].Y + CubicSectionStream.VerticalLoadedRadius >= 0 && centers[i].Y <= 40)
                 surfaceCenters[w++] = centers[i].Column;
         bool sectionChanged = !_sectionCenters.AsSpan().SequenceEqual(centers);
         _sectionCenters = centers.ToArray();
@@ -296,7 +298,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         for(int i=_loading.Count-1;i>=0;i--)
         {
             var job=_loading[i];if(!job.Task.IsCompleted)continue;
-            if(liveStream && publishedCount>0 && (publishedCount>=2 || Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds>=1.0))break;
+            if(liveStream && publishedCount>0 && (publishedCount>=3 || Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds>=0.8))break;
             try
             {
                 var snapshot=job.Task.GetAwaiter().GetResult();
@@ -361,7 +363,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         int evicted=0;
         foreach(var address in _evictions)
         {
-            if(liveStream && !_shrinking && evicted>0 && (evicted>=4 || Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds>=1.0))break;
+            if(liveStream && !_shrinking && evicted>0 && (evicted>=4 || Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds>=0.5))break;
             Retiring?.Invoke(_loaded[address]);_loaded.Remove(address);evicted++;
         }
         foreach(var address in _desiredScratch)
@@ -382,7 +384,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
                         var states=decoded.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(decoded.Blocks);
                         ChunkGameplay meta=decoded.Metadata==null?null:ChunkGameplay.Decode(decoded.Metadata);
                         if(meta!=null)ChunkGameplay.Validate(address,meta);
-                        return decoded with{StateData=states,Caches=Chunk.ComputeCaches(states),DecodedMetadata=meta};
+                        return decoded with{StateData=states,Caches=Chunk.ComputeCaches(states),SectionCaches=ComputeSectionCaches(states),DecodedMetadata=meta};
                     },token).ConfigureAwait(false);
                     if(snapshot.GeneratorVersion!=GeneratorVersion)throw new InvalidDataException("Chunk generator does not match world manifest.");
                     return snapshot;
@@ -393,11 +395,18 @@ internal sealed class StreamingChunks : IAsyncDisposable
                     var states=generated.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(generated.Blocks);
                     ChunkGameplay meta=generated.DecodedMetadata??(generated.Metadata==null?null:ChunkGameplay.Decode(generated.Metadata));
                     if(meta!=null)ChunkGameplay.Validate(address,meta);
-                    return generated with{StateData=states,Caches=Chunk.ComputeCaches(states),DecodedMetadata=meta};
+                    return generated with{StateData=states,Caches=Chunk.ComputeCaches(states),SectionCaches=ComputeSectionCaches(states),DecodedMetadata=meta};
                 },token).ConfigureAwait(false);
             }
             _loading.Add(new(address,Load(),cancellation));
         }
+    }
+    private static CubicSection.CacheSummary[] ComputeSectionCaches(MDSM.ContentModel.PaletteChunk states)
+    {
+        int count=states.SectionCount;
+        var result=new CubicSection.CacheSummary[count];
+        for(int sy=0;sy<count;sy++)result[sy]=CubicSection.ComputeCaches(states.Section(sy));
+        return result;
     }
     private bool IsSaving(Resident chunk){foreach(var job in _saving)if(job.Chunk==chunk)return true;return false;}
     private bool IsLoading(ChunkAddress address){foreach(var job in _loading)if(job.Address==address)return true;return false;}

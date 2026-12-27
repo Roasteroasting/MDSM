@@ -200,14 +200,18 @@ public sealed partial class HostilePopulation
     {
         feet = default;
         if (x < _world.LocalMinX + 2 || z < _world.LocalMinZ + 2 || x >= _world.LocalMaxX - 2 || z >= _world.LocalMaxZ - 2) return SpawnRejection.OutsideWorld;
-        int preferred = Math.Clamp((int)MathF.Floor(player.Y) + _random.Next(-8, 9), _world.MinY + 1, _world.MaxY - 1);
+        int playerY = (int)MathF.Floor(player.Y);
+        int maxDelta = (int)MathF.Ceiling(SpawnRadius) + 1;
+        int minY = Math.Max(_world.MinY + 1, playerY - maxDelta);
+        int maxY = Math.Min(_world.MaxY - 1, playerY + maxDelta);
+        int preferred = Math.Clamp(playerY + _random.Next(-8, 9), minY, maxY);
         SpawnRejection last = SpawnRejection.NoFloor;
-        int span = _world.MaxY - _world.MinY;
+        int span = Math.Max(preferred - minY, maxY - preferred) + 1;
         for (int delta = 0; delta < span; delta++)
         for (int side = 0; side < (delta == 0 ? 1 : 2); side++)
         {
             int y = preferred + (side == 0 ? -delta : delta);
-            if (y < _world.MinY + 1 || y >= _world.MaxY) continue;
+            if (y < minY || y > maxY) continue;
             checks++;
             if (!_world.IsSolid(x, y - 1, z) || _world.IsSolid(x, y, z)) continue;
             Vector3 candidate = new(x + .5f, y, z + .5f);

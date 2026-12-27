@@ -214,8 +214,7 @@ public sealed partial class BlockLighting
         const int vol = dim * dim * dim; // 85,184
         const int queueSize = 1 << 17; // 131,072
         const int queueMask = queueSize - 1;
-        const int maxSurfaceSectionY = (World.Height / 16) - 1; // 7
-
+        int maxSurfaceSectionY = (_world.MaxY >> 4) - 1;
         var center = page.Coord;
         long ox = center.BlockX - pad;
         int oy = center.BlockY - pad;
@@ -259,6 +258,8 @@ public sealed partial class BlockLighting
 
         // Fast O(1) per-column skylight lookup via pre-fetched 3x3 ColumnHeightmaps.
         Span<byte> colSky = stackalloc byte[dim2];
+        Span<int> colOcc = stackalloc int[dim2];
+        colOcc.Fill(int.MinValue);
         bool anySky = false;
         bool allFullSky = center.Y >= 0 && !anyEmitters && _world.Config.HasSkylight;
 
@@ -271,7 +272,11 @@ public sealed partial class BlockLighting
                 maps[(dz + 1) * 3 + dx + 1] = _world.Heightmaps.GetOrCompute(new ChunkAddress(center.X + dx, center.Z + dz), gen);
 
             int attenStartY = Math.Max(0, topY + 1);
-            bool needTopAtten = center.Y >= 0 && topY < World.Height - 1;
+            int maxNonAirY = World.Height - 1;
+            for (int mi = 0; mi < 9; mi++)
+                if (maps[mi].HighestNonAirY > maxNonAirY) maxNonAirY = maps[mi].HighestNonAirY;
+            int maxAttenSecY = Math.Min(maxSurfaceSectionY, maxNonAirY >> 4);
+            bool needTopAtten = center.Y >= 0 && topY < maxNonAirY;
 
             for (int lz = 0; lz < dim; lz++)
             {
@@ -285,6 +290,7 @@ public sealed partial class BlockLighting
                     int mx = (int)(Coordinates.FloorDiv16(wx) - center.X + 1);
                     int mlx = Coordinates.Mod16(wx);
                     int occ = maps[mz * 3 + mx].OccluderY(mlx, mlz);
+                    colOcc[rowOff + lx] = occ;
                     if (occ > topY)
                     {
                         colSky[rowOff + lx] = 0;
@@ -299,7 +305,7 @@ public sealed partial class BlockLighting
                         // Attenuate through any non-empty sections above topY (e.g. leaves, water, ice).
                         long scx = Coordinates.FloorDiv16(wx);
                         long scz = Coordinates.FloorDiv16(wz);
-                        for (int wy = Math.Min(World.Height - 1, occ + 1); wy >= attenStartY && sky > 0; wy--)
+                        for (int wy = Math.Min(maxNonAirY, occ + 1); wy >= attenStartY && sky > 0; wy--)
                         {
                             if (_world.TryGetCubicSection(new SectionCoord(scx, wy >> 4, scz), out var upper))
                             {
@@ -314,11 +320,11 @@ public sealed partial class BlockLighting
                         // Still check translucent cover (leaves/water/ice) that doesn't raise OccluderY.
                         long scx = Coordinates.FloorDiv16(wx);
                         long scz = Coordinates.FloorDiv16(wz);
-                        for (int sy = maxSurfaceSectionY; sy >= (attenStartY >> 4) && sky > 0; sy--)
+                        for (int sy = maxAttenSecY; sy >= (attenStartY >> 4) && sky > 0; sy--)
                         {
                             if (!_world.TryGetCubicSection(new SectionCoord(scx, sy, scz), out var upper) || upper.IsEmptyAir)
                                 continue;
-                            int yHi = Math.Min(15, World.Height - 1 - sy * 16);
+                            int yHi = Math.Min(15, maxNonAirY - sy * 16);
                             int yLo = Math.Max(0, attenStartY - sy * 16);
                             for (int uy = yHi; uy >= yLo && sky > 0; uy--)
                             {
@@ -377,7 +383,7 @@ public sealed partial class BlockLighting
             bool hasTowers = _towerSources.Count > 0;
             bool hasIndustry = _world.Industry.HasAnyRims;
             int minY = _world.MinY;
-            int maxY = World.Height;
+            int maxY = _world.MaxY;
 
             // Populate cost & seed sky/emitters across local 44^3 volume top-down.
             for (int ly = dim - 1; ly >= 0; ly--)
@@ -415,7 +421,28 @@ public sealed partial class BlockLighting
                         long wx = ox + lx;
                         int cxIdx = (int)(Coordinates.FloorDiv16(wx) - center.X + 1);
                         var sec = secRefs[yIdx * 9 + czIdx * 3 + cxIdx];
-                        if (sec == null) { cost[idx] = 16; continue; }
+                        if (sec == null)
+                        {
+                            // Above the column's opaque occluder (e.g. unloaded sky sections above mountain peaks),
+                            // treat as open sky Air so summits receive full skylight (14) with zero pitch-black seams.
+                            int skyMissing = colSky[rowOff + lx];
+                            if (wy > colOcc[rowOff + lx] && skyMissing > 0)
+                            {
+                                cost[idx] = 0;
+                                light[idx] = (byte)(skyMissing << 4);
+                                if (inQueue[idx] == 0)
+                                {
+                                    inQueue[idx] = 1;
+                                    queue[write++ & queueMask] = idx;
+                                }
+                            }
+                            else
+                            {
+                                cost[idx] = 16;
+                                colSky[rowOff + lx] = 0;
+                            }
+                            continue;
+                        }
 
                         int localX = Coordinates.Mod16(wx);
                         BlockType b = sec.IsEmptyAir ? BlockType.Air : sec.GetBlock(localX, localY, localZ);

@@ -28,7 +28,16 @@ public sealed partial class Player
     internal SoundEvents Sounds { get; set; }
     public bool Creative => Settings.GameMode == GameMode.Creative;
     private bool _flightEnabled = true;
-    public bool Flying => Creative && _flightEnabled;
+    public bool Noclip { get; set; }
+    public float SpeedMultiplier { get; private set; } = 1f;
+    public bool HasCustomSpeed => MathF.Abs(SpeedMultiplier - 1f) > 1e-5f;
+    public void SetSpeedMultiplier(float multiplier)
+    {
+        if (!float.IsFinite(multiplier) || multiplier <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(multiplier), "Speed multiplier must be a positive finite number.");
+        SpeedMultiplier = MathF.Abs(multiplier - 1f) <= 1e-5f ? 1f : multiplier;
+    }
+    public bool Flying => (Creative || Noclip) && _flightEnabled;
     private bool _bootSprintEnabled = true;
     private bool _desertBoostAirborne;
     internal bool WearingRunningBoots => _equipment?.Equipped((int)ArmorSlot.Boots).Item == Items.RunningBoots;
@@ -49,6 +58,7 @@ public sealed partial class Player
     private Vector3 _horizontalSpeed;
     private float _fluidTickRemaining;
     private bool _latchedInWater;
+    private bool _wasTouchingWater;
     private const float BetaTickSeconds = 0.05f;
     public bool InWater { get; private set; }
     public bool InLava { get; private set; }

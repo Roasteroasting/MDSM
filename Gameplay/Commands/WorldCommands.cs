@@ -20,10 +20,10 @@ internal sealed partial class WorldCommands
 {
     public const int MaximumGive = Inventory.SlotCount * ItemStack.Maximum, MaximumSpawn = 32;
     private readonly Random _random = new();
-    private const string HelpUsage = "/help [give|spawn|kill|time|weather|season|gamemode|locate|tp|op|deop|precision|items [page]|mobs]";
+    private const string HelpUsage = "/help [give|spawn|kill|time|weather|season|gamemode|locate|tp|op|deop|precision|fullbright|gottadigfast|noclip|gottagofast|fill|chunkborders|items [page]|mobs]";
     private const string WeatherUsage = "/weather [clear|rain]";
     private const string SeasonUsage = "/season <spring|summer|autumn|winter|auto>";
-    private const string Overview = HelpUsage + "\n/give <@p|@a|player> <item> [quantity]\n/spawn <mob> [quantity]\n/kill <@p|@a|player> OR /kill @e [type=<entity>]\n/time set <0-23999|day|noon|sunset|night|midnight|sunrise>\n/time query\n" + WeatherUsage + "\n" + SeasonUsage + "\n/gamemode <survival|creative> [player|@a]\n/locate <biome <name>|structure [name]>\n/tp [source] <targetPlayer|x y z>\n/op <player>  /deop <player>\n/precision <modern|legacy>\nTip: Put quotes around names with spaces, e.g. /op \"wd gaster\".";
+    private const string Overview = HelpUsage + "\n/give <@p|@a|player> <item> [quantity]\n/spawn <mob> [quantity]\n/kill <@p|@a|player> OR /kill @e [type=<entity>]\n/time set <0-23999|day|noon|sunset|night|midnight|sunrise>\n/time query\n" + WeatherUsage + "\n" + SeasonUsage + "\n/gamemode <survival|creative> [player|@a]\n/locate <biome <name>|structure [name]>\n/tp [source] <targetPlayer|x y z>\n/fullbright [on|off]  /gottadigfast [on|off]  /noclip [on|off]\n/gottagofast <multiplier|default>  /chunkborders [on|off]\n/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>\n/op <player>  /deop <player>  /precision <modern|legacy>\nTip: Put quotes around names with spaces, e.g. /op \"wd gaster\".";
     private static CommandResult Error(string text) => new(false, text);
 
     private readonly record struct CommandTarget(string Name, Player Player, Inventory Inventory, GameSettings Settings, RemotePlayerSession Peer);
@@ -107,6 +107,12 @@ internal sealed partial class WorldCommands
             "/weather" => Weather(args, session, host, senderPlayer),
             "/season" => SeasonCommand(args, session),
             "/gamemode" => SetGameMode(args, session, settings, host, resolvedHostName, senderPeer),
+            "/fullbright" => FullbrightCommand(args, session, senderPeer),
+            "/gottadigfast" => GottaDigFastCommand(args, session, senderPeer),
+            "/noclip" => NoclipCommand(args, session, senderPlayer),
+            "/gottagofast" => GottaGoFastCommand(args, senderPlayer),
+            "/fill" => FillCommand(args, session, senderPlayer),
+            "/chunkborders" => ChunkBordersCommand(args, session, senderPeer),
             _ => Error("Unknown command. Use /help.")
         };
     }
@@ -211,6 +217,34 @@ internal sealed partial class WorldCommands
                 return true;
             }
         item = default;
+        return false;
+    }
+
+    internal static bool TryBlock(string token, out BlockType block)
+    {
+        block = default;
+        if (string.IsNullOrWhiteSpace(token)) return false;
+        string normalized = token.Trim().ToLowerInvariant();
+        if (normalized.StartsWith("mdsm:", StringComparison.Ordinal)) normalized = normalized[5..];
+        switch (normalized)
+        {
+            case "air": block = BlockType.Air; return true;
+            case "water" or "water_source": block = BlockType.WaterSource; return true;
+            case "lava" or "lava_source": block = BlockType.LavaSource; return true;
+            case "bedrock": block = BlockType.Bedrock; return true;
+            case "grass" or "grass_block": block = BlockType.Grass; return true;
+            case "snow": block = BlockType.Snow; return true;
+        }
+        var contentKey = new MDSM.ContentModel.ContentKey("mdsm:" + normalized);
+        if (MDSM.ContentModel.RuntimeContent.TryBlock(contentKey, out block))
+            return true;
+        if (Enum.TryParse<BlockType>(normalized.Replace("_", ""), ignoreCase: true, out var parsed) && Blocks.IsDefined(parsed))
+        {
+            block = parsed;
+            return true;
+        }
+        if (TryItem(normalized, out ItemId item) && Items.TryGetBlock(item, out block))
+            return true;
         return false;
     }
 

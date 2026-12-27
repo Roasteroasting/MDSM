@@ -18,17 +18,21 @@ public sealed partial class WorldRenderer
         int WaterRevision,
         Task<StreamedMeshResult> Task);
 
-    private const int MaxSectionJobs = 4;
+    private const int MaxSectionJobs = 6;
     private readonly Dictionary<SectionCoord, ChunkMesh> _sectionMeshes = new();
     private readonly Dictionary<SectionCoord, int> _sectionBuiltRevisions = new();
     private readonly HashSet<SectionCoord> _activeSectionJobs = new();
     private readonly List<SectionMeshJob> _sectionJobs = new(MaxSectionJobs);
+    private readonly Queue<(SectionMeshJob Job, StreamedMeshResult Result)> _readySectionResults = new();
     private readonly Queue<ChunkMesh> _retiringSections = new();
     private readonly List<SectionCoord> _staleSections = new();
     private readonly List<(CubicSection Section, float Score)> _dirtySectionsScratch = new();
     private long _sectionBufferBytes;
     private long _retiringSectionBytes;
     private long _sectionVertexCount;
+    private int _lastPrunedSectionVersion = -1;
+    private long _lastPrunedCamX = long.MinValue, _lastPrunedCamZ;
+    private int _lastPrunedRenderDist = -1;
 
     internal int VisibleCubicSections { get; private set; }
     internal int CubicMeshCount => _sectionMeshes.Count;
@@ -65,6 +69,8 @@ public sealed partial class WorldRenderer
             catch (Exception) { }
         }
         _sectionJobs.Clear();
+        while (_readySectionResults.TryDequeue(out var ready))
+            ReturnBuilder(ready.Result.Terrain);
         _activeSectionJobs.Clear();
     }
 
@@ -75,12 +81,31 @@ public sealed partial class WorldRenderer
         TerrainBuildMilliseconds = WaterBuildMilliseconds = 0;
         _frustum.Matrix = camera.View * camera.Projection(_device.Viewport.AspectRatio);
 
-        // 1. Retire built revisions & GPU meshes for unloaded sections.
-        if (_sectionBuiltRevisions.Count > 0 || _sectionMeshes.Count > 0)
+        var camAbs = _world.AbsolutePosition(camera.Position);
+        var camSec = SectionCoord.At((long)Math.Floor(camAbs.X), (int)Math.Floor(camAbs.Y), (long)Math.Floor(camAbs.Z));
+        long originX = _world.OriginX;
+        long originZ = _world.OriginZ;
+        int renderDist = Math.Max(4, _world.StreamedRenderDistance);
+        int evictDist = renderDist + 1;
+
+        // 1. Retire built revisions & GPU meshes for unloaded or out-of-render-distance sections.
+        int currentSectionVersion = _world.SectionVersion;
+        bool needPrune = _lastPrunedSectionVersion != currentSectionVersion
+            || _lastPrunedCamX != camSec.X
+            || _lastPrunedCamZ != camSec.Z
+            || _lastPrunedRenderDist != renderDist;
+        if (needPrune && (_sectionBuiltRevisions.Count > 0 || _sectionMeshes.Count > 0))
         {
+            _lastPrunedSectionVersion = currentSectionVersion;
+            _lastPrunedCamX = camSec.X;
+            _lastPrunedCamZ = camSec.Z;
+            _lastPrunedRenderDist = renderDist;
+
             _staleSections.Clear();
             foreach (var coord in _sectionBuiltRevisions.Keys)
-                if (!_world.TryGetCubicSection(coord, out _))
+                if (!_world.TryGetCubicSection(coord, out _)
+                    || Math.Abs(coord.X - camSec.X) > evictDist
+                    || Math.Abs(coord.Z - camSec.Z) > evictDist)
                     _staleSections.Add(coord);
             for (int i = 0; i < _staleSections.Count; i++)
             {
@@ -91,7 +116,9 @@ public sealed partial class WorldRenderer
             }
             _staleSections.Clear();
             foreach (var coord in _sectionMeshes.Keys)
-                if (!_world.TryGetCubicSection(coord, out _))
+                if (!_world.TryGetCubicSection(coord, out _)
+                    || Math.Abs(coord.X - camSec.X) > evictDist
+                    || Math.Abs(coord.Z - camSec.Z) > evictDist)
                     _staleSections.Add(coord);
             for (int i = 0; i < _staleSections.Count; i++)
             {
@@ -102,28 +129,24 @@ public sealed partial class WorldRenderer
         }
 
         // 2. Staggered GPU buffer disposal.
-        int retireLimit = initial ? 16 : 4;
+        int retireLimit = initial ? 24 : 4;
         int retired = 0;
         while (retired < retireLimit && _retiringSections.TryDequeue(out var old))
         {
             _retiringSectionBytes -= old.BufferBytes;
             old.Dispose();
             retired++;
-            if (!initial && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 0.5)
+            if (!initial && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 0.35)
                 break;
         }
 
-        // 3. Upload completed background worker results within budget.
-        int uploadLimit = initial ? Math.Max(budget, 8) : Math.Max(budget, 4);
-        long uploadStart = Stopwatch.GetTimestamp();
-        SeasonProfile currentProfile = _world.Seasons.Profile;
+        // 3a. Always drain every completed worker task into _readySectionResults immediately so all
+        //     MaxSectionJobs background workers stay continuously fed (never blocked by upload budget).
         for (int i = _sectionJobs.Count - 1; i >= 0; i--)
         {
             var job = _sectionJobs[i];
             if (!job.Task.IsCompleted) continue;
             _sectionJobs.RemoveAt(i);
-            _activeSectionJobs.Remove(job.Coord);
-
             StreamedMeshResult result;
             try
             {
@@ -131,11 +154,30 @@ public sealed partial class WorldRenderer
             }
             catch (Exception)
             {
+                _activeSectionJobs.Remove(job.Coord);
                 continue;
             }
+            _readySectionResults.Enqueue((job, result));
+        }
+
+        // 3b. Upload ready background worker results within balanced live budget.
+        int uploadLimit = initial ? Math.Max(budget, 12) : 6;
+        long uploadStart = Stopwatch.GetTimestamp();
+        SeasonProfile currentProfile = _world.Seasons.Profile;
+        while (_readySectionResults.Count > 0)
+        {
+            if (!initial && (RebuiltChunks >= uploadLimit || (RebuiltChunks > 0 && Stopwatch.GetElapsedTime(uploadStart).TotalMilliseconds >= 1.25)))
+                break;
+            if (initial && RebuiltChunks >= uploadLimit)
+                break;
+
+            var (job, result) = _readySectionResults.Dequeue();
+            _activeSectionJobs.Remove(job.Coord);
             try
             {
                 if (!_world.TryGetCubicSection(job.Coord, out var live) || live != job.Source)
+                    continue;
+                if (Math.Abs(job.Coord.X - camSec.X) > evictDist || Math.Abs(job.Coord.Z - camSec.Z) > evictDist)
                     continue;
                 if (result.Light != null)
                     _world.Lighting.AcceptSectionPage(job.Coord, result.Light, result.CompleteLight);
@@ -179,10 +221,6 @@ public sealed partial class WorldRenderer
                 {
                     RebuiltChunks++;
                     PreparedChunks++;
-                    if (!initial && (RebuiltChunks >= uploadLimit || Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 1.5))
-                        break;
-                    if (initial && RebuiltChunks >= uploadLimit)
-                        break;
                 }
             }
             finally
@@ -192,17 +230,17 @@ public sealed partial class WorldRenderer
         }
         TerrainBuildMilliseconds = Stopwatch.GetElapsedTime(uploadStart).TotalMilliseconds;
 
-        // 4. Identify dirty sections (O(1) skip for empty-air or completely-occluded solid sections).
-        var camAbs = _world.AbsolutePosition(camera.Position);
-        var camSec = SectionCoord.At((long)Math.Floor(camAbs.X), (int)Math.Floor(camAbs.Y), (long)Math.Floor(camAbs.Z));
-        long originX = _world.OriginX;
-        long originZ = _world.OriginZ;
-        int pendingDirty = 0;
+        // 4. Identify dirty sections within render distance (O(1) skip for empty-air / occluded-solid).
+        int pendingDirty = _readySectionResults.Count;
         _dirtySectionsScratch.Clear();
 
         foreach (var section in _world.LoadedSections)
         {
             var coord = section.Coord;
+            long dx = coord.X - camSec.X;
+            long dz = coord.Z - camSec.Z;
+            if (Math.Abs(dx) > renderDist || Math.Abs(dz) > renderDist) continue;
+
             bool needTerrain = !_sectionBuiltRevisions.TryGetValue(coord, out int builtRev) || builtRev != section.Revision;
             bool needWater = _water.SectionNeedsBuild(section);
             if (!needTerrain && !needWater) continue;
@@ -217,35 +255,39 @@ public sealed partial class WorldRenderer
             pendingDirty++;
             if (_activeSectionJobs.Contains(coord)) continue;
 
-            long dx = coord.X - camSec.X;
             int dy = coord.Y - camSec.Y;
-            long dz = coord.Z - camSec.Z;
-            float score = dx * dx + dy * dy + dz * dz;
-            if (_sectionMeshes.ContainsKey(coord))
-                score -= 1_000_000f; // Live edits rebuild first while old GPU geometry stays visible.
-            else if (dx == 0 && dz == 0 && dy >= -2 && dy <= 0)
-                score -= 500_000f;   // Player column & directly below next.
+            float distSq = dx * dx + dy * dy + dz * dz;
+            float score;
+            if (Math.Abs(dx) <= 1 && Math.Abs(dz) <= 1 && Math.Abs(dy) <= 1)
+            {
+                score = distSq - 2_000_000f; // Immediate 3x3x3 around player first (edits + zero void fall).
+            }
+            else if (_sectionMeshes.ContainsKey(coord))
+            {
+                score = distSq + 25_000f; // Already visible terrain border refreshes trail unbuilt void holes.
+            }
             else
             {
                 var bounds = new BoundingBox(
                     new Vector3(section.OriginX - originX, section.OriginY, section.OriginZ - originZ),
                     new Vector3(section.OriginX - originX + 16, section.OriginY + 16, section.OriginZ - originZ + 16));
-                if (!_frustum.Intersects(bounds)) score += 100_000f;
+                score = _frustum.Intersects(bounds) ? distSq : distSq + 100_000f;
             }
             _dirtySectionsScratch.Add((section, score));
         }
 
-        // 5. Dispatch up to MaxSectionJobs background workers.
+        // 5. Dispatch up to MaxSectionJobs background workers (keep all 6 workers busy).
         if (_sectionJobs.Count < MaxSectionJobs && _dirtySectionsScratch.Count > 0
-            && (initial || Stopwatch.GetElapsedTime(start).TotalMilliseconds < 1.5))
+            && (initial || Stopwatch.GetElapsedTime(start).TotalMilliseconds < 2.2))
         {
             if (_dirtySectionsScratch.Count > 1)
                 _dirtySectionsScratch.Sort((a, b) => a.Score.CompareTo(b.Score));
 
             int slots = MaxSectionJobs - _sectionJobs.Count;
+            long dispatchStart = Stopwatch.GetTimestamp();
             for (int i = 0; i < _dirtySectionsScratch.Count && i < slots; i++)
             {
-                if (!initial && i > 0 && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 1.5)
+                if (!initial && i > 0 && Stopwatch.GetElapsedTime(dispatchStart).TotalMilliseconds >= 1.25)
                     break;
 
                 var section = _dirtySectionsScratch[i].Section;
@@ -265,6 +307,7 @@ public sealed partial class WorldRenderer
                 {
                     try
                     {
+                        snapshot.PopulateMissingSnapshotHeightmaps();
                         if (!snapshot.TryGetCubicSection(localCoord, out var center))
                             return new StreamedMeshResult(null, null, null, false);
                         ChunkMeshBuilder builder = null;

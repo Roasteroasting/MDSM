@@ -128,7 +128,7 @@ public sealed class Weather
         int lx=Streaming.Coordinates.Mod16(_world.OriginX+x);
         int lz=Streaming.Coordinates.Mod16(_world.OriginZ+z);
         int solidY=chunk.SurfaceY(lx,lz);
-        for(int y=_world.MaxY-2;y>solidY && y>=1;y--)
+        for(int y=Math.Min(World.Height,_world.MaxY)-2;y>solidY && y>=1;y--)
         {
             BlockType b=chunk.GetBlock(lx,y,lz);
             if(b==BlockType.Air)continue;

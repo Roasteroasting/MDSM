@@ -7,7 +7,7 @@ namespace MDSM.Worlds;
 public sealed class BlockParticles
 {
     public struct Particle { public Vector3 Position,Velocity; public float Life,Size; public int Tile,Patch; public bool Spark; }
-    public const int Capacity=384;
+    public const int Capacity=256;
     private readonly Particle[] _particles=new Particle[Capacity];
     private int _cursor;
     internal bool Suppressed { get; set; }
@@ -18,6 +18,25 @@ public sealed class BlockParticles
         if (Suppressed) return;
         _particles[_cursor++%Capacity]=new(){Position=position,Velocity=new((Random.Shared.NextSingle()-.5f)*.5f,.8f+Random.Shared.NextSingle()*.6f,(Random.Shared.NextSingle()-.5f)*.5f),
             Life=.5f+Random.Shared.NextSingle()*.3f,Size=.018f+Random.Shared.NextSingle()*.012f,Spark=true};
+    }
+    internal static float FindWaterSurfaceY(World world, Vector3 pos)
+    {
+        long wx = (long)Math.Floor(world.OriginX + pos.X);
+        long wz = (long)Math.Floor(world.OriginZ + pos.Z);
+        int baseY = (int)MathF.Floor(pos.Y);
+        float best = pos.Y;
+        for (int dy = 2; dy >= -1; dy--)
+        {
+            int wy = baseY + dy;
+            if (wy < world.MinY || wy >= world.MaxY) continue;
+            BlockType b = world.GetBlock(wx, wy, wz);
+            if (Water.IsWater(b))
+            {
+                best = wy + Water.Height(b) + 0.04f;
+                return best;
+            }
+        }
+        return best;
     }
     public void Burst(BlockType block,Vector3 position,bool landing=false)
     {
@@ -39,7 +58,8 @@ public sealed class BlockParticles
         {
             ref Particle p=ref _particles[i];if(p.Life<=0)continue;
             p.Life=Math.Max(0,p.Life-dt);
-            if(p.Spark)p.Velocity*=MathF.Exp(-1.2f*dt);else p.Velocity.Y-=12*dt;
+            if(p.Spark)p.Velocity*=MathF.Exp(-1.2f*dt);
+            else p.Velocity.Y-=12*dt;
             Vector3 next=p.Position+p.Velocity*dt;
             if(world.IsSolid((int)MathF.Floor(next.X),(int)MathF.Floor(next.Y),(int)MathF.Floor(next.Z)))
             {p.Velocity*=.2f;p.Velocity.Y=0;}

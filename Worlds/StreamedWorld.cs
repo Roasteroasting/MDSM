@@ -140,7 +140,7 @@ public sealed partial class World
         return world;
     }
     public bool IsLoaded(Point3 cell)=>!IsInfinite?Contains(cell.X,cell.Y,cell.Z):_residentSections.ContainsKey(SectionCoord.At(cell.X,cell.Y,cell.Z));
-    internal void MountSurfaceSections(Chunk chunk)
+    internal void MountSurfaceSections(Chunk chunk, CubicSection.CacheSummary[] sectionCaches = null)
     {
         int sectionCount = chunk.Storage.SectionCount;
         for (int sy = 0; sy < sectionCount; sy++)
@@ -150,12 +150,14 @@ public sealed partial class World
             if (_residentSections.TryGetValue(coord, out var existing))
             {
                 existing.ShareStorage(storage);
-                existing.RebuildCaches();
+                if (sectionCaches != null && sy < sectionCaches.Length) existing.ApplyCaches(in sectionCaches[sy]);
+                else existing.RebuildCaches();
             }
             else
             {
                 var sec = new CubicSection(coord, storage);
-                sec.RebuildCaches();
+                if (sectionCaches != null && sy < sectionCaches.Length) sec.ApplyCaches(in sectionCaches[sy]);
+                else sec.RebuildCaches();
                 _residentSections[coord] = sec;
             }
             SectionVersion++;
@@ -175,6 +177,7 @@ public sealed partial class World
             DirtyIfExposed(new(c.X, c.Y, c.Z - 1));
             DirtyIfExposed(new(c.X, c.Y, c.Z + 1));
             if (sy == 0) DirtyIfExposed(new(c.X, -1, c.Z));
+            if (sy == sectionCount - 1) DirtyIfExposed(new(c.X, sectionCount, c.Z));
             if (hasOpen || sec.HasEmitters) Lighting.InvalidateSection(c);
         }
     }
@@ -212,7 +215,7 @@ public sealed partial class World
         _slots[chunk.Slot]=chunk;
         if(resident.Caches is Chunk.CacheSummary caches)chunk.ApplyCaches(in caches);else chunk.RebuildCaches();
         _resident.Add(resident.Address,chunk);RefreshResidents();
-        MountSurfaceSections(chunk);
+        MountSurfaceSections(chunk, resident.SectionCaches);
         Heightmaps?.ApplyLoadedColumn(chunk);
         Shelters.Invalidate(resident.Address);
         try{if(state!=null)RestoreGameplay(resident.Address,state,true);Structures.IndexChunk(chunk);Fluids.EnqueueInitialize(chunk);LavaFlow.EnqueueInitialize(chunk);Farming.InitializeChunk(chunk);}
@@ -336,6 +339,8 @@ public sealed partial class World
         else section.RebuildCaches();
         _residentSections.Add(resident.Coord, section);
         SectionVersion++;
+        if (resident.Coord.Y >= Height / 16 && !section.IsEmptyAir)
+            Heightmaps?.ApplyLoadedUpperSection(section);
         try
         {
             if (resident.DecodedMetadata != null && !resident.DecodedMetadata.IsEmpty)
@@ -360,6 +365,16 @@ public sealed partial class World
         DirtyIfExposed(new(c.X, c.Y + 1, c.Z));
         Revision++;
         if (hasLight) Lighting.InvalidateSection(c);
+        if (c.Y >= Height / 16)
+        {
+            Lighting.InvalidateSection(new(c.X, c.Y - 1, c.Z));
+            if (!section.IsEmptyAir)
+            {
+                MarkSectionDirty(c);
+                MarkSectionDirty(new(c.X, c.Y - 1, c.Z));
+                MarkSectionDirty(new(c.X, c.Y + 1, c.Z));
+            }
+        }
     }
     private void RetireSection(CubicSectionStream.SectionResident resident)
     {
@@ -379,7 +394,7 @@ public sealed partial class World
     internal void MarkStreamedDirty(SectionCoord coord)=>ChunkLifecycle?.Sections?.MarkDirty(coord);
     internal void MarkStreamedDirty(Point3 cell)
     {
-        if (cell.Y < 0) MarkStreamedDirty(SectionCoord.At(cell.X, cell.Y, cell.Z));
+        if (cell.Y < 0 || cell.Y >= Height) MarkStreamedDirty(SectionCoord.At(cell.X, cell.Y, cell.Z));
         else MarkStreamedDirty(Coordinates.FloorDiv16(cell.X), Coordinates.FloorDiv16(cell.Z));
     }
 }

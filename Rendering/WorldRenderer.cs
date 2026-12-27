@@ -39,7 +39,12 @@ public sealed partial class WorldRenderer : IDisposable
     private readonly BurningRenderer _burning;
     private readonly UnderwaterView _underwater;
     private readonly MiningCracks _cracks;
+    internal const float FullbrightBrightness = 8.125f; // 0.025 + 0.12 * 8.125 = 1.000 exactly in shaders.
     public float Brightness { get; set; }=.5f;
+    public bool Fullbright { get; set; }
+    public bool ShowChunkBorders { get; set; }
+    private readonly VertexPositionColor[] _borderLines = new VertexPositionColor[512];
+    private float EffectiveBrightness => Fullbright ? FullbrightBrightness : Brightness;
     public bool ShadowsEnabled { get; set; }
     public bool EnhancedWater { get; set; }
     public bool RainAtmosphere { get; set; } = true;
@@ -344,10 +349,12 @@ public sealed partial class WorldRenderer : IDisposable
         _device.SamplerStates[0] = SamplerState.PointClamp;
         var season = _world.Seasons.Current;
         Texture2D terrainTexture=_atlas.Terrain(season,_fancyGraphics);
-        FlatLighting.Apply(_terrainEffect,_device,terrainTexture,_world,camera,Brightness,.5f,atmosphere:true,rainAtmosphere:RainAtmosphere);
+        float effectiveBrightness = EffectiveBrightness;
+        FlatLighting.Apply(_terrainEffect,_device,terrainTexture,_world,camera,effectiveBrightness,.5f,atmosphere:true,rainAtmosphere:RainAtmosphere);
+        if (Fullbright) _terrainEffect.Parameters["OutdoorTintStrength"]?.SetValue(0f);
         _emissiveBoostParam?.SetValue(EmissiveBoost);
         _psxVertexSnapParam?.SetValue(PsxVertexSnap);
-        bool useShadows = ShadowsEnabled && _shadows.ShadowStrength > 0.001f && _shadows.ShadowMap != null && !camera.Underwater && !camera.InLava;
+        bool useShadows = !Fullbright && ShadowsEnabled && _shadows.ShadowStrength > 0.001f && _shadows.ShadowMap != null && !camera.Underwater && !camera.InLava;
         if (useShadows)
         {
             _lightVpParam?.SetValue(_shadows.LightViewProjection);
@@ -409,7 +416,8 @@ public sealed partial class WorldRenderer : IDisposable
         bool signs=false;for(int i=0;i<VisibleChunks;i++)signs|=_visible[i].HasText;
         if(signs)
         {
-            FlatLighting.Apply(_terrainEffect,_device,_textTexture,_world,camera,Brightness,.5f,atmosphere:true,rainAtmosphere:RainAtmosphere);
+            FlatLighting.Apply(_terrainEffect,_device,_textTexture,_world,camera,effectiveBrightness,.5f,atmosphere:true,rainAtmosphere:RainAtmosphere);
+            if (Fullbright) _terrainEffect.Parameters["OutdoorTintStrength"]?.SetValue(0f);
             _psxVertexSnapParam?.SetValue(PsxVertexSnap);
             foreach(var pass in _terrainEffect.CurrentTechnique.Passes)
             {pass.Apply();for(int i=0;i<VisibleChunks;i++){if(!_visible[i].HasText)continue;if(_world.IsInfinite)ApplyChunkTransform(_visible[i],in viewProjection,pass);_visible[i].DrawText();}}
@@ -422,12 +430,98 @@ public sealed partial class WorldRenderer : IDisposable
         _emissiveBoostParam?.SetValue(0f);
         _psxVertexSnapParam?.SetValue(0f);
 
-        _items.Draw(camera, items,_world,Brightness,fallingInterpolation,RainAtmosphere);
-        _falling.Draw(camera, _world.Gravity, fallingInterpolation,_world,Brightness,RainAtmosphere);
+        _items.Draw(camera, items,_world,effectiveBrightness,fallingInterpolation,RainAtmosphere);
+        _falling.Draw(camera, _world.Gravity, fallingInterpolation,_world,effectiveBrightness,RainAtmosphere);
         var cracking=miningTarget;
         if(cracking.HasValue)_cracks.Draw(_world,camera,cracking.Value,miningProgress);
         if (selection is BlockHit hit)
             DrawSelection(hit, camera, miningProgress);
+        if (ShowChunkBorders)
+            DrawChunkBorders(camera);
+    }
+
+    private void DrawChunkBorders(Camera camera)
+    {
+        var abs = _world.AbsolutePosition(camera.Position);
+        long cx = MDSM.Worlds.Streaming.Coordinates.FloorDiv16((long)Math.Floor(abs.X));
+        int cy = (int)Math.Floor(abs.Y) >> 4;
+        long cz = MDSM.Worlds.Streaming.Coordinates.FloorDiv16((long)Math.Floor(abs.Z));
+        float ox = cx * 16 - _world.OriginX;
+        int oy = cy * 16;
+        float oz = cz * 16 - _world.OriginZ;
+        int yLo = Math.Max(_world.MinY, oy - 48);
+        int yHi = Math.Min(_world.MaxY, oy + 64);
+
+        int count = 0;
+        void AddLine(Vector3 a, Vector3 b, Color color)
+        {
+            if (count + 2 > _borderLines.Length) return;
+            _borderLines[count++] = new VertexPositionColor(a, color);
+            _borderLines[count++] = new VertexPositionColor(b, color);
+        }
+
+        Color columnColor = new(255, 220, 60);
+        Color sectionColor = new(70, 235, 255);
+        Color neighborColor = new(70, 140, 220);
+
+        // Current chunk column corner pillars & 16-block horizontal rings.
+        AddLine(new(ox, yLo, oz), new(ox, yHi, oz), columnColor);
+        AddLine(new(ox + 16, yLo, oz), new(ox + 16, yHi, oz), columnColor);
+        AddLine(new(ox + 16, yLo, oz + 16), new(ox + 16, yHi, oz + 16), columnColor);
+        AddLine(new(ox, yLo, oz + 16), new(ox, yHi, oz + 16), columnColor);
+        for (int ry = yLo; ry <= yHi; ry += 16)
+        {
+            if (ry == oy || ry == oy + 16) continue;
+            AddLine(new(ox, ry, oz), new(ox + 16, ry, oz), columnColor);
+            AddLine(new(ox + 16, ry, oz), new(ox + 16, ry, oz + 16), columnColor);
+            AddLine(new(ox + 16, ry, oz + 16), new(ox, ry, oz + 16), columnColor);
+            AddLine(new(ox, ry, oz + 16), new(ox, ry, oz), columnColor);
+        }
+
+        // Adjacent neighbor column corners (soft blue).
+        int nyLo = Math.Max(_world.MinY, oy - 16);
+        int nyHi = Math.Min(_world.MaxY, oy + 32);
+        for (int dz = -1; dz <= 2; dz++)
+        for (int dx = -1; dx <= 2; dx++)
+        {
+            if (dx is 0 or 1 && dz is 0 or 1) continue;
+            float px = ox + dx * 16;
+            float pz = oz + dz * 16;
+            AddLine(new(px, nyLo, pz), new(px, nyHi, pz), neighborColor);
+        }
+
+        // Current 16x16x16 cubic section box (bright cyan, slightly inset to avoid z-fighting with column corners).
+        const float eps = 0.01f;
+        float x0 = ox + eps, x1 = ox + 16 - eps;
+        float z0 = oz + eps, z1 = oz + 16 - eps;
+        float y0 = oy + eps, y1 = oy + 16 - eps;
+        AddLine(new(x0, y0, z0), new(x1, y0, z0), sectionColor);
+        AddLine(new(x1, y0, z0), new(x1, y0, z1), sectionColor);
+        AddLine(new(x1, y0, z1), new(x0, y0, z1), sectionColor);
+        AddLine(new(x0, y0, z1), new(x0, y0, z0), sectionColor);
+        AddLine(new(x0, y1, z0), new(x1, y1, z0), sectionColor);
+        AddLine(new(x1, y1, z0), new(x1, y1, z1), sectionColor);
+        AddLine(new(x1, y1, z1), new(x0, y1, z1), sectionColor);
+        AddLine(new(x0, y1, z1), new(x0, y1, z0), sectionColor);
+        AddLine(new(x0, y0, z0), new(x0, y1, z0), sectionColor);
+        AddLine(new(x1, y0, z0), new(x1, y1, z0), sectionColor);
+        AddLine(new(x1, y0, z1), new(x1, y1, z1), sectionColor);
+        AddLine(new(x0, y0, z1), new(x0, y1, z1), sectionColor);
+
+        if (count == 0) return;
+        _selectionEffect.World = Matrix.Identity;
+        _selectionEffect.View = camera.View;
+        _selectionEffect.Projection = camera.Projection(_device.Viewport.AspectRatio);
+        _selectionEffect.VertexColorEnabled = true;
+        _selectionEffect.FogEnabled = false;
+        var prevDepth = _device.DepthStencilState;
+        _device.DepthStencilState = DepthStencilState.DepthRead;
+        foreach (EffectPass pass in _selectionEffect.CurrentTechnique.Passes)
+        {
+            pass.Apply();
+            _device.DrawUserPrimitives(PrimitiveType.LineList, _borderLines, 0, count / 2);
+        }
+        _device.DepthStencilState = prevDepth;
     }
 
     internal double LastWaterMilliseconds { get; private set; }
@@ -438,10 +532,11 @@ public sealed partial class WorldRenderer : IDisposable
         long t0 = Stopwatch.GetTimestamp();
         _burning.Draw(camera,_world,RainAtmosphere);
         long t1 = Stopwatch.GetTimestamp();
-        _water.Brightness=Brightness;_water.EnhancedWater=EnhancedWater;_water.RainAtmosphere=RainAtmosphere;_water.EmissiveBoost=EmissiveBoost;_water.PsxVertexSnap=PsxVertexSnap;_water.Draw(camera);DrawTranslucentChunks(camera);
+        float effectiveBrightness = EffectiveBrightness;
+        _water.Brightness=effectiveBrightness;_water.EnhancedWater=EnhancedWater;_water.RainAtmosphere=RainAtmosphere;_water.EmissiveBoost=EmissiveBoost;_water.PsxVertexSnap=PsxVertexSnap;_water.Draw(camera);DrawTranslucentChunks(camera);
         long t2 = Stopwatch.GetTimestamp();
         if(!camera.Underwater && !camera.InLava)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics,RainAtmosphere);
-        _particles.Draw(camera,_world,Brightness,RainAtmosphere);
+        _particles.Draw(camera,_world,effectiveBrightness,RainAtmosphere);
         if(!camera.Underwater && !camera.InLava)_weather.Draw(camera,_world,RainAtmosphere);
         long now=Stopwatch.GetTimestamp();
         float fireflyDt=Math.Clamp((float)Stopwatch.GetElapsedTime(_lastFireflyTicks,now).TotalSeconds,0f,0.1f);
@@ -467,10 +562,12 @@ public sealed partial class WorldRenderer : IDisposable
         _device.DepthStencilState = DepthStencilState.Default;
         _device.RasterizerState = RasterizerState.CullCounterClockwise;
         _device.SamplerStates[0] = SamplerState.PointClamp;
-        FlatLighting.Apply(_terrainEffect, _device, terrainTexture, _world, camera, Brightness, 0.01f, atmosphere: true, rainAtmosphere: RainAtmosphere);
+        float effectiveBrightness = EffectiveBrightness;
+        FlatLighting.Apply(_terrainEffect, _device, terrainTexture, _world, camera, effectiveBrightness, 0.01f, atmosphere: true, rainAtmosphere: RainAtmosphere);
+        if (Fullbright) _terrainEffect.Parameters["OutdoorTintStrength"]?.SetValue(0f);
         _emissiveBoostParam?.SetValue(EmissiveBoost);
         _psxVertexSnapParam?.SetValue(PsxVertexSnap);
-        bool useShadows = ShadowsEnabled && _shadows.ShadowStrength > 0.001f && _shadows.ShadowMap != null && !camera.Underwater && !camera.InLava;
+        bool useShadows = !Fullbright && ShadowsEnabled && _shadows.ShadowStrength > 0.001f && _shadows.ShadowMap != null && !camera.Underwater && !camera.InLava;
         if (useShadows)
         {
             _lightVpParam?.SetValue(_shadows.LightViewProjection);

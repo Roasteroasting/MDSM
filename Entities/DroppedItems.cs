@@ -32,6 +32,7 @@ public sealed class DroppedItem
     // Toss direction and presentation are transient; existing saves retain their
     // exact item state and vertical motion without a save-layout change.
     internal Vector2 HorizontalVelocity { get; private set; }
+    private bool _inWater;
     public Vector3 Position {get=>_pose.Local;private set=>_pose.Local=value;}
     public MDSM.Worlds.Streaming.WorldPosition AbsolutePosition=>_pose.Absolute;
     internal void Bind(World world){_pose.Bind(world);_previousPose=_pose;}
@@ -71,8 +72,17 @@ public sealed class DroppedItem
         VerticalVelocity = Math.Max(-40, VerticalVelocity - 18 * elapsed);
         Vector3 movement=new(HorizontalVelocity.X*elapsed,(before+VerticalVelocity)*.5f*elapsed,HorizontalVelocity.Y*elapsed);
         Vector3 extent=new(Radius);
-        if (Water.Intersects(world,new BoundingBox(Position-extent,Position+extent),out Vector3 current))
-            movement+=current*(Water.CurrentSpeed*elapsed);
+        bool wetNow = Water.Intersects(world, new BoundingBox(Position - extent, Position + extent), out Vector3 current);
+        if (wetNow)
+        {
+            if (!_inWater && before < -0.7f)
+            {
+                float surfY = BlockParticles.FindWaterSurfaceY(world, Position);
+                world.WaterSplashes?.Add(world.OriginX + Position.X, surfY, world.OriginZ + Position.Z, 0.45f);
+            }
+            movement += current * (Water.CurrentSpeed * elapsed);
+        }
+        _inWater = wetNow;
         int steps = Math.Max(1, (int)MathF.Ceiling(movement.Length() / 0.1f));
         bool grounded=false;
         for (int i = 0; i < steps; i++)

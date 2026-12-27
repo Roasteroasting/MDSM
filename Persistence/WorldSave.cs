@@ -50,6 +50,9 @@ public sealed partial class GameSession
     public BlockContainer ActiveContainer=>ContainerCell.HasValue?World.Containers.View(ContainerCell.Value):null;
     public MiningController Mining { get; } = new();
     public CombatController Combat { get; } = new();
+    public bool Fullbright { get; set; }
+    public bool GottaDigFast { get; set; }
+    public bool ChunkBorders { get; set; }
     public PassiveMobPopulation Mobs { get; }
     public HostilePopulation Hostiles { get; }
     public BossEncounterTracker Bosses { get; } = new();

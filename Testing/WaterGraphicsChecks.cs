@@ -195,6 +195,60 @@ internal static class WaterGraphicsChecks
             terrain.Draw(camera, null); GraphicsDevice.SetRenderTarget(null);
             var after = new Color[320 * 240]; target.GetData(after);
             Require(after[middle] == floor[middle], "Water pass wrote depth and occluded the later lake bed.");
+
+            // Clean voxel water & surface foam rings (EnhancedWater = true).
+            renderer.EnhancedWater = true;
+            world.Time.Restore(300); // Noon overhead sun — must NOT produce a giant white glare oval.
+            camera.Position = new Vector3(15.5f, 10f, 18.5f);
+            camera.RestoreOrientation(0f, -1.15f);
+            Color[] calm = Draw(Color.CornflowerBlue, true, true);
+            int glarePixels = 0;
+            for (int y = 40; y < 200; y++)
+                for (int x = 60; x < 260; x++)
+                {
+                    Color c = calm[y * 320 + x];
+                    if (c.R > 235 && c.G > 235 && c.B > 235) glarePixels++;
+                }
+            Require(glarePixels < 20, $"Enhanced voxel water produced excessive overhead white specular glare ({glarePixels} pixels).");
+
+            world.WaterSplashes.Add(15.5, 1.875f, 15.5, 1.2f);
+            world.WaterSplashes.Update(0.18f);
+            Color[] splashed = Draw(Color.CornflowerBlue, true, true);
+            int foamDiff = 0;
+            for (int y = 20; y < 220; y++)
+                for (int x = 40; x < 280; x++)
+                {
+                    int idx = y * 320 + x;
+                    int dl = (splashed[idx].R + splashed[idx].G + splashed[idx].B) - (calm[idx].R + calm[idx].G + calm[idx].B);
+                    if (dl > 90) foamDiff++;
+                }
+            Console.WriteLine($"WATER FOAM CHECK: glarePixels={glarePixels}, foamRingPixels={foamDiff}");
+            Require(foamDiff >= 25, $"Expected crisp white surface foam ring pixels on water surface, got {foamDiff}.");
+            world.WaterSplashes.Clear();
+
+            // Verify angled water displays subtle pixelated sky reflections (distinct from flat reflectionless water).
+            world.Time.Restore(300);
+            camera.Position = new Vector3(15.5f, 3.2f, 22.5f);
+            camera.RestoreOrientation(0f, -0.22f);
+            renderer.EnhancedWater = false;
+            Color[] flatWater = Draw(Color.CornflowerBlue, true, true);
+            renderer.EnhancedWater = true;
+            Color[] reflWater = Draw(Color.CornflowerBlue, true, true);
+            double reflDiff = 0;
+            int reflSamples = 0;
+            for (int y = 135; y < 210; y++)
+                for (int x = 80; x < 240; x++)
+                {
+                    int idx = y * 320 + x;
+                    reflDiff += Math.Abs(reflWater[idx].R - flatWater[idx].R)
+                              + Math.Abs(reflWater[idx].G - flatWater[idx].G)
+                              + Math.Abs(reflWater[idx].B - flatWater[idx].B);
+                    reflSamples++;
+                }
+            reflDiff /= Math.Max(1, reflSamples * 3);
+            Console.WriteLine($"WATER REFLECTION CHECK: angledMeanDiff={reflDiff:F2}");
+            Require(reflDiff > 2.0, $"Expected visible subtle pixelated sky reflections on angled water, got diff={reflDiff:F2}.");
+            renderer.EnhancedWater = false;
         }
     }
 }

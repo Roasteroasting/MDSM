@@ -213,8 +213,8 @@ public partial class Game1
         Camera camera = _session.Camera;
         Player player = _session.Player;
         World world = _session.World;
-        _creativeFlight.Update(keyboard, _previousKeyboard, player.Creative, gameTime.ElapsedGameTime.TotalSeconds);
-        player.SetFlightEnabled(_creativeFlight.Flying);
+        _creativeFlight.Update(keyboard, _previousKeyboard, player.Creative || player.Noclip, gameTime.ElapsedGameTime.TotalSeconds);
+        player.SetFlightEnabled(_creativeFlight.Flying || player.Noclip);
         if (Pressed(keyboard, Keys.LeftAlt)) player.ToggleBootSprint();
         if (_creativeFlight.FlightChanged) _pendingJump = false;
         camera.Look(lookDelta.X, lookDelta.Y);
@@ -348,14 +348,16 @@ public partial class Game1
         }
         if (_selection is BlockHit hit)
         {
-            if (!_awaitMouseRelease && !held && mouse.RightButton == ButtonState.Pressed
-                && _previousMouse.RightButton == ButtonState.Released && hit.HasPlacementFace)
+            bool rightPressed = mouse.RightButton == ButtonState.Pressed;
+            bool rightEdge = rightPressed && _previousMouse.RightButton == ButtonState.Released;
+            bool allowFastPlace = player.Creative && _session.GottaDigFast;
+            if (!_awaitMouseRelease && !held && (rightEdge || (allowFastPlace && rightPressed)) && hit.HasPlacementFace)
             {
                 Point3 placedCell = BlockPlacement.PlacementCell(world, hit);
                 if (BlockPlacement.TryPlace(world, _session.Inventory, hit, player.Bounds, player.Creative, camera.Yaw))
                 {
                     _session.Swing.Trigger();
-                    if (WoodContent.IsSign(world.GetBlock(placedCell.X, placedCell.Y, placedCell.Z)))
+                    if (rightEdge && WoodContent.IsSign(world.GetBlock(placedCell.X, placedCell.Y, placedCell.Z)))
                     { _signEditor.Open(world, placedCell); SetState(GameState.SignEditing); return; }
                 }
             }
@@ -398,6 +400,7 @@ public partial class Game1
             world.Time.Advance(dt);
             world.Weather.Update(dt, player.Position);
             world.Particles.Update(world, dt);
+            world.WaterSplashes.Update(dt);
             world.Fire.Update(dt);
             world.Fire.UpdatePresentation(camera.Position, dt);
             bool hasHostPeers = IsHosting && _host.PlayerCount > 0;
@@ -451,7 +454,7 @@ public partial class Game1
                 _host.FillRemotePassivePlayers(_hostRemotePassivePlayers);
                 _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items, _session.Inventory.Selected.Item, _hostRemotePassivePlayers, null, player.Crouching, player.BootSprintActive, player.Creative, _hostRemotePlayers, _wildlifeHitTargetPlayer);
                 _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
-                    camera.Position, camera.Forward, _selection, held, dt, _session.Inventory, _session.Hostiles, player.Creative, _session.Boats, player);
+                    camera.Position, camera.Forward, _selection, held, dt, _session.Inventory, _session.Hostiles, player.Creative, _session.Boats, player, _session.GottaDigFast);
                 _session.Hostiles.Update(dt, player, _session.Projectiles, _session.Mobs, _hostRemotePlayers);
                 _session.Projectiles.Update(dt, _session.Mobs, _session.Items, _hostProjectileWear, _session.Hostiles, player, _hostRemotePlayers,
                     pvpEnabled: _host.PvpEnabled, onPlayerHit: _hostProjectileHit);
@@ -461,7 +464,7 @@ public partial class Game1
             {
                 _session.Mobs.Update(dt, player.Position, player.Bounds, _session.Items, _session.Inventory.Selected.Item, null, null, player.Crouching, player.BootSprintActive, player.Creative, null, _wildlifeHitTargetPlayer);
                 _session.Combat.Update(world, _session.Mobs, _session.Items, _session.Mining,
-                    camera.Position, camera.Forward, _selection, held, dt, _session.Inventory, _session.Hostiles, player.Creative, _session.Boats, player);
+                    camera.Position, camera.Forward, _selection, held, dt, _session.Inventory, _session.Hostiles, player.Creative, _session.Boats, player, _session.GottaDigFast);
                 _session.Hostiles.Update(dt, player, _session.Projectiles, _session.Mobs);
                 _session.Projectiles.Update(dt, _session.Mobs, _session.Items, _session.ProjectileWear, _session.Hostiles, player);
                 _session.Tnt.Update(dt, _session.Items, player, null, _session.Mobs, _session.Hostiles, _session.Boats);

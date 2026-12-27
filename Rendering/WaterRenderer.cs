@@ -41,7 +41,12 @@ internal sealed class WaterRenderer : IDisposable
     private readonly EffectParameter _emissiveBoostParam;
     private readonly EffectParameter _psxVertexSnapParam;
     private readonly EffectParameter _aspectRatioParam;
+    private readonly EffectParameter _splashPosParam;
+    private readonly EffectParameter _splashMetaParam;
     private readonly EffectParameter _textureParam;
+    private readonly Vector4[] _splashPos = new Vector4[WaterSplashes.Capacity];
+    private readonly Vector4[] _splashMeta = new Vector4[WaterSplashes.Capacity];
+    private int _waterRebuildCooldown;
     public float Brightness { get; set; }=.5f;
     public bool EnhancedWater { get; set; }
     public bool RainAtmosphere { get; set; } = true;
@@ -183,6 +188,8 @@ internal sealed class WaterRenderer : IDisposable
         _emissiveBoostParam = _effect.Parameters["EmissiveBoost"];
         _psxVertexSnapParam = _effect.Parameters["PsxVertexSnap"];
         _aspectRatioParam = _effect.Parameters["AspectRatio"];
+        _splashPosParam = _effect.Parameters["SplashPos"];
+        _splashMetaParam = _effect.Parameters["SplashMeta"];
         _textureParam = _effect.Parameters["Texture"];
     }
 
@@ -227,10 +234,23 @@ internal sealed class WaterRenderer : IDisposable
                 foreach (int index in _region.Indices) PrepareChunk(index);
             }
         }
-        if(_originX!=_world.OriginX||_originZ!=_world.OriginZ){_geometryChanged=true;_originX=_world.OriginX;_originZ=_world.OriginZ;}
+        bool originChanged = _originX != _world.OriginX || _originZ != _world.OriginZ;
+        if (originChanged) { _geometryChanged = true; _originX = _world.OriginX; _originZ = _world.OriginZ; }
         Vector3 eye = camera.ViewPosition;
-        bool faceSetChanged = !_initialized || _geometryChanged || (_world.IsInfinite ? _regionVersion != _sectionWaterVersion : _regionVersion != _region.Version);
+        bool rawFaceSetChanged = !_initialized || _geometryChanged || (_world.IsInfinite ? _regionVersion != _sectionWaterVersion : _regionVersion != _region.Version);
         bool movedEnough = !_initialized || Vector3.DistanceSquared(eye, _lastPosition) > 0.25f;
+        // During active Infinite streaming, coalesce non-urgent water geometry rebuilds to at most once every 4 frames
+        // so full water buffer sorts/uploads never stack on top of terrain upload frames.
+        bool faceSetChanged = rawFaceSetChanged;
+        if (rawFaceSetChanged && _initialized && _world.IsInfinite && !originChanged && _waterRebuildCooldown > 0)
+        {
+            _waterRebuildCooldown--;
+            faceSetChanged = false;
+        }
+        else if (rawFaceSetChanged && _world.IsInfinite)
+        {
+            _waterRebuildCooldown = 3;
+        }
         // Pure camera rotation (yaw/pitch) never changes water face order or visible chunk residency;
         // only rebuild/sort/upload when geometry/region changes or camera translates >= 0.5 blocks.
         if (faceSetChanged || movedEnough)
@@ -287,7 +307,12 @@ internal sealed class WaterRenderer : IDisposable
                 }
                 _buffer.SetData(_vertices, 0, _count * 6, SetDataOptions.Discard);
             }
-            _initialized = true; _geometryChanged = false; _regionVersion = _world.IsInfinite ? _sectionWaterVersion : _region.Version;
+            _initialized = true;
+            if (faceSetChanged)
+            {
+                _geometryChanged = false;
+                _regionVersion = _world.IsInfinite ? _sectionWaterVersion : _region.Version;
+            }
             _lastPosition = eye;
         }
         if (_count == 0) return;
@@ -309,11 +334,11 @@ internal sealed class WaterRenderer : IDisposable
             _daylightParam.SetValue(_world.Time.Daylight);
             _brightnessParam.SetValue(Brightness);
             _fogColorParam.SetValue((camera.InLava ? UnderwaterView.LavaFogColor : camera.Underwater ? UnderwaterView.FogColor : atmo.FogColorByte).ToVector3());
-            _horizonColorParam.SetValue(atmo.HorizonColor);
-            _zenithColorParam.SetValue(atmo.ZenithColor);
-            _sunDirectionParam.SetValue(atmo.SunDirection);
-            _sunGlowColorParam.SetValue(atmo.SunGlowColor);
-            _sunHorizonGlowParam.SetValue(atmo.SunHorizonGlow);
+            _horizonColorParam?.SetValue(atmo.HorizonColor);
+            _zenithColorParam?.SetValue(atmo.ZenithColor);
+            _sunDirectionParam?.SetValue(atmo.SunDirection);
+            _sunGlowColorParam?.SetValue(atmo.SunGlowColor);
+            _sunHorizonGlowParam?.SetValue(atmo.SunHorizonGlow);
             _waterFogParam.SetValue(camera.Underwater && !camera.InLava ? 1f : 0f);
             _atmosphereFogParam?.SetValue(useAtmo ? 1f : 0f);
             _fogStartParam.SetValue(camera.InLava ? 0f : atmo.FogStart(camera));
@@ -353,10 +378,13 @@ internal sealed class WaterRenderer : IDisposable
                 _outdoorDesatParam?.SetValue(0f);
                 _outdoorTintParam?.SetValue(Vector3.One);
             }
-            _enhancedWaterParam.SetValue(EnhancedWater ? 1f : 0f);
-            _emissiveBoostParam.SetValue(EmissiveBoost);
-            _psxVertexSnapParam.SetValue(PsxVertexSnap);
-            _aspectRatioParam.SetValue(_device.Viewport.AspectRatio);
+            _enhancedWaterParam?.SetValue(EnhancedWater ? 1f : 0f);
+            _emissiveBoostParam?.SetValue(EmissiveBoost);
+            _psxVertexSnapParam?.SetValue(PsxVertexSnap);
+            _aspectRatioParam?.SetValue(_device.Viewport.AspectRatio);
+            _world.WaterSplashes.FillShaderUniforms(_world.OriginX, _world.OriginZ, _splashPos, _splashMeta);
+            _splashPosParam?.SetValue(_splashPos);
+            _splashMetaParam?.SetValue(_splashMeta);
             _textureParam.SetValue(_texture);
             _device.Textures[0] = null; _device.Textures[0] = _texture;
             _device.SetVertexBuffer(_buffer);

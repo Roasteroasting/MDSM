@@ -53,6 +53,7 @@ public sealed partial class World : IVoxelVolume
     public WorldTime Time { get; } = new();
     public BlockLighting Lighting { get; }
     public BlockParticles Particles { get; }
+    public WaterSplashes WaterSplashes { get; } = new();
     public Climate Climate {get;}
     public Weather Weather {get;}
     public FireSimulation Fire {get;}
@@ -201,6 +202,11 @@ public sealed partial class World : IVoxelVolume
     {
         if(IsInfinite)
         {
+            if(Heightmaps!=null && Heightmaps.TryGet(Streaming.ChunkAddress.At(x,z), out var hm))
+            {
+                int hy = hm.SolidY(Streaming.Coordinates.Mod(x,16),Streaming.Coordinates.Mod(z,16));
+                if(hy >= Height) return hy;
+            }
             if(TryGetChunkAt(x,z,out var loaded))return loaded.SurfaceY(Streaming.Coordinates.Mod(x,16),Streaming.Coordinates.Mod(z,16));
             if(Heightmaps!=null && ChunkLifecycle?.Generator is Streaming.BetaDensityGenerator gen)
                 return Heightmaps.GetOrCompute(Streaming.ChunkAddress.At(x,z),gen).SolidY(Streaming.Coordinates.Mod(x,16),Streaming.Coordinates.Mod(z,16));
@@ -250,6 +256,133 @@ public sealed partial class World : IVoxelVolume
 
     public bool SetBlock(long x, int y, long z, BlockType block)
         => ChangeWithSupportDrops(new(x,y,z),block,LiveDrops,0,false,false);
+
+    internal bool FillBox(Point3 min, Point3 max, BlockType block, out int changedCount, out string error)
+    {
+        changedCount = 0;
+        error = null;
+        if (!Blocks.IsDefined(block)) { error = "Unknown block type."; return false; }
+        long minX = Math.Min(min.X, max.X), maxX = Math.Max(min.X, max.X);
+        int minY = Math.Min(min.Y, max.Y), maxY = Math.Max(min.Y, max.Y);
+        long minZ = Math.Min(min.Z, max.Z), maxZ = Math.Max(min.Z, max.Z);
+        if (minY < MinY || maxY >= MaxY || !Contains(minX, minY, minZ) || !Contains(maxX, maxY, maxZ))
+        {
+            error = $"Fill box out of world bounds (Y must be {MinY}..{MaxY - 1}).";
+            return false;
+        }
+        long sx = maxX - minX + 1, sy = maxY - minY + 1, sz = maxZ - minZ + 1;
+        const long maxVolume = 65_536;
+        if (sx > maxVolume || sy > maxVolume || sz > maxVolume || sx * sy > maxVolume || (sx * sy) * sz > maxVolume)
+        {
+            error = $"Fill box too large (max {maxVolume:N0} blocks).";
+            return false;
+        }
+        if (IsInfinite)
+        {
+            long scx0 = Streaming.Coordinates.FloorDiv16(minX), scx1 = Streaming.Coordinates.FloorDiv16(maxX);
+            int scy0 = minY >> 4, scy1 = maxY >> 4;
+            long scz0 = Streaming.Coordinates.FloorDiv16(minZ), scz1 = Streaming.Coordinates.FloorDiv16(maxZ);
+            for (int cy = scy0; cy <= scy1; cy++)
+            for (long cz = scz0; cz <= scz1; cz++)
+            for (long cx = scx0; cx <= scx1; cx++)
+                if (!_residentSections.ContainsKey(new Streaming.SectionCoord(cx, cy, cz)))
+                {
+                    error = $"Section ({cx}, {cy}, {cz}) is not loaded.";
+                    return false;
+                }
+        }
+        bool prevSound = Sounds?.Suppressed ?? false;
+        bool prevPart = Particles?.Suppressed ?? false;
+        bool prevDrops = SuppressSupportDrops;
+        if (Sounds != null) Sounds.Suppressed = true;
+        if (Particles != null) Particles.Suppressed = true;
+        SuppressSupportDrops = true;
+        try
+        {
+            if (IsInfinite)
+            {
+                int handle = MDSM.ContentModel.BlockStates.Default(block);
+                var dirtySections = new System.Collections.Generic.HashSet<Streaming.SectionCoord>();
+                var dirtyChunks = new System.Collections.Generic.HashSet<Streaming.ChunkAddress>();
+                bool isFluid = Water.IsWater(block) || Lava.IsLava(block);
+                for (int y = minY; y <= maxY; y++)
+                {
+                    int cy = y >> 4, ly = y & 15;
+                    for (long z = minZ; z <= maxZ; z++)
+                    {
+                        long cz = Streaming.Coordinates.FloorDiv16(z);
+                        int lz = Streaming.Coordinates.Mod16(z);
+                        for (long x = minX; x <= maxX; x++)
+                        {
+                            long cx = Streaming.Coordinates.FloorDiv16(x);
+                            int lx = Streaming.Coordinates.Mod16(x);
+                            var sc = new Streaming.SectionCoord(cx, cy, cz);
+                            var sec = _residentSections[sc];
+                            BlockType prev = sec.GetBlock(lx, ly, lz);
+                            if (prev == block) continue;
+                            sec.SetStateHandle(lx, ly, lz, handle);
+                            Point3 cell = new(x, y, z);
+                            if (y >= 0 && y < Height && TryGetChunkAt(x, z, out var colChunk))
+                            {
+                                colChunk.SyncCellMetadata(lx, y, lz, prev, block);
+                                dirtyChunks.Add(new(cx, cz));
+                            }
+                            if (Water.IsWater(prev) || Lava.IsLava(prev) || isFluid)
+                                sec.MarkWaterDirty();
+                            Containers.Changed(cell, block);
+                            Fire.Changed(cell, prev, block);
+                            if (WoodContent.IsSign(prev) && block != prev) Signs.Remove(cell);
+                            if (prev == BlockType.Torch) Torches.Remove(cell);
+                            if (block == BlockType.Torch) { Torches.Add(cell); Structures.TryAdd(cell, new(cell, 0, false, new(0, -1, 0))); }
+                            if (prev != block && Blocks.HasPlacementOrientation(prev)) Structures.Remove(cell);
+                            Heightmaps?.NotifyBlockChanged(cell, block, this);
+                            Fluids.Changed(cell, block);
+                            LavaFlow.Changed(cell, block);
+                            dirtySections.Add(sc);
+                            changedCount++;
+                        }
+                    }
+                }
+                if (changedCount > 0)
+                {
+                    foreach (var sc in dirtySections)
+                    {
+                        MarkSectionDirty(sc);
+                        MarkSectionDirty(new(sc.X - 1, sc.Y, sc.Z));
+                        MarkSectionDirty(new(sc.X + 1, sc.Y, sc.Z));
+                        MarkSectionDirty(new(sc.X, sc.Y - 1, sc.Z));
+                        MarkSectionDirty(new(sc.X, sc.Y + 1, sc.Z));
+                        MarkSectionDirty(new(sc.X, sc.Y, sc.Z - 1));
+                        MarkSectionDirty(new(sc.X, sc.Y, sc.Z + 1));
+                        MarkStreamedDirty(sc);
+                        Lighting.InvalidateSection(sc);
+                    }
+                    foreach (var addr in dirtyChunks)
+                    {
+                        MarkStreamedDirty(addr.X, addr.Z);
+                        if (TryGetChunkAt(addr.BlockX, addr.BlockZ, out var c)) { c.MarkDirty(); c.MarkWaterDirty(); }
+                        Shelters.Invalidate(addr);
+                    }
+                    Lighting.TowerTerrainChanged();
+                    Revision++;
+                }
+            }
+            else
+            {
+                for (int y = minY; y <= maxY; y++)
+                for (long z = minZ; z <= maxZ; z++)
+                for (long x = minX; x <= maxX; x++)
+                    if (SetBlockCore(x, y, z, block)) changedCount++;
+            }
+            return true;
+        }
+        finally
+        {
+            if (Sounds != null) Sounds.Suppressed = prevSound;
+            if (Particles != null) Particles.Suppressed = prevPart;
+            SuppressSupportDrops = prevDrops;
+        }
+    }
 
     private bool SetBlockCore(long x,int y,long z,BlockType block)
     {

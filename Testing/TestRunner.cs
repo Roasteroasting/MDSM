@@ -30,6 +30,7 @@ internal static class TestRunner
         ["--content-registration-test"] = Wrap(ContentRegistrationChecks.Run),
         ["--crafting-test"] = CraftingChecks.Run,
         ["--cubic-test"] = CubicChunkChecks.Run,
+        ["--dev-features-test"] = DevFeaturesChecks.Run,
         ["--cubic-descent-test"] = CubicChunkChecks.RunDescent,
         ["--cubic-descent-graphics-test"] = CubicDescentGraphicsChecks.Run,
         ["--creative-category-test"] = Wrap(() => { CreativeCategoryChecks.Cpu(); Console.WriteLine("PASS: Creative category coverage and layout."); }),

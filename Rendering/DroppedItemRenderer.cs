@@ -115,7 +115,7 @@ internal sealed class DroppedItemRenderer : IDisposable
         Span<BoundingBox> boxes=stackalloc BoundingBox[9];
         for(int z=(int)MathF.Floor(position.Z-radius);z<=(int)MathF.Floor(position.Z+radius);z++)
         for(int x=(int)MathF.Floor(position.X-radius);x<=(int)MathF.Floor(position.X+radius);x++)
-        for(int y=Math.Min(World.Height-1,(int)MathF.Floor(position.Y));y>=Math.Max(0,(int)MathF.Floor(position.Y)-4);y--)
+        for(int y=Math.Min(world.MaxY-1,(int)MathF.Floor(position.Y));y>=Math.Max(world.MinY,(int)MathF.Floor(position.Y)-4);y--)
         {
             var cell=world.GlobalCell(x,y,z);
             if(!world.IsLoaded(cell)||!Blocks.IsSolid(world.GetBlock(x,y,z)))continue;

@@ -111,7 +111,7 @@ public sealed partial class BlockLighting
         :(Smelting.Machine(block)||block==BlockType.CoalGenerator) && _world.Containers.Entries.TryGetValue(p,out var entry) && entry.Burn>0?13:0;
     public byte Packed(Point3 p)
     {
-        if(p.Y>=World.Height)return 0xe0;
+        if(p.Y>=_world.MaxY)return 0xe0;
         if(!_world.Contains(p.X,p.Y,p.Z))return p.Y<_world.MinY?(byte)0:(byte)0xe0;
         if(_world.IsInfinite)return GetSectionPage(SectionCoord.At(p.X,p.Y,p.Z)).At(p.X,p.Y,p.Z);
         return GetPage(Coordinates.FloorDiv(p.X,16),Coordinates.FloorDiv(p.Z,16)).At(p.X,p.Y,p.Z);
@@ -132,7 +132,7 @@ public sealed partial class BlockLighting
     internal byte PackedForRendering(Vector3 position)=>SampleRenderPacked(_world.GlobalCell(position));
     private byte SampleRenderPacked(Point3 p)
     {
-        if(p.Y>=World.Height)return 0xe0;
+        if(p.Y>=_world.MaxY)return 0xe0;
         if(p.Y<_world.MinY)return 0;
         if(_world.IsInfinite)
         {
@@ -287,7 +287,7 @@ public sealed partial class BlockLighting
     }
     internal bool TryPacked(Point3 p,out byte packed)
     {
-        if(p.Y>=World.Height){packed=0xe0;return true;}
+        if(p.Y>=_world.MaxY){packed=0xe0;return true;}
         if(p.Y<_world.MinY){packed=0;return true;}
         if(_world.IsInfinite)
         {
@@ -330,7 +330,7 @@ public sealed partial class BlockLighting
     }
     internal bool TryCachedPacked(Point3 p,out byte packed)
     {
-        if(p.Y>=World.Height){packed=0xe0;return true;}
+        if(p.Y>=_world.MaxY){packed=0xe0;return true;}
         if(p.Y<_world.MinY){packed=0;return true;}
         if(_world.IsInfinite)
         {
@@ -658,5 +658,5 @@ public sealed partial class BlockLighting
     private void Enqueue(int index)
     {if(_queued[index]!=0)return;_queued[index]=1;_queue[_write]=index;_write=(_write+1)%Volume;_count++;}
     public static float Visibility(float level,float brightness)
-    {float minimum=.025f+.12f*Math.Clamp(brightness,0,1);return minimum+(1-minimum)*MathF.Pow(Math.Clamp(level/14,0,1),1.7f);}
+    {if(brightness>1.5f)return 1f;float minimum=.025f+.12f*Math.Clamp(brightness,0,1);return minimum+(1-minimum)*MathF.Pow(Math.Clamp(level/14,0,1),1.7f);}
 }

@@ -25,7 +25,9 @@ internal sealed class ParticleRenderer:IDisposable
         foreach(var p in world.Particles.Active)
         {
             if(p.Life<=0||Vector3.DistanceSquared(p.Position,camera.Position)>48*48)continue;
-            Color color=p.Spark?new Color(255,175,65)*Math.Clamp(p.Life*3,0,1):atmo.ApplyEntityLight(Color.White,BlockLighting.Visibility(world.Lighting.ForRendering(p.Position),brightness),atmo.OutdoorRainMask(world,p.Position));
+            bool untextured=p.Spark;
+            Color color=p.Spark?new Color(255,175,65)*Math.Clamp(p.Life*3,0,1)
+                :atmo.ApplyEntityLight(Color.White,BlockLighting.Visibility(world.Lighting.ForRendering(p.Position),brightness),atmo.OutdoorRainMask(world,p.Position));
             var region=MDSM.ContentModel.TextureRegistries.Terrain.Region(p.Tile);Rectangle tile=region.Pixels;float du=1f/region.Width,dv=1f/region.Height;
             float u=(tile.X+p.Patch%8*2+.5f)/region.Width,v=(tile.Y+p.Patch/8*2+.5f)/region.Height;
             Vector3 r=right*p.Size,h=up*p.Size;
@@ -33,7 +35,7 @@ internal sealed class ParticleRenderer:IDisposable
             var b=new VertexPositionColorTexture(p.Position+r-h,color,new(u+du,v+dv));
             var c=new VertexPositionColorTexture(p.Position+r+h,color,new(u+du,v));
             var d=new VertexPositionColorTexture(p.Position-r+h,color,new(u,v));
-            int at=p.Spark?_vertices.Length-(sparks+=6):count; if(!p.Spark)count+=6;Array.Fill(_pages,region.Page,at,6);
+            int at=untextured?_vertices.Length-(sparks+=6):count; if(!untextured)count+=6;Array.Fill(_pages,region.Page,at,6);
             _vertices[at++]=a;_vertices[at++]=b;_vertices[at++]=c;_vertices[at++]=a;_vertices[at++]=c;_vertices[at]=d;
         }
         if(count+sparks==0)return;

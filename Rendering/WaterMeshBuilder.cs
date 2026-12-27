@@ -115,7 +115,7 @@ internal static class WaterMeshBuilder
         bool isInfinite = world.IsInfinite;
         bool atEdge = isInfinite && (!MDSM.Worlds.Streaming.Coordinates.Valid(ox - 16, oz - 16) || !MDSM.Worlds.Streaming.Coordinates.Valid(ox + 31, oz + 31));
         int minSecY = world.MinY >> 4;
-        int maxSecY = (World.Height / 16) - 1;
+        int maxSecY = (world.MaxY >> 4) - 1;
         CubicSection nPosX = world.TryGetCubicSection(new(section.Coord.X + 1, section.Coord.Y, section.Coord.Z), out var px) ? px : null;
         CubicSection nNegX = world.TryGetCubicSection(new(section.Coord.X - 1, section.Coord.Y, section.Coord.Z), out var nx) ? nx : null;
         CubicSection nPosZ = world.TryGetCubicSection(new(section.Coord.X, section.Coord.Y, section.Coord.Z + 1), out var pz) ? pz : null;
@@ -126,7 +126,7 @@ internal static class WaterMeshBuilder
         BlockType Neighbor(int lx, int ly, int lz)
         {
             int wy = oy + ly;
-            if (wy >= World.Height) return BlockType.Air;
+            if (wy >= world.MaxY) return BlockType.Air;
             if (wy < world.MinY) return isInfinite ? BlockType.Bedrock : BlockType.Air;
             if ((uint)lx < 16 && (uint)ly < 16 && (uint)lz < 16) return section.GetBlock(lx, ly, lz);
             if (hasAnyRims) return world.Industry.WaterAt(new(ox + lx, wy, oz + lz));

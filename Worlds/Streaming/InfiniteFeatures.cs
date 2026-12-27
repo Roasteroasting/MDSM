@@ -36,6 +36,26 @@ internal sealed partial class InfiniteFeatures(
     private InfiniteWaterTerrain _water;
     private byte[] _blocks;
     private byte[] _boundary;
+    private Generation.SubterraneanLavaGenerator.LavaPool[] _chunkLavaPools;
+    private int _chunkLavaPoolCount = -1;
+
+    private bool IsLavaPoolAt(long x, int y, long z)
+    {
+        if (y > 24 || y <= Generation.DeepUndergroundGenerator.BedrockFloorY + 6) return false;
+        if (x >= address.BlockX && x < address.BlockX + 16 && z >= address.BlockZ && z < address.BlockZ + 16)
+        {
+            if (_chunkLavaPoolCount < 0)
+            {
+                Span<Generation.SubterraneanLavaGenerator.LavaPool> buf = stackalloc Generation.SubterraneanLavaGenerator.LavaPool[32];
+                _chunkLavaPoolCount = Generation.SubterraneanLavaGenerator.CollectPoolsForBox(
+                    seed, address.BlockX, 0, address.BlockZ, address.BlockX + 15, 24, address.BlockZ + 15, buf);
+                if (_chunkLavaPoolCount > 0)
+                    _chunkLavaPools = buf[.._chunkLavaPoolCount].ToArray();
+            }
+            return _chunkLavaPoolCount > 0 && Generation.SubterraneanLavaGenerator.IsInAnyPool(seed, _chunkLavaPools, x, y, z);
+        }
+        return Generation.SubterraneanLavaGenerator.IsInLavaPool(seed, x, y, z);
+    }
 
     private InfiniteWaterTerrain WaterTerrain =>
         _water ??= new(seed, Surface, terrain.PlanSurface, Raw, terrain.WaterPlans, cancellation, _climate, terrain.BasinClimate, scratch);
@@ -208,7 +228,10 @@ internal sealed partial class InfiniteFeatures(
         if (terrain.GenerationVersion >= 3)
         {
             BlockType shaped = WaterTerrain.At(x, y, z, original, column.Surface);
-            if (carve && shaped is (BlockType.Stone or BlockType.Dirt or BlockType.Grass) && Cave(x, y, z)) return y < 10 ? BlockType.LavaSource : BlockType.Air;
+            if (carve && shaped is (BlockType.Stone or BlockType.Dirt or BlockType.Grass) && Cave(x, y, z))
+                return terrain.GenerationVersion >= 6
+                    ? (IsLavaPoolAt(x, y, z) ? BlockType.LavaSource : BlockType.Air)
+                    : (y < 10 ? BlockType.LavaSource : BlockType.Air);
             return shaped;
         }
         if (column.Shore >= 0)
@@ -338,6 +361,28 @@ internal sealed partial class InfiniteFeatures(
             treeData = genContext.StateData;
             crops = stageData.Crops;
         }
+        // Freeze snowy water stays unchanged; also note GenerateTerrain runs before TreesAndPlants.
+        if (terrain.GenerationVersion >= 6)
+        {
+            // Restore seamless solid Stone at y=124..127 if post-terrain features touched the base of an upper Alpine peak.
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 16; x++)
+            {
+                long wx = address.BlockX + x, wz = address.BlockZ + z;
+                if (Generation.AlpineMountainGenerator.MountainMask(_climate, wx, wz) <= 0.001) continue;
+                int peakY = (int)Math.Round(Generation.AlpineMountainGenerator.ComputePeakHeight(seed, _climate, wx, wz));
+                if (peakY < 127) continue;
+                int stoneHandle = BlockStates.Default(BlockType.Stone);
+                for (int sy = 124; sy <= 127; sy++)
+                {
+                    int topIdx = Coordinates.Index(x, sy, z);
+                    if (treeData != null)
+                        treeData[topIdx] = stoneHandle;
+                    else
+                        _blocks[topIdx] = (byte)BlockType.Stone;
+                }
+            }
+        }
         FreezeSnowyWater(ref treeData);
         var metadata = new ChunkGameplay
         {
@@ -369,6 +414,36 @@ internal sealed partial class InfiniteFeatures(
                 int idx = Coordinates.Index(x, y, z);
                 if (_blocks[idx] == (byte)BlockType.Dirt && _blocks[Coordinates.Index(x, y + 1, z)] == (byte)BlockType.Stone)
                     _blocks[idx] = (byte)BlockType.Stone;
+            }
+            // Keep y=124..127 seam as solid Stone wherever an Alpine mountain rises into cy >= 8.
+            if (terrain.GenerationVersion >= 6 && Generation.AlpineMountainGenerator.MountainMask(_climate, wx, wz) > 0.001)
+            {
+                int peakY = (int)Math.Round(Generation.AlpineMountainGenerator.ComputePeakHeight(seed, _climate, wx, wz));
+                if (peakY >= 127)
+                {
+                    for (int sy = 124; sy <= 127; sy++)
+                        _blocks[Coordinates.Index(x, sy, z)] = (byte)BlockType.Stone;
+                }
+            }
+        }
+        if (carve && terrain.GenerationVersion >= 6)
+        {
+            bool IsStoneCell(long sx, int sy, long sz) => sy >= 0 && sy < 128 && (ChunkAddress.At(sx, sz) == address
+                ? _blocks[Coordinates.Index(Coordinates.Mod16(sx), sy, Coordinates.Mod16(sz))] == (byte)BlockType.Stone
+                : Raw(sx, sy, sz) == BlockType.Stone && !Cave(sx, sy, sz));
+            for (int y = 2; y <= 20; y++)
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 16; x++)
+            {
+                long wx = address.BlockX + x, wz = address.BlockZ + z;
+                if (!Generation.SubterraneanLavaGenerator.IsWallSpringCandidate(seed, wx, y, wz)) continue;
+                int idx = Coordinates.Index(x, y, z);
+                if (_blocks[idx] != (byte)BlockType.Stone || !IsStoneCell(wx, y + 1, wz)) continue;
+                if ((Cave(wx + 1, y, wz) && Cave(wx + 1, y - 1, wz))
+                    || (Cave(wx - 1, y, wz) && Cave(wx - 1, y - 1, wz))
+                    || (Cave(wx, y, wz + 1) && Cave(wx, y - 1, wz + 1))
+                    || (Cave(wx, y, wz - 1) && Cave(wx, y - 1, wz - 1)))
+                    _blocks[idx] = (byte)BlockType.LavaSource;
             }
         }
         return _blocks;

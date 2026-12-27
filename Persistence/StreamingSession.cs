@@ -26,7 +26,7 @@ public sealed partial class GameSession
     }
     internal bool RequestTeleport(WorldPosition target, bool allowFluid = false)
     {
-        if(!World.IsInfinite||!target.Valid||target.Y<World.MinY||target.Y>(Player.Creative?1_000_000:Worlds.World.Height+16))return false;
+        if(!World.IsInfinite||!target.Valid||target.Y<World.MinY||target.Y>(Player.Creative?World.MaxY-2:World.MaxY+16))return false;
         if(target.X< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.Z< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.X>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth||target.Z>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth)return false;
         World.ChunkLifecycle?.ClearTransientLoadErrors();
         Boats.DismountLocal(Player);
@@ -61,7 +61,7 @@ public sealed partial class GameSession
         else
             World.UpdateStreaming(center);
         if(PendingTeleport.HasValue)Camera.Position=World.LocalPosition(target)+Vector3.Up*Gameplay.Player.StandingEyeHeight;
-        int checkY = center3D.Y < 0 ? center3D.BlockY : 0;
+        int checkY = (center3D.Y < 0 || center3D.Y >= 8) ? center3D.BlockY : 0;
         bool centerFailed=World.ChunkLifecycle.HasFailed(center3D);
         bool anyNeighborFailed=false;
         bool ready=true;

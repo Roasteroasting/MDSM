@@ -35,6 +35,8 @@ float EnhancedWater;
 float EmissiveBoost;
 float PsxVertexSnap;
 float AspectRatio;
+float4 SplashPos[8];
+float4 SplashMeta[8];
 
 texture Texture;
 sampler TextureSampler = sampler_state { Texture = <Texture>; MinFilter = Point; MagFilter = Point; MipFilter = Point; AddressU = Wrap; AddressV = Wrap; };
@@ -71,6 +73,20 @@ VSOutput VSMain(VSInput input)
     output.Color = input.Color;
     output.Uv = input.Uv;
     return output;
+}
+
+float SampleSplashFoam(float2 qPos, float fragY, float pHash, float4 sp, float4 sm)
+{
+    float fade = sp.w;
+    float active = step(0.001, fade) * step(abs(fragY - sm.x), 0.85);
+    float2 dv = qPos - sp.xy;
+    float dist = sqrt(dot(dv, dv) + 0.0001);
+    float r = sp.z;
+    float t = sm.y;
+    float ringDist = abs(dist - r);
+    float ring = (1.0 - smoothstep(0.06, 0.22, ringDist)) * step(0.10 + t * 0.55, pHash);
+    float center = (1.0 - smoothstep(0.0, max(0.05, r * 0.65), dist)) * (1.0 - smoothstep(0.08, 0.36, t)) * step(0.18 + t * 0.70, pHash);
+    return max(ring, center) * fade * active;
 }
 
 float4 PSMain(VSOutput input) : COLOR0
@@ -110,6 +126,26 @@ float4 PSMain(VSOutput input) : COLOR0
         fog = saturate((input.Distance - FogStart) / (abs(FogEnd - FogStart) + 0.001));
     }
 
+    // Top faces are the only water faces emitted with Shade == 1.0 (sides are 0.9 / 0.78, bottom is 0.5).
+    float isTop = step(0.95, input.Color.r);
+    float2 qPos = (floor(input.WorldPos.xz * 16.0) + 0.5) * 0.0625;
+    float2 pCell = floor((input.WorldPos.xz + WorldOriginOffset) * 16.0);
+    float pHash = frac(sin(dot(frac(pCell * 0.015625) * 64.0, float2(12.9898, 78.233))) * 43758.5453);
+
+    float foam = 0.0;
+    if (isTop > 0.5)
+    {
+        foam += SampleSplashFoam(qPos, input.WorldPos.y, pHash, SplashPos[0], SplashMeta[0]);
+        foam += SampleSplashFoam(qPos, input.WorldPos.y, pHash, SplashPos[1], SplashMeta[1]);
+        foam += SampleSplashFoam(qPos, input.WorldPos.y, pHash, SplashPos[2], SplashMeta[2]);
+        foam += SampleSplashFoam(qPos, input.WorldPos.y, pHash, SplashPos[3], SplashMeta[3]);
+        foam += SampleSplashFoam(qPos, input.WorldPos.y, pHash, SplashPos[4], SplashMeta[4]);
+        foam += SampleSplashFoam(qPos, input.WorldPos.y, pHash, SplashPos[5], SplashMeta[5]);
+        foam += SampleSplashFoam(qPos, input.WorldPos.y, pHash, SplashPos[6], SplashMeta[6]);
+        foam += SampleSplashFoam(qPos, input.WorldPos.y, pHash, SplashPos[7], SplashMeta[7]);
+        foam = saturate(foam);
+    }
+
     if (EnhancedWater <= 0.5)
     {
         float4 baseTex = tex2D(TextureSampler, saturate(input.Uv));
@@ -123,89 +159,95 @@ float4 PSMain(VSOutput input) : COLOR0
             lit = lerp(lit, float3(waterLuma, waterLuma, waterLuma), outMask * OutdoorDesat);
             lit *= lerp(float3(1.0, 1.0, 1.0), OutdoorTint, outMask);
         }
-        return float4(lerp(lit, fogCol, fog), baseTex.a * input.Color.a);
+        float alphaOut = baseTex.a * input.Color.a;
+        if (foam > 0.001)
+        {
+            float3 foamCol = float3(0.95, 0.98, 1.0) * light;
+            lit = lerp(lit, foamCol, foam * 0.88);
+            alphaOut = max(alphaOut, foam * 0.90);
+        }
+        return float4(lerp(lit, fogCol, fog), saturate(alphaOut));
     }
 
-    // Top faces are the only water faces emitted with Shade == 1.0 (sides are 0.9 / 0.78, bottom is 0.5).
-    float isTop = step(0.95, input.Color.r);
-
-    float3 toCam = CameraPosition - input.WorldPos;
-    float camDist = sqrt(dot(toCam, toCam) + 0.00001);
-    float3 viewDir = toCam / camDist;
-    float distAtten = 1.0 - smoothstep(14.0, 58.0, camDist);
-    float angleAtten = smoothstep(0.04, 0.28, saturate(viewDir.y));
-    float broadFade = distAtten * lerp(0.28, 1.0, angleAtten);
-    float fineFade = (1.0 - smoothstep(10.0, 32.0, camDist)) * lerp(0.20, 1.0, angleAtten);
-
-    // Four rotated, non-orthogonal wave vectors with 0.1-multiple frequencies for exact 20π Far Lands wrap continuity.
+    // Clean classic voxel water with subtle pixelated sky/light reflections:
+    // animated blocky texels, smooth depth tint, smooth-angle-weighted pixelated reflection
+    // (zero circular Fresnel rings and zero overhead white glare oval), and surface foam rings.
     float2 wp = input.WorldPos.xz + WorldOriginOffset;
-    float p1 = dot(wp, float2(0.7, 0.2)) + TimeSeconds * 0.95;
-    float p2 = dot(wp, float2(-0.4, 0.9)) - TimeSeconds * 0.82;
-    float p3 = dot(wp, float2(1.1, 1.7)) + TimeSeconds * 1.35;
-    float p4 = dot(wp, float2(-2.3, 1.4)) - TimeSeconds * 1.65;
-
+    float2 qwp = (floor(wp * 16.0) + 0.5) * 0.0625;
+    float qTime = floor(TimeSeconds * 6.0) * 0.166667;
     float2 animUv = input.Uv;
     if (isTop > 0.5)
     {
-        float2 warp = float2(sin(p1) * 0.028 + sin(p2) * 0.018, cos(p2) * 0.028 + cos(p1) * 0.018);
-        animUv += warp * distAtten + float2(TimeSeconds * 0.038, TimeSeconds * 0.021);
+        float driftX = qTime * 0.042;
+        float driftZ = qTime * 0.024;
+        float ripple = sin(qwp.x * 0.7 + qTime * 0.9) * cos(qwp.y * 0.6 - qTime * 0.8) * 0.02;
+        animUv += float2(driftX + ripple, driftZ - ripple * 0.5);
     }
     else
     {
-        animUv += float2(sin(input.WorldPos.y * 3.0 + TimeSeconds * 1.5) * 0.015, -TimeSeconds * 0.14);
+        animUv += float2(0.0, -qTime * 0.14);
     }
 
     float4 tex = tex2D(TextureSampler, animUv);
     float depthT = saturate((depthBlocks - 1.0) / 10.0);
     float3 tint = lerp(WaterShallowTint, WaterDeepTint, depthT);
-
-    float3 rgb = tex.rgb * tint * input.Color.r * light * 1.15 * WaterBrightness;
-
-    float fresnel = 0.0;
-    float alpha = 0.54 + depthT * 0.22;
+    float3 rgb = tex.rgb * tint * input.Color.r * light * 1.12 * WaterBrightness;
+    float alpha = 0.60 + depthT * 0.20;
 
     if (isTop > 0.5)
     {
-        // Analytical gradient from 4 rotated non-orthogonal waves eliminates aerial checkerboard/waffle specular grids.
-        float2 gradBroad = float2(0.7, 0.2) * (cos(p1) * 0.075 * broadFade)
-                         + float2(-0.4, 0.9) * (cos(p2) * 0.068 * broadFade);
-        float2 gradFine  = float2(1.1, 1.7) * (cos(p3) * 0.024 * fineFade)
-                         + float2(-2.3, 1.4) * (cos(p4) * 0.014 * fineFade);
-        float nx = gradBroad.x + gradFine.x;
-        float nz = gradBroad.y + gradFine.y;
+        float3 toCam = CameraPosition - input.WorldPos;
+        float camDist = sqrt(dot(toCam, toCam) + 0.00001);
+        float3 viewDir = toCam / camDist;
         float skyVisibility = saturate(sky / 14.0);
+
+        // Two gentle non-orthogonal waves quantized to the 16-texel voxel grid for blocky reflection facets.
+        float w1 = sin(qwp.x * 0.75 + qwp.y * 0.35 + qTime * 0.95);
+        float w2 = cos(qwp.x * -0.45 + qwp.y * 0.85 - qTime * 0.78);
+        float waveFacet = saturate((w1 * 0.5 + w2 * 0.5) * 0.5 + 0.5);
+        float pixelFacet = floor(waveFacet * 4.0 + 0.5) * 0.25;
+
+        // Smooth, un-banded grazing angle reflection (NO floor() on ndotv -> zero circular rings!).
+        float smoothAngle = smoothstep(0.08, 0.88, 1.0 - saturate(viewDir.y));
+        float reflMask = lerp(0.10, 0.30, smoothAngle) * skyVisibility * (0.72 + 0.28 * pixelFacet);
+        float3 skyRefl = lerp(HorizonColor, ZenithColor, 0.30 + 0.45 * pixelFacet);
+        rgb = lerp(rgb, skyRefl * lerp(0.45, 1.0, skyVisibility), reflMask);
+
+        // Subtle pixelated sky-shimmer crests (no plastic sheen).
+        float crest = step(0.74, pixelFacet) * (1.0 - smoothstep(14.0, 56.0, camDist)) * skyVisibility;
+        rgb += skyRefl * crest * 0.09;
+
+        // Subtle directional sun-glint pixel flecks ONLY at low/mid viewing angles (zero overhead glare oval!).
+        float lookDownKill = 1.0 - smoothstep(0.55, 0.85, saturate(viewDir.y));
+        if (SunDirection.y > 0.04 && skyVisibility > 0.1 && lookDownKill > 0.001)
+        {
+            float2 vHoriz = float2(-viewDir.x, -viewDir.z);
+            float2 sHoriz = SunDirection.xz;
+            float2 vNorm = vHoriz * rsqrt(dot(vHoriz, vHoriz) + 0.0001);
+            float2 sNorm = sHoriz * rsqrt(dot(sHoriz, sHoriz) + 0.0001);
+            float sunAlign = saturate(dot(vNorm, sNorm));
+            float sunPow = pow(max(sunAlign, 0.0001), 8.0);
+            float glint = sunPow * step(0.75, pixelFacet) * step(0.42, pHash) * lookDownKill * skyVisibility * (0.45 + SunHorizonGlow * 0.55);
+            rgb += SunGlowColor * glint * 0.52;
+        }
+
+        alpha += smoothAngle * 0.14;
+
+        // Subtle pixelated raindrop rings on water during active rain.
         if (RainCover > 0.001)
         {
-            // High-frequency raindrop ripple perturbation (frequencies are multiples of 0.1 for exact 20π Far Lands continuity).
-            float rainRippleFade = (1.0 - smoothstep(8.0, 32.0, camDist)) * lerp(0.2, 1.0, angleAtten) * RainCover * skyVisibility;
-            nx += (sin(wp.x * 7.3 + TimeSeconds * 4.1) * cos(wp.y * 8.7 - TimeSeconds * 3.4)) * 0.055 * rainRippleFade;
-            nz += (cos(wp.x * 9.1 - TimeSeconds * 3.8) * sin(wp.y * 6.8 + TimeSeconds * 5.4)) * 0.055 * rainRippleFade;
+            float rainFade = (1.0 - smoothstep(10.0, 32.0, camDist)) * RainCover * skyVisibility;
+            float rWave = sin(qwp.x * 5.2 + qTime * 4.5) * cos(qwp.y * 5.9 - qTime * 4.1);
+            float rainSpeck = step(0.84, rWave * 0.5 + pHash * 0.5) * rainFade;
+            rgb += float3(0.75, 0.86, 0.95) * light * rainSpeck * 0.22;
         }
-        float3 nVec = float3(nx, 1.0, nz);
-        float3 nrm = nVec * rsqrt(dot(nVec, nVec) + 0.00001);
 
-        float ndotv = saturate(dot(nrm, viewDir));
-        float f1 = 1.0 - ndotv;
-        float f2 = f1 * f1;
-        fresnel = f2 * f2;
-        float3 refl = reflect(-viewDir, nrm);
-        float3 skyRefl = lerp(HorizonColor, ZenithColor, saturate(refl.y * 1.4));
-        rgb = lerp(rgb, skyRefl * lerp(0.35, 1.0, skyVisibility), fresnel * 0.52);
-
-        if (SunDirection.y > 0.02 && skyVisibility > 0.1)
+        if (foam > 0.001)
         {
-            float3 hVec = SunDirection + viewDir;
-            float3 halfVec = hVec * rsqrt(dot(hVec, hVec) + 0.00001);
-            float s1 = saturate(dot(nrm, halfVec));
-            float s2 = s1 * s1;
-            float s4 = s2 * s2;
-            float s8 = s4 * s4;
-            float s16 = s8 * s8;
-            float spec = s16 * s16 * s16;
-            float glintStrength = (0.35 + EmissiveBoost * 0.65) * skyVisibility * (0.4 + SunHorizonGlow * 0.6);
-            rgb += SunGlowColor * spec * glintStrength * 1.15;
+            float3 foamCol = float3(0.95, 0.98, 1.0) * light;
+            rgb = lerp(rgb, foamCol, foam * 0.88);
+            alpha = max(alpha, foam * 0.90);
         }
-        alpha += fresnel * 0.16;
     }
 
     return float4(lerp(rgb, fogCol, fog), saturate(alpha * tex.a));

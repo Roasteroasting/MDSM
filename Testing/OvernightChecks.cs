@@ -114,7 +114,8 @@ internal static class OvernightChecks
         editor.Open();foreach(char c in "/time set n")editor.TextInput(c);editor.Complete();string first=editor.Text;editor.Complete();Check(first!=editor.Text,"Repeated Tab did not cycle.");
         editor.Complete(true);Check(editor.Text==first,"Reverse Tab cycle failed.");
         editor.Update(new KeyboardState(Microsoft.Xna.Framework.Input.Keys.Home),default);
-        editor.Complete();Check(editor.Text=="/deop"+first[first.IndexOf(' ')..],"Moving the caret reused a stale completion cycle.");
+        string firstTop=CommandCompletion.Candidates("/",1,out _,out _)[0];
+        editor.Complete();Check(editor.Text==firstTop+first[first.IndexOf(' ')..],"Moving the caret reused a stale completion cycle.");
         var choices=CommandCompletion.Candidates("/spawn chick",12,out _,out _);Check(choices.SequenceEqual(new[]{"chicken"}),"Mob completion failed.");
     }
     private static void SignFont()

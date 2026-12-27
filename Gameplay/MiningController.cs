@@ -26,7 +26,7 @@ public sealed class MiningController
 
     public void Reset() { Target = null; Progress = _elapsed = _hitSoundSeconds = 0; _block = BlockType.Air; }
 
-    public bool Update(World world, DroppedItems items, BlockHit? selection, bool held, float elapsed,Inventory inventory=null,bool creative=false)
+    public bool Update(World world, DroppedItems items, BlockHit? selection, bool held, float elapsed,Inventory inventory=null,bool creative=false,bool fastCreative=false)
     {
         double dt=float.IsFinite(elapsed) && elapsed>0?elapsed:0;
         _failedHitSeconds=Math.Max(0,_failedHitSeconds-(float)dt);
@@ -63,7 +63,7 @@ public sealed class MiningController
                     for (int i = 0; i < contents.SlotCount; i++)
                         if (!contents[i].IsEmpty) items.TrySpawn(contents[i], creativeCenter, .35f);
             }
-            Reset(); if (changed) CooldownRemaining = BreakCooldownSeconds; return changed;
+            Reset(); if (changed) CooldownRemaining = fastCreative ? 0 : BreakCooldownSeconds; return changed;
         }
         float seconds = MiningRules.Seconds(block,tool);
         if (!Blocks.IsRenderable(block) || seconds < 0)

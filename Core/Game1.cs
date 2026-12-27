@@ -188,8 +188,8 @@ public partial class Game1 : Game
         MouseState mouse = Mouse.GetState();
         bool back = GamePad.GetState(PlayerIndex.One).Buttons.Back == ButtonState.Pressed;
         Point lookDelta = _mouseLook.ReadDelta();
-        GameTime simTime = gameTime.ElapsedGameTime.TotalSeconds > 0.25
-            ? new GameTime(gameTime.TotalGameTime, TimeSpan.FromSeconds(0.25))
+        GameTime simTime = gameTime.ElapsedGameTime.TotalSeconds > 0.05
+            ? new GameTime(gameTime.TotalGameTime, TimeSpan.FromSeconds(0.05))
             : gameTime;
         _session?.World.Seasons.Tick(simTime.ElapsedGameTime.TotalSeconds);
         ProcessInput(keyboard, mouse, back, simTime, lookDelta);

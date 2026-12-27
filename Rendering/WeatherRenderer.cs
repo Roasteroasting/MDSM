@@ -75,7 +75,16 @@ internal sealed class WeatherRenderer : IDisposable
         surfaceY = 0f;
         isWater = false;
         if (!world.Contains(x, 0, z) || !world.Weather.RainAt(x, z)) return false;
-        if (solidY >= World.Height - 1) return false;
+        if (solidY >= world.MaxY - 1) return false;
+        if (solidY >= World.Height - 1)
+        {
+            if (world.IsInfinite && world.Contains(x, solidY, z))
+            {
+                surfaceY = solidY + 1.015f;
+                return true;
+            }
+            return false;
+        }
         if (!world.TryGetChunkAt(world.OriginX + x, world.OriginZ + z, out var chunk)) return false;
 
         if (chunk.WaterCount > 0 || chunk.LavaCount > 0)

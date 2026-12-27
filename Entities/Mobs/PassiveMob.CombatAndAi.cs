@@ -261,7 +261,20 @@ public sealed partial class PassiveMob
         bool isSlime = Species == MobSpecies.Slime;
         bool inLava = Lava.Intersects(world, Bounds);
         bool swimming = Water.Intersects(world, Bounds, out Vector3 current);
+        if (!_wasInWater && swimming && _velocity.Y < -0.9f)
+        {
+            float surfY = BlockParticles.FindWaterSurfaceY(world, Position);
+            float intensity = Math.Clamp((-_velocity.Y / 6.5f) * (0.55f + HalfWidth), 0.45f, 1.6f);
+            world.WaterSplashes?.Add(world.OriginX + Position.X, surfY, world.OriginZ + Position.Z, intensity);
+        }
+        _wasInWater = swimming;
         IsSwimming = swimming;
+        if (MobDefinitions.IsFlyingBird(Species) && swimming)
+        {
+            StartleToFlight(new Vector3(-MathF.Sin(Yaw), 0f, -MathF.Cos(Yaw)), world);
+            UpdateBirdFlight(world, dt);
+            return;
+        }
         bool inDanger = !HasImmunity(MobImmunities.Fire) && IsInDangerCell(world);
         bool allowWaterForMove = swimming || allowDeepWater || Species is MobSpecies.MarshFrog or MobSpecies.Slime;
         bool avoidDaylight = !steering.HasValue && MobDefinitions.IsHostile(Species) && world.Time.SunlightLevel > 0 && IsShelteredFromDaylight(world);

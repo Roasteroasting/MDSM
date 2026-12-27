@@ -15,7 +15,6 @@ internal static class DeepUndergroundGenerator
 {
     internal const int BedrockRampTopY = -960;
     internal const int BedrockFloorY = -1024;
-    internal const int DeepLavaLevel = -944;
 
     internal static bool IsBedrock(int seed, long wx, int wy, long wz)
     {
@@ -59,6 +58,10 @@ internal static class DeepUndergroundGenerator
             Array.Clear(mask, 0, vol);
             UnifiedCaveCarver.CarveBox(seed, maskMinX, maskMinY, maskMinZ, dim, dim, dim, mask, token);
 
+            Span<SubterraneanLavaGenerator.LavaPool> poolsBuf = stackalloc SubterraneanLavaGenerator.LavaPool[32];
+            int poolCount = SubterraneanLavaGenerator.CollectPoolsForBox(seed, baseX, baseY, baseZ, baseX + 15, baseY + 15, baseZ + 15, poolsBuf);
+            ReadOnlySpan<SubterraneanLavaGenerator.LavaPool> pools = poolsBuf[..poolCount];
+
             bool hasBedrockBand = baseY <= BedrockRampTopY;
             // Carve caves, deep lava pools, and bottom bedrock ramp.
             for (int ly = 0; ly < 16; ly++)
@@ -86,10 +89,43 @@ internal static class DeepUndergroundGenerator
                         }
                         if (mask[zOff + lx] != 0)
                         {
-                            bool fillLava = wy <= DeepLavaLevel;
+                            bool fillLava = poolCount > 0 && SubterraneanLavaGenerator.IsInAnyPool(seed, pools, wx, wy, wz);
                             section[SectionCoord.LocalIndex(lx, ly, lz)] = fillLava ? lavaHandle : airHandle;
                         }
                     }
+                }
+            }
+
+            // Occasional dynamic wall lava springs spilling into carved caves.
+            bool IsCarvedLocal(long cx, int cy, long cz)
+            {
+                int mx = (int)(cx - maskMinX), my = cy - maskMinY, mz = (int)(cz - maskMinZ);
+                return (uint)mx < dim && (uint)my < dim && (uint)mz < dim && mask[(my * dim + mz) * dim + mx] != 0;
+            }
+            bool IsStoneLocal(long sx, int sy, long sz)
+            {
+                if (sx >= baseX && sx < baseX + 16 && sy >= baseY && sy < baseY + 16 && sz >= baseZ && sz < baseZ + 16)
+                    return section.TypeAt(SectionCoord.LocalIndex((int)(sx - baseX), sy - baseY, (int)(sz - baseZ))) == BlockType.Stone;
+                int mx = (int)(sx - maskMinX), my = sy - maskMinY, mz = (int)(sz - maskMinZ);
+                return (uint)mx < dim && (uint)my < dim && (uint)mz < dim && mask[(my * dim + mz) * dim + mx] == 0 && !IsBedrock(seed, sx, sy, sz);
+            }
+            for (int ly = 0; ly < 16; ly++)
+            {
+                int wy = baseY + ly;
+                if (wy <= BedrockFloorY + 6 || wy >= 0) continue;
+                for (int lz = 0; lz < 16; lz++)
+                for (int lx = 0; lx < 16; lx++)
+                {
+                    long wx = baseX + lx;
+                    long wz = baseZ + lz;
+                    if (!SubterraneanLavaGenerator.IsWallSpringCandidate(seed, wx, wy, wz)) continue;
+                    int idx = SectionCoord.LocalIndex(lx, ly, lz);
+                    if (section.TypeAt(idx) != BlockType.Stone || !IsStoneLocal(wx, wy + 1, wz)) continue;
+                    if ((IsCarvedLocal(wx + 1, wy, wz) && IsCarvedLocal(wx + 1, wy - 1, wz))
+                        || (IsCarvedLocal(wx - 1, wy, wz) && IsCarvedLocal(wx - 1, wy - 1, wz))
+                        || (IsCarvedLocal(wx, wy, wz + 1) && IsCarvedLocal(wx, wy - 1, wz + 1))
+                        || (IsCarvedLocal(wx, wy, wz - 1) && IsCarvedLocal(wx, wy - 1, wz - 1)))
+                        section[idx] = lavaHandle;
                 }
             }
 

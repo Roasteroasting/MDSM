@@ -276,14 +276,14 @@ internal sealed partial class InfiniteFeatures
                     if (localX < WinterTree.Radius || localX >= 16 - WinterTree.Radius
                         || localZ < WinterTree.Radius || localZ >= 16 - WinterTree.Radius) continue;
                     int wGround = Surface(x, z); if (wGround < 1 || wGround + 16 >= 128 || ReadState(x, wGround, z) != BlockType.Grass) continue;
-                    if (biome == Biome.AlpineHighlands && wGround >= _climate.AlpineSnowline(x, z) - 1) continue;
+                    if (biome == Biome.AlpineHighlands && wGround >= 116) continue;
                     WoodFamily wf = WoodContent.Family(TreeGenerator.ChooseWinterSpecies(biome, h));
                     WinterTree.TryPlace(new(x, wGround, z), h, ReadState, WriteState, wf.Log, wf.Leaves);
                     continue;
                 }
                 int groundS = Surface(x, z); BlockType gbS = groundS >= 1 ? ReadState(x, groundS, z) : BlockType.Air;
                 if (groundS < 1 || groundS + 16 >= 128 || (gbS != BlockType.Grass && (!allowDirt || gbS != BlockType.Dirt))) continue;
-                if (biome == Biome.AlpineHighlands && groundS >= _climate.AlpineSnowline(x, z) - 1) continue;
+                if (biome == Biome.AlpineHighlands && groundS >= 116) continue;
                 WoodSpecies speciesS = TreeGenerator.ChooseSpecies(biome, season, (biome == Biome.Temperate || biome == Biome.WillowFen) && NearWater(x, z, groundS), h);
                 int margin = Math.Min(4, TreeGenerator.MaxRadius(speciesS));
                 if (localX < margin || localX >= 16 - margin || localZ < margin || localZ >= 16 - margin) continue;
@@ -320,7 +320,7 @@ internal sealed partial class InfiniteFeatures
             }
             int ground = Surface(x, z); BlockType gBlock = ground >= 1 ? (dist == 0 ? ReadState(x, ground, z) : TerrainAt(x, ground, z)) : BlockType.Air;
             if (ground < 1 || ground + 16 >= 128 || (gBlock != BlockType.Grass && (!allowDirt || gBlock != BlockType.Dirt))) continue;
-            if (biome == Biome.AlpineHighlands && ground >= _climate.AlpineSnowline(x, z) - 1) continue;
+            if (biome == Biome.AlpineHighlands && ground >= 116) continue;
             WoodSpecies species = TreeGenerator.ChooseSpecies(biome, season, biome == Biome.WillowFen || NearWater(x, z, ground), h);
             if (dist > TreeGenerator.MaxRadius(species)) continue;
             TreeGenerator.TryPlace(species, new(x, ground, z), h, ReadState, WriteState);
@@ -371,7 +371,11 @@ internal sealed partial class InfiniteFeatures
                 int snowline = _climate.AlpineSnowline(wx, wz);
                 if (ground >= snowline && (top is (BlockType.Grass or BlockType.Dirt or BlockType.Stone or BlockType.Gravel) || WoodContent.IsLog(top) || WoodContent.IsLeaves(top)))
                 {
-                    WriteState(wx, ground + 1, wz, BlockType.Snow);
+                    int steep = Math.Max(
+                        Math.Max(Math.Abs(Surface(wx + 1, wz) - ground), Math.Abs(Surface(wx - 1, wz) - ground)),
+                        Math.Max(Math.Abs(Surface(wx, wz + 1) - ground), Math.Abs(Surface(wx, wz - 1) - ground)));
+                    if (steep <= 1)
+                        WriteState(wx, ground + 1, wz, BlockType.Snow);
                     continue;
                 }
                 if (top == BlockType.Grass)

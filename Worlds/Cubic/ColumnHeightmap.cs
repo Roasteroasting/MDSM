@@ -11,56 +11,54 @@ namespace MDSM.Worlds;
 /// </summary>
 internal sealed class ColumnHeightmap
 {
-    private readonly short[] _occluderTopY = new short[Chunk.Size * Chunk.Size];
-    private readonly short[] _solidTopY = new short[Chunk.Size * Chunk.Size];
+    private readonly int[] _occluderTopY = new int[Chunk.Size * Chunk.Size];
+    private readonly int[] _solidTopY = new int[Chunk.Size * Chunk.Size];
 
     internal ChunkAddress Column { get; }
     internal bool ExactFromLoadedColumn { get; private set; }
+    internal int HighestNonAirY { get; private set; } = World.Height - 1;
 
     internal ColumnHeightmap(ChunkAddress column)
     {
         Column = column;
-        Array.Fill(_occluderTopY, short.MinValue);
-        Array.Fill(_solidTopY, short.MinValue);
+        Array.Fill(_occluderTopY, int.MinValue);
+        Array.Fill(_solidTopY, int.MinValue);
     }
 
-    internal int OccluderY(int lx, int lz)
-    {
-        short y = _occluderTopY[((lz & 15) << 4) | (lx & 15)];
-        return y == short.MinValue ? int.MinValue : y;
-    }
-
-    internal int SolidY(int lx, int lz)
-    {
-        short y = _solidTopY[((lz & 15) << 4) | (lx & 15)];
-        return y == short.MinValue ? int.MinValue : y;
-    }
+    internal int OccluderY(int lx, int lz) => _occluderTopY[((lz & 15) << 4) | (lx & 15)];
+    internal int SolidY(int lx, int lz) => _solidTopY[((lz & 15) << 4) | (lx & 15)];
 
     internal bool IsUnderOpaqueCover(int lx, int y, int lz) => OccluderY(lx, lz) > y;
 
     internal void PopulateFromPlan(BetaDensityGenerator terrain)
     {
         long ox = Column.BlockX, oz = Column.BlockZ;
+        int maxY = World.Height - 1;
         for (int lz = 0; lz < 16; lz++)
         for (int lx = 0; lx < 16; lx++)
         {
-            int sy = Math.Clamp(terrain.PlanSurface(ox + lx, oz + lz), 0, World.Height - 1);
+            int sy = Math.Max(0, terrain.PlanSurface(ox + lx, oz + lz));
             int idx = (lz << 4) | lx;
-            _solidTopY[idx] = (short)sy;
-            _occluderTopY[idx] = (short)sy;
+            _solidTopY[idx] = sy;
+            _occluderTopY[idx] = sy;
+            if (sy > maxY) maxY = sy;
         }
+        HighestNonAirY = maxY;
         ExactFromLoadedColumn = false;
     }
 
     internal void UpdateFromSurfaceChunk(Chunk chunk)
     {
+        int maxY = Math.Max(HighestNonAirY, World.Height - 1);
         for (int lz = 0; lz < 16; lz++)
         for (int lx = 0; lx < 16; lx++)
         {
             int idx = (lz << 4) | lx;
+            if (_solidTopY[idx] >= World.Height) continue; // Preserve tall alpine/upper build height.
             int topSolid = chunk.SurfaceY(lx, lz);
-            _solidTopY[idx] = topSolid < 0 ? short.MinValue : (short)topSolid;
-            int occ = short.MinValue;
+            _solidTopY[idx] = topSolid < 0 ? int.MinValue : topSolid;
+            if (_occluderTopY[idx] >= World.Height) continue; // Preserve tall alpine/upper build height.
+            int occ = int.MinValue;
             for (int y = Math.Min(World.Height - 1, Math.Max(0, topSolid + 1)); y >= 0; y--)
             {
                 if (Blocks.IsOpaque(chunk.GetBlock(lx, y, lz)))
@@ -69,9 +67,33 @@ internal sealed class ColumnHeightmap
                     break;
                 }
             }
-            _occluderTopY[idx] = (short)occ;
+            _occluderTopY[idx] = occ;
+            if (occ > maxY) maxY = occ;
         }
+        HighestNonAirY = maxY;
         ExactFromLoadedColumn = true;
+    }
+
+    internal void ApplyLoadedUpperSection(CubicSection section)
+    {
+        if (section.IsEmptyAir) return;
+        int baseY = section.OriginY;
+        int maxY = HighestNonAirY;
+        for (int lz = 0; lz < 16; lz++)
+        for (int lx = 0; lx < 16; lx++)
+        {
+            int idx = (lz << 4) | lx;
+            for (int ly = 15; ly >= 0; ly--)
+            {
+                BlockType b = section.GetBlock(lx, ly, lz);
+                if (b == BlockType.Air) continue;
+                int wy = baseY + ly;
+                if (wy > maxY) maxY = wy;
+                if (Blocks.IsSolid(b) && wy > _solidTopY[idx]) _solidTopY[idx] = wy;
+                if (Blocks.IsOpaque(b) && wy > _occluderTopY[idx]) _occluderTopY[idx] = wy;
+            }
+        }
+        HighestNonAirY = maxY;
     }
 
     internal void OnBlockChanged(int lx, int y, int lz, BlockType next, World world)
@@ -80,29 +102,30 @@ internal sealed class ColumnHeightmap
         long wx = Column.BlockX + (lx & 15), wz = Column.BlockZ + (lz & 15);
         bool solid = Blocks.IsSolid(next);
         bool opaque = Blocks.IsOpaque(next);
+        if (next != BlockType.Air && y > HighestNonAirY) HighestNonAirY = y;
 
         if (solid)
         {
-            if (y > _solidTopY[idx]) _solidTopY[idx] = (short)y;
+            if (y > _solidTopY[idx]) _solidTopY[idx] = y;
         }
         else if (_solidTopY[idx] == y)
         {
             int scan = y - 1;
             while (scan >= world.MinY && world.IsLoaded(new(wx, scan, wz)) && !Blocks.IsSolid(world.GetBlock(wx, scan, wz)))
                 scan--;
-            _solidTopY[idx] = scan < world.MinY ? short.MinValue : (short)scan;
+            _solidTopY[idx] = scan < world.MinY ? int.MinValue : scan;
         }
 
         if (opaque)
         {
-            if (y > _occluderTopY[idx]) _occluderTopY[idx] = (short)y;
+            if (y > _occluderTopY[idx]) _occluderTopY[idx] = y;
         }
         else if (_occluderTopY[idx] == y)
         {
             int scan = y - 1;
             while (scan >= world.MinY && world.IsLoaded(new(wx, scan, wz)) && !Blocks.IsOpaque(world.GetBlock(wx, scan, wz)))
                 scan--;
-            _occluderTopY[idx] = scan < world.MinY ? short.MinValue : (short)scan;
+            _occluderTopY[idx] = scan < world.MinY ? int.MinValue : scan;
         }
     }
 }
@@ -177,6 +200,35 @@ internal sealed class ColumnHeightmapCache
             }
         }
         map.UpdateFromSurfaceChunk(chunk);
+    }
+
+    internal void ApplyLoadedUpperSection(CubicSection section)
+    {
+        if (section.IsEmptyAir) return;
+        var column = section.Coord.Column;
+        ColumnHeightmap map;
+        lock (_gate)
+        {
+            if (!_map.TryGetValue(column, out var node))
+            {
+                map = new ColumnHeightmap(column);
+                node = _lru.AddFirst(map);
+                _map.Add(column, node);
+                while (_lru.Count > Capacity)
+                {
+                    var tail = _lru.Last;
+                    _lru.RemoveLast();
+                    _map.Remove(tail.Value.Column);
+                }
+            }
+            else
+            {
+                _lru.Remove(node);
+                _lru.AddFirst(node);
+                map = node.Value;
+            }
+        }
+        map.ApplyLoadedUpperSection(section);
     }
 
     internal void NotifyBlockChanged(Point3 cell, BlockType next, World world)

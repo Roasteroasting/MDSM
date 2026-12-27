@@ -9,7 +9,7 @@ public sealed partial class Player
 {
     internal void PushHorizontal(World world, float dx, float dz)
     {
-        if (IsDead || InBoat || Flying || !float.IsFinite(dx) || !float.IsFinite(dz)) return;
+        if (IsDead || InBoat || Flying || Noclip || !float.IsFinite(dx) || !float.IsFinite(dz)) return;
         Bind(world);
         bool protectEdge = Crouching && Grounded && HasSupport(world, Position);
         if (dx != 0f)
@@ -28,7 +28,7 @@ public sealed partial class Player
 
     public void ResolveMobCollisions(World world, MDSM.Entities.PassiveMobPopulation passives, MDSM.Entities.HostilePopulation hostiles, float dt)
     {
-        if (world == null || IsDead || InBoat || Flying || !float.IsFinite(dt) || dt <= 0f) return;
+        if (world == null || IsDead || InBoat || Flying || Noclip || !float.IsFinite(dt) || dt <= 0f) return;
         Bind(world);
         float blend = MathF.Min(1f, dt * 18f);
         if (passives != null)
@@ -88,15 +88,30 @@ public sealed partial class Player
 
         Crouching = crouch;
         float dt = MathF.Min(elapsedSeconds, 0.1f);
-        if (_wasCreative != Creative) { StopMovement(); Breath.Reset(); if (!Creative) _flightEnabled = true; _wasCreative = Creative; }
+        if (_wasCreative != Creative) { StopMovement(); Breath.Reset(); if (!Creative && !Noclip) _flightEnabled = true; _wasCreative = Creative; }
+        if (Noclip)
+        {
+            Crouching = false;
+            movement.Y = 0; if (movement.LengthSquared() > 1) movement.Normalize();
+            bool allowFastFlight = fastFlight && !HasCustomSpeed;
+            float noclipSpeed = MoveSpeed * SpeedMultiplier * (allowFastFlight ? CreativeFlightBoostMultiplier : 1f);
+            Vector3 move = (movement + Vector3.Up * ((swimUp || jump ? 1 : 0) - (crouch ? 1 : 0))) * noclipSpeed * dt;
+            Position = new Vector3(
+                Math.Clamp(Position.X + move.X, world.LocalMinX + HalfWidth, world.LocalMaxX - HalfWidth),
+                Math.Clamp(Position.Y + move.Y, world.MinY, 1_000_000f),
+                Math.Clamp(Position.Z + move.Z, world.LocalMinZ + HalfWidth, world.LocalMaxZ - HalfWidth));
+            Grounded = false; _fall.Reset(Position.Y); Breath.Reset();
+            return;
+        }
         if (!ResolvePenetration(world)) return;
         if (Flying)
         {
             Crouching = false;
             movement.Y = 0; if (movement.LengthSquared() > 1) movement.Normalize();
-            float flightSpeed = MoveSpeed * (fastFlight ? CreativeFlightBoostMultiplier : 1);
+            bool allowFastFlight = fastFlight && !HasCustomSpeed;
+            float flightSpeed = MoveSpeed * SpeedMultiplier * (allowFastFlight ? CreativeFlightBoostMultiplier : 1f);
             Vector3 flight = (movement + Vector3.Up * ((swimUp || jump ? 1 : 0) - (crouch ? 1 : 0))) * flightSpeed * dt;
-            int flightSteps = Math.Max(1, (int)MathF.Ceiling(flight.Length() / .2f));
+            int flightSteps = Math.Clamp((int)MathF.Ceiling(flight.Length() / .2f), 1, 64);
             for (int i = 0; i < flightSteps; i++)
             { MoveAxis(world, flight.X / flightSteps, 0); MoveAxis(world, flight.Z / flightSteps, 2); MoveAxis(world, flight.Y / flightSteps, 1); }
             Grounded = false; _fall.Reset(Position.Y); Breath.Reset(); return;
@@ -150,6 +165,13 @@ public sealed partial class Player
         }
         bool inLava = !inWater && Lava.BodyIntersects(world, Bounds);
         bool touchingWater = inWater || bodyInWater || Water.Intersects(world, Bounds);
+        if (!_wasTouchingWater && touchingWater && _verticalSpeed < -1.4f)
+        {
+            float surfY = BlockParticles.FindWaterSurfaceY(world, Position);
+            float intensity = Math.Clamp(-_verticalSpeed / 7.5f, 0.55f, 1.7f);
+            world.WaterSplashes?.Add(world.OriginX + Position.X, surfY, world.OriginZ + Position.Z, intensity);
+        }
+        _wasTouchingWater = touchingWater;
         InWater = inWater;
         InLava = inLava;
 
@@ -166,7 +188,7 @@ public sealed partial class Player
         {
             _fall.Reset(Position.Y);
             float drag = inWater ? Water.DragRate : Lava.DragRate;
-            float maxSwim = inWater ? 2.0f : 0.8f;
+            float maxSwim = (inWater ? 2.0f : 0.8f) * SpeedMultiplier;
             float sneakScale = Crouching ? 0.3f : 1.0f;
             Vector3 horizTarget = movement * (maxSwim * sneakScale);
             if (inWater) horizTarget += new Vector3(current.X, 0, current.Z) * Water.CurrentSpeed;
@@ -195,8 +217,8 @@ public sealed partial class Player
             if (!WearingDesertBoots || touchingWater || Crouching || Flying) _desertBoostAirborne = false;
             else if (Grounded) _desertBoostAirborne = onSand;
             bool desertBoost = WearingDesertBoots && !touchingWater && !Crouching && (onSand || _desertBoostAirborne);
-            float speed = desertBoost ? MoveSpeed * DesertBootsMultiplier : sprinting ? MoveSpeed * SprintMultiplier : MoveSpeed;
-            float surfaceCap = touchingWater && !Grounded ? 2.0f : speed;
+            float speed = (desertBoost ? MoveSpeed * DesertBootsMultiplier : sprinting ? MoveSpeed * SprintMultiplier : MoveSpeed) * SpeedMultiplier;
+            float surfaceCap = touchingWater && !Grounded ? 2.0f * SpeedMultiplier : speed;
             Vector3 target = movement * surfaceCap * (Crouching ? 0.35f : 1f);
             float iceDecay = WearingFurBoots ? 12f : 2.2f;
             float iceAccel = WearingFurBoots ? 36f : 11.5f;
@@ -211,7 +233,7 @@ public sealed partial class Player
             displacement = new Vector3(_horizontalSpeed.X * dt, vertDisp, _horizontalSpeed.Z * dt);
         }
 
-        int steps = Math.Max(1, (int)MathF.Ceiling(displacement.Length() / 0.2f));
+        int steps = Math.Clamp((int)MathF.Ceiling(displacement.Length() / 0.2f), 1, 64);
         Vector3 step = displacement / steps;
         _canStep = Grounded && !jumping && !inWater && !inLava;
         Grounded = false;

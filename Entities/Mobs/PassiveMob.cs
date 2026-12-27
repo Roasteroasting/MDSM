@@ -40,6 +40,7 @@ public sealed partial class PassiveMob
     public bool IsDead => Health == 0;
     public bool Grounded { get; private set; }
     public bool IsSwimming { get; private set; }
+    private bool _wasInWater;
     public float LandingSquash { get; private set; }
     public float HopCrouch { get; private set; }
     private bool _wasGrounded;

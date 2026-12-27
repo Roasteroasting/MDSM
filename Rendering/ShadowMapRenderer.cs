@@ -33,8 +33,11 @@ internal sealed class ShadowMapRenderer : IDisposable
     private int _lastSunStep = int.MinValue;
     private long _lastOriginX = long.MinValue, _lastOriginZ;
     private int _lastRevisionHash;
+    private int _lastCloseRevHash;
     private int _lastMobHash;
     private long _lastMobShadowTicks;
+    private long _lastStreamShadowTicks;
+    private double _lastAnchorX, _lastAnchorY, _lastAnchorZ;
     private int _lastPlayerHash;
     private int _lastVisibleCount;
     private bool _lastFancy;
@@ -121,27 +124,53 @@ internal sealed class ShadowMapRenderer : IDisposable
         // Anchor texel snapping strictly in light-view space using double-precision world-absolute coordinates.
         var lightRight = new Vector3(lightViewBase.M11, lightViewBase.M21, lightViewBase.M31);
         var lightUp = new Vector3(lightViewBase.M12, lightViewBase.M22, lightViewBase.M32);
+        // 2-block texel-aligned horizontal snapping (exact integer multiple of worldUnitsPerTexel so
+        // edges never swim or shimmer) — reduces movement rebuilds dramatically while keeping camera pan at 0.
+        int snapTexelStep = _resolution >= 2048 ? 32 : 16;
         double absX = (double)world.OriginX + focus.X;
         double absY = focus.Y;
         double absZ = (double)world.OriginZ + focus.Z;
         double projX = absX * lightRight.X + absY * lightRight.Y + absZ * lightRight.Z;
         double projY = absX * lightUp.X + absY * lightUp.Y + absZ * lightUp.Z;
         double projZ = absX * sunDir.X + absY * sunDir.Y + absZ * sunDir.Z;
-        long snapX = (long)Math.Floor(projX / worldUnitsPerTexel);
-        long snapY = (long)Math.Floor(projY / worldUnitsPerTexel);
+        long rawSnapX = (long)Math.Floor(projX / worldUnitsPerTexel);
+        long rawSnapY = (long)Math.Floor(projY / worldUnitsPerTexel);
+        long snapX = (rawSnapX >= 0 ? rawSnapX / snapTexelStep : (rawSnapX - snapTexelStep + 1) / snapTexelStep) * snapTexelStep;
+        long snapY = (rawSnapY >= 0 ? rawSnapY / snapTexelStep : (rawSnapY - snapTexelStep + 1) / snapTexelStep) * snapTexelStep;
         long snapZ = (long)Math.Floor(projZ / DepthSnapStep);
 
-        // Compute fast revision checksum over shadow-casting region/section meshes.
+        Vector3 snappedCenter = focus
+            + lightRight * (float)(snapX * worldUnitsPerTexel - projX)
+            + lightUp * (float)(snapY * worldUnitsPerTexel - projY)
+            + sunDir * (float)(snapZ * DepthSnapStep - projZ);
+
+        Matrix lightView = Matrix.CreateLookAt(snappedCenter + sunDir * LightDistance, snappedCenter, up);
+        Matrix lightVp = lightView * lightProj;
+        _lightFrustum.Matrix = lightVp;
+
+        // Compute fast revision checksums ONLY over shadow-casting meshes inside _lightFrustum.
+        // Separate close meshes (<= 24 blocks, immediate edit response) from far streaming meshes (debounced).
         int revHash = 17;
+        int closeRevHash = 17;
         int meshCount = 0;
         if (world.IsInfinite && sectionMeshes != null)
         {
             foreach (var m in sectionMeshes)
             {
                 if (!m.HasShadowGeometry || m.SectionCoord.Value.BlockY < -32) continue;
-                revHash = revHash * 31 + m.SectionCoord.Value.GetHashCode();
-                revHash = revHash * 31 + m.UploadedRevision;
+                var rel = m.RelativeBounds(world.OriginX, world.OriginZ);
+                if (!_lightFrustum.Intersects(rel)) continue;
+                int scHash = m.SectionCoord.Value.GetHashCode();
+                int mRev = m.UploadedRevision;
+                revHash = revHash * 31 + scHash;
+                revHash = revHash * 31 + mRev;
                 meshCount++;
+                Vector3 center = (rel.Min + rel.Max) * 0.5f;
+                if (Vector3.DistanceSquared(center, focus) <= 24f * 24f)
+                {
+                    closeRevHash = closeRevHash * 31 + scHash;
+                    closeRevHash = closeRevHash * 31 + mRev;
+                }
             }
             if (meshCount == 0 && camera.Position.Y < -32f) return;
         }
@@ -153,43 +182,43 @@ internal sealed class ShadowMapRenderer : IDisposable
                 if (m == null || !m.HasShadowGeometry) continue;
                 revHash = revHash * 31 + m.Chunk.Slot;
                 revHash = revHash * 31 + m.UploadedRevision;
+                closeRevHash = closeRevHash * 31 + m.Chunk.Slot;
+                closeRevHash = closeRevHash * 31 + m.UploadedRevision;
                 meshCount++;
             }
         }
 
-        Vector3 snappedCenter = focus
-            + lightRight * (float)(snapX * worldUnitsPerTexel - projX)
-            + lightUp * (float)(snapY * worldUnitsPerTexel - projY)
-            + sunDir * (float)(snapZ * DepthSnapStep - projZ);
-
-        Matrix lightView = Matrix.CreateLookAt(snappedCenter + sunDir * LightDistance, snappedCenter, up);
-        Matrix lightVp = lightView * lightProj;
-        _lightFrustum.Matrix = lightVp;
-
         int mobHash = mobs != null ? mobs.ComputeShadowPoseHash(_lightFrustum, camera.Position, passive, hostiles) : 0;
         int playerHash = playerRenderer != null ? playerRenderer.ComputeShadowPoseHash(_lightFrustum, localPlayer, remotePlayers, world) : 0;
 
-        bool staticChanged = !_valid
-            || snapX != _lastSnapX
-            || snapY != _lastSnapY
-            || snapZ != _lastSnapZ
+        bool urgentChanged = !_valid
             || sunStep != _lastSunStep
             || world.OriginX != _lastOriginX
             || world.OriginZ != _lastOriginZ
-            || revHash != _lastRevisionHash
             || playerHash != _lastPlayerHash
-            || meshCount != _lastVisibleCount
             || fancy != _lastFancy
             || seasonProfile != _lastSeason
-            || desiredRes != _resolution;
+            || desiredRes != _resolution
+            || (!world.IsInfinite && revHash != _lastRevisionHash);
 
         long nowTicks = Stopwatch.GetTimestamp();
+        bool closeEdit = world.IsInfinite && closeRevHash != _lastCloseRevHash;
+        bool streamChanged = revHash != _lastRevisionHash || meshCount != _lastVisibleCount || closeEdit;
+        bool snapMoved = snapX != _lastSnapX || snapY != _lastSnapY || snapZ != _lastSnapZ;
+        double moveDistSq = (absX - _lastAnchorX) * (absX - _lastAnchorX)
+            + (absY - _lastAnchorY) * (absY - _lastAnchorY)
+            + (absZ - _lastAnchorZ) * (absZ - _lastAnchorZ);
+        long streamCooldownMs = moveDistSq > 64.0 ? 250 : 500;
+        bool streamThrottleReady = (nowTicks - _lastStreamShadowTicks) >= Stopwatch.Frequency * streamCooldownMs / 1000;
         bool mobChanged = mobHash != _lastMobHash;
         bool mobThrottleReady = (nowTicks - _lastMobShadowTicks) >= Stopwatch.Frequency * 80 / 1000;
 
-        // Cache hit: preserve the EXACT _lightViewProjection that rendered _shadowTarget.
-        // Throttle mob-only shadow map rebuilds to ~12 Hz so flying birds never thrash the 2048x2048 terrain shadow pass.
-        if (!staticChanged && (!mobChanged || !mobThrottleReady))
+        // Immediate rebuild on urgent changes (or close edits when not streaming-flooded).
+        // Debounce streaming-only geometry/snap churn to at most 2–4 Hz so streaming never triggers 100/s rebuilds.
+        bool rebuildForCloseEdit = closeEdit && (moveDistSq < 1.0 || streamThrottleReady);
+        bool rebuildForStream = (streamChanged || snapMoved) && streamThrottleReady;
+        bool rebuildForMob = mobChanged && mobThrottleReady;
+        if (!urgentChanged && !rebuildForCloseEdit && !rebuildForStream && !rebuildForMob)
         {
             return;
         }
@@ -202,8 +231,16 @@ internal sealed class ShadowMapRenderer : IDisposable
         _lastOriginX = world.OriginX;
         _lastOriginZ = world.OriginZ;
         _lastRevisionHash = revHash;
+        _lastCloseRevHash = closeRevHash;
         _lastMobHash = mobHash;
         _lastMobShadowTicks = nowTicks;
+        if (urgentChanged || rebuildForStream || rebuildForCloseEdit)
+        {
+            _lastStreamShadowTicks = nowTicks;
+            _lastAnchorX = absX;
+            _lastAnchorY = absY;
+            _lastAnchorZ = absZ;
+        }
         _lastPlayerHash = playerHash;
         _lastVisibleCount = meshCount;
         _lastFancy = fancy;

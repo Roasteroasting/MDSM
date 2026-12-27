@@ -102,6 +102,8 @@ internal static class CubicDescentGraphicsChecks
                     double y = 80.0;
                     int frames = 0;
 
+                    int shadowRebuilds = 0;
+                    int maxPending = 0;
                     while (y > -1024.0)
                     {
                         y = Math.Max(-1024.0, y - 1.0);
@@ -124,6 +126,7 @@ internal static class CubicDescentGraphicsChecks
                         long td = Stopwatch.GetTimestamp();
                         GraphicsDevice.SetRenderTarget(target);
                         renderer.RenderShadowMap(session.Camera);
+                        if (renderer.Shadows.RenderedLastFrame) shadowRebuilds++;
                         GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, Color.Black, 1f, 0);
                         renderer.Draw(session.Camera, null);
                         renderer.DrawWater(session.Camera);
@@ -134,12 +137,13 @@ internal static class CubicDescentGraphicsChecks
                         if (renderer.CubicMeshCount > maxMeshes) maxMeshes = renderer.CubicMeshCount;
                         if (renderer.CubicBufferBytes > maxCubicBytes) maxCubicBytes = renderer.CubicBufferBytes;
                         if (world.LoadedSectionCount > maxSections) maxSections = world.LoadedSectionCount;
+                        if (renderer.PendingChunks > maxPending) maxPending = renderer.PendingChunks;
                         frames++;
                     }
 
                     updateMs.Sort();
                     drawMs.Sort();
-                    Console.WriteLine($"DESCENT GPU ({frames} frames, y=80 -> -1024, endChunks={world.ChunkCount}, maxSections={maxSections}, maxCubicMeshes={maxMeshes}, maxCubicBufferMB={maxCubicBytes / (1024.0 * 1024.0):F2}):");
+                    Console.WriteLine($"DESCENT GPU ({frames} frames, y=80 -> -1024, endChunks={world.ChunkCount}, maxSections={maxSections}, maxCubicMeshes={maxMeshes}, maxPending={maxPending}, shadowRebuilds={shadowRebuilds}/{frames}, maxCubicBufferMB={maxCubicBytes / (1024.0 * 1024.0):F2}):");
                     Console.WriteLine($"  Update ms: mean={updateMs.Average():F3} p95={updateMs[(int)(updateMs.Count * 0.95)]:F3} max={updateMs[^1]:F3}");
                     Console.WriteLine($"  Draw   ms: mean={drawMs.Average():F3} p95={drawMs[(int)(drawMs.Count * 0.95)]:F3} max={drawMs[^1]:F3}");
 
@@ -147,6 +151,10 @@ internal static class CubicDescentGraphicsChecks
                         throw new InvalidOperationException("Surface columns never unloaded to ChunkCount == 0 during GPU descent.");
                     if (maxCubicBytes > 64L * 1024 * 1024)
                         throw new InvalidOperationException($"Cubic GPU buffers exceeded 64 MB cap ({maxCubicBytes} bytes).");
+                    if (shadowRebuilds > frames * 0.25)
+                        throw new InvalidOperationException($"Shadow map rebuilt too frequently during streaming ({shadowRebuilds}/{frames}).");
+                    if (maxPending > 1500)
+                        throw new InvalidOperationException($"Runaway mesh backlog detected during streaming (maxPending={maxPending}).");
 
                     VerifySealedCaveOcclusion(session, renderer, target);
                 }
@@ -264,6 +272,60 @@ internal static class CubicDescentGraphicsChecks
                     throw new InvalidOperationException($"Sealed cave wall looking {dir.Name} rendered nearly black (meanLum={meanLum:F2}).");
             }
             Console.WriteLine("PASS: Sealed cave occlusion verified in all 6 cardinal directions (zero skybox leaks across section boundaries).");
+
+            // Verify /fullbright boosts dark cave luminance significantly while actual world light stays 0.
+            var darkCheck = new Point3(15, -130, 15);
+            // Carve a dark isolated pocket at (26, -130, 15) with zero torches.
+            for (int z = 24; z <= 28; z++)
+            for (int y = -132; y <= -128; y++)
+            for (int x = 14; x <= 18; x++)
+                world.SetBlock(x, y, z, (x == 14 || x == 18 || y == -132 || y == -128 || z == 24 || z == 28) ? BlockType.Stone : BlockType.Air);
+            world.Lighting.InvalidateSection(SectionCoord.At(16, -130, 26));
+            int darkEff = world.Lighting.Effective(new Point3(16, -130, 26));
+            session.Player.SetAbsolute(new MDSM.Worlds.Streaming.WorldPosition(16.5, -130.5, 26.5));
+            session.Camera.Position = world.LocalPosition(new MDSM.Worlds.Streaming.WorldPosition(16.5, -130.5, 26.5));
+            session.Camera.RestoreOrientation(0f, 0f);
+            for (int i = 0; i < 40; i++)
+            {
+                GraphicsDevice.SetRenderTarget(target);
+                GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, Color.Black, 1f, 0);
+                renderer.Fullbright = false;
+                renderer.Draw(session.Camera, null);
+                GraphicsDevice.SetRenderTarget(null);
+            }
+            target.GetData(pixels);
+            double normLum = pixels.Average(p => 0.299 * p.R + 0.587 * p.G + 0.114 * p.B);
+
+            renderer.Fullbright = true;
+            GraphicsDevice.SetRenderTarget(target);
+            GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, Color.Black, 1f, 0);
+            renderer.Draw(session.Camera, null);
+            GraphicsDevice.SetRenderTarget(null);
+            target.GetData(pixels);
+            double fbLum = pixels.Average(p => 0.299 * p.R + 0.587 * p.G + 0.114 * p.B);
+            renderer.Fullbright = false;
+            Console.WriteLine($"FULLBRIGHT CHECK: darkWorldLight={darkEff}, normLum={normLum:F2}, fullbrightLum={fbLum:F2}");
+            if (fbLum <= normLum + 20.0)
+                throw new InvalidOperationException($"Fullbright did not significantly brighten dark cave (norm={normLum:F2}, fb={fbLum:F2}).");
+            if (world.Lighting.Effective(new Point3(16, -130, 26)) != darkEff)
+                throw new InvalidOperationException("Fullbright mutated world light levels!");
+
+            // Verify /chunkborders overlay renders crisp wireframe cyan/gold pixels cleanly.
+            // Position inside the open sealed chamber looking at the exposed (x=16, y=-128, z=16) section corner.
+            session.Player.SetAbsolute(new MDSM.Worlds.Streaming.WorldPosition(14.0, -129.5, 14.0));
+            session.Camera.Position = world.LocalPosition(new MDSM.Worlds.Streaming.WorldPosition(14.0, -129.5, 14.0));
+            session.Camera.RestoreOrientation(-3f * MathHelper.PiOver4, 0.488f);
+            renderer.ShowChunkBorders = true;
+            GraphicsDevice.SetRenderTarget(target);
+            GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, Color.Black, 1f, 0);
+            renderer.Draw(session.Camera, null);
+            GraphicsDevice.SetRenderTarget(null);
+            renderer.ShowChunkBorders = false;
+            target.GetData(pixels);
+            int borderPixels = pixels.Count(p => (p.G > 190 && p.B > 210 && p.R < 110) || (p.R > 210 && p.G > 180 && p.B < 100));
+            Console.WriteLine($"CHUNKBORDERS CHECK: highlightedPixels={borderPixels}");
+            if (borderPixels < 10)
+                throw new InvalidOperationException($"Chunk borders overlay rendered too few wireframe pixels ({borderPixels}).");
         }
     }
 }
