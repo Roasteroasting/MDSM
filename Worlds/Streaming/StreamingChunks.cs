@@ -164,7 +164,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         LoadedDistance=loaded;RenderDistance=render;_configuredSimulationDistance=simulation;SimulationDistance=simulation;
         _residentLimit=(2*LoadedDistance+1)*(2*LoadedDistance+1);
         _store=new(directory);_generator=WorldGeneratorRegistry.Create(generatorKey??WorldGeneratorRegistry.Beta,seed,generatorVersion);
-        Sections=new CubicSectionStream(seed,directory,generatorVersion,(_generator as BetaDensityGenerator)?.SurfaceClimate);
+        Sections=new CubicSectionStream(seed,directory,generatorVersion);
     }
     private void Owner(){if(Environment.CurrentManagedThreadId!=_owner)throw new InvalidOperationException("Chunk lifecycle must run on its owner thread.");ObjectDisposedException.ThrowIf(_disposed,this);}
     internal bool TryGet(ChunkAddress address,out Resident resident){Owner();return _loaded.TryGetValue(address,out resident);}
@@ -210,7 +210,7 @@ internal sealed class StreamingChunks : IAsyncDisposable
         Sections?.UpdateCenters(centers, LoadedDistance);
         if (Sections?.Error != null && Error == null) RecordError(Sections.Error);
 
-        // Include surface 2D columns for centers within vertical load range of y=0..127 (up to y~640 for Alpine views).
+        // Include surface 2D columns for centers within vertical load range of y=0..127 (up to y~640 for tall sky builds).
         int surfaceCount = 0;
         for (int i = 0; i < centers.Length; i++)
             if (centers[i].Y + CubicSectionStream.VerticalLoadedRadius >= 0 && centers[i].Y <= 40) surfaceCount++;

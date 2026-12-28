@@ -361,28 +361,6 @@ internal sealed partial class InfiniteFeatures(
             treeData = genContext.StateData;
             crops = stageData.Crops;
         }
-        // Freeze snowy water stays unchanged; also note GenerateTerrain runs before TreesAndPlants.
-        if (terrain.GenerationVersion >= 6)
-        {
-            // Restore seamless solid Stone at y=124..127 if post-terrain features touched the base of an upper Alpine peak.
-            for (int z = 0; z < 16; z++)
-            for (int x = 0; x < 16; x++)
-            {
-                long wx = address.BlockX + x, wz = address.BlockZ + z;
-                if (Generation.AlpineMountainGenerator.MountainMask(_climate, wx, wz) <= 0.001) continue;
-                int peakY = (int)Math.Round(Generation.AlpineMountainGenerator.ComputePeakHeight(seed, _climate, wx, wz));
-                if (peakY < 127) continue;
-                int stoneHandle = BlockStates.Default(BlockType.Stone);
-                for (int sy = 124; sy <= 127; sy++)
-                {
-                    int topIdx = Coordinates.Index(x, sy, z);
-                    if (treeData != null)
-                        treeData[topIdx] = stoneHandle;
-                    else
-                        _blocks[topIdx] = (byte)BlockType.Stone;
-                }
-            }
-        }
         FreezeSnowyWater(ref treeData);
         var metadata = new ChunkGameplay
         {
@@ -414,16 +392,6 @@ internal sealed partial class InfiniteFeatures(
                 int idx = Coordinates.Index(x, y, z);
                 if (_blocks[idx] == (byte)BlockType.Dirt && _blocks[Coordinates.Index(x, y + 1, z)] == (byte)BlockType.Stone)
                     _blocks[idx] = (byte)BlockType.Stone;
-            }
-            // Keep y=124..127 seam as solid Stone wherever an Alpine mountain rises into cy >= 8.
-            if (terrain.GenerationVersion >= 6 && Generation.AlpineMountainGenerator.MountainMask(_climate, wx, wz) > 0.001)
-            {
-                int peakY = (int)Math.Round(Generation.AlpineMountainGenerator.ComputePeakHeight(seed, _climate, wx, wz));
-                if (peakY >= 127)
-                {
-                    for (int sy = 124; sy <= 127; sy++)
-                        _blocks[Coordinates.Index(x, sy, z)] = (byte)BlockType.Stone;
-                }
             }
         }
         if (carve && terrain.GenerationVersion >= 6)

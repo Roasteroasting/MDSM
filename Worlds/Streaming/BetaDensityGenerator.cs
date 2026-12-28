@@ -117,10 +117,7 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
     private double[] DensityColumn(long x,long z)
     {
         lock(_cacheGate)if(_densityColumns.TryGetValue((x,z),out var cached))return cached;
-        var shape=Shape(x,z);
-        double alpineMask = GenerationVersion >= 6 ? Generation.AlpineMountainGenerator.MountainMask(SurfaceClimate, x, z) : 0.0;
-        double alpinePeakY = alpineMask > 0.001 ? Generation.AlpineMountainGenerator.ComputePeakHeight(_seed, SurfaceClimate, x, z) : 0.0;
-        var values=new double[17];for(int y=0;y<=16;y++)values[y]=Density(x,y*8,z,shape,alpineMask,alpinePeakY);
+        var shape=Shape(x,z);var values=new double[17];for(int y=0;y<=16;y++)values[y]=Density(x,y*8,z,shape);
         lock(_cacheGate)
         {
             if(_densityColumns.TryGetValue((x,z),out var cached))return cached;
@@ -133,11 +130,6 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
     internal int PlanSurface(long x,long z)
     {
         if(!Coordinates.Valid(x-4,z-4)||!Coordinates.Valid(x+4,z+4))return 128;
-        if(GenerationVersion>=6)
-        {
-            int alpine=Generation.AlpineMountainGenerator.PlanHeight(_seed,SurfaceClimate,x,z);
-            if(alpine>=120)return alpine;
-        }
         long bx=Coordinates.FloorDiv(x,4)*4,bz=Coordinates.FloorDiv(z,4)*4;
         double fx=(x-bx)/4.0,fz=(z-bz)/4.0;
         var a=DensityColumn(bx,bz);var b=DensityColumn(bx+4,bz);var c=DensityColumn(bx,bz+4);var d=DensityColumn(bx+4,bz+4);
@@ -164,13 +156,8 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
         try{return new InfiniteFeatures(this,_seed,address,cancellation,season,scratch).Generate();}
         finally{ReturnScratch(scratch);}
     }
-    internal double Density(long x,int y,long z)
-    {
-        double alpineMask = GenerationVersion >= 6 ? Generation.AlpineMountainGenerator.MountainMask(SurfaceClimate, x, z) : 0.0;
-        double alpinePeakY = alpineMask > 0.001 ? Generation.AlpineMountainGenerator.ComputePeakHeight(_seed, SurfaceClimate, x, z) : 0.0;
-        return Density(x,y,z,null,alpineMask,alpinePeakY);
-    }
-    private double Density(long x,int y,long z,(double Center,double Stretch)? shape,double alpineMask,double alpinePeakY)
+    internal double Density(long x,int y,long z)=>Density(x,y,z,null);
+    private double Density(long x,int y,long z,(double Center,double Stretch)? shape)
     {
         if(!Coordinates.Valid(x,z)||y<0||y>128)throw new ArgumentOutOfRangeException(nameof(x));
         // At a four-block sampling interval 171.103/block is 684.412/sample.
@@ -199,22 +186,10 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
         // Top clearance is a separate shaping term, not a density clamp. Smooth
         // cubic taper rounds tall mountain peaks below the ceiling instead of
         // slicing flat plateaus at Y=113. Far Lands values still overwhelm it.
-        // In v6+ Alpine Highlands, relax the ceiling taper and blend cleanly up into cy=8..31.
-        if (y > 92)
+        if(y>92)
         {
-            double taperScale = 1.0;
-            if (alpineMask > 0.001)
-            {
-                double mt = Math.Clamp((alpineMask - 0.02) / 0.24, 0.0, 1.0);
-                taperScale = 1.0 - mt * mt * (3.0 - 2.0 * mt);
-            }
-            double t = (y - 92) / 36.0;
-            result -= t * t * t * 64.0 * taperScale;
-        }
-        if (alpineMask > 0.001 && y <= alpinePeakY + 4.0)
-        {
-            double lift = (alpinePeakY - y) * 0.45 * Math.Clamp(alpineMask * 2.5, 0.0, 1.0);
-            if (lift > 0.0 || y > 88) result += lift;
+            double t=(y-92)/36.0;
+            result-=t*t*t*64.0;
         }
         if(!double.IsFinite(result))throw new ArithmeticException("Non-finite density.");return result;
     }
@@ -248,13 +223,7 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
         {
             cancellation.ThrowIfCancellationRequested();
             var column=GenerationVersion>=3?DensityColumn(ox+x*4,oz+z*4):null;
-            double am=0,ap=0;
-            if(column==null && GenerationVersion>=6)
-            {
-                am=Generation.AlpineMountainGenerator.MountainMask(SurfaceClimate,ox+x*4,oz+z*4);
-                if(am>0.001)ap=Generation.AlpineMountainGenerator.ComputePeakHeight(_seed,SurfaceClimate,ox+x*4,oz+z*4);
-            }
-            for(int y=0;y<=16;y++)samples[S(x,y,z)]=column!=null?column[y]:Density(ox+x*4,y*8,oz+z*4,GenerationVersion==2?shapes[z*5+x]:null,am,ap);
+            for(int y=0;y<=16;y++)samples[S(x,y,z)]=column!=null?column[y]:Density(ox+x*4,y*8,oz+z*4,GenerationVersion==2?shapes[z*5+x]:null);
         }
         var blocks=new byte[16*128*16];
         for(int y=0;y<128;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)
@@ -267,76 +236,9 @@ internal sealed class BetaDensityGenerator : IChunkGenerator
             double density=LegacyPerlin.Lerp(p0,p1,fy);
             blocks[Coordinates.Index(x,y,z)]=(byte)(y==0&&GenerationVersion<6?BlockType.Bedrock:density>0?BlockType.Stone:y<SeaLevel?BlockType.WaterSource:BlockType.Air);
         }
-        // Apply continuous Alpine mountain base fill & shared slope-based surface painting
-        // across y=0..127 so peaks above y=128 are 100% solid rock straight down into the ground.
-        Span<bool> alpinePainted = stackalloc bool[16 * 16];
-        if (GenerationVersion >= 6 && Generation.AlpineMountainGenerator.MaxColumnPeakY(_seed, SurfaceClimate, address.X, address.Z) > 0)
-        {
-            const int pad = 2;
-            const int grid = 16 + pad * 2;
-            Span<int> targetHeights = stackalloc int[grid * grid];
-            Span<double> masks = stackalloc double[grid * grid];
-            for (int gz = 0; gz < grid; gz++)
-            {
-                long wz = oz + gz - pad;
-                int row = gz * grid;
-                for (int gx = 0; gx < grid; gx++)
-                {
-                    long wx = ox + gx - pad;
-                    double m = Generation.AlpineMountainGenerator.MountainMask(SurfaceClimate, wx, wz);
-                    masks[row + gx] = m;
-                    if (m <= 0.001) { targetHeights[row + gx] = 0; continue; }
-                    targetHeights[row + gx] = (int)Math.Round(Generation.AlpineMountainGenerator.ComputePeakHeight(_seed, SurfaceClimate, wx, wz));
-                }
-            }
-
-            for (int z = 0; z < 16; z++)
-            for (int x = 0; x < 16; x++)
-            {
-                int gx = x + pad, gz = z + pad;
-                int gIdx = gz * grid + gx;
-                if (masks[gIdx] <= 0.001) continue;
-
-                int betaTop = 0;
-                for (int y = 127; y >= 1; y--)
-                    if ((BlockType)blocks[Coordinates.Index(x, y, z)] == BlockType.Stone) { betaTop = y; break; }
-
-                long wx = ox + x, wz = oz + z;
-                if (!Generation.AlpineMountainGenerator.TryMountainTopY(_seed, SurfaceClimate, wx, wz, betaTop, out int topY, out _))
-                    continue;
-                int rawTop = targetHeights[gIdx];
-                if (rawTop >= 120) topY = Math.Max(topY, rawTop);
-                int clampTop = Math.Min(127, topY);
-                alpinePainted[z * 16 + x] = true;
-
-                int slope1 = Math.Max(
-                    Math.Max(Math.Abs(targetHeights[gz * grid + gx + 1] - rawTop), Math.Abs(targetHeights[gz * grid + gx - 1] - rawTop)),
-                    Math.Max(Math.Abs(targetHeights[(gz + 1) * grid + gx] - rawTop), Math.Abs(targetHeights[(gz - 1) * grid + gx] - rawTop)));
-                int slope2 = Math.Max(
-                    Math.Abs(targetHeights[gz * grid + gx + 2] - targetHeights[gz * grid + gx - 2]),
-                    Math.Abs(targetHeights[(gz + 2) * grid + gx] - targetHeights[(gz - 2) * grid + gx]));
-                int snowline = Generation.AlpineMountainGenerator.SnowlineAt(_seed, wx, wz);
-                double talusNoise = NoiseMath.Noise(_seed ^ 0x54414c55, wx / 18.0, 0.0, wz / 18.0);
-
-                // Solid Stone column from y=1 up to min(127, topY) — zero air gap or underside shear at y=128.
-                for (int y = 1; y <= clampTop; y++)
-                    blocks[Coordinates.Index(x, y, z)] = (byte)BlockType.Stone;
-                for (int y = clampTop + 1; y < 128; y++)
-                    blocks[Coordinates.Index(x, y, z)] = (byte)(y < SeaLevel ? BlockType.WaterSource : BlockType.Air);
-
-                // Shared slope-based painting on exposed mountain slopes (steep cliffs stay Stone).
-                if (topY <= 127)
-                {
-                    for (int y = Math.Max(1, topY - 2); y <= Math.Min(127, topY + 1); y++)
-                        if (Generation.AlpineMountainGenerator.PaintColumnBlock(_seed, wx, y, wz, topY, slope1, slope2, snowline, talusNoise, out BlockType b) && b != BlockType.Air)
-                            blocks[Coordinates.Index(x, y, z)] = (byte)b;
-                }
-            }
-        }
-        // Paint exposed solid surfaces without filling overhangs/caves (skip already-painted Alpine columns).
+        // Paint exposed solid surfaces without filling overhangs/caves.
         for(int z=0;z<16;z++)for(int x=0;x<16;x++)
         {
-            if (alpinePainted[z * 16 + x]) continue;
             int soil=0;bool exposed=true,solidAbove=false;
             for(int y=127;y>0;y--)
             {

@@ -42,7 +42,7 @@ internal static class DevFeaturesChecks
         {
             Fast();
             StreamingFramePacing();
-            Console.WriteLine("PASS: Dev/Creative commands, uncapped build height, tall Alpine mountains, dynamic lava, water foam, bird water avoidance, and streaming frame pacing.");
+            Console.WriteLine("PASS: Dev/Creative commands, uncapped build height, dynamic lava, water foam, bird water avoidance, and streaming frame pacing.");
             return 0;
         }
         catch (Exception ex)
@@ -56,7 +56,6 @@ internal static class DevFeaturesChecks
     {
         CommandsAndCompletion();
         UncappedUpwardBuildHeight();
-        TallAlpineMountains();
         DynamicSubterraneanLava();
         WaterFoamAndBirdAvoidance();
     }
@@ -197,7 +196,9 @@ internal static class DevFeaturesChecks
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 while (!world.TryGetCubicSection(sc, out _)
                     || !world.TryGetCubicSection(new(sc.X + 1, sc.Y, sc.Z), out _)
-                    || !world.TryGetCubicSection(new(sc.X - 1, sc.Y, sc.Z), out _))
+                    || !world.TryGetCubicSection(new(sc.X - 1, sc.Y, sc.Z), out _)
+                    || !world.TryGetCubicSection(new(sc.X, sc.Y, sc.Z + 1), out _)
+                    || !world.TryGetCubicSection(new(sc.X, sc.Y, sc.Z - 1), out _))
                 {
                     world.UpdateSectionStreaming(sc);
                     if (world.ChunkLifecycle?.Error is Exception err) throw err;
@@ -207,12 +208,22 @@ internal static class DevFeaturesChecks
                 Require(world.Contains(4, testY, 4), $"World.Contains rejected y={testY}.");
                 Require(world.SetBlock(4, testY, 4, BlockType.Stone), $"SetBlock failed at y={testY}.");
                 Require(world.GetBlock(4, testY, 4) == BlockType.Stone, $"GetBlock mismatch at y={testY}.");
+                int sampleY = testY + 1;
+                byte packed = world.Lighting.Packed(new Point3(4, sampleY, 4));
+                int sky = packed >> 4;
+                Require(sky == BlockLighting.Maximum, $"Upper sky build at y={sampleY} is underlit (sky={sky}, expected {BlockLighting.Maximum}).");
                 var sec = world.TryGetCubicSection(sc, out var s) ? s : throw new Exception("Missing upper section.");
                 var builder = new ChunkMeshBuilder();
                 var snap = world.SectionMeshSnapshot(sec);
                 try
                 {
-                    snap.TryGetCubicSection(new SectionCoord(0, sc.Y, 0), out var localSec);
+                    snap.PopulateMissingSnapshotHeightmaps();
+                    var localCoord = new SectionCoord(0, sc.Y, 0);
+                    var page = snap.Lighting.GetSectionPage(localCoord);
+                    byte snapPacked = page.At(Coordinates.Mod16(4), sampleY, Coordinates.Mod16(4));
+                    int snapSky = snapPacked >> 4;
+                    Require(snapSky == BlockLighting.Maximum, $"Upper sky build SectionMeshSnapshot lighting at y={sampleY} is underlit (sky={snapSky}, expected {BlockLighting.Maximum}).");
+                    snap.TryGetCubicSection(localCoord, out var localSec);
                     builder.BuildSection(snap, localSec);
                 }
                 finally { snap.Lighting.ReleaseWorkerScratch(); }
@@ -224,152 +235,6 @@ internal static class DevFeaturesChecks
             session.CloseStreaming(checkpointIsCurrent: true);
         }
     });
-
-    private static void TallAlpineMountains()
-    {
-        int maxAlpinePeak = 0;
-        int maxNonAlpinePeak = 0;
-        foreach (int seed in new[] { 173, -907, 4242 })
-        {
-            var climate = new Climate(seed) { VariedGeneration = true, NoiseBiomes = true };
-            for (long z = -2400; z <= 2400; z += 48)
-            for (long x = -2400; x <= 2400; x += 48)
-            {
-                Biome b = climate.At(x, z);
-                int h = AlpineMountainGenerator.PlanHeight(seed, climate, x, z);
-                if (b == Biome.AlpineHighlands)
-                {
-                    if (h > maxAlpinePeak) maxAlpinePeak = h;
-                }
-                else if (b is Biome.Desert or Biome.Temperate)
-                {
-                    if (h > maxNonAlpinePeak) maxNonAlpinePeak = h;
-                }
-            }
-        }
-        Console.WriteLine($"ALPINE PEAKS: maxAlpine={maxAlpinePeak}, maxNonAlpine={maxNonAlpinePeak}");
-        Require(maxAlpinePeak >= 300 && maxAlpinePeak <= 452, $"Expected tall Alpine peaks in ~300–448 range, got {maxAlpinePeak}.");
-        Require(maxNonAlpinePeak < 220, $"Non-alpine biomes should not spike to tall mountain heights (got {maxNonAlpinePeak}).");
-
-        // Confirm vertical continuity across y=127 -> 128 (zero floating shear) AND steep-slope Stone painting!
-        var testClimate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
-        var terrainGen = new BetaDensityGenerator(173, BetaDensityGenerator.Version);
-        long bestX = 0, bestZ = 0; int bestY = 0;
-        for (long z = -2400; z <= 2400; z += 48)
-        for (long x = -2400; x <= 2400; x += 48)
-        {
-            if (testClimate.At(x, z) != Biome.AlpineHighlands) continue;
-            int h = AlpineMountainGenerator.PlanHeight(173, testClimate, x, z);
-            if (h > bestY) { bestY = h; bestX = x; bestZ = z; }
-        }
-        Require(bestY >= 200, $"Expected tall Alpine peak >= 200 on seed 173, got {bestY}.");
-
-        var peakCol = ChunkAddress.At(bestX, bestZ);
-        var surfaceSnap = terrainGen.GenerateComplete(peakCol);
-        var upperCoord = new SectionCoord(peakCol.X, World.Height / 16, peakCol.Z); // cy = 8 (y = 128..143)
-        var upperSnap = AlpineMountainGenerator.GenerateUpperSection(173, upperCoord, testClimate, 6);
-        int seamChecked = 0;
-        for (int lz = 0; lz < 16; lz++)
-        for (int lx = 0; lx < 16; lx++)
-        {
-            var above = upperSnap.Storage.TypeAt(SectionCoord.LocalIndex(lx, 0, lz)); // y = 128
-            if (!Blocks.IsSolid(above)) continue;
-            seamChecked++;
-            for (int sy = 124; sy <= 127; sy++)
-            {
-                var below = surfaceSnap.BlockAt(Coordinates.Index(lx, sy, lz));
-                Require(Blocks.IsSolid(below), $"Floating mountain shear at ({peakCol.BlockX + lx},{sy},{peakCol.BlockZ + lz}): y=128 is {above} but y={sy} is {below}.");
-            }
-        }
-        Require(seamChecked > 0, $"Expected solid y=128 rock at peak column {peakCol} (bestY={bestY}).");
-
-        var summitCoord = SectionCoord.At(bestX, bestY, bestZ);
-        var summitSnap = AlpineMountainGenerator.GenerateUpperSection(173, summitCoord, testClimate, 6);
-        bool hasSolid = false;
-        for (int i = 0; i < 4096; i++)
-            if (summitSnap.Storage.TypeAt(i) is BlockType.Stone or BlockType.Grass or BlockType.Snow) { hasSolid = true; break; }
-        Require(hasSolid, $"Alpine summit section {summitCoord} (planY={bestY}) contained no solid rock or snow.");
-
-        // Slope-based painting: steep cliffs must NEVER be painted Dirt, Grass, or Snow.
-        Require(AlpineMountainGenerator.PaintColumnBlock(173, 0, 180, 0, 180, slope1: 3, slope2: 6, snowline: 142, talusNoise: 0.1, out var cliffBlock)
-            && cliffBlock == BlockType.Stone, $"Steep high cliff painted as {cliffBlock}, expected Stone.");
-        Require(!AlpineMountainGenerator.PaintColumnBlock(173, 0, 181, 0, 180, slope1: 3, slope2: 6, snowline: 142, talusNoise: 0.1, out var cliffSnow)
-            && cliffSnow == BlockType.Air, $"Steep high cliff got snow cap {cliffSnow}, expected Air.");
-        Require(AlpineMountainGenerator.PaintColumnBlock(173, 0, 110, 0, 110, slope1: 3, slope2: 6, snowline: 142, talusNoise: 0.0, out var lowerCliff)
-            && lowerCliff == BlockType.Stone, $"Steep lower cliff painted as {lowerCliff}, expected Stone.");
-
-        // Alpine material variety across the 4 altitude zones (no monotonous grey/white zebra stripes).
-        var seenAlpine = new System.Collections.Generic.HashSet<BlockType>();
-        for (int z = -200; z <= 200; z += 4)
-        for (int x = -200; x <= 200; x += 4)
-        {
-            double talus = NoiseMath.Noise(173 ^ 0x54414c55, x / 18.0, 0.0, z / 18.0);
-            foreach (int h in new[] { 90, 145, 210, 260 })
-            {
-                if (AlpineMountainGenerator.PaintColumnBlock(173, x, h, z, h, slope1: 1, slope2: 2, snowline: 142, talus, out var b))
-                    seenAlpine.Add(b);
-                if (AlpineMountainGenerator.PaintColumnBlock(173, x, h + 1, z, h, slope1: 1, slope2: 2, snowline: 142, talus, out var cap))
-                    seenAlpine.Add(cap);
-                if (AlpineMountainGenerator.PaintColumnBlock(173, x, h, z, h, slope1: 2, slope2: 4, snowline: 142, talus, out var scree))
-                    seenAlpine.Add(scree);
-            }
-        }
-        Require(seenAlpine.Contains(BlockType.Grass) && seenAlpine.Contains(BlockType.Dirt)
-            && seenAlpine.Contains(BlockType.Stone) && seenAlpine.Contains(BlockType.Gravel)
-            && seenAlpine.Contains(BlockType.Cobblestone) && seenAlpine.Contains(BlockType.MossyCobblestone)
-            && seenAlpine.Contains(BlockType.Snow) && seenAlpine.Contains(IceContent.Block),
-            $"Alpine Highlands missing natural material variety: {string.Join(", ", seenAlpine)}.");
-
-        // Verify exposed Alpine mountain summit above y=128 gets FULL skylight (14) even with upper sky sections unloaded!
-        WithTempDir(dir =>
-        {
-            var manager = new WorldSaveManager(dir);
-            var made = manager.CreateInfinite(173, "AlpineSkyLight", true, Difficulty.Normal, GameMode.Creative);
-            var session = new GameSession(made.Id, made.Save);
-            var world = session.World;
-            try
-            {
-                var sc = SectionCoord.At(bestX, bestY, bestZ);
-                var sw = System.Diagnostics.Stopwatch.StartNew();
-                while (!world.TryGetCubicSection(sc, out _)
-                    || !world.TryGetCubicSection(new(sc.X + 1, sc.Y, sc.Z), out _)
-                    || !world.TryGetCubicSection(new(sc.X - 1, sc.Y, sc.Z), out _)
-                    || !world.TryGetCubicSection(new(sc.X, sc.Y, sc.Z + 1), out _)
-                    || !world.TryGetCubicSection(new(sc.X, sc.Y, sc.Z - 1), out _))
-                {
-                    world.UpdateSectionStreaming(sc);
-                    if (world.ChunkLifecycle?.Error is Exception err) throw err;
-                    if (sw.Elapsed.TotalSeconds > 30) throw new TimeoutException("Timed out streaming Alpine summit for skylight check.");
-                    Thread.Sleep(1);
-                }
-                int sampleY = bestY + 2;
-                var sampleCell = new Point3(bestX, sampleY, bestZ);
-                byte packed = world.Lighting.Packed(sampleCell);
-                int sky = packed >> 4;
-                Console.WriteLine($"ALPINE SUMMIT SKYLIGHT: ({bestX},{sampleY},{bestZ}) sky={sky}/14");
-                Require(sky == BlockLighting.Maximum, $"Alpine summit above y=128 is underlit/pitch-black (sky={sky}, expected {BlockLighting.Maximum}).");
-
-                // Also verify SectionMeshSnapshot worker lighting page yields full skylight=14 at the summit.
-                var summitSection = world.TryGetCubicSection(sc, out var liveSec) ? liveSec : throw new Exception("Missing live summit section.");
-                var snap = world.SectionMeshSnapshot(summitSection);
-                try
-                {
-                    snap.PopulateMissingSnapshotHeightmaps();
-                    var localCoord = new SectionCoord(0, sc.Y, 0);
-                    var page = snap.Lighting.GetSectionPage(localCoord);
-                    int ly = Math.Clamp(sampleY - sc.BlockY, 0, 15);
-                    byte snapPacked = page.At(Coordinates.Mod16(bestX), sc.BlockY + ly, Coordinates.Mod16(bestZ));
-                    int snapSky = snapPacked >> 4;
-                    Require(snapSky == BlockLighting.Maximum, $"Alpine summit SectionMeshSnapshot lighting underlit (sky={snapSky}, expected {BlockLighting.Maximum}).");
-                }
-                finally { snap.Lighting.ReleaseWorkerScratch(); }
-            }
-            finally
-            {
-                session.CloseStreaming(checkpointIsCurrent: true);
-            }
-        });
-    }
 
     private static void DynamicSubterraneanLava()
     {

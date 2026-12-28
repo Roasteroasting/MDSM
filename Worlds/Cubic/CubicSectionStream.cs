@@ -89,7 +89,6 @@ internal sealed class CubicSectionStream : IAsyncDisposable
     internal void AdoptOwner() { ObjectDisposedException.ThrowIf(_disposed, this); _owner = Environment.CurrentManagedThreadId; }
     private readonly int _seed;
     private readonly int _generatorVersion;
-    private readonly Climate _climate;
     private readonly SectionRegionStore _store;
     private readonly Dictionary<SectionCoord, SectionResident> _loaded = new();
     private readonly HashSet<SectionCoord> _wanted = new();
@@ -116,11 +115,10 @@ internal sealed class CubicSectionStream : IAsyncDisposable
     internal Func<SectionResident, ChunkGameplay> PreparingSectionRetirementState;
     internal Action<SectionResident> ResumingSection;
 
-    internal CubicSectionStream(int seed, string regionsDirectory, int generatorVersion, Climate climate = null)
+    internal CubicSectionStream(int seed, string regionsDirectory, int generatorVersion)
     {
         _seed = seed;
         _generatorVersion = generatorVersion;
-        _climate = climate;
         _store = new SectionRegionStore(regionsDirectory);
     }
 
@@ -208,22 +206,6 @@ internal sealed class CubicSectionStream : IAsyncDisposable
                     {
                         long bx = sx * 16, bz = sz * 16;
                         if (Coordinates.Valid(bx, bz) && Coordinates.Valid(bx + 15, bz + 15))
-                            _wanted.Add(new SectionCoord(sx, sy, sz));
-                    }
-                }
-                // Stream visible Alpine mountain peaks above y=128 whenever near surface elevation.
-                if (_generatorVersion >= 6 && _climate != null && center.Y >= -2 && center.Y <= 36)
-                {
-                    int hrMtn = c == 0 ? baseH : Math.Min(baseH, 4);
-                    for (long sz = center.Z - hrMtn; sz <= center.Z + hrMtn; sz++)
-                    for (long sx = center.X - hrMtn; sx <= center.X + hrMtn; sx++)
-                    {
-                        long bx = sx * 16, bz = sz * 16;
-                        if (!Coordinates.Valid(bx, bz) || !Coordinates.Valid(bx + 15, bz + 15)) continue;
-                        int peakY = AlpineMountainGenerator.MaxColumnPeakY(_seed, _climate, sx, sz);
-                        if (peakY < World.Height) continue;
-                        int topSy = Math.Min(31, (peakY >> 4) + 1);
-                        for (int sy = MinUpperSectionY; sy <= topSy; sy++)
                             _wanted.Add(new SectionCoord(sx, sy, sz));
                     }
                 }
@@ -323,7 +305,7 @@ internal sealed class CubicSectionStream : IAsyncDisposable
                 if (stored != null)
                     return await Task.Run(() => CubicSectionSnapshot.Decode(coord, stored), token).ConfigureAwait(false);
                 if (coord.Y >= MinUpperSectionY)
-                    return await Task.Run(() => AlpineMountainGenerator.GenerateUpperSection(_seed, coord, _climate, _generatorVersion, token), token).ConfigureAwait(false);
+                    return new CubicSectionSnapshot(coord, _generatorVersion, new PaletteSection(BlockStates.Default(BlockType.Air)), null, ChunkGameplay.Empty);
                 return await Task.Run(() => DeepUndergroundGenerator.GenerateSection(_seed, coord, _generatorVersion, token), token).ConfigureAwait(false);
             }
             _loading.Add(new(coord, Load(), cts));

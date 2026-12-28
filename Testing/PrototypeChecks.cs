@@ -21,7 +21,7 @@ internal static class PrototypeChecks
         {
             ("Cactus side-only timed contact and bounded fire ambience/sparks",CactusFireChecks.Cpu),
             ("Cubic chunks, deep bedrock ramp, ores, skylight and negative-Y persistence",CubicChunkChecks.Fast),
-            ("Dev commands, uncapped build height, alpine peaks, dynamic lava, foam and bird water avoidance",DevFeaturesChecks.Fast),
+            ("Dev commands, uncapped build height, dynamic lava, foam and bird water avoidance",DevFeaturesChecks.Fast),
             ("Biome expansion: 8-biome climate, terrain, flora, seasonal tints, weather and round-trip",BiomeExpansionChecks.Run),
             ("Ice registration, slippery physics, mining, freezing, heat melting and persistence",IceChecks.Run),
             ("Blockbench .bbmodel loader, Box UV packing, head tracking, idle/fall animation and cold breath rules",MobModelChecks.Run),
