@@ -13,7 +13,12 @@ internal sealed class WaterRenderer : IDisposable
     private readonly GraphicsDevice _device;
     private readonly World _world;
     private readonly Effect _effect;
+    private readonly EffectTechnique _legacyTechnique;
+    private readonly EffectTechnique _enhancedTechnique;
     private readonly EffectParameter _viewProjectionParam;
+    private readonly EffectParameter _vpRow0Param;
+    private readonly EffectParameter _vpRow1Param;
+    private readonly EffectParameter _vpRow2Param;
     private readonly EffectParameter _cameraPositionParam;
     private readonly EffectParameter _worldOriginOffsetParam;
     private readonly EffectParameter _timeSecondsParam;
@@ -37,13 +42,20 @@ internal sealed class WaterRenderer : IDisposable
     private readonly EffectParameter _outdoorTintStrengthParam;
     private readonly EffectParameter _outdoorDesatParam;
     private readonly EffectParameter _outdoorTintParam;
-    private readonly EffectParameter _enhancedWaterParam;
     private readonly EffectParameter _emissiveBoostParam;
     private readonly EffectParameter _psxVertexSnapParam;
     private readonly EffectParameter _aspectRatioParam;
+    private readonly EffectParameter _nearFarParam;
+    private readonly EffectParameter _reflGridSizeParam;
+    private readonly EffectParameter _sceneUvFlipYParam;
+    private readonly EffectParameter _hasSceneColorParam;
+    private readonly EffectParameter _hasSceneDepthParam;
+    private readonly EffectParameter _sceneColorParam;
+    private readonly EffectParameter _sceneDepthParam;
     private readonly EffectParameter _splashPosParam;
     private readonly EffectParameter _splashMetaParam;
     private readonly EffectParameter _textureParam;
+    private readonly GlSceneCapture _sceneCapture = new();
     private readonly Vector4[] _splashPos = new Vector4[WaterSplashes.Capacity];
     private readonly Vector4[] _splashMeta = new Vector4[WaterSplashes.Capacity];
     private int _waterRebuildCooldown;
@@ -160,7 +172,12 @@ internal sealed class WaterRenderer : IDisposable
         _chunks = new List<WaterFace>[world.ChunkSlotCapacity]; _revisions = new int[world.ChunkSlotCapacity];
         Array.Fill(_revisions, -1);
         _effect = atlas.WaterEffect.Clone();
+        _legacyTechnique = _effect.Techniques["WaterSurface"];
+        _enhancedTechnique = _effect.Techniques["WaterSurfaceEnhanced"] ?? _legacyTechnique;
         _viewProjectionParam = _effect.Parameters["ViewProjection"];
+        _vpRow0Param = _effect.Parameters["VpRow0"];
+        _vpRow1Param = _effect.Parameters["VpRow1"];
+        _vpRow2Param = _effect.Parameters["VpRow2"];
         _cameraPositionParam = _effect.Parameters["CameraPosition"];
         _worldOriginOffsetParam = _effect.Parameters["WorldOriginOffset"];
         _timeSecondsParam = _effect.Parameters["TimeSeconds"];
@@ -184,10 +201,16 @@ internal sealed class WaterRenderer : IDisposable
         _outdoorTintStrengthParam = _effect.Parameters["OutdoorTintStrength"];
         _outdoorDesatParam = _effect.Parameters["OutdoorDesat"];
         _outdoorTintParam = _effect.Parameters["OutdoorTint"];
-        _enhancedWaterParam = _effect.Parameters["EnhancedWater"];
         _emissiveBoostParam = _effect.Parameters["EmissiveBoost"];
         _psxVertexSnapParam = _effect.Parameters["PsxVertexSnap"];
         _aspectRatioParam = _effect.Parameters["AspectRatio"];
+        _nearFarParam = _effect.Parameters["NearFar"];
+        _reflGridSizeParam = _effect.Parameters["ReflGridSize"];
+        _sceneUvFlipYParam = _effect.Parameters["SceneUvFlipY"];
+        _hasSceneColorParam = _effect.Parameters["HasSceneColor"];
+        _hasSceneDepthParam = _effect.Parameters["HasSceneDepth"];
+        _sceneColorParam = _effect.Parameters["SceneColorTexture"];
+        _sceneDepthParam = _effect.Parameters["SceneDepthTexture"];
         _splashPosParam = _effect.Parameters["SplashPos"];
         _splashMetaParam = _effect.Parameters["SplashMeta"];
         _textureParam = _effect.Parameters["Texture"];
@@ -317,17 +340,31 @@ internal sealed class WaterRenderer : IDisposable
         }
         if (_count == 0) return;
         BlendState blend = _device.BlendState; DepthStencilState depth = _device.DepthStencilState;
-        RasterizerState raster = _device.RasterizerState; SamplerState sampler = _device.SamplerStates[0]; Texture texture = _device.Textures[0];
+        RasterizerState raster = _device.RasterizerState;
+        SamplerState sampler0 = _device.SamplerStates[0];
+        SamplerState sampler1 = _device.SamplerStates[1];
+        SamplerState sampler2 = _device.SamplerStates[2];
+        Texture texture0 = _device.Textures[0];
+        Texture texture1 = _device.Textures[1];
+        Texture texture2 = _device.Textures[2];
+        var atmo = WorldAtmosphere.Evaluate(_world.Time, RainAtmosphere);
+        bool useAtmo = !camera.Underwater && !camera.InLava;
+        bool wantSsr = EnhancedWater && useAtmo;
+        if (wantSsr)
+            _sceneCapture.Capture(_device, EmissiveBoost > 0.001f);
         try
         {
             _device.BlendState = BlendState.NonPremultiplied;
             _device.DepthStencilState = DepthStencilState.DepthRead;
             _device.RasterizerState = RasterizerState.CullNone;
             _device.SamplerStates[0] = EnhancedWater ? SamplerState.PointWrap : SamplerState.PointClamp;
+            _device.SamplerStates[1] = SamplerState.PointClamp;
+            _device.SamplerStates[2] = SamplerState.PointClamp;
             _device.Textures[0] = _texture;
-            var atmo = WorldAtmosphere.Evaluate(_world.Time, RainAtmosphere);
-            bool useAtmo = !camera.Underwater && !camera.InLava;
             _viewProjectionParam.SetValue(viewProjection);
+            _vpRow0Param?.SetValue(new Vector4(viewProjection.M11, viewProjection.M12, viewProjection.M13, viewProjection.M14));
+            _vpRow1Param?.SetValue(new Vector4(viewProjection.M21, viewProjection.M22, viewProjection.M23, viewProjection.M24));
+            _vpRow2Param?.SetValue(new Vector4(viewProjection.M31, viewProjection.M32, viewProjection.M33, viewProjection.M34));
             _cameraPositionParam.SetValue(eye);
             _worldOriginOffsetParam.SetValue(new Vector2(PositiveMod(_world.OriginX, RipplePhasePeriod), PositiveMod(_world.OriginZ, RipplePhasePeriod)));
             _timeSecondsParam.SetValue(WrapTime(_world.Weather.MotionSeconds));
@@ -378,23 +415,43 @@ internal sealed class WaterRenderer : IDisposable
                 _outdoorDesatParam?.SetValue(0f);
                 _outdoorTintParam?.SetValue(Vector3.One);
             }
-            _enhancedWaterParam?.SetValue(EnhancedWater ? 1f : 0f);
             _emissiveBoostParam?.SetValue(EmissiveBoost);
             _psxVertexSnapParam?.SetValue(PsxVertexSnap);
             _aspectRatioParam?.SetValue(_device.Viewport.AspectRatio);
+            int vpW = Math.Max(1, _device.Viewport.Width);
+            int vpH = Math.Max(1, _device.Viewport.Height);
+            int pixelStep = Math.Max(1, vpH / 300);
+            _nearFarParam?.SetValue(new Vector2(0.05f, camera.ViewFarPlane));
+            _reflGridSizeParam?.SetValue(new Vector2((float)vpW / pixelStep, (float)vpH / pixelStep));
+            bool hasColor = wantSsr && _sceneCapture.HasSceneColor && _sceneCapture.ColorTexture != null;
+            bool hasDepth = wantSsr && _sceneCapture.HasSceneDepth && _sceneCapture.DepthTexture != null;
+            _sceneUvFlipYParam?.SetValue(_sceneCapture.UvFlipY);
+            _hasSceneColorParam?.SetValue(hasColor ? 1f : 0f);
+            _hasSceneDepthParam?.SetValue(hasDepth ? 1f : 0f);
+            _sceneColorParam?.SetValue(hasColor ? _sceneCapture.ColorTexture : null);
+            _sceneDepthParam?.SetValue(hasDepth ? _sceneCapture.DepthTexture : null);
             _world.WaterSplashes.FillShaderUniforms(_world.OriginX, _world.OriginZ, _splashPos, _splashMeta);
             _splashPosParam?.SetValue(_splashPos);
             _splashMetaParam?.SetValue(_splashMeta);
             _textureParam.SetValue(_texture);
-            _device.Textures[0] = null; _device.Textures[0] = _texture;
+            _device.Textures[0] = null; _device.Textures[1] = null; _device.Textures[2] = null;
+            _device.Textures[0] = _texture;
+            if (hasColor) _device.Textures[1] = _sceneCapture.ColorTexture;
+            if (hasDepth) _device.Textures[2] = _sceneCapture.DepthTexture;
+            _effect.CurrentTechnique = EnhancedWater ? _enhancedTechnique : _legacyTechnique;
             _device.SetVertexBuffer(_buffer);
             foreach (EffectPass pass in _effect.CurrentTechnique.Passes)
             { pass.Apply(); _device.DrawPrimitives(PrimitiveType.TriangleList, 0, _count * 2); }
         }
         finally
         {
-            _device.BlendState = blend; _device.DepthStencilState = depth; _device.RasterizerState = raster; _device.SamplerStates[0] = sampler;
-            _device.Textures[0] = null; _device.Textures[0] = texture; // Invalidate DesktopGL's cached binding, including after readback.
+            _sceneColorParam?.SetValue((Texture2D)null);
+            _sceneDepthParam?.SetValue((Texture2D)null);
+            _device.BlendState = blend; _device.DepthStencilState = depth; _device.RasterizerState = raster;
+            _device.SamplerStates[0] = sampler0; _device.SamplerStates[1] = sampler1; _device.SamplerStates[2] = sampler2;
+            _device.Textures[0] = null; _device.Textures[0] = texture0; // Invalidate DesktopGL's cached binding, including after readback.
+            _device.Textures[1] = null; _device.Textures[1] = texture1;
+            _device.Textures[2] = null; _device.Textures[2] = texture2;
         }
     }
     internal readonly record struct WaterSortKey(int Index, float Distance) : IComparable<WaterSortKey>
@@ -426,6 +483,7 @@ internal sealed class WaterRenderer : IDisposable
     }
     public void Dispose()
     {
+        _sceneCapture.Dispose();
         _buffer?.Dispose(); _buffer = null; _effect.Dispose(); Array.Clear(_chunks);
         _sectionFaces.Clear(); _sectionRevisions.Clear();
         _faces = Array.Empty<WaterFace>(); _vertices = Array.Empty<VertexPositionColorTexture>();

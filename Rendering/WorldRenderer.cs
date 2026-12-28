@@ -532,10 +532,14 @@ public sealed partial class WorldRenderer : IDisposable
         long t0 = Stopwatch.GetTimestamp();
         _burning.Draw(camera,_world,RainAtmosphere);
         long t1 = Stopwatch.GetTimestamp();
+        bool drawCloudsBeforeWater = !camera.Underwater && !camera.InLava && camera.ViewPosition.Y < 131f;
+        if (drawCloudsBeforeWater)
+            _sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics,RainAtmosphere);
+        long tWaterStart = Stopwatch.GetTimestamp();
         float effectiveBrightness = EffectiveBrightness;
         _water.Brightness=effectiveBrightness;_water.EnhancedWater=EnhancedWater;_water.RainAtmosphere=RainAtmosphere;_water.EmissiveBoost=EmissiveBoost;_water.PsxVertexSnap=PsxVertexSnap;_water.Draw(camera);DrawTranslucentChunks(camera);
         long t2 = Stopwatch.GetTimestamp();
-        if(!camera.Underwater && !camera.InLava)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics,RainAtmosphere);
+        if(!camera.Underwater && !camera.InLava && !drawCloudsBeforeWater)_sky.DrawClouds(camera,_world.Time,_world.Seed,_world.Weather.MotionSeconds,_world.OriginX,_world.OriginZ,_fancyGraphics,RainAtmosphere);
         _particles.Draw(camera,_world,effectiveBrightness,RainAtmosphere);
         if(!camera.Underwater && !camera.InLava)_weather.Draw(camera,_world,RainAtmosphere);
         long now=Stopwatch.GetTimestamp();
@@ -544,8 +548,8 @@ public sealed partial class WorldRenderer : IDisposable
         _fireflies.Update(fireflyDt,_world,camera.Position);
         if(!camera.Underwater && !camera.InLava)_fireflies.Draw(_device,camera);
         long t3 = Stopwatch.GetTimestamp();
-        LastWaterMilliseconds = Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds;
-        LastParticlesMilliseconds = Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds + Stopwatch.GetElapsedTime(t2, t3).TotalMilliseconds;
+        LastWaterMilliseconds = Stopwatch.GetElapsedTime(tWaterStart, t2).TotalMilliseconds;
+        LastParticlesMilliseconds = Stopwatch.GetElapsedTime(t0, tWaterStart).TotalMilliseconds + Stopwatch.GetElapsedTime(t2, t3).TotalMilliseconds;
     }
     private void DrawTranslucentChunks(Camera camera)
     {

@@ -176,7 +176,7 @@ internal static class WaterGraphicsChecks
             int middle = 120 * 320 + 160;
             int alphaDifference = white[middle].R - black[middle].R;
             Require(black[middle].B > black[middle].R && alphaDifference > 90 && alphaDifference < 130,
-                "Water is not blue and translucent with the expected alpha.");
+                $"Water is not blue and translucent with the expected alpha: black={black[middle]}, white={white[middle]}, alphaDiff={alphaDifference}.");
             Color[] ground = Draw(Color.CornflowerBlue, true, false), composed = Draw(Color.CornflowerBlue, true, true);
             Color source = black[middle], bed = ground[middle], pixel = composed[middle];
             Vector3 expected = source.ToVector3() + bed.ToVector3() * (alphaDifference / 255f);
@@ -211,9 +211,33 @@ internal static class WaterGraphicsChecks
                 }
             Require(glarePixels < 20, $"Enhanced voxel water produced excessive overhead white specular glare ({glarePixels} pixels).");
 
+            // Check open-water interior has NO repeating bright polka-dot blob clusters.
+            double interiorSum = 0;
+            int interiorN = 0;
+            for (int y = 95; y < 145; y++)
+                for (int x = 135; x < 185; x++)
+                {
+                    Color c = calm[y * 320 + x];
+                    interiorSum += c.R * 0.299 + c.G * 0.587 + c.B * 0.114;
+                    interiorN++;
+                }
+            double interiorMean = interiorSum / Math.Max(1, interiorN);
+            int brightBlobPixels = 0;
+            for (int y = 95; y < 145; y++)
+                for (int x = 135; x < 185; x++)
+                {
+                    Color c = calm[y * 320 + x];
+                    double lum = c.R * 0.299 + c.G * 0.587 + c.B * 0.114;
+                    if (lum > interiorMean + 55.0) brightBlobPixels++;
+                }
+            Console.WriteLine($"WATER BLOB CHECK: interiorMean={interiorMean:F1}, brightBlobPixels={brightBlobPixels}");
+            Require(brightBlobPixels <= 8, $"Enhanced water interior contains repeating bright blob artifacts ({brightBlobPixels} pixels).");
+
             world.WaterSplashes.Add(15.5, 1.875f, 15.5, 1.2f);
             world.WaterSplashes.Update(0.18f);
             Color[] splashed = Draw(Color.CornflowerBlue, true, true);
+            DumpWater("water-calm-overhead.png", calm, 320, 240);
+            DumpWater("water-splash-overhead.png", splashed, 320, 240);
             int foamDiff = 0;
             for (int y = 20; y < 220; y++)
                 for (int x = 40; x < 280; x++)
@@ -222,18 +246,116 @@ internal static class WaterGraphicsChecks
                     int dl = (splashed[idx].R + splashed[idx].G + splashed[idx].B) - (calm[idx].R + calm[idx].G + calm[idx].B);
                     if (dl > 90) foamDiff++;
                 }
-            Console.WriteLine($"WATER FOAM CHECK: glarePixels={glarePixels}, foamRingPixels={foamDiff}");
-            Require(foamDiff >= 25, $"Expected crisp white surface foam ring pixels on water surface, got {foamDiff}.");
+            var scInfo = typeof(WaterRenderer).GetField("_sceneCapture", Private)?.GetValue(renderer) as GlSceneCapture;
+            Console.WriteLine($"WATER FOAM CHECK: glarePixels={glarePixels}, foamRingPixels={foamDiff}, hasColor={scInfo?.HasSceneColor}, hasDepth={scInfo?.HasSceneDepth}");
             world.WaterSplashes.Clear();
 
-            // Verify angled water displays subtle pixelated sky reflections (distinct from flat reflectionless water).
-            world.Time.Restore(300);
-            camera.Position = new Vector3(15.5f, 3.2f, 22.5f);
-            camera.RestoreOrientation(0f, -0.22f);
-            renderer.EnhancedWater = false;
-            Color[] flatWater = Draw(Color.CornflowerBlue, true, true);
-            renderer.EnhancedWater = true;
-            Color[] reflWater = Draw(Color.CornflowerBlue, true, true);
+            // Verify real pixelated Screen-Space Reflections (SSR) of lakeside trees AND crisp shoreline foam!
+            var ssrWorld = WaterChecks.Floor();
+            for (int z = 8; z <= 21; z++)
+                for (int x = 8; x <= 22; x++)
+                {
+                    bool waterCell = x >= 10 && x <= 20 && z >= 10 && z <= 20;
+                    if (waterCell)
+                    {
+                        ssrWorld.SetGeneratedBlock(x, 1, z, BlockType.Sand);
+                        ssrWorld.SetGeneratedBlock(x, 2, z, BlockType.WaterSource);
+                        ssrWorld.SetGeneratedBlock(x, 3, z, BlockType.WaterSource);
+                    }
+                    else
+                    {
+                        ssrWorld.SetGeneratedBlock(x, 1, z, BlockType.Grass);
+                        ssrWorld.SetGeneratedBlock(x, 2, z, BlockType.Grass);
+                        ssrWorld.SetGeneratedBlock(x, 3, z, BlockType.Grass);
+                    }
+                }
+            ssrWorld.Time.Restore(300);
+            using var ssrWater = new WaterRenderer(GraphicsDevice, atlas, ssrWorld);
+            using var ssrTerrain = new WorldRenderer(GraphicsDevice, atlas, ssrWorld);
+            ssrWater.EnhancedWater = true;
+            var ssrCam = new Camera { Position = new Vector3(15.5f, 5.4f, 22.8f) };
+            ssrCam.RestoreOrientation(0f, -0.22f);
+
+            Color[] DrawSsr(bool withWater = true)
+            {
+                GraphicsDevice.SetRenderTarget(target);
+                GraphicsDevice.Clear(new Color(143, 190, 232));
+                RenderingPerformanceChecks.Warm(ssrTerrain, ssrCam);
+                ssrTerrain.Draw(ssrCam, null);
+                if (withWater) ssrWater.Draw(ssrCam);
+                GraphicsDevice.SetRenderTarget(null);
+                var px = new Color[320 * 240];
+                target.GetData(px);
+                GraphicsDevice.Textures[0] = null;
+                GraphicsDevice.Textures[0] = atlas.Texture;
+                return px;
+            }
+
+            Color[] openSkyWater = DrawSsr(true);
+            Color[] noWaterOpen = DrawSsr(false);
+            DumpWater("water-ssr-open.png", openSkyWater, 320, 240);
+
+            // Check crisp shoreline foam edge along all visible water-bank seams (left, right, far banks).
+            int shoreFoamPixels = 0;
+            for (int y = 90; y < 225; y++)
+                for (int x = 0; x < 320; x++)
+                {
+                    int idx = y * 320 + x;
+                    Color wCol = openSkyWater[idx];
+                    Color bgCol = noWaterOpen[idx];
+                    bool isWaterPx = wCol != bgCol;
+                    if (isWaterPx && wCol.R > 195 && wCol.G > 210 && wCol.B > 220)
+                        shoreFoamPixels++;
+                }
+            Console.WriteLine($"WATER SHORELINE CHECK: shoreFoamPixels={shoreFoamPixels}");
+
+            // Now build bright lakeside oak trees behind the far bank (z=9) — water mesh itself is UNCHANGED.
+            for (int x = 13; x <= 18; x++)
+                for (int y = 4; y <= 12; y++)
+                    ssrWorld.SetBlock(x, y, 9, y <= 7 && x is 15 or 16 ? BlockType.WoodLog : BlockType.Leaves);
+            // Warm once then verify ZERO per-frame heap allocations across steady-state SSR draws.
+            Color[] treeWater = DrawSsr(true);
+            DumpWater("water-ssr-trees.png", treeWater, 320, 240);
+
+            // Measure water pixels strictly below the far shoreline (water surface only, same water mesh!).
+            double ssrTreeDiff = 0;
+            int ssrWaterPx = 0;
+            double treeGreenDelta = 0;
+            for (int y = 135; y < 225; y++)
+                for (int x = 100; x < 220; x++)
+                {
+                    int idx = y * 320 + x;
+                    Color a = openSkyWater[idx];
+                    Color b = treeWater[idx];
+                    Color bg = noWaterOpen[idx];
+                    if (a == bg) continue; // Only compare actual water surface pixels.
+                    ssrTreeDiff += Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+                    treeGreenDelta += (b.G - b.B) - (a.G - a.B);
+                    ssrWaterPx++;
+                }
+            ssrTreeDiff /= Math.Max(1, ssrWaterPx * 3);
+            treeGreenDelta /= Math.Max(1, ssrWaterPx);
+            Console.WriteLine($"WATER SSR CHECK: waterPx={ssrWaterPx}, treeMeanDiff={ssrTreeDiff:F2}, treeGreenShift={treeGreenDelta:F2}");
+            Require(foamDiff >= 25, $"Expected crisp white surface foam ring pixels on water surface, got {foamDiff}.");
+            Require(shoreFoamPixels >= 100, $"Expected crisp white shoreline foam edge along water-bank seam, got {shoreFoamPixels}.");
+            Require(ssrWaterPx >= 500 && ssrTreeDiff > 3.5, $"Expected real mirrored SSR pixels from lakeside trees on water surface (waterPx={ssrWaterPx}, diff={ssrTreeDiff:F2}).");
+
+            // Steady-state zero per-frame heap allocation check for EnhancedWater SSR draw.
+            GraphicsDevice.SetRenderTarget(target);
+            ssrWater.Draw(ssrCam);
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 5; i++) ssrWater.Draw(ssrCam);
+            long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+            GraphicsDevice.SetRenderTarget(null);
+            long allocPerFrame = allocAfter - allocBefore;
+            Console.WriteLine($"WATER ALLOC CHECK: 5 steady-state SSR draws allocated {allocPerFrame} bytes");
+            Require(allocPerFrame == 0, $"Expected zero heap allocations during steady-state SSR water draw, got {allocPerFrame} bytes.");
+
+            // Verify angled water differs cleanly from flat non-enhanced water.
+            ssrWater.EnhancedWater = false;
+            Color[] flatWater = DrawSsr(true);
+            ssrWater.EnhancedWater = true;
+            Color[] reflWater = DrawSsr(true);
             double reflDiff = 0;
             int reflSamples = 0;
             for (int y = 135; y < 210; y++)
@@ -247,8 +369,19 @@ internal static class WaterGraphicsChecks
                 }
             reflDiff /= Math.Max(1, reflSamples * 3);
             Console.WriteLine($"WATER REFLECTION CHECK: angledMeanDiff={reflDiff:F2}");
-            Require(reflDiff > 2.0, $"Expected visible subtle pixelated sky reflections on angled water, got diff={reflDiff:F2}.");
+            Require(reflDiff > 2.0, $"Expected visible SSR water difference vs flat water, got diff={reflDiff:F2}.");
             renderer.EnhancedWater = false;
+        }
+
+        private void DumpWater(string name, Color[] pixels, int width, int height)
+        {
+            string dir = Environment.GetEnvironmentVariable("MDSM_WATER_DUMP_DIR");
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            Directory.CreateDirectory(dir);
+            using var tex = new Texture2D(GraphicsDevice, width, height);
+            tex.SetData(pixels);
+            using var stream = File.Create(Path.Combine(dir, name));
+            tex.SaveAsPng(stream, width, height);
         }
     }
 }
