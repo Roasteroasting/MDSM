@@ -380,15 +380,19 @@ float4 PSMainEnhanced(VSOutput input) : COLOR0
         rgb = lerp(rgb, reflColor, reflWeight);
         alpha += fresnel * 0.16;
 
-        // Tiny, sparse 1-texel-tall horizontal white micro-glint dashes (zero blobs or glare oval).
+        // Tiny, sparse 1-texel-tall horizontal white micro-glint dashes with independent per-cell phase/speed twinkle.
         float lookDownKill = 1.0 - smoothstep(0.62, 0.90, ndotv);
         float daySun = saturate((SunDirection.y - 0.04) * 4.0) * (1.0 - RainCover) * skyVisibility * lookDownKill;
         if (daySun > 0.01)
         {
-            float2 gCell = floor(float2(wp.x * 6.0 + floor(qTime * 1.5) * 0.5, wp.y * 16.0));
-            float gHash = frac(sin(dot(frac(gCell * 0.015625) * 64.0, float2(12.9898, 78.233))) * 43758.5453);
-            float gPhase = frac(gHash * 7.31 + TimeSeconds * 0.85);
-            float glint = step(0.986, gHash) * step(0.72, gPhase) * (1.0 - smoothstep(18.0, 56.0, camDist)) * daySun * (1.0 - shoreFoam);
+            float2 gCell = floor(float2(wp.x * 6.0, wp.y * 16.0));
+            float2 gWrap = frac(gCell * 0.015625) * 64.0;
+            float gHash = frac(sin(dot(gWrap, float2(12.9898, 78.233))) * 43758.5453);
+            float gRand = frac(sin(dot(gWrap, float2(269.5, 183.3))) * 43758.5453);
+            float gSpeed = 0.45 + frac(gRand * 13.37) * 0.65;
+            float gPhase = frac(gRand + TimeSeconds * gSpeed);
+            float twinkle = smoothstep(0.0, 0.16, gPhase) * (1.0 - smoothstep(0.18, 0.36, gPhase));
+            float glint = step(0.980, gHash) * twinkle * (1.0 - smoothstep(18.0, 56.0, camDist)) * daySun * (1.0 - shoreFoam);
             rgb += float3(0.96, 0.98, 1.0) * light * glint * 0.85;
         }
 

@@ -421,15 +421,21 @@ internal sealed partial class ChunkMeshBuilder
                 {
                     Point3 cell = new(_haloOriginX + x, y, _haloOriginZ + z);
                     Vector3 emitOrigin = GeometryOrigin(cell);
+                    bool lavaAbove = Lava.IsLava(SampleHaloBlock(cell.X, y + 1, cell.Z));
                     foreach (Face face in Faces)
                     {
                         BlockType adjacent = SampleHaloBlock(cell.X + face.Offset.X, y + face.Offset.Y, cell.Z + face.Offset.Z);
-                        if (Lava.IsLava(adjacent) || Blocks.IsOpaque(adjacent)) continue;
+                        if (Lava.IsLava(adjacent)) continue;
+                        if (face.Normal.Y > 0)
+                        {
+                            if (lavaAbove) continue;
+                        }
+                        else if (Blocks.IsOpaque(adjacent)) continue;
                         AddQuad(
-                            LavaVertex(world, cell, emitOrigin, face.A),
-                            LavaVertex(world, cell, emitOrigin, face.B),
-                            LavaVertex(world, cell, emitOrigin, face.C),
-                            LavaVertex(world, cell, emitOrigin, face.D),
+                            LavaVertex(cell, emitOrigin, face.A),
+                            LavaVertex(cell, emitOrigin, face.B),
+                            LavaVertex(cell, emitOrigin, face.C),
+                            LavaVertex(cell, emitOrigin, face.D),
                             50, Color.White, face.Normal.Y > 0);
                     }
                     continue;
@@ -481,7 +487,8 @@ internal sealed partial class ChunkMeshBuilder
                 int orientation = Blocks.HasPlacementOrientation(block) && world.Structures.TryGetValue(new(worldX, y, worldZ), out var placement)
                     ? placement.Facing : 0;
                 bool isGrass = block == BlockType.Grass;
-                bool snowyGrass = isGrass && SampleHaloBlock(worldX, y + 1, worldZ) == BlockType.Snow;
+                BlockType aboveBlock = isGrass ? SampleHaloBlock(worldX, y + 1, worldZ) : BlockType.Air;
+                bool snowyGrass = isGrass && (aboveBlock == BlockType.Snow || IsSnowLoggedPlant(aboveBlock, worldX, y + 1, worldZ));
                 bool isGlassCube = Blocks.GlassCube(block);
                 bool isTranslucentIce = IceContent.IsIce(block) && !_singleBlock.HasValue;
                 foreach (Face face in Faces)

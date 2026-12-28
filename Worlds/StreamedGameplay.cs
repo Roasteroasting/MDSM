@@ -91,6 +91,8 @@ public sealed partial class World
     }
     internal void DetachSectionGameplay(SectionCoord sc)
     {
+        Fluids.DetachSection(sc);
+        LavaFlow.DetachSection(sc);
         if (Structures.Count > 0)
         {
             List<Point3> remove = null;
@@ -251,6 +253,8 @@ public sealed partial class World
         // chunk boundary changes Center. Time-slice wake/sleep transitions so a
         // border crossing never spikes the main thread past a 165Hz frame budget.
         if(_simulationResidentVersion==ResidentVersion&&_simulationCentersRevision==ChunkLifecycle.CentersRevision)return;
+        Fluids.WakeDeferredSections();
+        LavaFlow.WakeDeferredSections();
         long start=System.Diagnostics.Stopwatch.GetTimestamp();
         int changed=0;
         bool remaining=false;

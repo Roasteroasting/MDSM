@@ -57,6 +57,7 @@ internal static class DevFeaturesChecks
         CommandsAndCompletion();
         UncappedUpwardBuildHeight();
         DynamicSubterraneanLava();
+        SnowLoggedDeadBush();
         WaterFoamAndBirdAvoidance();
     }
 
@@ -239,31 +240,181 @@ internal static class DevFeaturesChecks
     private static void DynamicSubterraneanLava()
     {
         int shallowLava = 0, shallowAir = 0;
+        int midLava = 0, midAir = 0;
         int deepLava = 0, deepAir = 0;
-        for (int sz = 0; sz < 4; sz++)
-        for (int sx = 0; sx < 4; sx++)
+        for (int sz = 0; sz < 6; sz++)
+        for (int sx = 0; sx < 6; sx++)
         {
             var shallow = DeepUndergroundGenerator.GenerateSection(173, new SectionCoord(sx, -1, sz), 6);
+            var mid = DeepUndergroundGenerator.GenerateSection(173, new SectionCoord(sx, -20, sz), 6); // y = -320..-305
             var deep = DeepUndergroundGenerator.GenerateSection(173, new SectionCoord(sx, -60, sz), 6); // y = -960..-945
             for (int i = 0; i < 4096; i++)
             {
                 var sb = shallow.Storage.TypeAt(i);
                 if (sb == BlockType.LavaSource) shallowLava++;
                 else if (sb == BlockType.Air) shallowAir++;
+                var mb = mid.Storage.TypeAt(i);
+                if (mb == BlockType.LavaSource) midLava++;
+                else if (mb == BlockType.Air) midAir++;
                 var db = deep.Storage.TypeAt(i);
                 if (db == BlockType.LavaSource) deepLava++;
                 else if (db == BlockType.Air) deepAir++;
             }
         }
-        Console.WriteLine($"DYNAMIC LAVA: y=-16..-1 air={shallowAir} lava={shallowLava}; y=-960..-945 air={deepAir} lava={deepLava}");
+        Console.WriteLine($"DYNAMIC LAVA: y=-16..-1 air={shallowAir} lava={shallowLava}; y=-320..-305 air={midAir} lava={midLava}; y=-960..-945 air={deepAir} lava={deepLava}");
         Require(deepAir > 0, "Deep y=-960..-945 caves must NOT be 100% blindly flooded with lava.");
         Require(shallowAir > 0, "Shallow underground caves must contain open dry cave air.");
-        // Check across a wider sample that lava pools genuinely exist dynamically in the deep underground.
+        Require(deepLava > 0 && (midLava > 0 || shallowLava > 0), $"Expected noticeable subterranean lava across underground slices (shallow={shallowLava}, mid={midLava}, deep={deepLava}).");
+
+        // Verify healthy deep lava pool count across a 512x512 area.
         int poolHits = 0;
         for (long z = -256; z <= 256; z += 16)
         for (long x = -256; x <= 256; x += 16)
             if (SubterraneanLavaGenerator.IsInLavaPool(173, x, -950, z)) poolHits++;
-        Require(poolHits > 5, $"Expected dynamic deep lava pools across 512x512 area, found {poolHits} hits.");
+        Require(poolHits > 15, $"Expected healthy dynamic deep lava pools across 512x512 area, found {poolHits} hits.");
+
+        // Verify ZERO floating lava pool blocks across stacked multi-section regions (4x3x4).
+        int poolLavaChecked = 0;
+        int wallSpringsFound = 0;
+        for (int sy = -61; sy <= -59; sy++)
+        {
+            var slices = new CubicSectionSnapshot[4, 4];
+            for (int sz = 0; sz < 4; sz++)
+            for (int sx = 0; sx < 4; sx++)
+                slices[sx, sz] = DeepUndergroundGenerator.GenerateSection(173, new SectionCoord(sx, sy, sz), 6);
+
+            // Check interior y=1..15 against the same section and y=0 against sy-1 if available.
+            CubicSectionSnapshot[,] belowSlices = sy > -61 ? new CubicSectionSnapshot[4, 4] : null;
+            if (belowSlices != null)
+                for (int sz = 0; sz < 4; sz++)
+                for (int sx = 0; sx < 4; sx++)
+                    belowSlices[sx, sz] = DeepUndergroundGenerator.GenerateSection(173, new SectionCoord(sx, sy - 1, sz), 6);
+
+            for (int sz = 0; sz < 4; sz++)
+            for (int sx = 0; sx < 4; sx++)
+            {
+                var snap = slices[sx, sz];
+                for (int ly = 0; ly < 16; ly++)
+                for (int lz = 0; lz < 16; lz++)
+                for (int lx = 0; lx < 16; lx++)
+                {
+                    if (snap.Storage.TypeAt(SectionCoord.LocalIndex(lx, ly, lz)) != BlockType.LavaSource) continue;
+                    long wx = snap.Coord.BlockX + lx, wz = snap.Coord.BlockZ + lz;
+                    int wy = snap.Coord.BlockY + ly;
+                    BlockType below;
+                    if (ly > 0) below = snap.Storage.TypeAt(SectionCoord.LocalIndex(lx, ly - 1, lz));
+                    else if (belowSlices != null) below = belowSlices[sx, sz].Storage.TypeAt(SectionCoord.LocalIndex(lx, 15, lz));
+                    else continue;
+
+                    if (SubterraneanLavaGenerator.IsWallSpringCandidate(173, wx, wy, wz))
+                    {
+                        wallSpringsFound++;
+                        continue;
+                    }
+                    poolLavaChecked++;
+                    Require(below != BlockType.Air, $"Floating lava pool block detected at ({wx},{wy},{wz}) with Air directly underneath.");
+                }
+            }
+        }
+        Console.WriteLine($"LAVA SUPPORT CHECK: checked={poolLavaChecked} pool blocks (0 floating), wallSprings={wallSpringsFound}");
+
+        // Verify lava face culling and shifted-origin corner height in ChunkMeshBuilder.
+        var lavaWorld = new World(173, WorldSize.Normal, false);
+        for (int z = 14; z <= 18; z++)
+        for (int x = 14; x <= 18; x++)
+        {
+            lavaWorld.SetBlock(x, 10, z, BlockType.Stone);
+            lavaWorld.SetBlock(x, 12, z, BlockType.Stone); // Solid stone ceiling directly above lava.
+        }
+        // Adjacent lava pair (16,11,16) and (17,11,16), solid stone wall on -X (15,11,16), air on +Z/+X/-Z.
+        lavaWorld.SetBlock(15, 11, 16, BlockType.Stone);
+        lavaWorld.SetBlock(16, 11, 16, BlockType.LavaSource);
+        lavaWorld.SetBlock(17, 11, 16, BlockType.LavaSource);
+        lavaWorld.SetBlock(16, 11, 17, BlockType.Air);
+        var builder = new ChunkMeshBuilder();
+        builder.BuildBlock(lavaWorld, new Point3(16, 11, 16));
+        // Visible faces on (16,11,16): +Y (twoSided = 12 verts, ceiling overhang does NOT cull lowered 8/9 top!), +Z (6 verts), -Z (6 verts).
+        // Culled faces: -Y (stone floor), -X (stone wall), +X (adjacent lava).
+        Require(builder.VertexCount == 24, $"Expected 3 visible faces (24 verts with two-sided top) on lava block next to stone/lava under ceiling, got {builder.VertexCount} verts.");
+        bool hasNonZeroHeight = false;
+        var verts = builder.Vertices;
+        for (int i = 0; i < builder.VertexCount; i++)
+            if (verts[i].Position.Y > 11.5f) { hasNonZeroHeight = true; break; }
+        Require(hasNonZeroHeight, "Lava block top/side geometry collapsed to zero height.");
+
+        // Verify live deep cubic section wall lava spring wakes and flows downward into cave air.
+        WithTempDir(dir =>
+        {
+            var manager = new WorldSaveManager(dir);
+            var made = manager.CreateInfinite(173, "LavaFlowTest", true, Difficulty.Normal, GameMode.Creative);
+            var session = new GameSession(made.Id, made.Save);
+            var world = session.World;
+            try
+            {
+                var sc = new SectionCoord(0, -10, 0);
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (!world.TryGetCubicSection(sc, out _)
+                    || !world.TryGetCubicSection(new(1, -10, 0), out _)
+                    || !world.TryGetCubicSection(new(-1, -10, 0), out _)
+                    || !world.TryGetCubicSection(new(0, -10, 1), out _)
+                    || !world.TryGetCubicSection(new(0, -10, -1), out _)
+                    || !world.TryGetCubicSection(new(0, -11, 0), out _))
+                {
+                    world.UpdateSectionStreaming(sc);
+                    if (world.ChunkLifecycle?.Error is Exception err) throw err;
+                    if (sw.Elapsed.TotalSeconds > 30) throw new TimeoutException("Timed out streaming deep lava section.");
+                    Thread.Sleep(1);
+                }
+                // Carve a small cave chamber and place a wall lava source touching air.
+                for (int cy = -158; cy <= -150; cy++)
+                for (int cz = 6; cz <= 10; cz++)
+                for (int cx = 6; cx <= 10; cx++)
+                    world.SetBlock(cx, cy, cz, BlockType.Air);
+                world.SetBlock(5, -153, 8, BlockType.Stone);
+                world.SetBlock(5, -152, 8, BlockType.Stone);
+                world.SetBlock(5, -153, 8, BlockType.LavaSource);
+                if (world.TryGetCubicSection(sc, out var liveSec))
+                    world.LavaFlow.EnqueueInitializeSection(liveSec);
+                for (int i = 0; i < 6; i++)
+                    world.LavaFlow.Update(FluidSimulation.TickSeconds * 8.0, 256);
+                Require(Lava.IsLava(world.GetBlock(6, -153, 8)), "Deep wall lava source did not flow outward into cave air.");
+            }
+            finally
+            {
+                session.CloseStreaming(checkpointIsCurrent: true);
+            }
+        });
+    }
+
+    private static void SnowLoggedDeadBush()
+    {
+        var world = new World(173, WorldSize.Normal, false);
+        for (int z = 14; z <= 18; z++)
+        for (int x = 14; x <= 18; x++)
+            world.SetBlock(x, 10, z, BlockType.Dirt);
+
+        var builder = new ChunkMeshBuilder();
+
+        // Isolated DeadBush (0 snow neighbors): 2 two-sided cross quads = 24 verts.
+        world.SetBlock(16, 11, 16, BlockType.DeadBush);
+        builder.BuildBlock(world, new Point3(16, 11, 16));
+        Require(builder.VertexCount == 24, $"Expected 24 verts for bare DeadBush, got {builder.VertexCount}.");
+
+        // DeadBush with 1 snow neighbor: still bare (24 verts).
+        world.SetBlock(15, 11, 16, BlockType.Snow);
+        builder.BuildBlock(world, new Point3(16, 11, 16));
+        Require(builder.VertexCount == 24, $"Expected 24 verts for DeadBush with 1 snow neighbor, got {builder.VertexCount}.");
+
+        // DeadBush with 2 cardinal snow neighbors: snow base emitted (+Y top + 2 exposed sides = 18 + 24 cross = 42 verts).
+        world.SetBlock(17, 11, 16, BlockType.Snow);
+        builder.BuildBlock(world, new Point3(16, 11, 16));
+        Require(builder.VertexCount == 42, $"Expected 42 verts (top+2 sides+cross) for DeadBush with 2 snow neighbors, got {builder.VertexCount}.");
+
+        // Adjacent Snow block must cull its horizontal side face facing the snow-logged DeadBush.
+        builder.BuildBlock(world, new Point3(15, 11, 16));
+        int adjSnowVerts = builder.VertexCount;
+        // Normal Snow with 3 open sides + top = 24 verts; facing snow-logged DeadBush on +X culls +X -> 24 - 6 = 18 wait: +Y (1) + 3 open sides (-X,+Z,-Z) = 4 quads = 24 verts.
+        Require(adjSnowVerts == 24, $"Expected adjacent Snow block to cull shared side against snow-logged DeadBush (24 verts), got {adjSnowVerts}.");
     }
 
     private static void WaterFoamAndBirdAvoidance()

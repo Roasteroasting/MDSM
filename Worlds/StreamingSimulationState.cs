@@ -204,6 +204,125 @@ namespace MDSM.Worlds
                 }
             }
         }
+        internal void EnqueueInitializeSection(CubicSection section)
+        {
+            if (section == null || !_world.IsInfinite) return;
+            var coord = section.Coord;
+            bool wet = (_lava ? section.LavaCount : section.WaterCount) > 0;
+            bool simulated = _world.IsSimulated(new(section.OriginX, section.OriginY, section.OriginZ));
+            if (wet && !simulated)
+            {
+                _deferredSections.Add(coord);
+                return;
+            }
+            if (!wet)
+            {
+                // Still enqueue if an adjacent section is wet so its boundary wall springs wake.
+                bool neighborWet = false;
+                foreach (Point3 dir in Neighbors)
+                {
+                    var nc = new SectionCoord(coord.X + dir.X, coord.Y + dir.Y, coord.Z + dir.Z);
+                    if (_world.TryGetCubicSection(nc, out var ns) && (_lava ? ns.LavaCount : ns.WaterCount) > 0)
+                    { neighborWet = true; break; }
+                }
+                if (!neighborWet) return;
+            }
+            if (_pendingInitSectionSet.Add(coord))
+                _pendingInitSections.Enqueue(coord);
+        }
+
+        internal void WakeDeferredSections()
+        {
+            if (_deferredSections.Count == 0) return;
+            List<SectionCoord> promote = null;
+            List<SectionCoord> drop = null;
+            foreach (var coord in _deferredSections)
+            {
+                if (!_world.TryGetCubicSection(coord, out var sec) || (_lava ? sec.LavaCount : sec.WaterCount) == 0)
+                { (drop ??= new()).Add(coord); continue; }
+                if (_world.IsSimulated(new(sec.OriginX, sec.OriginY, sec.OriginZ)))
+                    (promote ??= new()).Add(coord);
+            }
+            if (drop != null) foreach (var c in drop) _deferredSections.Remove(c);
+            if (promote != null)
+            {
+                foreach (var c in promote)
+                {
+                    _deferredSections.Remove(c);
+                    if (_pendingInitSectionSet.Add(c))
+                        _pendingInitSections.Enqueue(c);
+                }
+            }
+        }
+
+        internal void DetachSection(SectionCoord coord)
+        {
+            _pendingInitSectionSet.Remove(coord);
+            _deferredSections.Remove(coord);
+            if (_queued.Count > 0 && _queued.RemoveWhere(p => ChunkGameplay.OwnsSection(coord, p)) > 0
+                && _queue.Count > Math.Max(256, _queued.Count * 4))
+            {
+                var keep = new List<(Point3, (double Due, long Order))>(_queued.Count);
+                foreach (var item in _queue.UnorderedItems)
+                    if (_queued.Contains(item.Element)) keep.Add(item);
+                _queue.Clear();
+                for (int i = 0; i < keep.Count; i++) _queue.Enqueue(keep[i].Item1, keep[i].Item2);
+            }
+        }
+
+        internal void InitializeSection(CubicSection section)
+        {
+            if (section == null || !_world.IsInfinite) return;
+            var storage = section.Storage;
+            bool wet = (_lava ? section.LavaCount : section.WaterCount) > 0;
+            bool simulated = _world.IsSimulated(new(section.OriginX, section.OriginY, section.OriginZ));
+            if (wet && !simulated)
+            {
+                _deferredSections.Add(section.Coord);
+            }
+            else if (wet && SectionHasFluid(storage))
+            {
+                bool uniformSource = storage.BitsPerCell == 0 && storage.TypeAt(0) == Source;
+                for (int ly = 0; ly < 16; ly++)
+                {
+                    int wy = section.OriginY + ly;
+                    for (int lz = 0; lz < 16; lz++)
+                    for (int lx = 0; lx < 16; lx++)
+                    {
+                        if (uniformSource && lx > 0 && lx < 15 && lz > 0 && lz < 15 && ly > 0 && ly < 15) continue;
+                        int idx = SectionCoord.LocalIndex(lx, ly, lz);
+                        BlockType b = uniformSource ? Source : storage.TypeAt(idx);
+                        if (!IsFluid(b)) continue;
+                        Wake(new(section.OriginX + lx, wy, section.OriginZ + lz), b);
+                    }
+                }
+            }
+
+            // Wake fluid cells on the shared boundary faces of adjacent resident simulated sections.
+            foreach (Point3 dir in Neighbors)
+            {
+                var nc = new SectionCoord(section.Coord.X + dir.X, section.Coord.Y + dir.Y, section.Coord.Z + dir.Z);
+                if (!_world.TryGetCubicSection(nc, out var neighbor)) continue;
+                if ((_lava ? neighbor.LavaCount : neighbor.WaterCount) == 0) continue;
+                if (!_world.IsSimulated(new(neighbor.OriginX, neighbor.OriginY, neighbor.OriginZ))) continue;
+                var nStorage = neighbor.Storage;
+                if (!SectionHasFluid(nStorage)) continue;
+                int x0 = dir.X > 0 ? 0 : dir.X < 0 ? 15 : 0;
+                int x1 = dir.X > 0 ? 0 : dir.X < 0 ? 15 : 15;
+                int y0 = dir.Y > 0 ? 0 : dir.Y < 0 ? 15 : 0;
+                int y1 = dir.Y > 0 ? 0 : dir.Y < 0 ? 15 : 15;
+                int z0 = dir.Z > 0 ? 0 : dir.Z < 0 ? 15 : 0;
+                int z1 = dir.Z > 0 ? 0 : dir.Z < 0 ? 15 : 15;
+                for (int ly = y0; ly <= y1; ly++)
+                for (int lz = z0; lz <= z1; lz++)
+                for (int lx = x0; lx <= x1; lx++)
+                {
+                    BlockType b = nStorage.TypeAt(SectionCoord.LocalIndex(lx, ly, lz));
+                    if (IsFluid(b)) Wake(new(neighbor.OriginX + lx, neighbor.OriginY + ly, neighbor.OriginZ + lz), b);
+                }
+            }
+        }
+
         private void Wake(Point3 cell,BlockType block)
         {
             if (!IsFluid(block)) return;

@@ -42,6 +42,12 @@ internal sealed partial class InfiniteFeatures(
     private bool IsLavaPoolAt(long x, int y, long z)
     {
         if (y > 24 || y <= Generation.DeepUndergroundGenerator.BedrockFloorY + 6) return false;
+        bool IsCarvedCell(long cx, int cy, long cz)
+        {
+            if (cy < 0)
+                return Generation.UnifiedCaveCarver.IsCarved(seed, cx, cy, cz) && !Generation.DeepUndergroundGenerator.IsBedrock(seed, cx, cy, cz);
+            return Cave(cx, cy, cz) && Raw(cx, cy, cz) is BlockType.Stone or BlockType.Dirt or BlockType.Grass;
+        }
         if (x >= address.BlockX && x < address.BlockX + 16 && z >= address.BlockZ && z < address.BlockZ + 16)
         {
             if (_chunkLavaPoolCount < 0)
@@ -52,9 +58,11 @@ internal sealed partial class InfiniteFeatures(
                 if (_chunkLavaPoolCount > 0)
                     _chunkLavaPools = buf[.._chunkLavaPoolCount].ToArray();
             }
-            return _chunkLavaPoolCount > 0 && Generation.SubterraneanLavaGenerator.IsInAnyPool(seed, _chunkLavaPools, x, y, z);
+            return _chunkLavaPoolCount > 0 && Generation.SubterraneanLavaGenerator.IsSupportedPoolCell(seed, _chunkLavaPools, x, y, z, IsCarvedCell);
         }
-        return Generation.SubterraneanLavaGenerator.IsInLavaPool(seed, x, y, z);
+        Span<Generation.SubterraneanLavaGenerator.LavaPool> local = stackalloc Generation.SubterraneanLavaGenerator.LavaPool[16];
+        int localCount = Generation.SubterraneanLavaGenerator.CollectPoolsForBox(seed, x, y, z, x, y, z, local);
+        return localCount > 0 && Generation.SubterraneanLavaGenerator.IsSupportedPoolCell(seed, local[..localCount], x, y, z, IsCarvedCell);
     }
 
     private InfiniteWaterTerrain WaterTerrain =>

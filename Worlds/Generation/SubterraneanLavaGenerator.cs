@@ -9,9 +9,9 @@ namespace MDSM.Worlds.Generation;
 /// </summary>
 internal static class SubterraneanLavaGenerator
 {
-    private const int CellX = 48;
-    private const int CellY = 64;
-    private const int CellZ = 48;
+    private const int CellX = 36;
+    private const int CellY = 48;
+    private const int CellZ = 36;
     private const int MaxSurfaceY = 24;
     private const int MinSpringY = -990;
     private const int MaxSpringY = 20;
@@ -45,13 +45,13 @@ internal static class SubterraneanLavaGenerator
             int cellMinY = cy * CellY;
             if (cellMinY > MaxSurfaceY || cellMinY + CellY <= DeepUndergroundGenerator.BedrockFloorY + 6)
                 continue;
-            double midY = cellMinY + 32.0;
+            double midY = cellMinY + CellY * 0.5;
             double depthT = Math.Clamp((MaxSurfaceY - midY) / 1040.0, 0.0, 1.0);
-            double chance = midY >= 0 ? 0.035 : 0.09 + 0.33 * Math.Pow(depthT, 0.9);
-            int minPoolDepth = midY >= 0 ? 2 : midY > -256 ? 3 : midY > -768 ? 4 : 5;
-            int extraDepth = midY >= 0 ? 2 : midY > -256 ? 3 : midY > -768 ? 4 : 6;
-            double minRad = midY >= 0 ? 4.0 : midY > -256 ? 7.0 : midY > -768 ? 10.0 : 14.0;
-            double extraRad = midY >= 0 ? 4.0 : midY > -256 ? 6.0 : midY > -768 ? 8.0 : 8.0;
+            double chance = midY >= 0 ? 0.12 : 0.24 + 0.38 * Math.Pow(depthT, 0.85);
+            int minPoolDepth = midY >= 0 ? 2 : midY > -256 ? 2 : 3;
+            int extraDepth = midY >= 0 ? 2 : midY > -256 ? 2 : 3;
+            double minRad = midY >= 0 ? 4.5 : midY > -256 ? 6.0 : 8.0;
+            double extraRad = midY >= 0 ? 4.5 : midY > -256 ? 6.0 : 8.0;
 
             for (long cz = bz0; cz <= bz1; cz++)
             for (long cx = bx0; cx <= bx1; cx++)
@@ -62,9 +62,9 @@ internal static class SubterraneanLavaGenerator
                 ulong h2 = NoiseMath.Hash(seed ^ 0x4c415632, cx, cy, cz);
                 ulong h3 = NoiseMath.Hash(seed ^ 0x4c415633, cx, cy, cz);
 
-                double centerX = cx * CellX + 10 + NoiseMath.Unit(h >> 7) * (CellX - 20);
-                double centerZ = cz * CellZ + 10 + NoiseMath.Unit(h >> 19) * (CellZ - 20);
-                int surfaceY = cellMinY + 12 + (int)(NoiseMath.Unit(h2) * (CellY - 24));
+                double centerX = cx * CellX + 8 + NoiseMath.Unit(h >> 7) * (CellX - 16);
+                double centerZ = cz * CellZ + 8 + NoiseMath.Unit(h >> 19) * (CellZ - 16);
+                int surfaceY = cellMinY + 8 + (int)(NoiseMath.Unit(h2) * (CellY - 16));
                 if (surfaceY > MaxSurfaceY) surfaceY = MaxSurfaceY;
                 int poolDepth = minPoolDepth + (int)(NoiseMath.Unit(h2 >> 17) * (extraDepth + 1));
                 int poolMinY = Math.Max(DeepUndergroundGenerator.BedrockFloorY + 7, surfaceY - poolDepth);
@@ -83,21 +83,23 @@ internal static class SubterraneanLavaGenerator
         return count;
     }
 
+    internal static bool IsInPool(int seed, in LavaPool p, long wx, int wy, long wz)
+    {
+        if (wy > p.SurfaceY || wy < p.MinY) return false;
+        double dx = wx - p.CenterX, dz = wz - p.CenterZ;
+        double distSq = dx * dx * p.InvRxSq + dz * dz * p.InvRzSq;
+        if (distSq > 1.25) return false;
+        double warp = NoiseMath.Noise(seed ^ 0x4c415750, wx / 10.0, p.CellY * 3.1, wz / 10.0) * 0.22;
+        return distSq + warp < 1.0;
+    }
+
     internal static bool IsInAnyPool(int seed, ReadOnlySpan<LavaPool> pools, long wx, int wy, long wz)
     {
         if (pools.IsEmpty || wy > MaxSurfaceY || wy <= DeepUndergroundGenerator.BedrockFloorY + 6)
             return false;
         for (int i = 0; i < pools.Length; i++)
-        {
-            ref readonly var p = ref pools[i];
-            if (wy > p.SurfaceY || wy < p.MinY) continue;
-            double dx = wx - p.CenterX, dz = wz - p.CenterZ;
-            double distSq = dx * dx * p.InvRxSq + dz * dz * p.InvRzSq;
-            if (distSq > 1.25) continue;
-            double warp = NoiseMath.Noise(seed ^ 0x4c415750, wx / 10.0, p.CellY * 3.1, wz / 10.0) * 0.22;
-            if (distSq + warp < 1.0)
+            if (IsInPool(seed, in pools[i], wx, wy, wz))
                 return true;
-        }
         return false;
     }
 
@@ -110,11 +112,107 @@ internal static class SubterraneanLavaGenerator
         return count > 0 && IsInAnyPool(seed, pools[..count], wx, wy, wz);
     }
 
+    /// <summary>
+    /// Verifies that a carved cell inside a lava pool rests over solid rock/bedrock (never floating in mid-air)
+    /// and is contained monotonically by solid rims on all 4 cardinal sides so lava cannot spill over an open drop.
+    /// </summary>
+    internal static bool IsSupportedPoolCell(
+        int seed,
+        ReadOnlySpan<LavaPool> pools,
+        long wx,
+        int wy,
+        long wz,
+        Func<long, int, long, bool> isCarved)
+    {
+        if (pools.IsEmpty || wy > MaxSurfaceY || wy <= DeepUndergroundGenerator.BedrockFloorY + 6)
+            return false;
+        for (int i = 0; i < pools.Length; i++)
+        {
+            ref readonly var p = ref pools[i];
+            if (!IsInPool(seed, in p, wx, wy, wz)) continue;
+            int floorY = int.MinValue;
+            for (int fy = wy - 1; fy >= p.MinY - 1; fy--)
+            {
+                if (!isCarved(wx, fy, wz)) { floorY = fy; break; }
+            }
+            if (floorY == int.MinValue) continue;
+
+            bool contained = true;
+            for (int cy = floorY + 1; cy <= wy && contained; cy++)
+            {
+                if ((!IsInPool(seed, in p, wx + 1, cy, wz) && isCarved(wx + 1, cy, wz) && isCarved(wx + 1, cy - 1, wz))
+                    || (!IsInPool(seed, in p, wx - 1, cy, wz) && isCarved(wx - 1, cy, wz) && isCarved(wx - 1, cy - 1, wz))
+                    || (!IsInPool(seed, in p, wx, cy, wz + 1) && isCarved(wx, cy, wz + 1) && isCarved(wx, cy - 1, wz + 1))
+                    || (!IsInPool(seed, in p, wx, cy, wz - 1) && isCarved(wx, cy, wz - 1) && isCarved(wx, cy - 1, wz - 1)))
+                    contained = false;
+            }
+            if (contained) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Zero-allocation overload of <see cref="IsSupportedPoolCell"/> backed by a padded cave mask array.
+    /// </summary>
+    internal static bool IsSupportedPoolCell(
+        int seed,
+        ReadOnlySpan<LavaPool> pools,
+        long wx,
+        int wy,
+        long wz,
+        byte[] mask,
+        long maskMinX,
+        int maskMinY,
+        long maskMinZ,
+        int dim)
+    {
+        if (pools.IsEmpty || wy > MaxSurfaceY || wy <= DeepUndergroundGenerator.BedrockFloorY + 6)
+            return false;
+
+        int mx = (int)(wx - maskMinX);
+        int mz = (int)(wz - maskMinZ);
+        int dim2 = dim * dim;
+
+        bool CarvedAt(long cx, int cy, long cz, int cmx, int cmz)
+        {
+            if (cy <= DeepUndergroundGenerator.BedrockFloorY) return false;
+            int cmy = cy - maskMinY;
+            if ((uint)cmx >= (uint)dim || (uint)cmy >= (uint)dim || (uint)cmz >= (uint)dim)
+                return false;
+            if (mask[cmy * dim2 + cmz * dim + cmx] == 0) return false;
+            return cy > DeepUndergroundGenerator.BedrockRampTopY || !DeepUndergroundGenerator.IsBedrock(seed, cx, cy, cz);
+        }
+
+        for (int i = 0; i < pools.Length; i++)
+        {
+            ref readonly var p = ref pools[i];
+            if (!IsInPool(seed, in p, wx, wy, wz)) continue;
+            int floorY = int.MinValue;
+            for (int fy = wy - 1; fy >= p.MinY - 1; fy--)
+            {
+                if (!CarvedAt(wx, fy, wz, mx, mz)) { floorY = fy; break; }
+            }
+            if (floorY == int.MinValue) continue;
+
+            bool contained = true;
+            for (int cy = floorY + 1; cy <= wy && contained; cy++)
+            {
+                if ((!IsInPool(seed, in p, wx + 1, cy, wz) && CarvedAt(wx + 1, cy, wz, mx + 1, mz) && CarvedAt(wx + 1, cy - 1, wz, mx + 1, mz))
+                    || (!IsInPool(seed, in p, wx - 1, cy, wz) && CarvedAt(wx - 1, cy, wz, mx - 1, mz) && CarvedAt(wx - 1, cy - 1, wz, mx - 1, mz))
+                    || (!IsInPool(seed, in p, wx, cy, wz + 1) && CarvedAt(wx, cy, wz + 1, mx, mz + 1) && CarvedAt(wx, cy - 1, wz + 1, mx, mz + 1))
+                    || (!IsInPool(seed, in p, wx, cy, wz - 1) && CarvedAt(wx, cy, wz - 1, mx, mz - 1) && CarvedAt(wx, cy - 1, wz - 1, mx, mz - 1)))
+                    contained = false;
+            }
+            if (contained) return true;
+        }
+        return false;
+    }
+
     internal static bool IsWallSpringCandidate(int seed, long wx, int wy, long wz)
     {
         if (wy < MinSpringY || wy > MaxSpringY) return false;
         double depthT = Math.Clamp((MaxSpringY - wy) / 1010.0, 0.0, 1.0);
-        double rate = 0.00014 + 0.00028 * depthT;
+        double rate = 0.00055 + 0.00145 * depthT;
         ulong h = NoiseMath.Hash(seed ^ 0x4c535052, wx, wy, wz);
         return NoiseMath.Unit(h) < rate;
     }

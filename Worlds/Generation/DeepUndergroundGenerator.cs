@@ -43,11 +43,11 @@ internal static class DeepUndergroundGenerator
         long baseX = coord.BlockX;
         long baseZ = coord.BlockZ;
 
-        // Carve a padded 26x26x26 (pad = 5) mask so both the 16^3 section and ±4 ore probes do O(1) lookups.
-        const int pad = 5;
-        const int dim = 16 + pad * 2; // 26
+        // Carve a padded 32x32x32 (pad = 8) mask so both the 16^3 section, ±7 lava floor/rim checks, and ±4 ore probes do O(1) lookups.
+        const int pad = 8;
+        const int dim = 16 + pad * 2; // 32
         const int dim2 = dim * dim;
-        const int vol = dim * dim * dim; // 17,576
+        const int vol = dim * dim * dim; // 32,768
         long maskMinX = baseX - pad;
         int maskMinY = baseY - pad;
         long maskMinZ = baseZ - pad;
@@ -89,7 +89,7 @@ internal static class DeepUndergroundGenerator
                         }
                         if (mask[zOff + lx] != 0)
                         {
-                            bool fillLava = poolCount > 0 && SubterraneanLavaGenerator.IsInAnyPool(seed, pools, wx, wy, wz);
+                            bool fillLava = poolCount > 0 && SubterraneanLavaGenerator.IsSupportedPoolCell(seed, pools, wx, wy, wz, mask, maskMinX, maskMinY, maskMinZ, dim);
                             section[SectionCoord.LocalIndex(lx, ly, lz)] = fillLava ? lavaHandle : airHandle;
                         }
                     }

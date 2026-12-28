@@ -110,7 +110,9 @@ internal sealed partial class ChunkMeshBuilder
                     BlockType adjacent = SampleHaloBlock(worldX + face.Offset.X, y + face.Offset.Y, worldZ + face.Offset.Z);
                     // The block in the voxel above starts well above this
                     // layer's top, so it cannot occlude the exposed snow face.
-                    if (face.Normal.Y <= 0 && Blocks.IsOpaque(adjacent) || face.Normal.Y == 0 && adjacent == BlockType.Snow) continue;
+                    if (face.Normal.Y <= 0 && Blocks.IsOpaque(adjacent)
+                        || face.Normal.Y == 0 && (adjacent == BlockType.Snow || IsSnowLoggedPlant(adjacent, worldX + face.Offset.X, y, worldZ + face.Offset.Z)))
+                        continue;
                 }
                 Vector3 size = boxes[i].Max - boxes[i].Min;
                 AddQuad(boxes[i].Min + face.A * size, boxes[i].Min + face.B * size, boxes[i].Min + face.C * size, boxes[i].Min + face.D * size, Blocks.Tile(block, face.Normal), new Color(new Vector3(face.Shade)), false,
@@ -138,6 +140,20 @@ internal sealed partial class ChunkMeshBuilder
         if (definition.Shape == BlockShape.Fire) { AppendFire(world, new(worldX, y, worldZ)); return true; }
         if (definition.Shape == BlockShape.Cross)
         {
+            if (IsSnowLoggedPlant(block, worldX, y, worldZ))
+            {
+                Vector3 snowSize = new(1f, 3f / 16f, 1f);
+                foreach (Face face in Faces)
+                {
+                    BlockType adjacent = SampleHaloBlock(worldX + face.Offset.X, y + face.Offset.Y, worldZ + face.Offset.Z);
+                    if (face.Normal.Y <= 0 && Blocks.IsOpaque(adjacent)
+                        || face.Normal.Y == 0 && (adjacent == BlockType.Snow || IsSnowLoggedPlant(adjacent, worldX + face.Offset.X, y, worldZ + face.Offset.Z)))
+                        continue;
+                    AddQuad(position + face.A * snowSize, position + face.B * snowSize, position + face.C * snowSize, position + face.D * snowSize,
+                        Blocks.Tile(BlockType.Snow, face.Normal), new Color(new Vector3(face.Shade)), false,
+                        face.Normal.Y == 0 ? new Rectangle(0, 13, 16, 3) : null);
+                }
+            }
             float height = block == BlockType.DeadBush ? Blocks.PlantHeight(block) : 1;
             int tile = DesertFloraContent.CrossTile(world, new(worldX, y, worldZ), block, definition.SideTile);
             AddQuad(position + new Vector3(0.1f, 0, 0.1f), position + new Vector3(0.9f, 0, 0.9f),
@@ -426,6 +442,40 @@ internal sealed partial class ChunkMeshBuilder
         }
     }
 
-    private static Vector3 LavaVertex(World world, Point3 cell, Vector3 emitOrigin, Vector3 point)
-        => emitOrigin + new Vector3(point.X, point.Y == 0 ? 0 : Lava.CornerHeight(world, (int)(cell.X + (int)point.X), cell.Y, (int)(cell.Z + (int)point.Z)), point.Z);
+    private bool IsSnowLoggedPlant(BlockType block, long worldX, int y, long worldZ)
+    {
+        if (block != BlockType.DeadBush && block != BlockType.TallGrass && !Blocks.Flower(block))
+            return false;
+        int snowNeighbors = 0;
+        if (SampleHaloBlock(worldX + 1, y, worldZ) == BlockType.Snow) snowNeighbors++;
+        if (SampleHaloBlock(worldX - 1, y, worldZ) == BlockType.Snow) snowNeighbors++;
+        if (SampleHaloBlock(worldX, y, worldZ + 1) == BlockType.Snow) snowNeighbors++;
+        if (SampleHaloBlock(worldX, y, worldZ - 1) == BlockType.Snow) snowNeighbors++;
+        return snowNeighbors >= 2;
+    }
+
+    private float LavaCornerHeight(long cornerX, int y, long cornerZ)
+    {
+        float sum = 0;
+        int weight = 0;
+        for (long z = cornerZ - 1; z <= cornerZ; z++)
+        for (long x = cornerX - 1; x <= cornerX; x++)
+        {
+            bool known = TrySampleHaloBlock(x, y, z, out BlockType block);
+            if (!Lava.IsLava(block))
+            {
+                if (!Blocks.IsSolid(block) && known) weight++;
+                continue;
+            }
+            if (Lava.IsLava(SampleHaloBlock(x, y + 1, z))) return 1f;
+            int level = Lava.Decay(block);
+            int w = level == 0 || level >= 8 ? 11 : 1;
+            sum += (8 - (level >= 8 ? 0 : level)) / 9f * w;
+            weight += w;
+        }
+        return weight == 0 ? 0f : sum / weight;
+    }
+
+    private Vector3 LavaVertex(Point3 cell, Vector3 emitOrigin, Vector3 point)
+        => emitOrigin + new Vector3(point.X, point.Y == 0 ? 0 : LavaCornerHeight(cell.X + (long)point.X, cell.Y, cell.Z + (long)point.Z), point.Z);
 }

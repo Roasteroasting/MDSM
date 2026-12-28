@@ -24,6 +24,9 @@ public sealed partial class FluidSimulation
     private readonly HashSet<Point3> _queued = new();
     private readonly Queue<Chunk> _pendingInit = new();
     private readonly HashSet<Streaming.ChunkAddress> _pendingInitSet = new();
+    private readonly Queue<Streaming.SectionCoord> _pendingInitSections = new();
+    private readonly HashSet<Streaming.SectionCoord> _pendingInitSectionSet = new();
+    private readonly HashSet<Streaming.SectionCoord> _deferredSections = new();
     private double _clock;
     private double? _scheduledTime;
     private long _order;
@@ -123,7 +126,7 @@ public sealed partial class FluidSimulation
 
     private void ProcessPendingInit(double budgetMs)
     {
-        if (_pendingInit.Count == 0) return;
+        if (_pendingInit.Count == 0 && _pendingInitSections.Count == 0) return;
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         int done = 0;
         while (_pendingInit.Count > 0 && done < 2)
@@ -134,7 +137,17 @@ public sealed partial class FluidSimulation
             if (!_world.TryGetChunkAt(chunk.OriginX, chunk.OriginZ, out var live) || !ReferenceEquals(live, chunk)) continue;
             InitializeChunk(chunk);
             done++;
-            if (System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= budgetMs) break;
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= budgetMs) return;
+        }
+        int secDone = 0;
+        while (_pendingInitSections.Count > 0 && secDone < 4)
+        {
+            var coord = _pendingInitSections.Dequeue();
+            if (!_pendingInitSectionSet.Remove(coord)) continue;
+            if (!_world.TryGetCubicSection(coord, out var live)) continue;
+            InitializeSection(live);
+            secDone++;
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= budgetMs) return;
         }
     }
 
