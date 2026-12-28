@@ -43,6 +43,7 @@ internal static class TestRunner
         ["--fluid-test"] = BetaFluidChecks.Run,
         ["--gameplay-refinement-test"] = GameplayRefinementChecks.Run,
         ["--generation-balance-test"] = GenerationBalanceChecks.Run,
+        ["--geology-test"] = GeologicalRockChecks.Run,
         ["--glass-construction-test"] = Wrap(GlassConstructionChecks.Run),
         ["--hostile-model-test"] = HostileModelChecks.Run,
         ["--hostile-spawn-test"] = HostileSpawnChecks.Run,

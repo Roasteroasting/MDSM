@@ -162,7 +162,7 @@ internal static class CubicChunkChecks
                         else if (b == BlockType.CopperOre) acc.Copper++;
                         else if (b == BlockType.IronOre) acc.Iron++;
                         else if (b == BlockType.DiamondOre) acc.Diamond++;
-                        else if (b == BlockType.Stone) acc.Stone++;
+                        else if (RockContent.IsNaturalHostRock(b)) acc.Stone++;
                         else if (b == BlockType.Air) acc.Air++;
                     }
                 }

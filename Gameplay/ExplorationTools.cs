@@ -31,6 +31,7 @@ internal static class ExplorationTools
         ItemId item;
         if(Water.IsWater(block) || Lava.IsLava(block))return false;
         if(StoneMaterials.IsDouble(block))item=Items.FromBlock(StoneMaterials.Single(block));
+        else if(RockContent.IsDoubleSlab(block))item=Items.FromBlock(RockContent.SingleSlab(block));
         else if(block==StoneMaterials.Concrete)item=StoneMaterials.Drop(world,target.Cell);
         else if(WoolMaterials.Block(block))item=WoolMaterials.Drop(world,target.Cell);
         else if(Blocks.Crop(block))item=block>=BlockType.Potato1?Items.Potato:block>=BlockType.Carrot1?Items.Carrot:Items.WheatSeeds;

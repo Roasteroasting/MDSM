@@ -53,7 +53,7 @@ internal static class OreDistribution
     internal static void GenerateSectionOres(
         int seed,
         SectionCoord section,
-        Func<long, int, long, bool> isStone,
+        Func<long, int, long, bool> isHostRock,
         Action<int, int, int, BlockType> writeLocal)
     {
         int secMinY = section.BlockY;
@@ -102,7 +102,7 @@ internal static class OreDistribution
                             if (Math.Abs(cursor.X - rx) <= 4 && Math.Abs(cursor.Y - ry) <= 4 && Math.Abs(cursor.Z - rz) <= 4
                                 && cursor.Y >= band.MinY && cursor.Y <= band.MaxY
                                 && !ContainsPoint(cells, count, cursor)
-                                && isStone(cursor.X, cursor.Y, cursor.Z))
+                                && isHostRock(cursor.X, cursor.Y, cursor.Z))
                             {
                                 cells[count++] = cursor;
                             }

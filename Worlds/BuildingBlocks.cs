@@ -29,7 +29,7 @@ public sealed partial class World
         if(Blocks.Get(block).Shape==BlockShape.Slab && GetBlock(cell.X,cell.Y,cell.Z)==block
             && ((Structure(cell).Facing&4)!=0)!=upper)
         {
-            BlockType full=StoneMaterials.Double(block)!=default?StoneMaterials.Double(block):GlassProcessing.IsGlass(block)?GlassProcessing.Double(block):WoodContent.DoubleSlab(block)!=default?WoodContent.DoubleSlab(block):BlockType.DoubleCobblestoneSlab;
+            BlockType full=StoneMaterials.Double(block)!=default?StoneMaterials.Double(block):RockContent.DoubleSlab(block)!=default?RockContent.DoubleSlab(block):GlassProcessing.IsGlass(block)?GlassProcessing.Double(block):WoodContent.DoubleSlab(block)!=default?WoodContent.DoubleSlab(block):BlockType.DoubleCobblestoneSlab;
             if(PlacementOverlaps(cell,full,player)||PlacementBlockedByMobs(cell,full,null))return false;
             return SetBlock(cell.X,cell.Y,cell.Z,full);
         }

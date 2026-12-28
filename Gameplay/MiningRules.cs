@@ -59,6 +59,7 @@ public static class MiningRules
     {
         if(GlassProcessing.IsDouble(block)&&Items.Get(held.Item).Tool==ToolKind.GlassCutter){output[0]=output[1]=Items.FromBlock(GlassProcessing.Single(block));return 2;}
         if(StoneMaterials.IsDouble(block)){if(!Harvests(block,held))return 0;output[0]=output[1]=Items.FromBlock(StoneMaterials.Single(block));return 2;}
+        if(RockContent.IsDoubleSlab(block)){if(!Harvests(block,held))return 0;output[0]=output[1]=Items.FromBlock(RockContent.SingleSlab(block));return 2;}
         if(block==BlockType.Clay){output[..4].Fill(Items.ClayBall);return 4;}
         if(block==WildlifeContent.LavenderBlock){int n=random.Next(1,5);for(int i=0;i<n;i++)output[i]=WildlifeContent.Lavender;return n;}
         if(block==BlockType.Fire)return 0;

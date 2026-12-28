@@ -355,6 +355,8 @@ internal sealed partial class InfiniteFeatures(
         if (terrain.GenerationVersion >= 5) Sugarcane(_caneTimers, ref treeData);
         if (terrain.GenerationVersion >= 5) DesertFlora(ref treeData, _caneTimers);
         CherryBlossoms(ref treeData);
+        if (terrain.GenerationVersion >= 6)
+            ApplyGeologicalRocks(ref treeData);
         if (terrain.GenerationVersion >= 5)
         {
             var planContext = new Generation.Structures.StructurePlanContext(seed, terrain, _climate, WaterProfile);
@@ -379,6 +381,151 @@ internal sealed partial class InfiniteFeatures(
             Crops = crops
         };
         return new(address, terrain.GenerationVersion, _blocks, Metadata: ChunkGameplay.Encode(metadata), StateData: treeData, DecodedMetadata: metadata);
+    }
+
+    private void ApplyGeologicalRocks(ref PaletteChunk treeData)
+    {
+        long baseX = address.BlockX;
+        long baseZ = address.BlockZ;
+        Span<Generation.GeologicalRockResolver.ColumnGeology> columns = stackalloc Generation.GeologicalRockResolver.ColumnGeology[256];
+        Generation.GeologicalRockResolver.PrecomputeColumns(seed, baseX, baseZ, columns);
+
+        int limestoneHandle = BlockStates.Default(RockContent.Limestone);
+        int slateHandle = BlockStates.Default(RockContent.Slate);
+        int graniteHandle = BlockStates.Default(RockContent.Granite);
+        int basaltHandle = BlockStates.Default(RockContent.Basalt);
+        int marbleHandle = BlockStates.Default(RockContent.Marble);
+
+        const int halo = Generation.GeologicalRockResolver.MaxLavaShellRadius; // 6
+        const int lavaSizeY = 25 + halo; // y = 0..30
+        Span<byte> lavaDist = stackalloc byte[16 * lavaSizeY * 16];
+        bool hasLavaDist = false;
+
+        // Stamp lava-contact distance from already-generated LavaSource blocks in this chunk and [-6..21, -6..24, -6..21].
+        Span<Generation.SubterraneanLavaGenerator.LavaPool> poolsBuf = stackalloc Generation.SubterraneanLavaGenerator.LavaPool[64];
+        int poolCount = Generation.SubterraneanLavaGenerator.CollectPoolsForBox(
+            seed, baseX - halo, -halo, baseZ - halo, baseX + 15 + halo, 24, baseZ + 15 + halo, poolsBuf);
+        ReadOnlySpan<Generation.SubterraneanLavaGenerator.LavaPool> pools = poolsBuf[..poolCount];
+
+        // Quick scan of local chunk's generated lava (pools + wall springs) in y = 0..24.
+        for (int y = 0; y <= 24; y++)
+        for (int lz = 0; lz < 16; lz++)
+        for (int lx = 0; lx < 16; lx++)
+        {
+            int idx = Coordinates.Index(lx, y, lz);
+            BlockType bt = treeData != null ? treeData.TypeAt(idx) : (BlockType)_blocks[idx];
+            if (bt != BlockType.LavaSource) continue;
+            if (!hasLavaDist) { lavaDist.Fill(Generation.GeologicalRockResolver.NoLava); hasLavaDist = true; }
+            Generation.GeologicalRockResolver.StampLavaDistance(lavaDist, 0, 0, 0, 16, lavaSizeY, 16, lx, y, lz);
+        }
+
+        // Also stamp halo lava (y = -6..24 outside [0..15, 0..15] and y = -6..-1 inside) so shells match across boundaries.
+        byte[] deepMask = null;
+        const int deepPad = 8;
+        const int deepDim = 16 + deepPad * 2; // 32
+        const int deepH = 8; // y = -8..-1
+        long deepMinX = baseX - deepPad;
+        long deepMinZ = baseZ - deepPad;
+        try
+        {
+            if (poolCount > 0)
+            {
+                deepMask = System.Buffers.ArrayPool<byte>.Shared.Rent(deepDim * deepH * deepDim);
+                Array.Clear(deepMask, 0, deepDim * deepH * deepDim);
+                Generation.UnifiedCaveCarver.CarveBox(seed, deepMinX, -deepH, deepMinZ, deepDim, deepH, deepDim, deepMask, cancellation);
+
+                bool IsCarvedHalo(long cx, int cy, long cz)
+                {
+                    if (cy < 0)
+                    {
+                        int mx = (int)(cx - deepMinX), my = cy + deepH, mz = (int)(cz - deepMinZ);
+                        return (uint)mx < deepDim && (uint)my < deepH && (uint)mz < deepDim
+                            && deepMask[(my * deepDim + mz) * deepDim + mx] != 0
+                            && !Generation.DeepUndergroundGenerator.IsBedrock(seed, cx, cy, cz);
+                    }
+                    return cy < 128 && Cave(cx, cy, cz) && Raw(cx, cy, cz) is BlockType.Stone or BlockType.Dirt or BlockType.Grass;
+                }
+
+                for (int y = -halo; y <= 24; y++)
+                for (int lz = -halo; lz < 16 + halo; lz++)
+                for (int lx = -halo; lx < 16 + halo; lx++)
+                {
+                    if (y >= 0 && (uint)lx < 16 && (uint)lz < 16) continue;
+                    long wx = baseX + lx, wz = baseZ + lz;
+                    if (!IsCarvedHalo(wx, y, wz)) continue;
+                    if (!Generation.SubterraneanLavaGenerator.IsSupportedPoolCell(seed, pools, wx, y, wz, IsCarvedHalo)) continue;
+                    if (!hasLavaDist) { lavaDist.Fill(Generation.GeologicalRockResolver.NoLava); hasLavaDist = true; }
+                    Generation.GeologicalRockResolver.StampLavaDistance(lavaDist, 0, 0, 0, 16, lavaSizeY, 16, lx, y, lz);
+                }
+            }
+
+            // Halo wall springs in [-6..21, -6..20, -6..21] (excluding local y >= 0 which was already stamped above).
+            bool IsCarvedSpring(long cx, int cy, long cz)
+            {
+                if (cy < 0)
+                    return deepMask != null
+                        ? (uint)(cx - deepMinX) < deepDim && (uint)(cy + deepH) < deepH && (uint)(cz - deepMinZ) < deepDim
+                            && deepMask[((cy + deepH) * deepDim + (int)(cz - deepMinZ)) * deepDim + (int)(cx - deepMinX)] != 0
+                        : Generation.UnifiedCaveCarver.IsCarved(seed, cx, cy, cz);
+                return cy < 128 && Cave(cx, cy, cz);
+            }
+            for (int y = -halo; y <= 20; y++)
+            for (int lz = -halo; lz < 16 + halo; lz++)
+            for (int lx = -halo; lx < 16 + halo; lx++)
+            {
+                if (y >= 0 && (uint)lx < 16 && (uint)lz < 16) continue;
+                long wx = baseX + lx, wz = baseZ + lz;
+                if (!Generation.SubterraneanLavaGenerator.IsWallSpringCandidate(seed, wx, y, wz)) continue;
+                bool solidHere = y < 0 ? !IsCarvedSpring(wx, y, wz) : Raw(wx, y, wz) == BlockType.Stone && !Cave(wx, y, wz);
+                if (!solidHere) continue;
+                bool solidAbove = y + 1 < 0 ? !IsCarvedSpring(wx, y + 1, wz) : Raw(wx, y + 1, wz) == BlockType.Stone && !Cave(wx, y + 1, wz);
+                if (!solidAbove) continue;
+                if ((IsCarvedSpring(wx + 1, y, wz) && IsCarvedSpring(wx + 1, y - 1, wz))
+                    || (IsCarvedSpring(wx - 1, y, wz) && IsCarvedSpring(wx - 1, y - 1, wz))
+                    || (IsCarvedSpring(wx, y, wz + 1) && IsCarvedSpring(wx, y - 1, wz + 1))
+                    || (IsCarvedSpring(wx, y, wz - 1) && IsCarvedSpring(wx, y - 1, wz - 1)))
+                {
+                    if (!hasLavaDist) { lavaDist.Fill(Generation.GeologicalRockResolver.NoLava); hasLavaDist = true; }
+                    Generation.GeologicalRockResolver.StampLavaDistance(lavaDist, 0, 0, 0, 16, lavaSizeY, 16, lx, y, lz);
+                }
+            }
+        }
+        finally
+        {
+            if (deepMask != null) System.Buffers.ArrayPool<byte>.Shared.Return(deepMask);
+        }
+
+        ReadOnlySpan<Generation.GeologicalRockResolver.MarbleLens> noLenses = ReadOnlySpan<Generation.GeologicalRockResolver.MarbleLens>.Empty;
+        for (int lz = 0; lz < 16; lz++)
+        {
+            long wz = baseZ + lz;
+            int colRow = lz * 16;
+            for (int lx = 0; lx < 16; lx++)
+            {
+                long wx = baseX + lx;
+                ref readonly var col = ref columns[colRow + lx];
+                int topY = Math.Min(127, Surface(wx, wz) + 2);
+                for (int y = 0; y <= topY; y++)
+                {
+                    int idx = Coordinates.Index(lx, y, lz);
+                    BlockType cur = treeData != null ? treeData.TypeAt(idx) : (BlockType)_blocks[idx];
+                    if (cur != BlockType.Stone) continue;
+                    byte ld = (hasLavaDist && y < lavaSizeY)
+                        ? lavaDist[(y * 16 + lz) * 16 + lx]
+                        : Generation.GeologicalRockResolver.NoLava;
+                    BlockType rock = Generation.GeologicalRockResolver.ResolveVoxel(seed, in col, wx, y, wz, ld, noLenses);
+                    if (rock == BlockType.Stone) continue;
+                    treeData ??= PaletteChunk.FromLegacy(_blocks);
+                    int handle = rock == RockContent.Limestone ? limestoneHandle
+                        : rock == RockContent.Slate ? slateHandle
+                        : rock == RockContent.Granite ? graniteHandle
+                        : rock == RockContent.Basalt ? basaltHandle
+                        : rock == RockContent.Marble ? marbleHandle
+                        : BlockStates.Default(rock);
+                    treeData[idx] = handle;
+                }
+            }
+        }
     }
 
     // Same production pipeline, exposed before decoration for deterministic

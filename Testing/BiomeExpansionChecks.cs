@@ -167,7 +167,7 @@ internal static class BiomeExpansionChecks
                 {
                     BlockType bt = sd.TypeAt(Coordinates.Index(x, y, z));
                     if (bt == BlockType.Snow && y >= Climate.AlpineSnowlineY - 4) snow++;
-                    else if (bt is (BlockType.Stone or BlockType.Gravel) && y >= 70) stone++;
+                    else if ((RockContent.IsNaturalHostRock(bt) || bt == BlockType.Gravel) && y >= 70) stone++;
                     else if (bt == pineLog || bt == larchLog || bt == pineLeaves || bt == larchLeaves) conifers++;
                 }
                 chunks++;

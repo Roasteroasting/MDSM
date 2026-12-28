@@ -34,17 +34,44 @@ internal static class DeepUndergroundGenerator
     {
         token.ThrowIfCancellationRequested();
         int stoneHandle = BlockStates.Default(BlockType.Stone);
+        int limestoneHandle = BlockStates.Default(RockContent.Limestone);
+        int slateHandle = BlockStates.Default(RockContent.Slate);
+        int graniteHandle = BlockStates.Default(RockContent.Granite);
+        int basaltHandle = BlockStates.Default(RockContent.Basalt);
+        int marbleHandle = BlockStates.Default(RockContent.Marble);
         int bedrockHandle = BlockStates.Default(BlockType.Bedrock);
         int airHandle = BlockStates.Default(BlockType.Air);
         int lavaHandle = BlockStates.Default(BlockType.LavaSource);
+
+        int HandleFor(BlockType rock)
+        {
+            if (rock == BlockType.Stone) return stoneHandle;
+            if (rock == RockContent.Limestone) return limestoneHandle;
+            if (rock == RockContent.Slate) return slateHandle;
+            if (rock == RockContent.Granite) return graniteHandle;
+            if (rock == RockContent.Basalt) return basaltHandle;
+            if (rock == RockContent.Marble) return marbleHandle;
+            return BlockStates.Default(rock);
+        }
 
         var section = new PaletteSection(stoneHandle);
         int baseY = coord.BlockY;
         long baseX = coord.BlockX;
         long baseZ = coord.BlockZ;
 
-        // Carve a padded 32x32x32 (pad = 8) mask so both the 16^3 section, ±7 lava floor/rim checks, and ±4 ore probes do O(1) lookups.
+        // Precompute 2D geological column cache once per (lx, lz) — zero heap allocations.
+        Span<GeologicalRockResolver.ColumnGeology> columns = stackalloc GeologicalRockResolver.ColumnGeology[256];
+        GeologicalRockResolver.PrecomputeColumns(seed, baseX, baseZ, columns);
+
+        Span<GeologicalRockResolver.MarbleLens> marbleBuf = stackalloc GeologicalRockResolver.MarbleLens[24];
+        int marbleCount = GeologicalRockResolver.CollectMarbleLenses(
+            seed, baseX, baseY, baseZ, baseX + 15, baseY + 15, baseZ + 15, marbleBuf);
+        ReadOnlySpan<GeologicalRockResolver.MarbleLens> marbleLenses = marbleBuf[..marbleCount];
+
+        // Carve a padded 32x32x32 (pad = 8) mask so the 16^3 section, ±6 lava-contact basalt shells,
+        // ±7 lava floor/rim checks, and ±4 ore probes all do O(1) lookups.
         const int pad = 8;
+        const int halo = GeologicalRockResolver.MaxLavaShellRadius; // 6
         const int dim = 16 + pad * 2; // 32
         const int dim2 = dim * dim;
         const int vol = dim * dim * dim; // 32,768
@@ -58,12 +85,93 @@ internal static class DeepUndergroundGenerator
             Array.Clear(mask, 0, vol);
             UnifiedCaveCarver.CarveBox(seed, maskMinX, maskMinY, maskMinZ, dim, dim, dim, mask, token);
 
-            Span<SubterraneanLavaGenerator.LavaPool> poolsBuf = stackalloc SubterraneanLavaGenerator.LavaPool[32];
-            int poolCount = SubterraneanLavaGenerator.CollectPoolsForBox(seed, baseX, baseY, baseZ, baseX + 15, baseY + 15, baseZ + 15, poolsBuf);
+            Span<SubterraneanLavaGenerator.LavaPool> poolsBuf = stackalloc SubterraneanLavaGenerator.LavaPool[64];
+            int poolCount = SubterraneanLavaGenerator.CollectPoolsForBox(
+                seed,
+                baseX - halo, baseY - halo, baseZ - halo,
+                baseX + 15 + halo, baseY + 15 + halo, baseZ + 15 + halo,
+                poolsBuf);
             ReadOnlySpan<SubterraneanLavaGenerator.LavaPool> pools = poolsBuf[..poolCount];
 
+            // Lazily initialized squared-distance grid to nearest actual lava cell within ±6 blocks.
+            Span<byte> lavaDist = stackalloc byte[PaletteSection.CellCount];
+            bool hasLavaDist = false;
+
             bool hasBedrockBand = baseY <= BedrockRampTopY;
-            // Carve caves, deep lava pools, and bottom bedrock ramp.
+            bool IsCarvedMask(long cx, int cy, long cz)
+            {
+                int mx = (int)(cx - maskMinX), my = cy - maskMinY, mz = (int)(cz - maskMinZ);
+                return (uint)mx < dim && (uint)my < dim && (uint)mz < dim && mask[my * dim2 + mz * dim + mx] != 0;
+            }
+            bool IsSolidHostMask(long sx, int sy, long sz)
+            {
+                if (sy <= BedrockFloorY || sy >= 0) return false;
+                int mx = (int)(sx - maskMinX), my = sy - maskMinY, mz = (int)(sz - maskMinZ);
+                return (uint)mx < dim && (uint)my < dim && (uint)mz < dim
+                    && mask[my * dim2 + mz * dim + mx] == 0
+                    && (sy > BedrockRampTopY || !IsBedrock(seed, sx, sy, sz));
+            }
+
+            // First pass: carve caves & bedrock inside the 16^3 section and stamp lava distance from pools in [-6..21].
+            if (poolCount > 0)
+            {
+                for (int ly = -halo; ly < 16 + halo; ly++)
+                {
+                    int wy = baseY + ly;
+                    if (wy <= BedrockFloorY || wy >= 0) continue;
+                    int yOff = (ly + pad) * dim2;
+                    bool yIn = (uint)ly < 16;
+                    for (int lz = -halo; lz < 16 + halo; lz++)
+                    {
+                        int zOff = yOff + (lz + pad) * dim + pad;
+                        long wz = baseZ + lz;
+                        bool zIn = (uint)lz < 16;
+                        for (int lx = -halo; lx < 16 + halo; lx++)
+                        {
+                            if (mask[zOff + lx] == 0) continue;
+                            long wx = baseX + lx;
+                            if (wy <= BedrockRampTopY && IsBedrock(seed, wx, wy, wz)) continue;
+                            if (!SubterraneanLavaGenerator.IsSupportedPoolCell(seed, pools, wx, wy, wz, mask, maskMinX, maskMinY, maskMinZ, dim))
+                                continue;
+                            if (!hasLavaDist) { lavaDist.Fill(GeologicalRockResolver.NoLava); hasLavaDist = true; }
+                            GeologicalRockResolver.StampLavaDistance(lavaDist, 0, 0, 0, 16, 16, 16, lx, ly, lz);
+                            if (yIn && zIn && (uint)lx < 16)
+                                section[SectionCoord.LocalIndex(lx, ly, lz)] = lavaHandle;
+                        }
+                    }
+                }
+            }
+
+            // Second pass: wall lava springs in [-6..21] (stamp Basalt shells seamlessly across boundaries).
+            for (int ly = -halo; ly < 16 + halo; ly++)
+            {
+                int wy = baseY + ly;
+                if (wy <= BedrockFloorY + 6 || wy >= 0) continue;
+                bool yIn = (uint)ly < 16;
+                for (int lz = -halo; lz < 16 + halo; lz++)
+                {
+                    long wz = baseZ + lz;
+                    bool zIn = (uint)lz < 16;
+                    for (int lx = -halo; lx < 16 + halo; lx++)
+                    {
+                        long wx = baseX + lx;
+                        if (!SubterraneanLavaGenerator.IsWallSpringCandidate(seed, wx, wy, wz)) continue;
+                        if (!IsSolidHostMask(wx, wy, wz) || !IsSolidHostMask(wx, wy + 1, wz)) continue;
+                        if ((IsCarvedMask(wx + 1, wy, wz) && IsCarvedMask(wx + 1, wy - 1, wz))
+                            || (IsCarvedMask(wx - 1, wy, wz) && IsCarvedMask(wx - 1, wy - 1, wz))
+                            || (IsCarvedMask(wx, wy, wz + 1) && IsCarvedMask(wx, wy - 1, wz + 1))
+                            || (IsCarvedMask(wx, wy, wz - 1) && IsCarvedMask(wx, wy - 1, wz - 1)))
+                        {
+                            if (!hasLavaDist) { lavaDist.Fill(GeologicalRockResolver.NoLava); hasLavaDist = true; }
+                            GeologicalRockResolver.StampLavaDistance(lavaDist, 0, 0, 0, 16, 16, 16, lx, ly, lz);
+                            if (yIn && zIn && (uint)lx < 16)
+                                section[SectionCoord.LocalIndex(lx, ly, lz)] = lavaHandle;
+                        }
+                    }
+                }
+            }
+
+            // Third pass: fill bedrock, cave air, and geologically resolved host rocks inside the 16^3 section.
             for (int ly = 0; ly < 16; ly++)
             {
                 int wy = baseY + ly;
@@ -78,58 +186,33 @@ internal static class DeepUndergroundGenerator
                 for (int lz = 0; lz < 16; lz++)
                 {
                     int zOff = yOff + (lz + pad) * dim + pad;
+                    int colRow = lz * 16;
                     long wz = baseZ + lz;
                     for (int lx = 0; lx < 16; lx++)
                     {
                         long wx = baseX + lx;
+                        int idx = SectionCoord.LocalIndex(lx, ly, lz);
                         if (hasBedrockBand && IsBedrock(seed, wx, wy, wz))
                         {
-                            section[SectionCoord.LocalIndex(lx, ly, lz)] = bedrockHandle;
+                            section[idx] = bedrockHandle;
                             continue;
                         }
+                        if (section[idx] == lavaHandle)
+                            continue;
                         if (mask[zOff + lx] != 0)
                         {
-                            bool fillLava = poolCount > 0 && SubterraneanLavaGenerator.IsSupportedPoolCell(seed, pools, wx, wy, wz, mask, maskMinX, maskMinY, maskMinZ, dim);
-                            section[SectionCoord.LocalIndex(lx, ly, lz)] = fillLava ? lavaHandle : airHandle;
+                            section[idx] = airHandle;
+                            continue;
                         }
+                        byte ld = hasLavaDist ? lavaDist[idx] : GeologicalRockResolver.NoLava;
+                        BlockType rock = GeologicalRockResolver.ResolveVoxel(seed, in columns[colRow + lx], wx, wy, wz, ld, marbleLenses);
+                        if (rock != BlockType.Stone)
+                            section[idx] = HandleFor(rock);
                     }
                 }
             }
 
-            // Occasional dynamic wall lava springs spilling into carved caves.
-            bool IsCarvedLocal(long cx, int cy, long cz)
-            {
-                int mx = (int)(cx - maskMinX), my = cy - maskMinY, mz = (int)(cz - maskMinZ);
-                return (uint)mx < dim && (uint)my < dim && (uint)mz < dim && mask[(my * dim + mz) * dim + mx] != 0;
-            }
-            bool IsStoneLocal(long sx, int sy, long sz)
-            {
-                if (sx >= baseX && sx < baseX + 16 && sy >= baseY && sy < baseY + 16 && sz >= baseZ && sz < baseZ + 16)
-                    return section.TypeAt(SectionCoord.LocalIndex((int)(sx - baseX), sy - baseY, (int)(sz - baseZ))) == BlockType.Stone;
-                int mx = (int)(sx - maskMinX), my = sy - maskMinY, mz = (int)(sz - maskMinZ);
-                return (uint)mx < dim && (uint)my < dim && (uint)mz < dim && mask[(my * dim + mz) * dim + mx] == 0 && !IsBedrock(seed, sx, sy, sz);
-            }
-            for (int ly = 0; ly < 16; ly++)
-            {
-                int wy = baseY + ly;
-                if (wy <= BedrockFloorY + 6 || wy >= 0) continue;
-                for (int lz = 0; lz < 16; lz++)
-                for (int lx = 0; lx < 16; lx++)
-                {
-                    long wx = baseX + lx;
-                    long wz = baseZ + lz;
-                    if (!SubterraneanLavaGenerator.IsWallSpringCandidate(seed, wx, wy, wz)) continue;
-                    int idx = SectionCoord.LocalIndex(lx, ly, lz);
-                    if (section.TypeAt(idx) != BlockType.Stone || !IsStoneLocal(wx, wy + 1, wz)) continue;
-                    if ((IsCarvedLocal(wx + 1, wy, wz) && IsCarvedLocal(wx + 1, wy - 1, wz))
-                        || (IsCarvedLocal(wx - 1, wy, wz) && IsCarvedLocal(wx - 1, wy - 1, wz))
-                        || (IsCarvedLocal(wx, wy, wz + 1) && IsCarvedLocal(wx, wy - 1, wz + 1))
-                        || (IsCarvedLocal(wx, wy, wz - 1) && IsCarvedLocal(wx, wy - 1, wz - 1)))
-                        section[idx] = lavaHandle;
-                }
-            }
-
-            // Depth-adapted ores placed strictly in remaining solid stone cells (bedrock & caves untouched).
+            // Depth-adapted ores placed strictly in remaining solid natural host rock cells (bedrock & caves untouched).
             OreDistribution.GenerateSectionOres(
                 seed,
                 coord,
@@ -137,7 +220,7 @@ internal static class DeepUndergroundGenerator
                 {
                     if (wy >= 0 || wy <= BedrockFloorY) return false;
                     if (wx >= baseX && wx < baseX + 16 && wy >= baseY && wy < baseY + 16 && wz >= baseZ && wz < baseZ + 16)
-                        return section.TypeAt(SectionCoord.LocalIndex((int)(wx - baseX), wy - baseY, (int)(wz - baseZ))) == BlockType.Stone;
+                        return RockContent.IsNaturalHostRock(section.TypeAt(SectionCoord.LocalIndex((int)(wx - baseX), wy - baseY, (int)(wz - baseZ))));
                     if (IsBedrock(seed, wx, wy, wz)) return false;
                     int mx = (int)(wx - maskMinX);
                     int my = wy - maskMinY;
@@ -149,7 +232,7 @@ internal static class DeepUndergroundGenerator
                 (lx, ly, lz, ore) =>
                 {
                     int idx = SectionCoord.LocalIndex(lx, ly, lz);
-                    if (section.TypeAt(idx) == BlockType.Stone)
+                    if (RockContent.IsNaturalHostRock(section.TypeAt(idx)))
                         section[idx] = BlockStates.Default(ore);
                 });
         }

@@ -60,6 +60,7 @@ public static class RuntimeContent
         IndustrialContent.Register();
         CoastalContent.Register();
         StoneMaterials.Register();
+        RockContent.Register();
         MeatContent.Register();
         DesertFloraContent.Register();
         IceContent.Register();

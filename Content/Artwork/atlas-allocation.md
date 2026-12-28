@@ -230,7 +230,17 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 | 233–234 | 9,14–10,14 | `144,224`–`175,239` | Cutout | Foxskin Rug (`1×2` multi-block) | Unified `16×32` splayed desert fox hide (`233 + v`). |
 | 235 | 11,14 | `176,224`–`191,239` | Cutout | Tigerskin Rug (legacy 1×1) | Legacy 1×1 `mdsm:tigerskin_rug` (`Support.Y != 0`). Multi-block uses `236–241`. |
 | 236–241 | 12,14–1,15 | `192,224`–`31,255` | Cutout | Tigerskin Rug (`2×3` multi-block) | Unified `32×48` splayed striped tiger hide (`236 + v*2 + u`). |
-| 242–255 | 2,15–15,15 | `32,240`–`255,255` | Vacant | *(unused / transparent)* | **14 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
+| 242 | 2,15 | `32,240`–`47,255` | Opaque | Limestone | `Limestone` all faces (`mdsm:limestone`). |
+| 243 | 3,15 | `48,240`–`63,255` | Opaque | Limestone Bricks | `LimestoneBricks`, `LimestoneBrickSlab`, `DoubleLimestoneBrickSlab`, `LimestoneBrickStairs`. |
+| 244 | 4,15 | `64,240`–`79,255` | Opaque | Slate | `Slate` all faces (`mdsm:slate`). |
+| 245 | 5,15 | `80,240`–`95,255` | Opaque | Slate Tiles | `SlateTiles`, `SlateTileSlab`, `DoubleSlateTileSlab`, `SlateTileStairs`. |
+| 246 | 6,15 | `96,240`–`111,255` | Opaque | Granite | `Granite` all faces (`mdsm:granite`). |
+| 247 | 7,15 | `112,240`–`127,255` | Opaque | Polished Granite | `PolishedGranite`, `PolishedGraniteSlab`, `DoublePolishedGraniteSlab`, `PolishedGraniteStairs`. |
+| 248 | 8,15 | `128,240`–`143,255` | Opaque | Basalt | `Basalt` all faces (`mdsm:basalt`). |
+| 249 | 9,15 | `144,240`–`159,255` | Opaque | Basalt Bricks | `BasaltBricks`, `BasaltBrickSlab`, `DoubleBasaltBrickSlab`, `BasaltBrickStairs`. |
+| 250 | 10,15 | `160,240`–`175,255` | Opaque | Marble | `Marble` all faces (`mdsm:marble`). |
+| 251 | 11,15 | `176,240`–`191,255` | Opaque | Polished Marble | `PolishedMarble`, `PolishedMarbleSlab`, `DoublePolishedMarbleSlab`, `PolishedMarbleStairs`. |
+| 252–255 | 12,15–15,15 | `192,240`–`255,255` | Vacant | *(unused / transparent)* | **4 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
 
 ---
 

@@ -25,6 +25,7 @@ public static class CreativeCatalog
         BlockType.Grass or BlockType.Dirt or BlockType.Sand or BlockType.Gravel or BlockType.Clay=>0,
         BlockType.Stone or BlockType.Cobblestone or BlockType.MossyCobblestone or BlockType.CobblestoneSlab or BlockType.CobblestoneStairs
             or BlockType.Bedrock or BlockType.Obsidian or BlockType.BrickBlock or BlockType.CopperBlock=>1,
+        _ when RockContent.IsAnyRockBlock(b)=>1,
         BlockType.WoodLog or BlockType.WoodenPlanks or BlockType.WoodenSlab or BlockType.WoodenStairs or BlockType.Fence or BlockType.FenceGate
             or BlockType.Door or BlockType.Sign=>2,
         _ when Blocks.GlassCube(b) || Blocks.GlassPane(b) || b==BlockType.WhiteWool=>3,
