@@ -503,6 +503,7 @@ internal sealed partial class InfiniteFeatures(
             for (int lx = 0; lx < 16; lx++)
             {
                 long wx = baseX + lx;
+                bool isAlpine = BiomeAt(wx, wz) == Biome.AlpineHighlands;
                 ref readonly var col = ref columns[colRow + lx];
                 int topY = Math.Min(127, Surface(wx, wz) + 2);
                 for (int y = 0; y <= topY; y++)
@@ -513,7 +514,7 @@ internal sealed partial class InfiniteFeatures(
                     byte ld = (hasLavaDist && y < lavaSizeY)
                         ? lavaDist[(y * 16 + lz) * 16 + lx]
                         : Generation.GeologicalRockResolver.NoLava;
-                    BlockType rock = Generation.GeologicalRockResolver.ResolveVoxel(seed, in col, wx, y, wz, ld, noLenses);
+                    BlockType rock = Generation.GeologicalRockResolver.ResolveVoxel(seed, in col, wx, y, wz, ld, noLenses, isAlpineSurface: isAlpine);
                     if (rock == BlockType.Stone) continue;
                     treeData ??= PaletteChunk.FromLegacy(_blocks);
                     int handle = rock == RockContent.Limestone ? limestoneHandle

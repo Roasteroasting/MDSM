@@ -37,6 +37,7 @@ internal static class GeologicalRockChecks
     {
         DropsCraftingAndDoubleSlabs();
         DistributionAndContiguity();
+        AlpineHighlandsGeology();
         OresAndDeterminism();
     }
 
@@ -343,7 +344,7 @@ internal static class GeologicalRockChecks
         for (long wx = -2000; wx <= 2000 && !foundSurfaceLimestone; wx += 128)
         {
             var col = GeologicalRockResolver.ComputeColumn(seed, wx, wz);
-            if (col.SedimentaryWeight < 0.9f) continue;
+            if (col.SedimentaryWeight < 0.9f || gen.SurfaceClimate.At(wx, wz) == Biome.AlpineHighlands) continue;
             var chunk = gen.GenerateComplete(ChunkAddress.At(wx, wz));
             for (int i = 0; i < 32768; i++)
             {
@@ -351,6 +352,91 @@ internal static class GeologicalRockChecks
             }
         }
         Require(foundSurfaceLimestone, "Expected Sedimentary Basin surface chunk to contain Limestone.");
+    }
+
+    private static void AlpineHighlandsGeology()
+    {
+        const int seed = 173;
+        var gen = new BetaDensityGenerator(seed, 6);
+        var climate = gen.SurfaceClimate;
+        var alpineChunks = new List<ChunkAddress>();
+        var seen = new HashSet<ChunkAddress>();
+
+        for (long wz = -4096; wz <= 4096 && alpineChunks.Count < 16; wz += 64)
+        for (long wx = -4096; wx <= 4096 && alpineChunks.Count < 16; wx += 64)
+        {
+            if (climate.At(wx, wz) != Biome.AlpineHighlands) continue;
+            var addr = ChunkAddress.At(wx, wz);
+            if (seen.Add(addr)) alpineChunks.Add(addr);
+        }
+        Require(alpineChunks.Count >= 12, $"Expected at least 12 distinct AlpineHighlands chunks, found {alpineChunks.Count}.");
+
+        long limestoneCount = 0;
+        long totalAll = 0;
+        long totalHigh = 0;
+        long highHostChecked = 0;
+        long highSingletons = 0;
+        var allCounts = new Dictionary<BlockType, long>();
+        var highCounts = new Dictionary<BlockType, long>();
+
+        foreach (var addr in alpineChunks)
+        {
+            var chunk = gen.GenerateComplete(addr);
+            bool[] isAlpine = new bool[256];
+            for (int lz = 0; lz < 16; lz++)
+            for (int lx = 0; lx < 16; lx++)
+                isAlpine[lz * 16 + lx] = climate.At(addr.BlockX + lx, addr.BlockZ + lz) == Biome.AlpineHighlands;
+
+            for (int lz = 0; lz < 16; lz++)
+            for (int lx = 0; lx < 16; lx++)
+            {
+                if (!isAlpine[lz * 16 + lx]) continue;
+                for (int y = 0; y < 128; y++)
+                {
+                    BlockType b = chunk.BlockAt(Coordinates.Index(lx, y, lz));
+                    if (b == RockContent.Limestone) limestoneCount++;
+                    if (!RockContent.IsNaturalHostRock(b)) continue;
+                    totalAll++;
+                    allCounts[b] = allCounts.GetValueOrDefault(b) + 1;
+                    if (y >= 64)
+                    {
+                        totalHigh++;
+                        highCounts[b] = highCounts.GetValueOrDefault(b) + 1;
+                        if (lx > 0 && lx < 15 && lz > 0 && lz < 15 && y > 64 && y < 127)
+                        {
+                            highHostChecked++;
+                            bool match = chunk.BlockAt(Coordinates.Index(lx + 1, y, lz)) == b
+                                || chunk.BlockAt(Coordinates.Index(lx - 1, y, lz)) == b
+                                || chunk.BlockAt(Coordinates.Index(lx, y + 1, lz)) == b
+                                || chunk.BlockAt(Coordinates.Index(lx, y - 1, lz)) == b
+                                || chunk.BlockAt(Coordinates.Index(lx, y, lz + 1)) == b
+                                || chunk.BlockAt(Coordinates.Index(lx, y, lz - 1)) == b;
+                            if (!match) highSingletons++;
+                        }
+                    }
+                }
+            }
+        }
+
+        double singletonPct = highSingletons * 100.0 / Math.Max(1, highHostChecked);
+        Console.WriteLine($"ALPINE GEOLOGY ({alpineChunks.Count} chunks): Limestone={limestoneCount} " +
+            $"All(Stone={allCounts.GetValueOrDefault(BlockType.Stone)}, Slate={allCounts.GetValueOrDefault(RockContent.Slate)}, Granite={allCounts.GetValueOrDefault(RockContent.Granite)}, Basalt={allCounts.GetValueOrDefault(RockContent.Basalt)}) " +
+            $"HighY>=64(Stone={highCounts.GetValueOrDefault(BlockType.Stone)}, Slate={highCounts.GetValueOrDefault(RockContent.Slate)}, Granite={highCounts.GetValueOrDefault(RockContent.Granite)}, Basalt={highCounts.GetValueOrDefault(RockContent.Basalt)}) " +
+            $"singleton={singletonPct:F3}%");
+
+        Require(limestoneCount == 0, $"AlpineHighlands must contain 0 Limestone (found {limestoneCount}).");
+        Require(totalAll > 0 && totalHigh > 0, "Expected AlpineHighlands host rock both overall and at y >= 64.");
+        foreach (var rock in new[] { RockContent.Slate, RockContent.Granite, RockContent.Basalt, BlockType.Stone })
+        {
+            long ac = allCounts.GetValueOrDefault(rock);
+            long hc = highCounts.GetValueOrDefault(rock);
+            Require(ac > 0 && hc > 0, $"AlpineHighlands missing {rock} (all={ac}, highY>=64={hc}).");
+            double shareAll = ac * 100.0 / totalAll;
+            double shareHigh = hc * 100.0 / totalHigh;
+            Require(shareAll <= 75.0, $"AlpineHighlands rock {rock} dominates too much overall ({shareAll:F1}% > 75%).");
+            Require(shareHigh <= 75.0, $"AlpineHighlands rock {rock} dominates too much at y >= 64 ({shareHigh:F1}% > 75%).");
+        }
+        Require(singletonPct < 1.0, $"AlpineHighlands singleton rate too high ({singletonPct:F3}% >= 1.0%).");
     }
 
     private static void OresAndDeterminism()

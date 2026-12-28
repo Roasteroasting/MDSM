@@ -307,6 +307,65 @@ internal static class GeologicalRockResolver
         }
     }
 
+    private static BlockType ResolveAlpineRock(
+        int seed,
+        in ColumnGeology col,
+        long wx,
+        int wy,
+        long wz,
+        byte lavaDistSq)
+    {
+        // 1. Lava-contact Basalt shell (2..4 blocks warped).
+        if (lavaDistSq <= 36)
+        {
+            double warp = NoiseMath.Noise(seed ^ 0x4c424153, wx / 7.0, wy / 7.0, wz / 7.0);
+            double rBasalt = 3.0 + warp;
+            if (lavaDistSq <= rBasalt * rBasalt)
+                return RockContent.Basalt;
+        }
+
+        // 2. Volcanic Basalt seams / tilted dikes cutting across mountain faces.
+        double dikeField = NoiseMath.Noise(seed ^ 0x414c4253, (wx + wy * 0.65) / 26.0, wy / 34.0, (wz - wy * 0.45) / 26.0);
+        double dikeMask = NoiseMath.Noise(seed ^ 0x414c424d, wx / 64.0, wy / 64.0, wz / 64.0);
+        if (Math.Abs(dikeField) < 0.09 && dikeMask > -0.18)
+            return RockContent.Basalt;
+
+        // 3. Granite intrusions (macro pluton dome or cohesive Alpine batholith lobes).
+        if (col.HasPluton)
+        {
+            float distOut;
+            if (col.PlutonRadialU < 1.0f)
+            {
+                distOut = wy <= col.PlutonDomeCapY
+                    ? -MathF.Min(col.PlutonDomeCapY - wy, (1.0f - col.PlutonRadialU) * col.PlutonAvgR)
+                    : (wy - col.PlutonDomeCapY);
+            }
+            else
+            {
+                float dx = (col.PlutonRadialU - 1.0f) * col.PlutonAvgR;
+                float dy = MathF.Max(0f, wy - (col.PlutonApexY - 85f));
+                distOut = MathF.Sqrt(dx * dx + dy * dy);
+            }
+
+            float d = distOut;
+            if (distOut < 16f && distOut > -8f)
+                d += (float)(NoiseMath.Noise(seed ^ 0x504c5750, wx / 32.0, wy / 32.0, wz / 32.0) * 4.5);
+
+            if (d <= 0f)
+                return RockContent.Granite;
+        }
+        double gNoise = NoiseMath.Noise(seed ^ 0x414c4752, wx / 32.0, wy / 24.0, wz / 32.0)
+            + NoiseMath.Noise(seed ^ 0x414c4732, wx / 16.0, wy / 14.0, wz / 16.0) * 0.22;
+        if (gNoise > 0.24)
+            return RockContent.Granite;
+
+        // 4. Folded Alpine metamorphic Slate & classic Stone strata (never Limestone).
+        double alpineFold = Noise2D(seed ^ 0x414c4631, wx / 48.0, wz / 48.0) * 28.0
+            + Noise2D(seed ^ 0x414c4632, wx / 22.0, wz / 22.0) * 8.0;
+        double strataWave = Math.Sin((wy + alpineFold) * (Math.PI / 20.0));
+        return strataWave >= -0.08 ? RockContent.Slate : BlockType.Stone;
+    }
+
     internal static BlockType ResolveVoxel(
         int seed,
         in ColumnGeology col,
@@ -314,8 +373,12 @@ internal static class GeologicalRockResolver
         int wy,
         long wz,
         byte lavaDistSq,
-        ReadOnlySpan<MarbleLens> lenses)
+        ReadOnlySpan<MarbleLens> lenses,
+        bool isAlpineSurface = false)
     {
+        if (isAlpineSurface)
+            return ResolveAlpineRock(seed, in col, wx, wy, wz, lavaDistSq);
+
         float foldY = wy + col.FoldOffsetY;
 
         // D. Base crust (cheap O(1) float check, also needed for contact Marble on Limestone).
