@@ -52,6 +52,16 @@ internal static class AudioChecks
         soundtrack.Update(60,true,true,false,false);Check(soundtrack.SilenceRemaining==1,"Unfocused game advances music countdown");
         soundtrack.Update(1,true,true,false,true);Check(soundtrack.SilenceRemaining==0,"Music not due after five active minutes");
         soundtrack.Update(0,false,false,false,true);soundtrack.Update(0,true,true,false,true);Check(soundtrack.SilenceRemaining==300,"World entry did not reset music gap");
+        string contentRoot=Path.Combine(AppContext.BaseDirectory,"Content");
+        string rainPath=Path.Combine(contentRoot,"Sounds/Ambient/Rain-Thunder-Ambience.ogg");
+        using(var rain=WorldSoundtrack.OpenTrack(rainPath))
+            Check(rain.Duration>TimeSpan.FromMinutes(4),$"Rain ambience failed to open cleanly ({rain.Duration}).");
+        for(int i=0;i<5;i++)
+        {
+            string songPath=Path.Combine(contentRoot,$"Sounds/Music/song-{i}.ogg");
+            using var song=WorldSoundtrack.OpenTrack(songPath);
+            Check(song.Duration>=TimeSpan.FromSeconds(25),$"Music track song-{i}.ogg failed to open cleanly ({song.Duration}).");
+        }
     }
     public static void LeafDecay()
     {

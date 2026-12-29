@@ -107,6 +107,14 @@ internal sealed class WorldSoundtrack(string contentRoot, GameSettings settings,
     // Five minutes of active gameplay between songs (and before the first song).
     private void ResetSilence() => SilenceRemaining = 300;
 
+    // MonoGame DesktopGL's Song.FromUri passes uri.OriginalString directly to
+    // filesystem IO, so UriBuilder's file:// prefix fails on Windows.
+    internal static Song OpenTrack(string path)
+    {
+        string fullPath = Path.GetFullPath(path);
+        return Song.FromUri(Path.GetFileNameWithoutExtension(fullPath), new Uri(fullPath, UriKind.Absolute));
+    }
+
     private bool Start(int track)
     {
         if (_unavailable[track]) return false;
@@ -114,8 +122,7 @@ internal sealed class WorldSoundtrack(string contentRoot, GameSettings settings,
         string path = Path.Combine(_root, asset);
         try
         {
-            var uri = new UriBuilder { Scheme = Uri.UriSchemeFile, Host = "", Path = Path.GetFullPath(path) }.Uri;
-            _stream = Song.FromUri(Path.GetFileNameWithoutExtension(path), uri);
+            _stream = OpenTrack(path);
             _track = track;
             _routeFade = 0;
             MediaPlayer.IsShuffled = false;

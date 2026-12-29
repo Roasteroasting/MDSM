@@ -259,6 +259,8 @@ internal sealed partial class InfiniteFeatures(
     }
 
     private BlockType TerrainAt(long x, int y, long z) => TerrainAt(x, y, z, Profile(x, z));
+    internal BlockType TerrainAtForTest(long x, int y, long z) => TerrainAt(x, y, z);
+    internal int SurfaceForTest(long x, long z) => Surface(x, z);
     internal WaterColumn WaterProfile(long x, long z) => WaterTerrain.Column(x, z);
 
     private BlockType ReadCell(PaletteChunk data, long wx, int wy, long wz)
@@ -360,6 +362,8 @@ internal sealed partial class InfiniteFeatures(
         if (terrain.GenerationVersion >= 5)
         {
             var planContext = new Generation.Structures.StructurePlanContext(seed, terrain, _climate, WaterProfile);
+            if (terrain.GenerationVersion >= 6)
+                ApplySurfaceLavaPools(ref treeData, planContext);
             var stageData = new Generation.Structures.StructureStageData(planContext, _leaves, _chests, _animals, _hostiles, _caneTimers, crops);
             var genContext = new GenerationContext(seed, address, DimensionConfig.Overworld, cancellation)
             {
@@ -381,6 +385,22 @@ internal sealed partial class InfiniteFeatures(
             Crops = crops
         };
         return new(address, terrain.GenerationVersion, _blocks, Metadata: ChunkGameplay.Encode(metadata), StateData: treeData, DecodedMetadata: metadata);
+    }
+
+    private void ApplySurfaceLavaPools(ref PaletteChunk treeData, Generation.Structures.StructurePlanContext planContext)
+    {
+        PaletteChunk data = treeData;
+        Generation.SurfaceLavaPoolGenerator.StampForChunk(
+            seed,
+            address,
+            TerrainAt,
+            WaterProfile,
+            Surface,
+            planContext,
+            (wx, wy, wz) => ReadCell(data, wx, wy, wz),
+            (wx, wy, wz, block) => WriteCell(ref data, wx, wy, wz, block),
+            _leaves);
+        treeData = data;
     }
 
     private void ApplyGeologicalRocks(ref PaletteChunk treeData)

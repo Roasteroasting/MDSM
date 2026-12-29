@@ -23,6 +23,7 @@ internal static class WorldSoundtrackChecks
     {
         var world = new World(173, WorldSize.Infinite, false);
         world.Climate.VariedGeneration = true;
+        world.Climate.NoiseBiomes = true;
         foreach (Biome biome in Enum.GetValues<Biome>())
         {
             Vector3? location = null;
@@ -32,7 +33,12 @@ internal static class WorldSoundtrackChecks
             Check(location.HasValue, $"Missing biome test fixture for {biome}.");
             Vector3 p = location.Value;
             world.Weather.Restore(new(100, 150, p.X, p.Z, 32, 1));
-            Check(world.Weather.RainAt(p) == (biome == Biome.Temperate), $"Wrong rain routing in {biome}.");
+            int sx = (int)MathF.Floor(p.X), sz = (int)MathF.Floor(p.Z);
+            bool expectedRain = biome != Biome.Desert
+                && !Climate.IsSnowWeatherBiome(biome, world.SurfaceY(sx, sz), world.Seasons.Winter);
+            if (biome is Biome.Desert or Biome.SnowyForest or Biome.IceFlats)
+                Check(!expectedRain, $"Unexpected rain expectation for {biome}.");
+            Check(world.Weather.RainAt(p) == expectedRain, $"Wrong rain routing in {biome}.");
             Check(!world.Weather.RainAt(p + Vector3.Right * 33), "Rain crossed its local weather boundary.");
         }
 
@@ -60,7 +66,7 @@ internal static class WorldSoundtrackChecks
         Check(!sounds.Nearby(source + Vector3.Right * 9, SoundCatalog.Groups[skeleton].Range)
             && SoundCatalog.IdleDelay(5, 0) >= 90 && SoundCatalog.IdleDelay(4, 0) > SoundCatalog.IdleDelay(0, 0),
             "Hostile idle sound tuning is outside the intended range or frequency.");
-        Console.WriteLine("PASS: Local temperate rain only, gradual overcast and clear recovery, unchanged sunlight, and cave-roof idle occlusion.");
+        Console.WriteLine("PASS: Biome-aware local rain routing (all 8 biomes), gradual overcast and clear recovery, unchanged sunlight, and cave-roof idle occlusion.");
     }
 
     internal static int Run()

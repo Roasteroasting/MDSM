@@ -90,6 +90,7 @@ internal static class TestRunner
         ["--streaming-regression-test"] = Wrap(StreamingRegressionChecks.Run),
         ["--structure-test"] = StructureGenerationChecks.Run,
         ["--structure-showcase-test"] = StructureShowcaseChecks.Run,
+        ["--surface-lava-test"] = SurfaceLavaPoolChecks.Run,
         ["--support-drops-test"] = SupportDropChecks.Run,
         ["--survival-test"] = ProgressionChecks.Run,
         ["--swimming-test"] = Wrap(() => { WaterChecks.Swimming(); WaterChecks.SurfaceBobbing(); }),

@@ -22,6 +22,7 @@ internal static class PrototypeChecks
             ("Cactus side-only timed contact and bounded fire ambience/sparks",CactusFireChecks.Cpu),
             ("Cubic chunks, deep bedrock ramp, ores, skylight and negative-Y persistence",CubicChunkChecks.Fast),
             ("Geological rock families, drops, AnyStone crafting, strata worldgen and contiguity",GeologicalRockChecks.Fast),
+            ("Rare Beta-style surface lava pools, containment, Basalt/Stone rims and flora cleanup",SurfaceLavaPoolChecks.Fast),
             ("Dev commands, uncapped build height, dynamic lava, foam and bird water avoidance",DevFeaturesChecks.Fast),
             ("Biome expansion: 8-biome climate, terrain, flora, seasonal tints, weather and round-trip",BiomeExpansionChecks.Run),
             ("Ice registration, slippery physics, mining, freezing, heat melting and persistence",IceChecks.Run),
