@@ -120,7 +120,7 @@ public sealed partial class MultiplayerHost
                     container.Click(action.Slot, interaction, right);
                     touchedContainer = true;
                 }
-                else if (action.Region == 3 && container == null && action.Slot >= 0 && action.Slot < 4)
+                else if (action.Region == 3 && container == null && action.Slot >= 0 && action.Slot < Inventory.EquipmentSlotCount)
                     inv.ClickEquipment(action.Slot, interaction, right);
                 peer.InventoryDirty = true;
                 break;
@@ -139,7 +139,7 @@ public sealed partial class MultiplayerHost
                     InventoryTransfers.FromContainer(inv, interaction, container, action.Slot);
                     touchedContainer = true;
                 }
-                else if (action.Region == 3 && container == null && action.Slot >= 0 && action.Slot < 4)
+                else if (action.Region == 3 && container == null && action.Slot >= 0 && action.Slot < Inventory.EquipmentSlotCount)
                     InventoryTransfers.FromEquipment(inv, interaction, action.Slot);
                 else if (action.Region == 4 && container == null)
                     InventoryTransfers.Craft(inv, interaction, peer.Crafting);
@@ -207,7 +207,7 @@ public sealed partial class MultiplayerHost
                         0 when action.Slot >= 0 && action.Slot < Inventory.SlotCount => inv[action.Slot],
                         1 when container == null && action.Slot >= 0 && action.Slot < peer.Crafting.SlotCount => peer.Crafting[action.Slot],
                         2 when container != null && action.Slot >= 0 && action.Slot < container.SlotCount => container[action.Slot],
-                        3 when container == null && action.Slot >= 0 && action.Slot < 4 => inv.Equipped(action.Slot),
+                        3 when container == null && action.Slot >= 0 && action.Slot < Inventory.EquipmentSlotCount => inv.Equipped(action.Slot),
                         _ => default
                     };
                     if (!stack.IsEmpty && TryDropPeerStack(session, peer, stack, whole, out ItemStack remaining))
@@ -252,7 +252,7 @@ public sealed partial class MultiplayerHost
                         container.SetSlot(action.Slot, default);
                         touchedContainer = true;
                     }
-                    else if (action.Region == 3 && container == null && action.Slot >= 0 && action.Slot < 4)
+                    else if (action.Region == 3 && container == null && action.Slot >= 0 && action.Slot < Inventory.EquipmentSlotCount)
                         inv.SetEquipment(action.Slot, default);
                     peer.InventoryDirty = true;
                 }

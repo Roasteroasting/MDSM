@@ -54,6 +54,8 @@ public sealed partial class World
         _blockChangeRoot=cell;_blockChangeDepth++;
         try { changed=SetBlockCore(cell.X,cell.Y,cell.Z,next); }
         finally { _blockChangeDepth--; }
+        if(changed && !rootHarvested && previous==SubterraneanContent.TeleporterBlock && next!=SubterraneanContent.TeleporterBlock)
+            Teleporters.UnregisterBroken(cell, out _);
         if(changed && drops!=null)
             foreach(var drop in drops)
                 if(GetBlock(drop.Cell.X,drop.Cell.Y,drop.Cell.Z)!=drop.Previous)

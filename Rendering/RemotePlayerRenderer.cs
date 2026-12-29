@@ -352,6 +352,7 @@ internal sealed class RemotePlayerRenderer : IDisposable
         AppendArmor(in state, ArmorSlot.Chestplate, state.Chestplate, light, rainMask, in atmo);
         AppendArmor(in state, ArmorSlot.Leggings, state.Leggings, light, rainMask, in atmo);
         AppendArmor(in state, ArmorSlot.Boots, state.Boots, light, rainMask, in atmo);
+        AppendArmor(in state, ArmorSlot.Face, state.Face, light, rainMask, in atmo);
 
         if (_atlas != null && state.HeldItem.Value != 0 && _boneScratch.TryGetValue("hand_right", out Matrix handBone))
         {
@@ -386,6 +387,94 @@ internal sealed class RemotePlayerRenderer : IDisposable
         if (light == 1f && rainMask <= 0.001f) return;
         for (int v = start; v < mesh.Count; v++)
             mesh.Vertices[v].Color = atmo.ApplyEntityLight(mesh.Vertices[v].Color, light, rainMask);
+    }
+
+    public void DrawInventoryPreview(Rectangle bounds, in PlayerVisualState baseState, Microsoft.Xna.Framework.Input.MouseState mouse, Viewport fullViewport)
+    {
+        Rectangle clipped = Rectangle.Intersect(bounds, fullViewport.Bounds);
+        if (clipped.Width < 8 || clipped.Height < 8) return;
+
+        Viewport prevViewport = _device.Viewport;
+        BlendState blend = _device.BlendState;
+        DepthStencilState depth = _device.DepthStencilState;
+        RasterizerState raster = _device.RasterizerState;
+        SamplerState sampler = _device.SamplerStates[0];
+        Texture texture = _device.Textures[0];
+        bool prevFog = _effect.FogEnabled;
+
+        try
+        {
+            float dx = (mouse.X - bounds.Center.X) / Math.Max(40f, bounds.Width * 2.2f);
+            float dy = (mouse.Y - (bounds.Y + bounds.Height * 0.25f)) / Math.Max(40f, bounds.Height * 1.4f);
+            float headYaw = Math.Clamp(dx, -0.75f, 0.75f);
+            float headPitch = Math.Clamp(dy, -0.45f, 0.45f);
+            float bodyYaw = headYaw * 0.45f;
+
+            // Player model front faces -Z; rotate by PI so the player faces +Z toward the UI camera.
+            var state = baseState with
+            {
+                Position = Vector3.Zero,
+                BodyYaw = MathHelper.Pi - bodyYaw,
+                HeadYaw = MathHelper.Pi - headYaw,
+                HeadPitch = headPitch,
+                WalkPhase = 0f,
+                WalkBlend = 0f,
+                SprintBlend = 0f,
+                SwingProgress = 0f,
+                Crouching = false,
+                Grounded = true,
+                Swimming = false,
+                Flying = false,
+                RidingBoat = false,
+                Hurt = false,
+                HeldItem = default,
+            };
+
+            ResetBuilders();
+            PlayerAnimator.PopulatePose(in state, _poseScratch);
+            _boneScratch.Clear();
+            PlayerModels.AppendPlayer(_builder, in state, _boneScratch, _poseScratch);
+            AppendArmorPreview(in state, ArmorSlot.Helmet, state.Helmet);
+            AppendArmorPreview(in state, ArmorSlot.Chestplate, state.Chestplate);
+            AppendArmorPreview(in state, ArmorSlot.Leggings, state.Leggings);
+            AppendArmorPreview(in state, ArmorSlot.Boots, state.Boots);
+            AppendArmorPreview(in state, ArmorSlot.Face, state.Face);
+
+            _device.Viewport = new Viewport(clipped);
+            _device.Clear(ClearOptions.DepthBuffer, Color.Transparent, 1f, 0);
+            _device.BlendState = BlendState.Opaque;
+            _device.DepthStencilState = DepthStencilState.Default;
+            _device.RasterizerState = RasterizerState.CullCounterClockwise;
+            _device.SamplerStates[0] = SamplerState.PointClamp;
+
+            float aspect = (float)clipped.Width / clipped.Height;
+            _effect.FogEnabled = false;
+            _effect.World = Matrix.Identity;
+            _effect.View = Matrix.CreateLookAt(new Vector3(0f, 0.98f, 3.65f), new Vector3(0f, 0.92f, 0f), Vector3.Up);
+            _effect.Projection = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(33f), aspect, 0.5f, 16f);
+            _effect.DiffuseColor = Vector3.One;
+
+            FlushPlayerAndArmor();
+        }
+        finally
+        {
+            _effect.FogEnabled = prevFog;
+            _effect.World = Matrix.Identity;
+            _effect.DiffuseColor = Vector3.One;
+            _device.Viewport = prevViewport;
+            _device.BlendState = blend;
+            _device.DepthStencilState = depth;
+            _device.RasterizerState = raster;
+            _device.SamplerStates[0] = sampler;
+            _device.Textures[0] = null;
+            _device.Textures[0] = texture;
+        }
+    }
+
+    private void AppendArmorPreview(in PlayerVisualState state, ArmorSlot slot, ItemId item)
+    {
+        if (!PlayerModels.TryGetArmorStyleIndex(item, out int style)) return;
+        PlayerModels.AppendArmorSlot(_armorBuilders[style], in state, slot, _poseScratch);
     }
 
     private void FlushPlayerAndArmor()

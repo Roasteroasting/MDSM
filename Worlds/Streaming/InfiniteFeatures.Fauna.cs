@@ -20,7 +20,7 @@ internal sealed partial class InfiniteFeatures
         {
             long x = address.BlockX + random.Next(2, 14), z = address.BlockZ + random.Next(2, 14);
             if (Math.Abs(x) < 12 && Math.Abs(z) < 12) continue;
-            int y = species is MobSpecies.MarshFrog or MobSpecies.Slime
+            int y = species is MobSpecies.MarshFrog or MobSpecies.Slime or MobSpecies.Fairy
                 ? WaterOrLandSurface(data, x, z)
                 : Surface(x, z);
             if (y < 0 || y + 3 >= 128) continue;
@@ -31,6 +31,7 @@ internal sealed partial class InfiniteFeatures
                 MobSpecies.MountainGoat => ground is BlockType.Stone or BlockType.Gravel or BlockType.Grass or BlockType.Dirt or BlockType.Snow,
                 MobSpecies.GrizzlyBear or MobSpecies.Wolf => ground is BlockType.Grass or BlockType.Dirt or BlockType.Snow or BlockType.Stone,
                 MobSpecies.MarshFrog or MobSpecies.Slime => ground is BlockType.Grass or BlockType.Dirt or BlockType.Clay || Water.IsWater(ground),
+                MobSpecies.Fairy => ground is BlockType.Grass or BlockType.Dirt or BlockType.Clay || Water.IsWater(ground) || WoodContent.IsLeaves(ground) || WoodContent.IsLog(ground),
                 MobSpecies.Tiger => ground is BlockType.Grass or BlockType.Dirt or BlockType.Sand,
                 MobSpecies.Rabbit => ground is BlockType.Grass or BlockType.Dirt or BlockType.Snow or BlockType.Sand,
                 MobSpecies.Pheasant or MobSpecies.Turkey => ground is BlockType.Grass or BlockType.Dirt,
@@ -43,7 +44,13 @@ internal sealed partial class InfiniteFeatures
                 if (Blocks.IsSolid(ReadCell(data, x, y + dy, z)) || Lava.Fluid(ReadCell(data, x, y + dy, z))) clear = false;
             if (!clear) continue;
             int spawnY = y + 1;
-            if (MobDefinitions.IsFlyingBird(species))
+            if (MobDefinitions.IsFairy(species))
+            {
+                int hoverY = Math.Min(122, y + 2 + random.Next(3));
+                if (ReadCell(data, x, hoverY, z) == BlockType.Air && ReadCell(data, x, hoverY + 1, z) == BlockType.Air)
+                    spawnY = hoverY;
+            }
+            else if (MobDefinitions.IsFlyingBird(species))
             {
                 bool foundPerch = false;
                 int topY = Math.Min(124, y + 28);
@@ -88,7 +95,7 @@ internal sealed partial class InfiniteFeatures
     {
         Biome.Temperate => (roll % 18) switch { 0 => MobSpecies.Pig, 1 => MobSpecies.Cow, 2 => MobSpecies.Sheep, 3 => MobSpecies.Chicken, 4 or 5 => MobSpecies.Deer, 6 => MobSpecies.Wolf, 7 => MobSpecies.Tiger, 8 or 9 => MobSpecies.Rabbit, 10 => MobSpecies.Pheasant, 11 => MobSpecies.Turkey, 12 => MobSpecies.Robin, 13 => MobSpecies.Cardinal, 14 => MobSpecies.BlueJay, 15 => MobSpecies.Goldfinch, 16 => MobSpecies.Crow, _ => MobSpecies.Owl },
         Biome.WildflowerMeadows => (roll % 15) switch { 0 => MobSpecies.Pig, 1 => MobSpecies.Cow, 2 => MobSpecies.Sheep, 3 => MobSpecies.Chicken, 4 or 5 => MobSpecies.Deer, 6 or 7 => MobSpecies.Rabbit, 8 => MobSpecies.Pheasant, 9 => MobSpecies.Turkey, 10 => MobSpecies.Robin, 11 => MobSpecies.Cardinal, 12 or 13 => MobSpecies.Goldfinch, _ => MobSpecies.Crow },
-        Biome.WillowFen => (roll % 14) switch { 0 => MobSpecies.Slime, 1 or 2 or 3 => MobSpecies.MarshFrog, 4 => MobSpecies.Sheep, 5 => MobSpecies.Pig, 6 => MobSpecies.Tiger, 7 or 8 => MobSpecies.Turkey, 9 => MobSpecies.Robin, 10 or 11 => MobSpecies.Crow, 12 => MobSpecies.Raven, _ => MobSpecies.Owl },
+        Biome.WillowFen => (roll % 24) switch { 0 => MobSpecies.Fairy, 1 or 2 => MobSpecies.Slime, 3 or 4 or 5 or 6 => MobSpecies.MarshFrog, 7 or 8 => MobSpecies.Sheep, 9 or 10 => MobSpecies.Pig, 11 or 12 => MobSpecies.Tiger, 13 or 14 or 15 => MobSpecies.Turkey, 16 or 17 => MobSpecies.Robin, 18 or 19 or 20 => MobSpecies.Crow, 21 or 22 => MobSpecies.Raven, _ => MobSpecies.Owl },
         Biome.SnowyForest => (roll % 10) switch { 0 or 1 => MobSpecies.GrizzlyBear, 2 or 3 => MobSpecies.Wolf, 4 or 5 => MobSpecies.Rabbit, 6 => MobSpecies.Cardinal, 7 => MobSpecies.BlueJay, 8 => MobSpecies.Raven, _ => MobSpecies.Owl },
         Biome.AlpineHighlands => (roll % 10) switch { 0 or 1 => MobSpecies.MountainGoat, 2 or 3 => MobSpecies.GrizzlyBear, 4 => MobSpecies.Wolf, 5 => MobSpecies.BlueJay, 6 => MobSpecies.Crow, 7 or 8 => MobSpecies.Raven, _ => MobSpecies.Owl },
         Biome.Desert => (roll % 3) switch { 0 or 1 => MobSpecies.DesertFox, _ => MobSpecies.Coyote },

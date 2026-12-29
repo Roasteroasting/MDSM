@@ -8,7 +8,7 @@ namespace MDSM.Rendering;
 
 internal static class PlayerModels
 {
-    public const int ArmorStyleCount = 12; // Leather..Obsidian, RunningBoots, Titanium..THC
+    public const int ArmorStyleCount = 13; // Leather..Obsidian, RunningBoots, Titanium..THC, LocatorGlasses
     public static readonly string[] ArmorTextureNames =
     {
         "Mobs/armor_leather",
@@ -23,6 +23,7 @@ internal static class PlayerModels
         "Mobs/armor_tantalum",
         "Mobs/armor_tungsten_carbide",
         "Mobs/armor_thc",
+        "Mobs/armor_locator_glasses",
     };
 
     private static readonly Lazy<BlockbenchModel> PlayerLazy =
@@ -46,6 +47,11 @@ internal static class PlayerModels
         if (item == Items.RunningBoots)
         {
             styleIndex = 6;
+            return true;
+        }
+        if (item == MDSM.Worlds.SubterraneanContent.LocatorGlasses)
+        {
+            styleIndex = 12;
             return true;
         }
         // Standard armor IDs: 304 + material * 4 + slot (6 materials x 4 slots = 304..327).
@@ -104,6 +110,7 @@ internal static class PlayerModels
         ArmorSlot.Chestplate => cubeName is "armor_chest" or "armor_shoulder_left" or "armor_shoulder_right",
         ArmorSlot.Leggings => cubeName is "armor_waist" or "armor_leg_left" or "armor_leg_right",
         ArmorSlot.Boots => cubeName is "armor_boot_left" or "armor_boot_right",
+        ArmorSlot.Face => cubeName == "armor_face",
         _ => false,
     };
 

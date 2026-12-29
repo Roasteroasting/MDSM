@@ -196,7 +196,7 @@ public sealed partial class PassiveMobPopulation
             MobSpecies.DesertFox or MobSpecies.Coyote => ground is BlockType.Sand or BlockType.Dirt or BlockType.Grass or BlockType.Sandstone,
             MobSpecies.MountainGoat => ground is BlockType.Stone or BlockType.Gravel or BlockType.Grass or BlockType.Dirt or BlockType.Snow,
             MobSpecies.GrizzlyBear or MobSpecies.Wolf => ground is BlockType.Grass or BlockType.Dirt or BlockType.Snow or BlockType.Stone,
-            MobSpecies.MarshFrog or MobSpecies.Slime => ground is BlockType.Grass or BlockType.Dirt or BlockType.Clay || Water.IsWater(ground),
+            MobSpecies.MarshFrog or MobSpecies.Slime or MobSpecies.Fairy => ground is BlockType.Grass or BlockType.Dirt or BlockType.Clay || Water.IsWater(ground) || WoodContent.IsLeaves(ground) || WoodContent.IsLog(ground),
             MobSpecies.Tiger => ground is BlockType.Grass or BlockType.Dirt or BlockType.Sand,
             MobSpecies.Rabbit => ground is BlockType.Grass or BlockType.Dirt or BlockType.Snow or BlockType.Sand,
             MobSpecies.Pheasant or MobSpecies.Turkey => ground is BlockType.Grass or BlockType.Dirt,
@@ -222,6 +222,7 @@ public sealed partial class PassiveMobPopulation
         MobSpecies.Wolf => biome is Biome.SnowyForest or Biome.Temperate or Biome.AlpineHighlands,
         MobSpecies.Coyote => biome is Biome.DryScrublands or Biome.Desert,
         MobSpecies.Slime => biome == Biome.WillowFen,
+        MobSpecies.Fairy => biome == Biome.WillowFen,
         MobSpecies.Tiger => biome is Biome.Temperate or Biome.WillowFen or Biome.DryScrublands,
         MobSpecies.Rabbit => biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.SnowyForest or Biome.IceFlats or Biome.DryScrublands,
         MobSpecies.Pheasant => biome is Biome.Temperate or Biome.WildflowerMeadows or Biome.DryScrublands,
@@ -256,7 +257,7 @@ public sealed partial class PassiveMobPopulation
             PassiveMob mob = _mobs[i];
             var mobAbs = mob.AbsolutePosition;
             bool followPet = mob.Species == MobSpecies.Slime && mob.SlimeTamed && !mob.SlimeChilled;
-            bool isAirborneOrBird = MobDefinitions.IsFlyingBird(mob.Species) || mob.FlightState != BirdFlightState.Ground;
+            bool isAirborneOrBird = MobDefinitions.IsFlyingBird(mob.Species) || MobDefinitions.IsFairy(mob.Species) || mob.FlightState != BirdFlightState.Ground;
             var mobCell = World.GlobalCell(mobAbs);
             if (!followPet && !_world.IsSimulated(mobCell) && !(isAirborneOrBird && _world.IsLoaded(mobCell))) continue;
             if (hasAnyPlayer && !mob.Leash.Active && !followPet)

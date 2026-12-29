@@ -62,7 +62,12 @@ internal static class InventoryLayout
     public static Rectangle HotbarSlot(Viewport viewport, int slot) => ClassicHudLayout.Slot(viewport, slot);
 
     public static Rectangle Equipment(Viewport v, int slot, bool creative = false) =>
-        creative ? At(v, true, slot < 2 ? 53 : 107, slot % 2 == 0 ? 33 : 60, 18, 18) : At(v, false, 7, 7 + slot * 18, 18, 18);
+        slot == (int)ArmorSlot.Face
+            ? (creative ? At(v, true, 127, 33, 18, 18) : At(v, false, 70, 16, 18, 18))
+            : (creative ? At(v, true, slot < 2 ? 53 : 107, slot % 2 == 0 ? 33 : 60, 18, 18) : At(v, false, 7, 7 + slot * 18, 18, 18));
+
+    public static Rectangle PlayerPreview(Viewport v, bool creative = false) =>
+        creative ? At(v, true, 73, 33, 32, 45) : At(v, false, 27, 16, 42, 63);
 
     public static Rectangle Browser(Viewport v) => Panel(v, true);
     public static Rectangle BrowserSearch(Viewport v) => At(v, true, 80, 32, 89, 11);

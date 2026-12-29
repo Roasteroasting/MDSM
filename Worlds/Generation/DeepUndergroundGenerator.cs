@@ -7,14 +7,17 @@ using MDSM.Worlds.Streaming;
 namespace MDSM.Worlds.Generation;
 
 /// <summary>
-/// Deterministic 3D generator for deep underground cubic sections (cy &lt; 0, y = -1024 .. -1).
+/// Deterministic 3D generator for deep underground cubic sections (cy &lt; 0).
 /// Features unified Beta-style carved tunnel caves, deep lava pools, depth-adapted ores,
-/// and a smooth bedrock density ramp across y = -960 .. -1024.
+/// and a smooth bedrock density ramp across y = -960 .. -1024. Sections strictly below
+/// BedrockFloorY (cy &lt;= -65, y &lt;= -1025) generate pure solid Bedrock as a placeholder
+/// until future sub--1024 content is added.
 /// </summary>
 internal static class DeepUndergroundGenerator
 {
     internal const int BedrockRampTopY = -960;
     internal const int BedrockFloorY = -1024;
+    internal const int BedrockFloorSectionY = BedrockFloorY >> 4; // -64
 
     internal static bool IsBedrock(int seed, long wx, int wy, long wz)
     {
@@ -33,6 +36,8 @@ internal static class DeepUndergroundGenerator
     internal static CubicSectionSnapshot GenerateSection(int seed, SectionCoord coord, int generatorVersion, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
+        if (coord.BlockY + 15 <= BedrockFloorY)
+            return new CubicSectionSnapshot(coord, generatorVersion, new PaletteSection(BlockStates.Default(BlockType.Bedrock)), null, ChunkGameplay.Empty);
         int stoneHandle = BlockStates.Default(BlockType.Stone);
         int limestoneHandle = BlockStates.Default(RockContent.Limestone);
         int slateHandle = BlockStates.Default(RockContent.Slate);

@@ -89,7 +89,7 @@ internal sealed partial class InventoryScreen
         }
     }
 
-    public void Draw(GameSession session, MouseState mouse, Viewport viewport, MachineStatsPacket? remoteStats = null)
+    public void Draw(GameSession session, MouseState mouse, Viewport viewport, MachineStatsPacket? remoteStats = null, MDSM.Rendering.RemotePlayerRenderer playerRenderer = null, byte playerColor = 0)
     {
         _hovered = default;
         bool creative = session.Player.Creative && session.ActiveContainer == null && session.Crafting.Width == 2 && session.Crafting.Station == CraftingStation.Standard;
@@ -133,14 +133,22 @@ internal sealed partial class InventoryScreen
             for (int slot = 0; slot < crafting.SlotCount; slot++) DrawSlot(crafting[slot], InventoryLayout.CraftingSlot(viewport, crafting.Width, slot), mouse, false);
             DrawSlot(crafting.Preview, InventoryLayout.Output(viewport, crafting.Width), mouse, false);
         }
-        if (container == null && (!creative || !_creativeItems) && crafting.Width == 2 && crafting.Station == CraftingStation.Standard)
-            for (int slot = 0; slot < 4; slot++)
+        bool showPlayerPreview = container == null && (!creative || !_creativeItems) && crafting.Width == 2 && crafting.Station == CraftingStation.Standard;
+        if (showPlayerPreview)
+        {
+            Rectangle preview = InventoryLayout.PlayerPreview(viewport, creative);
+            int edge = _menuScale;
+            Fill(preview, MdsmUiStyle.Edge);
+            Fill(new(preview.X + edge, preview.Y + edge, Math.Max(1, preview.Width - edge), Math.Max(1, preview.Height - edge)), MdsmUiStyle.Light);
+            Fill(new(preview.X + edge, preview.Y + edge, Math.Max(1, preview.Width - edge * 2), Math.Max(1, preview.Height - edge * 2)), new Color(18, 22, 26));
+            for (int slot = 0; slot < Inventory.EquipmentSlotCount; slot++)
             {
                 var bounds = InventoryLayout.Equipment(viewport, slot, creative);
                 var stack = interaction.Inventory.Equipped(slot);
                 DrawSlot(stack, bounds, mouse, false);
-                if (stack.IsEmpty) Text(slot switch { 0 => "H", 1 => "C", 2 => "L", _ => "B" }, bounds.Center.X - 3 * _menuScale, bounds.Center.Y - 3 * _menuScale, _menuScale, MdsmUiStyle.Light);
+                if (stack.IsEmpty) Text(slot switch { 0 => "H", 1 => "C", 2 => "L", 3 => "B", _ => "F" }, bounds.Center.X - 3 * _menuScale, bounds.Center.Y - 3 * _menuScale, _menuScale, MdsmUiStyle.Light);
             }
+        }
         if (container != null)
         {
             for (int slot = 0; slot < container.SlotCount; slot++) DrawSlot(container[slot], InventoryLayout.ContainerSlot(viewport, container.Block, slot, false, rows), mouse, false);
@@ -200,6 +208,27 @@ internal sealed partial class InventoryScreen
             }
         }
         if (Message.Length > 0) Text(PixelFont.Fit(Message, Math.Max(1, (viewport.Width - 16) / 6)), 8, viewport.Height - 12, 1, Color.Salmon);
+        if (showPlayerPreview && playerRenderer != null)
+        {
+            _sprites.End();
+            Rectangle preview = InventoryLayout.PlayerPreview(viewport, creative);
+            int pad = _menuScale;
+            Rectangle innerPreview = new(preview.X + pad, preview.Y + pad, Math.Max(1, preview.Width - pad * 2), Math.Max(1, preview.Height - pad * 2));
+            var previewState = new MDSM.Rendering.PlayerVisualState(
+                Position: Vector3.Zero, BodyYaw: 0f, HeadYaw: 0f, HeadPitch: 0f,
+                WalkPhase: 0f, WalkBlend: 0f, SprintBlend: 0f, AnimTime: session.PlayerVisual.AnimTime,
+                VerticalSpeed: 0f, SwingProgress: 0f,
+                Crouching: false, Grounded: true, Swimming: false, Flying: false, RidingBoat: false, Hurt: false,
+                ColorIndex: playerColor,
+                HeldItem: default,
+                Helmet: interaction.Inventory.Equipped((int)ArmorSlot.Helmet).Item,
+                Chestplate: interaction.Inventory.Equipped((int)ArmorSlot.Chestplate).Item,
+                Leggings: interaction.Inventory.Equipped((int)ArmorSlot.Leggings).Item,
+                Boots: interaction.Inventory.Equipped((int)ArmorSlot.Boots).Item,
+                Face: interaction.Inventory.Equipped((int)ArmorSlot.Face).Item);
+            playerRenderer.DrawInventoryPreview(innerPreview, in previewState, mouse, viewport);
+            _sprites.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone);
+        }
         if (interaction.Cursor.IsEmpty && !_hovered.IsEmpty)
         {
             if (_tooltipStack != _hovered)

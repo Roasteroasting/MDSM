@@ -13,7 +13,7 @@ internal static class StreamingJson
     private static JsonSerializerOptions Create()
     {
         var options=new JsonSerializerOptions{IncludeFields=true,IgnoreReadOnlyProperties=true,MaxDepth=32};
-        options.Converters.Add(new BlockConverter());options.Converters.Add(new ItemConverter());options.Converters.Add(new StackConverter());return options;
+        options.Converters.Add(new BlockConverter());options.Converters.Add(new ItemConverter());options.Converters.Add(new SackConverter());options.Converters.Add(new StackConverter());return options;
     }
     internal static byte[] Encode<T>(T value)=>JsonSerializer.SerializeToUtf8Bytes(value,Options);
     internal static T Decode<T>(byte[] bytes)
@@ -44,6 +44,22 @@ internal static class StreamingJson
         public override MDSM.Worlds.BlockType Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)=>reader.TokenType==JsonTokenType.Number?(MDSM.Worlds.BlockType)reader.GetInt32():MDSM.ContentModel.RuntimeContent.ResolveBlock(new(reader.GetString()));
         public override void Write(Utf8JsonWriter writer,MDSM.Worlds.BlockType value,JsonSerializerOptions options)=>writer.WriteStringValue(MDSM.ContentModel.RuntimeContent.Key(value).Value);
     }
+    private sealed class SackConverter:JsonConverter<SackContents>
+    {
+        public override SackContents Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)
+        {
+            if(reader.TokenType==JsonTokenType.Null)return null;
+            var entries=JsonSerializer.Deserialize<ItemStack[]>(ref reader,options);
+            return entries==null?null:SackContents.FromEntries(entries);
+        }
+        public override void Write(Utf8JsonWriter writer,SackContents value,JsonSerializerOptions options)
+        {
+            if(value==null||value.IsEmpty){writer.WriteNullValue();return;}
+            writer.WriteStartArray();
+            for(int i=0;i<value.Count;i++)JsonSerializer.Serialize(writer,value[i],options);
+            writer.WriteEndArray();
+        }
+    }
     private sealed class StackConverter:JsonConverter<ItemStack>
     {
         public override ItemStack Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)
@@ -51,9 +67,23 @@ internal static class StreamingJson
             using var doc=JsonDocument.ParseValue(ref reader);var p=doc.RootElement;
             int count=p.GetProperty("count").GetInt32();if(count==0)return default;
             string name=p.TryGetProperty("name",out var np)&&np.ValueKind==JsonValueKind.String?np.GetString():null;
-            return new(WorldSerializer.MigrateSavedItem(ReadItem(p.GetProperty("item"))),count,p.GetProperty("durability").GetInt32(),p.GetProperty("instance").GetGuid(),name);
+            Guid pair=p.TryGetProperty("pair",out var pp)&&pp.ValueKind==JsonValueKind.String?pp.GetGuid():Guid.Empty;
+            SackContents sack=null;
+            if(p.TryGetProperty("sack",out var sp)&&sp.ValueKind==JsonValueKind.Array)
+            {
+                var items=new ItemStack[sp.GetArrayLength()];int idx=0;
+                foreach(var el in sp.EnumerateArray())items[idx++]=JsonSerializer.Deserialize<ItemStack>(el.GetRawText(),options);
+                sack=SackContents.FromEntries(items);
+            }
+            return new(WorldSerializer.MigrateSavedItem(ReadItem(p.GetProperty("item"))),count,p.GetProperty("durability").GetInt32(),p.GetProperty("instance").GetGuid(),name,sack,pair);
         }
         public override void Write(Utf8JsonWriter writer,ItemStack value,JsonSerializerOptions options)
-        {writer.WriteStartObject();writer.WritePropertyName("item");WriteItem(writer,value.Item);writer.WriteNumber("count",value.Count);writer.WriteNumber("durability",value.Durability);writer.WriteString("instance",value.InstanceId);if(value.CustomName!=null)writer.WriteString("name",value.CustomName);writer.WriteEndObject();}
+        {
+            writer.WriteStartObject();writer.WritePropertyName("item");WriteItem(writer,value.Item);writer.WriteNumber("count",value.Count);writer.WriteNumber("durability",value.Durability);writer.WriteString("instance",value.InstanceId);
+            if(value.CustomName!=null)writer.WriteString("name",value.CustomName);
+            if(value.PairId!=Guid.Empty)writer.WriteString("pair",value.PairId);
+            if(value.Sack is { IsEmpty: false } sack){writer.WritePropertyName("sack");writer.WriteStartArray();for(int i=0;i<sack.Count;i++)Write(writer,sack[i],options);writer.WriteEndArray();}
+            writer.WriteEndObject();
+        }
     }
 }

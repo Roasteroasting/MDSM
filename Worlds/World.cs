@@ -45,6 +45,7 @@ public sealed partial class World : IVoxelVolume
     public FluidSimulation LavaFlow { get; }
     public FallingBlockSimulation Gravity { get; }
     public BlockEntities Containers { get; }
+    public TeleporterRegistry Teleporters { get; } = new();
     public ElectricalNetwork Electricity { get; }
     public HouseholdPower Household {get;}
     public IndustrialStructures Industry {get;}

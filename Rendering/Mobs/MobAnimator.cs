@@ -68,6 +68,7 @@ internal static class MobAnimator
         Register(MobSpecies.Crow, new FlyingBirdRigAnimator(rootScale: 1f, isCorvid: true, isOwl: false));
         Register(MobSpecies.Raven, new FlyingBirdRigAnimator(rootScale: 1f, isCorvid: true, isOwl: false));
         Register(MobSpecies.Owl, new FlyingBirdRigAnimator(rootScale: 1f, isCorvid: false, isOwl: true));
+        Register(MobSpecies.Fairy, new FairyRigAnimator());
     }
 
     internal static void Register(MobSpecies species, IMobRigAnimator animator)

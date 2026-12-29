@@ -383,6 +383,64 @@ public sealed partial class PassiveMob
         WalkBlend *= MathF.Exp(-10f * dt);
     }
 
+    private void UpdateFairyFlight(World world, float dt)
+    {
+        FlightState = BirdFlightState.Flying;
+        WingFlapPhase = (WingFlapPhase + dt * 24f) % MathHelper.TwoPi;
+        _takeoffClimbSeconds = 0f;
+
+        if (!_hasFlightTarget || (_flightStateTimer -= dt) <= 0f)
+        {
+            float angle = _random.NextSingle() * MathHelper.TwoPi;
+            float radius = 3.0f + _random.NextSingle() * 5.0f;
+            int tx = (int)MathF.Floor(Position.X + MathF.Cos(angle) * radius);
+            int tz = (int)MathF.Floor(Position.Z + MathF.Sin(angle) * radius);
+            tx = Math.Clamp(tx, world.LocalMinX + 2, world.LocalMaxX - 3);
+            tz = Math.Clamp(tz, world.LocalMinZ + 2, world.LocalMaxZ - 3);
+            int surf = Math.Max(world.MinY + 1, world.SurfaceY(tx, tz));
+            float targetY = Math.Clamp(surf + 2.2f + _random.NextSingle() * 2.6f, world.MinY + 2f, world.MaxY - 3f);
+            SetFlightTargetLocal(world, new Vector3(tx + 0.5f, targetY, tz + 0.5f));
+            _flightStateTimer = 2.6f + _random.NextSingle() * 2.8f;
+        }
+
+        Vector3 target = FlightTargetLocal(world);
+        Vector3 toTarget = target - Position;
+        float dist = toTarget.Length();
+        if (dist < 0.7f)
+        {
+            _flightStateTimer = 0f;
+            dist = MathF.Max(dist, 0.001f);
+        }
+        Vector3 dir = toTarget / dist;
+        float speed = IsPanicking ? 3.2f : 1.75f;
+        float hover = MathF.Sin(AnimTime * 2.6f + _fairyHoverPhase) * 0.48f;
+        float targetYaw = MathF.Atan2(-dir.X, -dir.Z);
+        float dYaw = MathHelper.WrapAngle(targetYaw - Yaw);
+        Yaw = MathHelper.WrapAngle(Yaw + Math.Clamp(dYaw, -3.5f * dt, 3.5f * dt));
+        FlightBank += (Math.Clamp(-dYaw * 0.4f, -0.25f, 0.25f) - FlightBank) * (1f - MathF.Exp(-6f * dt));
+
+        Vector3 vel = dir * speed + Vector3.Up * hover;
+        float nx = Math.Clamp(Position.X + vel.X * dt, world.LocalMinX + HalfWidth, world.LocalMaxX - HalfWidth);
+        float nz = Math.Clamp(Position.Z + vel.Z * dt, world.LocalMinZ + HalfWidth, world.LocalMaxZ - HalfWidth);
+        float ny = Math.Clamp(Position.Y + vel.Y * dt, world.MinY + 1.5f, world.MaxY - 2.5f);
+        int inx = (int)MathF.Floor(nx), iny = (int)MathF.Floor(ny), inz = (int)MathF.Floor(nz);
+        if (!IsBirdObstacle(world, inx, iny, inz) && !IsBirdObstacle(world, inx, (int)MathF.Floor(ny + Height), inz))
+        {
+            Position = new Vector3(nx, ny, nz);
+            _velocity = vel;
+        }
+        else
+        {
+            float upY = Math.Clamp(Position.Y + 2.2f * dt, world.MinY + 1.5f, world.MaxY - 2.5f);
+            Position = new Vector3(Position.X, upY, Position.Z);
+            _velocity = new Vector3(0f, 2.2f, 0f);
+            _flightStateTimer = 0f;
+        }
+        Grounded = false;
+        Walking = false;
+        WalkBlend *= MathF.Exp(-8f * dt);
+    }
+
     private void UpdateFlutterGlide(World world, float dt)
     {
         WingFlapPhase = (WingFlapPhase + dt * 22f) % MathHelper.TwoPi;

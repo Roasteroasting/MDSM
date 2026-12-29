@@ -19,6 +19,7 @@ public sealed class Hud : IDisposable
     private readonly TextureAtlas _atlas;
     private readonly ClassicHudGraphics _graphics;
     private readonly HotbarItemLabel _selectedLabel = new();
+    private readonly LocatorGlassesHud _locatorHud = new();
     private readonly string[] _debugLines = new string[13];
     private readonly (int Start, int Length)[] _noticeLines = new (int, int)[8];
     private readonly char[] _profLine0 = new char[64];
@@ -93,6 +94,7 @@ public sealed class Hud : IDisposable
         // Bow draw feedback uses the first-person held bow pull-back animation;
         // world crack overlays provide mining feedback, as in Beta.
 
+        int locatorTopY = 8;
         if (!string.IsNullOrEmpty(notification))
         {
             int max = ClassicHudLayout.NotificationMaxChars(viewport, textScale);
@@ -119,6 +121,7 @@ public sealed class Hud : IDisposable
             if (lineCount > 0)
             {
                 Rectangle box = ClassicHudLayout.NotificationBox(viewport, maxChars, lineCount, out Point origin, out int noticeScale);
+                locatorTopY = box.Bottom + 6;
                 MdsmUiStyle.Frame(_sprites, _pixel, box, noticeScale);
                 Fill(new Rectangle(box.X + 2 * noticeScale, box.Y + 2 * noticeScale, 2 * noticeScale, Math.Max(1, box.Height - 4 * noticeScale)), MdsmUiStyle.Accent);
                 for (int i = 0; i < lineCount; i++)
@@ -131,6 +134,9 @@ public sealed class Hud : IDisposable
                 }
             }
         }
+
+        if (inventory.Equipped((int)ArmorSlot.Face).Item == SubterraneanContent.LocatorGlasses)
+            _locatorHud.Draw(_sprites, _pixel, viewport, world, inventory, exactPosition ?? world.AbsolutePosition(playerPosition), elapsed, locatorTopY);
 
         if (showDebug)
         {

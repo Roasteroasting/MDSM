@@ -27,7 +27,7 @@ public sealed partial class PassiveMobPopulation
         }
         if (damage >= mob.Health)
         {
-            int count = mob.Baby || mob.Species == MobSpecies.Sheep && mob.Sheared || mob.Definition.Drop == default ? 0 : _random.Next(1, mob.Definition.MaximumDrop + 1);
+            int count = mob.Species == MobSpecies.Fairy ? _random.Next(2, 5) : mob.Baby || mob.Species == MobSpecies.Sheep && mob.Sheared || mob.Definition.Drop == default ? 0 : _random.Next(1, mob.Definition.MaximumDrop + 1);
             if (mob.Species == MobSpecies.MountainGoat && mob.HornsRemaining == 0) count = 0;
             int limit = count > 0 ? Items.StackLimit(mob.Definition.Drop) : 1, entities = count > 0 ? (count + limit - 1) / limit : 0;
             ItemId meat = MeatContent.Drop(mob.Species); int meatCount = mob.Baby || meat == default ? 0 : _random.Next(1, 3);

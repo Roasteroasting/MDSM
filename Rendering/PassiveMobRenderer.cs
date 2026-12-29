@@ -23,6 +23,7 @@ internal sealed class PassiveMobRenderer : IDisposable
     private readonly Texture2D _bowAtlas;
     private readonly LeashRenderer _leashes;
     private readonly MobBreathParticles _breath;
+    private readonly FairySparkleParticles _fairySparkles;
     private readonly AlphaTestEffect _effect;
     private readonly BasicEffect _slimeEffect;
     private readonly SpriteBatch _sprites;
@@ -88,6 +89,7 @@ internal sealed class PassiveMobRenderer : IDisposable
         _device = device;
         _leashes = new(device);
         _breath = new(device);
+        _fairySparkles = new(device);
         for (int i = 0; i < _textures.Length; i++)
         {
             var species = (MobSpecies)i;
@@ -277,6 +279,7 @@ internal sealed class PassiveMobRenderer : IDisposable
                 float dt = _lastBreathTicks == 0 ? 0f : Math.Clamp((float)((now - _lastBreathTicks) / (double)Stopwatch.Frequency), 0f, 0.1f);
                 if (dt > 0f)
                     _breath.Update(dt, world, camera.Position, population, hostiles);
+                _fairySparkles.Update(dt, camera.Position, population);
             }
             _lastBreathTicks = now;
             _manualBreathTicked = false;
@@ -393,6 +396,7 @@ internal sealed class PassiveMobRenderer : IDisposable
             {
                 _leashes.Draw(camera, population, world, leashPlayer, rainAtmosphere);
                 _breath.Draw(_device, camera, in atmo);
+                _fairySparkles.Draw(_device, camera);
             }
         }
         finally
@@ -549,5 +553,6 @@ internal sealed class PassiveMobRenderer : IDisposable
         _pixel.Dispose();
         _leashes.Dispose();
         _breath.Dispose();
+        _fairySparkles.Dispose();
     }
 }

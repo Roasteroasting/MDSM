@@ -31,7 +31,8 @@ internal sealed record InfiniteManifest
     public double Health {get;init;}=20;
     public BurningState Burning {get;init;}
     public ItemStack[] Inventory {get;init;}=new ItemStack[36];
-    public ItemStack[] Armor {get;init;}=new ItemStack[4];
+    public ItemStack[] Armor {get;init;}=new ItemStack[MDSM.Inventories.Inventory.EquipmentSlotCount];
+    public TeleporterPairRecord[] Teleporters {get;init;}
     public int Selected {get;init;}
     public bool Cheats {get;init;}
     public GameMode Mode {get;init;}
@@ -99,7 +100,7 @@ internal static class InfiniteWorldPersistence
         try{WorldSerializer.ValidateName(s.Name);}catch(ArgumentException e){throw new InvalidDataException("Invalid Infinite world name.",e);}
         if(s.Version is not (1 or 2)||s.Generator<1||!s.Position.Valid||!s.Spawn.Valid||s.Position.X>=Coordinates.MaximumBlock||s.Position.Z>=Coordinates.MaximumBlock||s.Spawn.X>=Coordinates.MaximumBlock||s.Spawn.Z>=Coordinates.MaximumBlock||s.Spawn.Y<DimensionConfig.Overworld.Bounds.MinY||s.Spawn.Y>144
             ||!double.IsFinite(s.Position.X)||!double.IsFinite(s.Position.Y)||!double.IsFinite(s.Position.Z)||s.Position.Y<DimensionConfig.Overworld.Bounds.VoidKillY||s.Position.Y>1_000_000
-            ||!double.IsFinite(s.Health)||s.Health<0||s.Health>20||!float.IsFinite(s.Yaw)||!float.IsFinite(s.Pitch)||s.Inventory?.Length!=36||s.Armor?.Length!=4||s.Selected is <0 or >8
+            ||!double.IsFinite(s.Health)||s.Health<0||s.Health>20||!float.IsFinite(s.Yaw)||!float.IsFinite(s.Pitch)||s.Inventory?.Length!=36||s.Armor?.Length is not (4 or 5)||s.Selected is <0 or >8
             ||!Enum.IsDefined(s.Mode)||!Enum.IsDefined(s.Difficulty)||!Enum.IsDefined(s.Seasons)||(s.SeasonOverride.HasValue&&!Enum.IsDefined(s.SeasonOverride.Value))||s.OriginX%16!=0||s.OriginZ%16!=0||!Coordinates.Valid(s.OriginX,s.OriginZ))throw new InvalidDataException("Invalid Infinite world/player data.");
         return s;
     }
@@ -111,7 +112,8 @@ internal static class InfiniteWorldPersistence
         var focus=s.Health==0?s.Spawn:s.Position;world.SetOrigin(focus.Chunk.BlockX,focus.Chunk.BlockZ);world.InfiniteSpawn=s.Spawn;world.AllowCheats=s.Cheats;world.SavedDifficulty=s.Difficulty;world.SavedGameMode=s.Mode;world.Dimension=new(s.Dimension);world.Climate.VariedGeneration=true;
         world.Time.Restore(s.Time);world.Weather.Restore(s.Weather);world.Weather.RestoreCenter(s.WeatherCenter);
         if(s.SeasonOverride.HasValue)world.Seasons.RestoreOverride(s.SeasonOverride);
-        var inventory=new Inventory{SelectedSlot=s.Selected};for(int i=0;i<36;i++)inventory.SetSlot(i,s.Inventory[i]);for(int i=0;i<4;i++)inventory.SetEquipment(i,s.Armor[i]);
+        var inventory=new Inventory{SelectedSlot=s.Selected};for(int i=0;i<36;i++)inventory.SetSlot(i,s.Inventory[i]);for(int i=0;i<Math.Min(s.Armor.Length,Inventory.EquipmentSlotCount);i++)inventory.SetEquipment(i,s.Armor[i]);
+        if(s.Teleporters!=null)world.Teleporters.Restore(s.Teleporters);
         return new(world,s.Name,world.LocalPosition(s.Position),s.Yaw,s.Pitch,inventory,Health:(int)Math.Ceiling(s.Health),ExactHealth:s.Health,PlayerFire:s.Burning,ExactPosition:s.Position);
     }
     internal static void Save(string directory,WorldSave save)
@@ -121,7 +123,8 @@ internal static class InfiniteWorldPersistence
         WorldSerializer.ValidateName(save.Name);
         var w=save.World;var inventory=save.Inventory??new Inventory();var s=new InfiniteManifest{Dimension=w.Dimension.Value,GeneratorKey=w.ChunkLifecycle.GeneratorKey.Value,Generator=w.ChunkLifecycle.GeneratorVersion,Name=save.Name,Seed=w.Seed,OriginX=w.OriginX,OriginZ=w.OriginZ,
             Position=save.ExactPosition??w.AbsolutePosition(save.PlayerPosition),Spawn=w.InfiniteSpawn,Yaw=save.Yaw,Pitch=save.Pitch,Health=save.ExactHealth<0?save.Health:save.ExactHealth,Burning=save.PlayerFire,
-            Inventory=Enumerable.Range(0,36).Select(i=>inventory[i]).ToArray(),Armor=Enumerable.Range(0,4).Select(i=>inventory.Equipped(i)).ToArray(),Selected=inventory.SelectedSlot,
+            Inventory=Enumerable.Range(0,36).Select(i=>inventory[i]).ToArray(),Armor=Enumerable.Range(0,Inventory.EquipmentSlotCount).Select(i=>inventory.Equipped(i)).ToArray(),Selected=inventory.SelectedSlot,
+            Teleporters=w.Teleporters.Capture(),
             Cheats=w.AllowCheats,Mode=w.SavedGameMode??GameMode.Survival,Difficulty=w.SavedDifficulty,Seasons=w.Seasons.Mode,SeasonOverride=w.Seasons.Override,Time=w.Time.Seconds,Weather=w.Weather.Capture(),WeatherCenter=w.Weather.Center};
         var chunks=w.ChunkLifecycle.CaptureCheckpoint();
         var sections=w.ChunkLifecycle.Sections?.CaptureCheckpoint();

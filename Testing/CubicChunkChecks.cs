@@ -29,13 +29,14 @@ internal static class CubicChunkChecks
         try
         {
             BedrockGradient();
+            InfiniteDownwardBedrock();
             OreBalanceAndDeterminism();
             VerticalStreamingAndSkylight();
             NegativeYPhysicsFluidsAndRoundTrip();
             PreCubicV5BackwardCompatibility();
             CubicSectionMeshing();
             CubicBoundaryMeshingAndWinding();
-            Console.WriteLine("PASS: Cubic chunks (16x16x16 to y=-1024), skylight heightmap, bedrock ramp, ores, fluids, persistence, v5 compat and meshing.");
+            Console.WriteLine("PASS: Cubic chunks (16x16x16, pure bedrock below y=-1024), skylight heightmap, bedrock ramp, ores, fluids, persistence, v5 compat and meshing.");
             return 0;
         }
         catch (Exception ex)
@@ -785,4 +786,83 @@ internal static class CubicChunkChecks
             session.CloseStreaming(checkpointIsCurrent: true);
         }
     });
+
+    private static void InfiniteDownwardBedrock()
+    {
+        Require(DepthHeatSystem.GetLayerAtY(-1025).Name == "Inner Core", "y=-1025 should stay in Inner Core.");
+        Require(DepthHeatSystem.GetLayerAtY(-5000).Name == "Inner Core", "y=-5000 should stay in Inner Core.");
+
+        int[] pureSectionYs = { -65, -128, -1000 };
+        foreach (int sy in pureSectionYs)
+        {
+            var coord = new SectionCoord(2, sy, -3);
+            var snap = DeepUndergroundGenerator.GenerateSection(173, coord, 6);
+            int bedrockCount = 0;
+            for (int i = 0; i < PaletteSection.CellCount; i++)
+            {
+                if (snap.Storage.TypeAt(i) == BlockType.Bedrock) bedrockCount++;
+            }
+            Require(bedrockCount == PaletteSection.CellCount,
+                $"Section cy={sy} (y={coord.BlockY}..{coord.BlockY + 15}) must be 100% pure Bedrock (got {bedrockCount}/{PaletteSection.CellCount}).");
+            Require(DeepUndergroundGenerator.IsBedrock(173, coord.BlockX + 8, coord.BlockY, coord.BlockZ + 8),
+                $"IsBedrock must return true at y={coord.BlockY}.");
+            Require(DeepUndergroundGenerator.IsBedrock(173, coord.BlockX + 8, coord.BlockY + 15, coord.BlockZ + 8),
+                $"IsBedrock must return true at y={coord.BlockY + 15}.");
+        }
+
+        // Verify streamed world loading, carving, torch lighting, and persistence round-trip below y=-1024.
+        WithTempDir(dir =>
+        {
+            var manager = new WorldSaveManager(dir);
+            string worldId = Guid.NewGuid().ToString("N");
+            string worldDir = Path.Combine(dir, worldId);
+            Directory.CreateDirectory(worldDir);
+            string regions = Path.Combine(worldDir, "regions");
+
+            var world = World.OpenStreamed(173, regions, loaded: 2, render: 0, simulation: 0, generatorVersion: 6);
+            world.SetOrigin(0, 0);
+            try
+            {
+                var c65 = new SectionCoord(0, -65, 0); // y = -1040..-1025
+                PumpSection(world, c65, () => world.IsLoaded(new Point3(4, -1025, 4)) && world.IsLoaded(new Point3(4, -1040, 4)));
+                Require(world.GetBlock(4, -1025, 4) == BlockType.Bedrock, "Loaded y=-1025 must be Bedrock.");
+                Require(world.GetBlock(4, -1040, 4) == BlockType.Bedrock, "Loaded y=-1040 must be Bedrock.");
+
+                // Move far deeper to cy = -200 (y = -3200..-3185), carve a small pocket, place a torch, and verify light.
+                var c200 = new SectionCoord(0, -200, 0);
+                PumpSection(world, c200, () => world.IsLoaded(new Point3(4, -3190, 4)) && world.IsLoaded(new Point3(4, -3191, 4)));
+                Require(world.GetBlock(4, -3190, 4) == BlockType.Bedrock, "Loaded y=-3190 must be Bedrock (not void).");
+                world.SetBlock(4, -3190, 4, BlockType.Air);
+                world.SetBlock(4, -3191, 4, BlockType.Air);
+                world.SetBlock(4, -3190, 4, BlockType.Torch);
+                byte atTorch = world.Lighting.Packed(new Point3(4, -3190, 4));
+                byte belowTorch = world.Lighting.Packed(new Point3(4, -3191, 4));
+                Require((atTorch & 0x0F) == 14, $"Torch at y=-3190 should emit block light 14 (got {atTorch & 0x0F}).");
+                Require((belowTorch & 0x0F) == 13, $"Torch light at y=-3190 should propagate to y=-3191 at level 13 (got {belowTorch & 0x0F}).");
+
+                var save = new WorldSave(world, "Deep Bedrock Test", new Vector3(4.5f, -3191.0f, 4.5f), 0f, 0f, new Inventory(), Health: 20, ExactHealth: 20, ExactPosition: new WorldPosition(4.5, -3191.0, 4.5));
+                manager.Save(worldId, save);
+            }
+            finally
+            {
+                world.ChunkLifecycle?.CloseAsync(true).AsTask().GetAwaiter().GetResult();
+            }
+
+            var reloadedSave = manager.Load(worldId);
+            var reloaded = reloadedSave.World;
+            try
+            {
+                var c200 = new SectionCoord(0, -200, 0);
+                PumpSection(reloaded, c200, () => reloaded.IsLoaded(new Point3(4, -3190, 4)) && reloaded.IsLoaded(new Point3(4, -3191, 4)));
+                Require(reloaded.GetBlock(4, -3190, 4) == BlockType.Torch, "Carved torch at y=-3190 did not persist across reload.");
+                Require(reloaded.GetBlock(4, -3191, 4) == BlockType.Air, "Carved air at y=-3191 did not persist across reload.");
+                Require(reloaded.GetBlock(5, -3190, 4) == BlockType.Bedrock, "Adjacent bedrock at y=-3190 did not stay Bedrock after reload.");
+            }
+            finally
+            {
+                reloaded.ChunkLifecycle?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+        });
+        Console.WriteLine("PASS: Infinite downward pure bedrock generation, deep carving, torch lighting, and persistence below y=-1024.");
+    }
 }

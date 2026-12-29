@@ -474,6 +474,11 @@ public partial class Game1
                 player.ResolveMobCollisions(world, _session.Mobs, _session.Hostiles, dt);
             _session.Items.Update(player, _session.Inventory, dt);
             _session.Hazards.Update(_session, dt);
+            if (!IsMultiplayerClient && _session.Teleporters.Update(_session, dt) && _session.PendingTeleport.HasValue)
+            {
+                _notice = "TELEPORTING...";
+                _noticeSeconds = 1;
+            }
             if (player.IsDead) { EnterDeath(); return false; }
         }
         _fallingInterpolation = _simulationClock.Fraction;

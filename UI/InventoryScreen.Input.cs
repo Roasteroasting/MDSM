@@ -135,7 +135,7 @@ internal sealed partial class InventoryScreen
         if (right && !left && !interaction.Cursor.IsEmpty)
         {
             if (container == null && crafting.Width == 2 && crafting.Station == CraftingStation.Standard && (!creative || !_creativeItems))
-                for (int slot = 0; slot < 4; slot++)
+                for (int slot = 0; slot < Inventory.EquipmentSlotCount; slot++)
                     if (InventoryLayout.Equipment(viewport, slot, creative).Contains(mouse.Position))
                     {
                         if (remoteClient != null)
@@ -173,6 +173,8 @@ internal sealed partial class InventoryScreen
                 if (shift ? InventoryTransfers.Craft(session) : crafting.TryCraft(interaction)) session.Sounds.Local(SoundKind.Craft);
                 Message = ""; return;
             }
+            if (TrySingleBundleRightClick(session, mouse.Position, viewport, creative, rows, remoteClient))
+                return;
             _rightDragging = true;
             _dragVisited.Clear();
             TryDragPlace(session, mouse.Position, viewport, creative, rows, remoteClient);
@@ -193,7 +195,7 @@ internal sealed partial class InventoryScreen
                 return;
             }
         if (container == null && crafting.Width == 2 && crafting.Station == CraftingStation.Standard && (!creative || !_creativeItems))
-            for (int slot = 0; slot < 4; slot++)
+            for (int slot = 0; slot < Inventory.EquipmentSlotCount; slot++)
                 if (InventoryLayout.Equipment(viewport, slot, creative).Contains(mouse.Position))
                 {
                     ClearDoubleClick();
@@ -318,6 +320,51 @@ internal sealed partial class InventoryScreen
         Message = "";
     }
 
+    private bool TrySingleBundleRightClick(GameSession session, Point mouse, Viewport viewport, bool creative, int rows, MultiplayerClient remoteClient)
+    {
+        InventoryInteraction interaction = session.InventoryInteraction;
+        bool cursorIsSack = ObsidianSack.IsSack(interaction.Cursor);
+        for (int slot = 0; slot < Inventory.SlotCount; slot++)
+            if ((!creative || !_creativeItems || slot < 9) && InventoryLayout.Slot(viewport, slot, creative, rows).Contains(mouse))
+            {
+                if (!cursorIsSack && !ObsidianSack.IsSack(interaction.Inventory[slot])) return false;
+                if (remoteClient != null) { remoteClient.SendInventoryAction(new(InventoryActionKind.Click, 0, (short)slot, 1)); session.Sounds.Local(SoundKind.InventoryMove); Message = ""; return true; }
+                var before = interaction.Inventory[slot]; var cursor = interaction.Cursor;
+                interaction.Click(slot, true);
+                if (before != interaction.Inventory[slot] || cursor != interaction.Cursor) session.Sounds.Local(SoundKind.InventoryMove);
+                Message = ""; return true;
+            }
+        BlockContainer container = session.ActiveContainer;
+        if (container != null)
+        {
+            for (int slot = 0; slot < container.SlotCount; slot++)
+                if (InventoryLayout.ContainerSlot(viewport, container.Block, slot, creative, rows).Contains(mouse))
+                {
+                    if (!cursorIsSack && !ObsidianSack.IsSack(container[slot])) return false;
+                    if (remoteClient != null) { remoteClient.SendInventoryAction(new(InventoryActionKind.Click, 2, (short)slot, 1)); session.Sounds.Local(SoundKind.InventoryMove); Message = ""; return true; }
+                    var before = container[slot]; var cursor = interaction.Cursor;
+                    container.Click(slot, interaction, true);
+                    if (before != container[slot] || cursor != interaction.Cursor) session.Sounds.Local(SoundKind.InventoryMove);
+                    Message = ""; return true;
+                }
+        }
+        else if (!creative)
+        {
+            CraftingGrid crafting = session.Crafting;
+            for (int slot = 0; slot < crafting.SlotCount; slot++)
+                if (InventoryLayout.CraftingSlot(viewport, crafting.Width, slot, creative).Contains(mouse))
+                {
+                    if (!cursorIsSack && !ObsidianSack.IsSack(crafting[slot])) return false;
+                    if (remoteClient != null) { remoteClient.SendInventoryAction(new(InventoryActionKind.Click, 1, (short)slot, 1)); session.Sounds.Local(SoundKind.InventoryMove); Message = ""; return true; }
+                    var before = crafting[slot]; var cursor = interaction.Cursor;
+                    crafting.Click(slot, interaction, true);
+                    if (before != crafting[slot] || cursor != interaction.Cursor) session.Sounds.Local(SoundKind.InventoryMove);
+                    Message = ""; return true;
+                }
+        }
+        return false;
+    }
+
     private void TryDragPlace(GameSession session, Point mouse, Viewport viewport, bool creative, int rows, MultiplayerClient remoteClient = null)
     {
         InventoryInteraction interaction = session.InventoryInteraction;
@@ -392,7 +439,7 @@ internal sealed partial class InventoryScreen
             }
         BlockContainer container = session.ActiveContainer;
         if (container == null && session.Crafting.Width == 2 && session.Crafting.Station == CraftingStation.Standard && (!creative || !creativeItems))
-            for (int slot = 0; slot < 4; slot++)
+            for (int slot = 0; slot < Inventory.EquipmentSlotCount; slot++)
                 if (InventoryLayout.Equipment(viewport, slot, creative).Contains(mouse))
                 {
                     if (!session.Inventory.Equipped(slot).IsEmpty) { client.SendInventoryAction(new(InventoryActionKind.QuickDelete, 3, (short)slot)); session.Sounds.Local(SoundKind.InventoryMove); Message = ""; }
@@ -431,7 +478,7 @@ internal sealed partial class InventoryScreen
             }
         BlockContainer container = session.ActiveContainer;
         if (container == null && session.Crafting.Width == 2 && session.Crafting.Station == CraftingStation.Standard && (!creative || !creativeItems))
-            for (int slot = 0; slot < 4; slot++)
+            for (int slot = 0; slot < Inventory.EquipmentSlotCount; slot++)
                 if (InventoryLayout.Equipment(viewport, slot, creative).Contains(mouse))
                 {
                     if (session.Inventory.Equipped(slot).IsEmpty) return false;
@@ -478,7 +525,7 @@ internal sealed partial class InventoryScreen
             }
         BlockContainer container = session.ActiveContainer;
         if (container == null && session.Crafting.Width == 2 && session.Crafting.Station == CraftingStation.Standard && (!creative || !creativeItems))
-            for (int slot = 0; slot < 4; slot++)
+            for (int slot = 0; slot < Inventory.EquipmentSlotCount; slot++)
                 if (InventoryLayout.Equipment(viewport, slot, creative).Contains(mouse))
                 {
                     if (!session.Inventory.Equipped(slot).IsEmpty) { client.SendInventoryAction(new(InventoryActionKind.DropHovered, 3, (short)slot, flags)); session.Sounds.Local(SoundKind.Drop); }
@@ -521,7 +568,7 @@ internal sealed partial class InventoryScreen
             }
         BlockContainer container = session.ActiveContainer;
         if (container == null && session.Crafting.Width == 2 && session.Crafting.Station == CraftingStation.Standard && (!creative || !creativeItems))
-            for (int slot = 0; slot < 4; slot++)
+            for (int slot = 0; slot < Inventory.EquipmentSlotCount; slot++)
                 if (InventoryLayout.Equipment(viewport, slot, creative).Contains(mouse))
                 {
                     bool? result = Drop(session.Inventory.Equipped(slot), out var remaining);

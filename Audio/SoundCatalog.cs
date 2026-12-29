@@ -54,7 +54,7 @@ public static class SoundCatalog
                 kind==SoundKind.Hit?.16:kind==SoundKind.Step?.045:.035,kind is SoundKind.Hit or SoundKind.Step?1:2));
         }
         string[] species={"pig","cow","sheep","chicken","zombie","skeleton","spider","deer","grizzly_bear","mountain_goat","desert_fox","marsh_frog","wolf","coyote","slime",
-            "tiger","rabbit","pheasant","turkey","robin","cardinal","blue_jay","goldfinch","crow","raven","owl"};
+            "tiger","rabbit","pheasant","turkey","robin","cardinal","blue_jay","goldfinch","crow","raven","owl","fairy"};
         for(int mob=0;mob<species.Length;mob++)for(int action=0;action<3;action++)
         {
             var kind=(SoundKind)((int)SoundKind.MobIdle+action);

@@ -22,7 +22,7 @@ internal sealed class CubicSectionStream : IAsyncDisposable
     internal const int VerticalLoadedRadius = 4;
     internal const int VerticalRenderRadius = 3;
     internal const int VerticalSimulationRadius = 3;
-    internal const int MinSectionY = -64; // y = -1024
+    internal const int MinSectionY = -1_048_576 / 16; // -65_536 (y = -1_048_576)
     internal const int MaxDeepSectionY = -1; // y = -16..-1
     internal const int MinUpperSectionY = World.Height / 16; // 8 (y = 128)
     internal const int MaxSectionY = (1_048_576 / 16) - 1;
@@ -306,6 +306,8 @@ internal sealed class CubicSectionStream : IAsyncDisposable
                     return await Task.Run(() => CubicSectionSnapshot.Decode(coord, stored), token).ConfigureAwait(false);
                 if (coord.Y >= MinUpperSectionY)
                     return new CubicSectionSnapshot(coord, _generatorVersion, new PaletteSection(BlockStates.Default(BlockType.Air)), null, ChunkGameplay.Empty);
+                if (coord.Y < DeepUndergroundGenerator.BedrockFloorSectionY)
+                    return DeepUndergroundGenerator.GenerateSection(_seed, coord, _generatorVersion, token);
                 return await Task.Run(() => DeepUndergroundGenerator.GenerateSection(_seed, coord, _generatorVersion, token), token).ConfigureAwait(false);
             }
             _loading.Add(new(coord, Load(), cts));

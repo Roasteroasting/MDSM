@@ -150,5 +150,8 @@ public static class MobRegistry
         Add(MobSpecies.Owl, "mdsm:owl", MobDefinitions.Get(MobSpecies.Owl),
             MobFaction.Passive, MobLocomotion.Flyer, MobImmunities.Fall,
             0.30f, 0.65f, 3.50f, 14f, 16f, 18f, false);
+        Add(MobSpecies.Fairy, "mdsm:fairy", MobDefinitions.Get(MobSpecies.Fairy),
+            MobFaction.Passive, MobLocomotion.Flyer, MobImmunities.Fall,
+            0.30f, 0.65f, 3.20f, 14f, 16f, 18f, false);
     }
 }

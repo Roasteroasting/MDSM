@@ -201,6 +201,42 @@ public static class DepthHeatSystem
         return !layer.HasHeat || GetPlayerEffectiveArmorHeatTier(player) >= layer.MinArmorHeatTier;
     }
 
+    public static bool IsPlayerProtectedAtY(Inventory equipment, int y)
+    {
+        var layer = GetLayerAtY(y);
+        return !layer.HasHeat || GetEffectiveArmorHeatTier(equipment) >= layer.MinArmorHeatTier;
+    }
+
+    public static string ShortLayerName(DepthLayerDefinition layer) => layer?.Index switch
+    {
+        0 => "SURFACE",
+        1 => "MANTLE 1",
+        2 => "MANTLE 2",
+        3 => "MANTLE 3",
+        4 => "MANTLE 4",
+        5 => "MANTLE 5",
+        6 => "OUTER CORE 1",
+        7 => "OUTER CORE 2",
+        8 => "INNER CORE",
+        _ => layer?.Name?.ToUpperInvariant() ?? "UNKNOWN"
+    };
+
+    public static string ShortTierName(HeatTier tier) => tier switch
+    {
+        HeatTier.None => "NONE",
+        HeatTier.Wood => "WOOD",
+        HeatTier.Stone => "STONE",
+        HeatTier.Iron => "IRON",
+        HeatTier.Diamond => "DIAMOND",
+        HeatTier.Obsidian => "OBSIDIAN",
+        HeatTier.Titanium => "TITANIUM",
+        HeatTier.HardenedSteel => "H. STEEL",
+        HeatTier.Tantalum => "TANTALUM",
+        HeatTier.TungstenCarbide => "T. CARBIDE",
+        HeatTier.TantalumHafniumCarbide => "THC",
+        _ => tier.ToString().ToUpperInvariant()
+    };
+
     public static bool IsPlayerProtectedAtY(Player player, double y) => IsPlayerProtectedAtY(player, (int)Math.Floor(y));
 
     public static double GetArmorHeatMitigation(Player player, DepthLayerDefinition layer)

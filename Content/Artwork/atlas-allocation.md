@@ -46,8 +46,8 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 
 ### `Content/Blocks/terrain-2.png` (`256×256`, Page `1`, handles `256..511`)
 - **Registered via:** `TextureRegistries.Terrain` (`mdsm:terrain-2`, asset `Blocks/terrain-2`, `margin = 0`, `stride = 16`, `Content/Content.mgcb` explicit entry).
-- **Occupied:** `46` tiles (local slots **`0..15`**, global handles **`256..271`**, original 4 ore host-rock texture variants; local slots **`16..45`**, global handles **`272..301`**, Phase 2 deep ores × 6 host rocks).
-- **Vacant / Available:** **`210` tiles** (global handles **`302..511`**, local slots **`46..255`**, registered as `mdsm:terrain-2/unused_46` .. `mdsm:terrain-2/unused_255`).
+- **Occupied:** `48` tiles (local slots **`0..15`**, global handles **`256..271`**, original 4 ore host-rock texture variants; local slots **`16..45`**, global handles **`272..301`**, Phase 2 deep ores × 6 host rocks; local slots **`46..47`**, global handles **`302..303`**, Teleporter top and side).
+- **Vacant / Available:** **`208` tiles** (global handles **`304..511`**, local slots **`48..255`**, registered as `mdsm:terrain-2/unused_48` .. `mdsm:terrain-2/unused_255`).
 - All vacant tiles are blank/transparent (`RGBA(0,0,0,0)`) and guarded by `Testing/OvernightChecks.cs` and `Testing/ContentRegistrationChecks.cs`.
 - Import into this page with `Tools/ImportAtlasTiles.ps1 -Atlas terrain-2 ...` using local slot indices `0..255`.
 
@@ -57,8 +57,8 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 
 ### `Content/Items/items-2.png` (`273×273`, Page `1`, handles `256..511`, `1px` `#4A4A52` grid, `stride = 17`)
 - **Registered via:** `TextureRegistries.Items` (`mdsm:items-2`, asset `Items/items-2`, `margin = 1`, `stride = 17`, `Content/Content.mgcb` explicit entry).
-- **Occupied:** `51` tiles (local slots **`0..50`**, global handles **`256..306`**: `0..5` deep ingots/alloys, `6..14` Titanium gear, `15..23` Hardened Steel gear, `24..32` Tantalum gear, `33..41` Tungsten Carbide gear, `42..50` Tantalum Hafnium Carbide gear).
-- **Vacant / Available:** **`205` tiles** (local slots **`51..255`**, global handles **`307..511`**, registered as `mdsm:items-2/unused_51..255`). Guarded transparent by `Testing/ItemAtlasChecks.cs`.
+- **Occupied:** `54` tiles (local slots **`0..50`**, global handles **`256..306`**: `0..5` deep ingots/alloys, `6..14` Titanium gear, `15..23` Hardened Steel gear, `24..32` Tantalum gear, `33..41` Tungsten Carbide gear, `42..50` Tantalum Hafnium Carbide gear; local slots **`51..53`**, global handles **`307..309`**: `51` Obsidian Sack, `52` Locator Glasses, `53` Fairy Dust).
+- **Vacant / Available:** **`202` tiles** (local slots **`54..255`**, global handles **`310..511`**, registered as `mdsm:items-2/unused_54..255`). Guarded transparent by `Testing/ItemAtlasChecks.cs`.
 - Import into this page with `Tools/ImportAtlasTiles.ps1 -Atlas items-2 ...` using local slot indices `0..255`.
 
 ---

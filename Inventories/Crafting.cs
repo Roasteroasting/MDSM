@@ -235,6 +235,7 @@ public static class CraftingRecipes
             Add(2,2,stairs,4,default,crafted,crafted,crafted);
         }
         IndustrialRecipes.AddTo(recipes);
+        SubterraneanContent.AddRecipes(recipes);
         for(int color=0;color<16;color++)recipes.Add(new(2,1,new[]{new CraftingIngredient(WoolMaterials.Wool(color)),new CraftingIngredient(WoolMaterials.Wool(color))},new(WoolMaterials.Rug(color),3)));
         // Parameterized recipes for all 8 new wood families (Oak uses its existing built-in recipes above).
         for(int wi=1;wi<WoodContent.Families.Length;wi++)

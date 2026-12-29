@@ -12,6 +12,7 @@ public sealed partial class GameSession
 {
     private readonly List<ChunkAddress> _streamCenters = new();
     internal WorldPosition? PendingTeleport {get;private set;}
+    private Point3? _pendingTeleporterPartner;
     private bool _pendingTeleportAllowFluid;
     internal string StreamingNotice {get;private set;}
     private int _reportedErrorVersion;
@@ -30,7 +31,13 @@ public sealed partial class GameSession
         if(target.X< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.Z< -Coordinates.MaximumBlock+Gameplay.Player.HalfWidth||target.X>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth||target.Z>Coordinates.MaximumBlock-Gameplay.Player.HalfWidth)return false;
         World.ChunkLifecycle?.ClearTransientLoadErrors();
         Boats.DismountLocal(Player);
-        PendingTeleport=target;_pendingTeleportAllowFluid=allowFluid;Player.StopMovement();Mining.Reset();Bow.Cancel();Bobbing.Reset();Swing.Reset();Hand.Reset();return true;
+        PendingTeleport=target;_pendingTeleportAllowFluid=allowFluid;_pendingTeleporterPartner=null;Player.StopMovement();Mining.Reset();Bow.Cancel();Bobbing.Reset();Swing.Reset();Hand.Reset();return true;
+    }
+    internal bool RequestTeleporterArrival(WorldPosition target, Point3 partner)
+    {
+        if(!RequestTeleport(target, allowFluid: true))return false;
+        _pendingTeleporterPartner=partner;
+        return true;
     }
     internal bool AdvanceStreaming(out bool reframed, MultiplayerHost host = null)
     {
@@ -62,7 +69,10 @@ public sealed partial class GameSession
             World.UpdateStreaming(center);
         if(PendingTeleport.HasValue)Camera.Position=World.LocalPosition(target)+Vector3.Up*Gameplay.Player.StandingEyeHeight;
         int checkY = (center3D.Y < 0 || center3D.Y >= 8) ? center3D.BlockY : 0;
-        bool centerFailed=World.ChunkLifecycle.HasFailed(center3D);
+        int floorBlockY = Math.Clamp((int)Math.Floor(target.Y) - 1, World.MinY, World.MaxY - 1);
+        int floorSecY = (int)Coordinates.FloorDiv(floorBlockY, 16);
+        bool checkFloorSec = PendingTeleport.HasValue && World.Config.CubicStreaming && floorSecY != center3D.Y;
+        bool centerFailed=World.ChunkLifecycle.HasFailed(center3D) || (checkFloorSec && World.ChunkLifecycle.HasFailed(new SectionCoord(center3D.X, floorSecY, center3D.Z)));
         bool anyNeighborFailed=false;
         bool ready=true;
         for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++)
@@ -70,17 +80,18 @@ public sealed partial class GameSession
             long bx=(center.X+x)*16,bz=(center.Z+z)*16;
             if(!Coordinates.Valid(bx,bz)||!Coordinates.Valid(bx+15,bz+15))continue;
             var cell3D=new SectionCoord(center3D.X+x,center3D.Y,center3D.Z+z);
-            if(World.ChunkLifecycle.HasFailed(cell3D))
+            var floorCell3D=new SectionCoord(center3D.X+x,floorSecY,center3D.Z+z);
+            if(World.ChunkLifecycle.HasFailed(cell3D) || (checkFloorSec && World.ChunkLifecycle.HasFailed(floorCell3D)))
             {
                 anyNeighborFailed=true;
                 if(x==0&&z==0)ready=false;
             }
-            else if(!World.IsLoaded(new(bx,checkY,bz)))ready=false;
+            else if(!World.IsLoaded(new(bx,checkY,bz)) || (checkFloorSec && !World.IsLoaded(new(bx,floorBlockY,bz))))ready=false;
         }
-        bool centerLoaded=World.IsLoaded(new(center.BlockX,checkY,center.BlockZ));
+        bool centerLoaded=World.IsLoaded(new(center.BlockX,checkY,center.BlockZ)) && (!checkFloorSec || World.IsLoaded(new(center.BlockX,floorBlockY,center.BlockZ)));
         if(PendingTeleport.HasValue && ((centerFailed&&!centerLoaded) || (anyNeighborFailed&&!ready)))
         {
-            PendingTeleport=null;_pendingTeleportAllowFluid=false;
+            PendingTeleport=null;_pendingTeleportAllowFluid=false;_pendingTeleporterPartner=null;
             StreamingNotice="TELEPORT CANCELLED - CHUNK FAILED TO LOAD"+(World.ChunkLifecycle.Error!=null?": "+World.ChunkLifecycle.Error.Message:".");
             return false;
         }
@@ -94,10 +105,14 @@ public sealed partial class GameSession
         {
             Vector3 local=World.LocalPosition(destination);var bounds=new BoundingBox(local+new Vector3(-Gameplay.Player.HalfWidth,0,-Gameplay.Player.HalfWidth),local+new Vector3(Gameplay.Player.HalfWidth,Gameplay.Player.BodyHeight,Gameplay.Player.HalfWidth));
             bool allowFluid = _pendingTeleportAllowFluid;
-            PendingTeleport=null;_pendingTeleportAllowFluid=false;
+            Point3? partner = _pendingTeleporterPartner;
+            PendingTeleport=null;_pendingTeleportAllowFluid=false;_pendingTeleporterPartner=null;
+            if(partner.HasValue && World.GetBlock(partner.Value.X,partner.Value.Y,partner.Value.Z)!=SubterraneanContent.TeleporterBlock)
+            {StreamingNotice="TELEPORTER DESTINATION REMOVED.";return false;}
             if(World.IntersectsSolid(bounds)||(!allowFluid&&(Water.Intersects(World,bounds)||Lava.Intersects(World,bounds)||World.Fire.Contact(bounds))))
             {StreamingNotice="UNSAFE TELEPORT DESTINATION; POSITION RETAINED.";return false;}
-            Player.SetAbsolute(destination);Camera.Position=Player.EyePosition;
+            Player.SetAbsolute(destination);Player.StopMovement();Camera.Position=Player.EyePosition;
+            if(partner.HasValue){Teleporters.ArmArrival(partner.Value);Sounds?.At(Audio.SoundKind.Click,Player.Position);}
         }
         StreamingNotice=null;return true;
     }

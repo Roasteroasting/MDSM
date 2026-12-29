@@ -325,6 +325,17 @@
 /processorParam:TextureFormat=Color
 /build:Mobs/armor_running.png
 
+#begin Mobs/armor_locator_glasses.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Mobs/armor_locator_glasses.png
+
 # Generated procedural sounds - SoundGenerator
 /copy:Sounds/Blocks/stone/hit-0.wav
 /copy:Sounds/Blocks/stone/hit-1.wav
@@ -996,6 +1007,17 @@
 /processorParam:TextureFormat=Color
 /build:Mobs/owl_snowy.png
 
+#begin Mobs/fairy.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Mobs/fairy.png
+
 /copy:Sounds/Mobs/tiger/idle-0.wav
 /copy:Sounds/Mobs/tiger/idle-1.wav
 /copy:Sounds/Mobs/tiger/hurt-0.wav
@@ -1062,3 +1084,9 @@
 /copy:Sounds/Mobs/owl/hurt-1.wav
 /copy:Sounds/Mobs/owl/death-0.wav
 /copy:Sounds/Mobs/owl/death-1.wav
+/copy:Sounds/Mobs/fairy/idle-0.wav
+/copy:Sounds/Mobs/fairy/idle-1.wav
+/copy:Sounds/Mobs/fairy/hurt-0.wav
+/copy:Sounds/Mobs/fairy/hurt-1.wav
+/copy:Sounds/Mobs/fairy/death-0.wav
+/copy:Sounds/Mobs/fairy/death-1.wav

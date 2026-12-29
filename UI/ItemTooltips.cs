@@ -67,6 +67,34 @@ internal static class ItemTooltips
         else if (stack.Item == WildlifeContent.FurBoots)
             Add("ICE TRACTION");
 
+        if (stack.Item == SubterraneanContent.LocatorGlasses)
+            Add("FACE VISOR: HUD TELEMETRY");
+
+        if (stack.Item == SubterraneanContent.TeleporterItem)
+        {
+            if (stack.PairId != Guid.Empty)
+                Add($"PAIR #{SubterraneanContent.ShortPairTag(stack.PairId)}");
+            Add("LINKED TELEPORTER PAD");
+        }
+
+        if (stack.Item == SubterraneanContent.ObsidianSack)
+        {
+            int used = ObsidianSack.UsedWeight(stack);
+            Add("HEAT-PROOF BUNDLE");
+            Add($"SPACE {used}/{ObsidianSack.MaxWeight}");
+            if (stack.Sack is { IsEmpty: false } sack)
+            {
+                int shown = Math.Min(4, sack.Count);
+                for (int i = 0; i < shown; i++)
+                {
+                    var entry = sack[sack.Count - 1 - i];
+                    Add($"- {entry.Count}X {Items.Name(entry.Item)}");
+                }
+                if (sack.Count > shown)
+                    Add($"+{sack.Count - shown} MORE...");
+            }
+        }
+
         if (def.Durability > 0)
             Add($"DURABILITY {stack.Durability}/{def.Durability}");
 

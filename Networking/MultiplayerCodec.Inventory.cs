@@ -30,7 +30,9 @@ public static partial class MultiplayerCodec
         bool hasId = stack.InstanceId != Guid.Empty;
         string cleanName = string.IsNullOrEmpty(stack.CustomName) ? null : TruncateUtf8(stack.CustomName, MaxCustomNameBytes);
         bool hasName = !string.IsNullOrEmpty(cleanName);
-        byte flags = (byte)((hasId ? 1 : 0) | (hasName ? 4 : 0));
+        bool hasPair = stack.PairId != Guid.Empty;
+        bool hasSack = stack.Sack is { IsEmpty: false };
+        byte flags = (byte)((hasId ? 1 : 0) | (hasName ? 4 : 0) | (hasPair ? 8 : 0) | (hasSack ? 16 : 0));
         w.Write(flags);
         if (hasId) w.Write(stack.InstanceId.ToByteArray());
         if (hasName)
@@ -38,6 +40,13 @@ public static partial class MultiplayerCodec
             byte[] nameBytes = Encoding.UTF8.GetBytes(cleanName);
             w.Write((byte)nameBytes.Length);
             w.Write(nameBytes);
+        }
+        if (hasPair) w.Write(stack.PairId.ToByteArray());
+        if (hasSack)
+        {
+            var entries = stack.Sack.Entries;
+            w.Write((byte)entries.Count);
+            for (int i = 0; i < entries.Count; i++) WriteStack(w, entries[i]);
         }
     }
 
@@ -50,7 +59,7 @@ public static partial class MultiplayerCodec
         int count = data[o++];
         int durability = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(o)); o += 2;
         byte flags = data[o++];
-        if ((flags & ~5) != 0 || count < 1 || count > ItemStack.Maximum) return false;
+        if ((flags & ~29) != 0 || count < 1 || count > ItemStack.Maximum) return false;
         Guid id = Guid.Empty;
         if ((flags & 1) != 0)
         {
@@ -63,6 +72,28 @@ public static partial class MultiplayerCodec
         {
             if (!TryReadString(data, ref o, MaxCustomNameBytes, out string rawName)) return false;
             customName = string.IsNullOrEmpty(rawName) ? null : WildlifeContent.SanitizeCustomName(rawName);
+        }
+        Guid pairId = Guid.Empty;
+        if ((flags & 8) != 0)
+        {
+            if (o + 16 > data.Length) return false;
+            pairId = new Guid(data.Slice(o, 16));
+            o += 16;
+        }
+        SackContents sack = null;
+        if ((flags & 16) != 0)
+        {
+            if (o >= data.Length) return false;
+            int sackCount = data[o++];
+            if (sackCount > SackContents.MaxWeight) return false;
+            var entries = new ItemStack[sackCount];
+            for (int i = 0; i < sackCount; i++)
+            {
+                if (!TryReadStack(data, ref o, out entries[i])) return false;
+                if (entries[i].Sack != null || entries[i].Item == SubterraneanContent.ObsidianSack) return false;
+            }
+            try { sack = SackContents.FromEntries(entries); }
+            catch (ArgumentException) { return false; }
         }
         if (!ContentKey.TryCreate(key, out ContentKey contentKey) || !RuntimeContent.TryItem(contentKey, out ItemId item)) return true;
         int maxDur = Items.Get(item).Durability;
@@ -78,7 +109,7 @@ public static partial class MultiplayerCodec
             id = Guid.Empty;
             count = Math.Clamp(count, 1, Items.StackLimit(item));
         }
-        try { stack = new ItemStack(item, count, durability, id, customName); return true; }
+        try { stack = new ItemStack(item, count, durability, id, customName, sack, pairId); return true; }
         catch (ArgumentException) { return false; }
     }
 
@@ -201,7 +232,7 @@ public static partial class MultiplayerCodec
         {
             aw.Write((byte)Math.Clamp(inventory.SelectedSlot, 0, Inventory.HotbarSlots - 1));
             WriteStack(aw, interaction?.Cursor ?? default);
-            for (int a = 0; a < 4; a++) WriteStack(aw, inventory.Equipped(a));
+            for (int a = 0; a < Inventory.EquipmentSlotCount; a++) WriteStack(aw, inventory.Equipped(a));
             aw.Flush();
             armorCursorBytes = ac.ToArray();
         }
@@ -368,8 +399,8 @@ public static partial class MultiplayerCodec
             selected = data[o++];
             if (selected >= Inventory.HotbarSlots) return false;
             if (!TryReadStack(data, ref o, out cursor)) return false;
-            armor = new ItemStack[4];
-            for (int a = 0; a < 4; a++)
+            armor = new ItemStack[Inventory.EquipmentSlotCount];
+            for (int a = 0; a < Inventory.EquipmentSlotCount; a++)
                 if (!TryReadStack(data, ref o, out armor[a])) return false;
         }
         if (hasCrafting)

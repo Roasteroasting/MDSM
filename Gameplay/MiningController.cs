@@ -56,6 +56,7 @@ public sealed class MiningController
             if (!changed) world.Containers.Reattach(contents);
             if (changed)
             {
+                if (block == SubterraneanContent.TeleporterBlock) world.Teleporters.UnregisterBroken(hit.Cell, out _);
                 Vector3 creativeCenter = world.Center(hit.Cell);
                 world.Sounds?.Block(SoundKind.Break, block, creativeCenter);
                 world.Particles.Burst(block, creativeCenter);
@@ -95,6 +96,9 @@ public sealed class MiningController
         world.Containers.Detach(hit.Cell);
         bool removed=world.RemoveHarvestedBlock(hit.Cell,items,drops);
         if (!removed) { world.Containers.Reattach(container);Reset(); return false; }
+        Guid brokenTelePair = Guid.Empty;
+        if (block == SubterraneanContent.TeleporterBlock)
+            world.Teleporters.UnregisterBroken(hit.Cell, out brokenTelePair);
         if (IceContent.IsIce(block) && hit.Cell.Y > 0)
         {
             BlockType below = world.GetBlock(hit.Cell.X, hit.Cell.Y - 1, hit.Cell.Z);
@@ -104,7 +108,10 @@ public sealed class MiningController
         world.Sounds?.Block(SoundKind.Break,block,world.Center(hit.Cell));
         world.Particles.Burst(block,world.Center(hit.Cell));
         Vector3 center = world.Center(hit.Cell);
-        for(int i=0;i<lootCount;i++)items.Spawn(loot[i],1,center);
+        if (block == SubterraneanContent.TeleporterBlock)
+            items.TrySpawn(new ItemStack(SubterraneanContent.TeleporterItem, 1, pairId: brokenTelePair), center, 0.35f);
+        else
+            for(int i=0;i<lootCount;i++)items.Spawn(loot[i],1,center);
         if(container!=null)for(int i=0;i<container.SlotCount;i++)if(!container[i].IsEmpty)items.TrySpawn(container[i],center,.35f);
         if(inventory!=null && (MiningRules.Wears(tool) || (DepthHeatSystem.IsWoodTool(tool.Item) && DepthHeatSystem.IsHeatedDepth(hit.Cell.Y)) || GlassConstruction.Fragile(block)&&Items.Get(tool.Item).Tool==ToolKind.GlassCutter || (CherryContent.IsAnyLeaves(block) || block==BlockType.DeadBush) && tool.Item==Items.Shears))inventory.WearSelectedAtDepth(hit.Cell.Y);
         Reset();
@@ -151,6 +158,8 @@ public static class BlockPlacement
         ItemStack stack = inventory.Selected;
         if (stack.IsEmpty || !Items.TryGetBlock(stack.Item, out BlockType block)
             || !(block==StoneMaterials.Concrete?StoneMaterials.Place(world,cell,stack.Item,playerBounds,support):HouseholdElectrical.IsBlock(block)?HouseholdElectrical.Place(world,cell,block,support??new(0,1,0),playerBounds):(GlassConstruction.Shape(block)||WoodenTrapdoors.Is(block))?world.PlaceGlass(cell,block,GlassConstruction.Product(stack.Item,out _,out int glassColor)?glassColor:0,frontFacing&3,playerBounds,support,upper:(frontFacing&4)!=0):block==BlockType.Bed?world.PlaceBed(cell,0,playerBounds):WildlifeContent.IsRug(block)?world.PlaceRug(cell,block,(byte)(frontFacing&3),playerBounds,support):(WoodContent.IsDoorLower(block)||WoodContent.IsFenceGate(block)||block==BlockType.Torch)?world.PlaceStructure(cell,block,0,support??new(0,-1,0),playerBounds):world.TryPlace(cell, block, playerBounds,support,WoolMaterials.Item(stack.Item)?(byte)WoolMaterials.Color(stack.Item):frontFacing))) return false;
+        if (block == SubterraneanContent.TeleporterBlock)
+            world.Teleporters.RegisterPlaced(cell, stack.PairId != Guid.Empty ? stack.PairId : Guid.NewGuid());
         if (!creative) inventory.ConsumeSelected();
         return true;
     }

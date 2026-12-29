@@ -15,7 +15,7 @@ public enum MobSpecies : byte
     MarshFrog = 11, Wolf = 12, Coyote = 13, Slime = 14,
     Tiger = 15, Rabbit = 16, Pheasant = 17, Turkey = 18,
     Robin = 19, Cardinal = 20, BlueJay = 21, Goldfinch = 22,
-    Crow = 23, Raven = 24, Owl = 25
+    Crow = 23, Raven = 24, Owl = 25, Fairy = 26
 }
 public readonly record struct MobState(
     MobSpecies Species, Vector3 Position, float Yaw, int Health,
@@ -38,7 +38,7 @@ public static class MobDefinitions
     public const int SpeciesCount = 4; // Classic farm-animal count retained for legacy binary saves & tests.
     public const int LegacyPassiveCount = 4;
     public const int LegacyWildlifeCount = 15;
-    public const int TotalSpeciesCount = 26;
+    public const int TotalSpeciesCount = 27;
     private static readonly MobDefinition[] Definitions =
     {
         new(10, 0.45f, 1.0f, 1.60f, Items.RawPorkchop, 2, "Mobs/pig"),
@@ -69,6 +69,7 @@ public static class MobDefinitions
         new(6,  0.26f, 0.58f, 1.75f, WildlifeContent.BlackFeather, 2, "Mobs/crow"),
         new(8,  0.34f, 0.72f, 1.65f, WildlifeContent.RavenFeather, 3, "Mobs/raven"),
         new(8,  0.30f, 0.78f, 1.45f, WildlifeContent.OwlFeather, 3, "Mobs/owl"),
+        new(6,  0.34f, 0.68f, 2.20f, SubterraneanContent.FairyDust, 4, "Mobs/fairy"),
     };
     public static bool IsDefined(MobSpecies species) => (uint)species < Definitions.Length;
     public static bool IsHostile(MobSpecies species) => species is MobSpecies.Zombie or MobSpecies.Skeleton or MobSpecies.Spider;
@@ -76,6 +77,7 @@ public static class MobDefinitions
     public static bool IsClassicFarmAnimal(MobSpecies species) => species is >= MobSpecies.Pig and <= MobSpecies.Chicken;
     public static bool IsWildlife(MobSpecies species) => species is >= MobSpecies.Deer and <= MobSpecies.Coyote or >= MobSpecies.Tiger and <= MobSpecies.Owl;
     public static bool IsSlime(MobSpecies species) => species == MobSpecies.Slime;
+    public static bool IsFairy(MobSpecies species) => species == MobSpecies.Fairy;
     public static bool IsFlyingBird(MobSpecies species) => species is >= MobSpecies.Robin and <= MobSpecies.Owl;
     public static bool IsGroundGameBird(MobSpecies species) => species is MobSpecies.Pheasant or MobSpecies.Turkey;
     public static bool IsSongbird(MobSpecies species) => species is >= MobSpecies.Robin and <= MobSpecies.Goldfinch;

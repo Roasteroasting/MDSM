@@ -184,3 +184,45 @@ internal sealed class FlyingBirdRigAnimator : IMobRigAnimator
         pose.AddRotation(_legR, -swing, 0f, 0f);
     }
 }
+
+internal sealed class FairyRigAnimator : IMobRigAnimator
+{
+    private int _body, _head, _armL, _armR, _legL, _legR, _wingLU, _wingLL, _wingRU, _wingRL;
+
+    public void Bind(BlockbenchModel m)
+    {
+        _body = m.TryGetBoneIndex("body");
+        _head = m.TryGetBoneIndex("head");
+        _armL = m.TryGetBoneIndex("arm_left");
+        _armR = m.TryGetBoneIndex("arm_right");
+        _legL = m.TryGetBoneIndex("leg_left");
+        _legR = m.TryGetBoneIndex("leg_right");
+        _wingLU = m.TryGetBoneIndex("wing_left_upper");
+        _wingLL = m.TryGetBoneIndex("wing_left_lower");
+        _wingRU = m.TryGetBoneIndex("wing_right_upper");
+        _wingRL = m.TryGetBoneIndex("wing_right_lower");
+    }
+
+    public void Animate(PassiveMob mob, MobPose pose, in MobAnimContext c)
+    {
+        float phase = mob.WingFlapPhase;
+        float bob = MathF.Sin(c.Time * 3.1f + c.Seed) * 0.045f;
+        float upperFlap = 0.25f + MathF.Sin(phase) * 0.85f;
+        float lowerFlap = 0.20f + MathF.Sin(phase - 0.35f) * 0.72f;
+
+        pose.AddOffset(_body, new Vector3(0f, bob, 0f));
+        pose.AddRotation(_body, 0.14f, 0f, mob.FlightBank);
+        pose.AddRotation(_head, c.HeadPitch * 0.5f - 0.08f, c.HeadYaw * 0.6f, -mob.FlightBank * 0.4f);
+
+        pose.AddRotation(_armL, -0.22f + MathF.Sin(c.Time * 2.2f + c.Seed) * 0.08f, 0f, 0.12f);
+        pose.AddRotation(_armR, -0.22f - MathF.Sin(c.Time * 2.2f + c.Seed) * 0.08f, 0f, -0.12f);
+        pose.AddRotation(_legL, 0.38f + MathF.Sin(c.Time * 2.0f + c.Seed) * 0.06f, 0f, 0f);
+        pose.AddRotation(_legR, 0.24f - MathF.Sin(c.Time * 2.0f + c.Seed) * 0.06f, 0f, 0f);
+
+        // Butterfly wing flutter around Y axis (sweeping back and forth).
+        pose.AddRotation(_wingLU, 0f, upperFlap, 0f);
+        pose.AddRotation(_wingLL, 0f, lowerFlap, 0f);
+        pose.AddRotation(_wingRU, 0f, -upperFlap, 0f);
+        pose.AddRotation(_wingRL, 0f, -lowerFlap, 0f);
+    }
+}

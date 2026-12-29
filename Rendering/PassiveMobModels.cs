@@ -36,6 +36,7 @@ internal static class PassiveMobModels
         "Models/Mobs/crow.bbmodel",
         "Models/Mobs/raven.bbmodel",
         "Models/Mobs/owl.bbmodel",
+        "Models/Mobs/fairy.bbmodel",
     };
 
     private static readonly Lazy<BlockbenchModel[]> Models = new(LoadAll);

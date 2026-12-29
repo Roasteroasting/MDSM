@@ -610,6 +610,28 @@ public sealed partial class MultiplayerHost
                 DepthHeatSystem.UpdatePlayerHeat(peer.Player, session.World, ref peer.DepthHeat, dt, out bool armorWorn);
                 if (armorWorn) peer.InventoryDirty = true;
 
+                if (peer.TeleporterCooldown > 0) peer.TeleporterCooldown = Math.Max(0, peer.TeleporterCooldown - dt);
+                if (!peer.Sleeping && !peer.Player.IsDead)
+                {
+                    WorldPosition pAbs = peer.Player.AbsolutePosition;
+                    Point3 underfoot = new((long)Math.Floor(pAbs.X), (int)Math.Floor(pAbs.Y - 0.08), (long)Math.Floor(pAbs.Z));
+                    if (peer.TeleporterLatch.HasValue && underfoot != peer.TeleporterLatch.Value)
+                        peer.TeleporterLatch = null;
+                    double above = pAbs.Y - (underfoot.Y + 1.0);
+                    if (peer.TeleporterCooldown <= 0 && !peer.TeleporterLatch.HasValue && above is >= -0.05 and <= 0.25
+                        && session.World.IsLoaded(underfoot)
+                        && session.World.GetBlock(underfoot.X, underfoot.Y, underfoot.Z) == SubterraneanContent.TeleporterBlock
+                        && session.World.Teleporters.TryGetPartner(underfoot, out Point3 partner, out _))
+                    {
+                        var dest = new WorldPosition(partner.X + 0.5, partner.Y + 1.01, partner.Z + 0.5);
+                        if (TeleportPeer(session, peer, dest, allowFluid: true))
+                        {
+                            peer.TeleporterCooldown = TeleporterController.ArrivalCooldownSeconds;
+                            peer.TeleporterLatch = partner;
+                        }
+                    }
+                }
+
                 if (Lava.Intersects(session.World, peer.Player.Bounds))
                 {
                     peer.Player.Burning.Restore(new BurningState(BurningStatus.Duration, 0));
@@ -655,7 +677,7 @@ public sealed partial class MultiplayerHost
             if (s.IsEmpty) continue;
             if (session.Items.TrySpawn(s, center, 0.35f)) peer.Inventory.SetSlot(i, default);
         }
-        for (int a = 0; a < 4; a++)
+        for (int a = 0; a < Inventory.EquipmentSlotCount; a++)
         {
             var s = peer.Inventory.Equipped(a);
             if (s.IsEmpty) continue;

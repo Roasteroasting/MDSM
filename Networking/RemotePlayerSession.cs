@@ -65,6 +65,8 @@ public sealed class RemotePlayerSession
     internal bool HadTnt;
     internal double TeleportGraceSeconds;
     internal WorldPosition TeleportTarget;
+    internal double TeleporterCooldown;
+    internal Point3? TeleporterLatch;
     internal double KnockbackHoldSeconds;
     internal readonly HashSet<uint> TrackedEntities = new();
     internal readonly Dictionary<uint, WorldEntitySnapshot> SentEntities = new();

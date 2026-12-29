@@ -45,6 +45,7 @@ public sealed partial class GameSession
     public BedSleepController Sleep { get; }=new();
     public PlayerVisualTracker PlayerVisual { get; }=new();
     public EnvironmentalHazards Hazards {get;}=new();
+    public TeleporterController Teleporters { get; } = new();
     internal Action<Guid> ProjectileWear { get; }
     public Point3? ContainerCell { get; private set; }
     public BlockContainer ActiveContainer=>ContainerCell.HasValue?World.Containers.View(ContainerCell.Value):null;
@@ -211,7 +212,7 @@ public sealed partial class GameSession
             if (hasPosition && Items.TrySpawn(stack, position, DroppedItems.DeliberatePickupDelay)) Inventory.SetSlot(slot, default);
             else UndroppedDeathItems = true; // Explicit capacity/clearance failure retains ownership.
         }
-        for(int slot=0;slot<4;slot++)
+        for(int slot=0;slot<Inventory.EquipmentSlotCount;slot++)
         {
             ItemStack stack=Inventory.Equipped(slot);if(stack.IsEmpty)continue;
             if(hasPosition && Items.TrySpawn(stack,position,DroppedItems.DeliberatePickupDelay))Inventory.SetEquipment(slot,default);else UndroppedDeathItems=true;

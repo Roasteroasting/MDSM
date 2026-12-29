@@ -59,7 +59,7 @@ internal static class ContentRegistrationChecks
         for(int i=0;i<256;i++)
         {
             int handle=TextureRegistries.TerrainPage2FirstTile+i;
-            C(TextureRegistries.Terrain.Resolve(new(i<46?"mdsm:terrain-2/slot_"+i:"mdsm:terrain-2/unused_"+i))==handle,"Unexpected terrain-2 handle.");
+            C(TextureRegistries.Terrain.Resolve(new(i<48?"mdsm:terrain-2/slot_"+i:"mdsm:terrain-2/unused_"+i))==handle,"Unexpected terrain-2 handle.");
             var r=TextureRegistries.Terrain.Region(handle);
             var expectedRect=new Microsoft.Xna.Framework.Rectangle(i%16*16,i/16*16,16,16);
             C(r.Page==TextureRegistries.TerrainPage2Index && r.Pixels==expectedRect && r.Width==256 && r.Height==256,"Terrain page 2 region mismatch.");

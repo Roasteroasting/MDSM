@@ -25,4 +25,5 @@ internal readonly record struct PlayerVisualState(
     ItemId Helmet = default,
     ItemId Chestplate = default,
     ItemId Leggings = default,
-    ItemId Boots = default);
+    ItemId Boots = default,
+    ItemId Face = default);

@@ -32,6 +32,7 @@ internal static class TestRunner
         ["--cubic-test"] = CubicChunkChecks.Run,
         ["--deep-progression-test"] = DeepProgressionChecks.Run,
         ["--depth-heat-test"] = DepthHeatChecks.Run,
+        ["--subterranean-bundle-test"] = SubterraneanBundleChecks.Run,
         ["--dev-features-test"] = DevFeaturesChecks.Run,
         ["--cubic-descent-test"] = CubicChunkChecks.RunDescent,
         ["--cubic-descent-graphics-test"] = CubicDescentGraphicsChecks.Run,

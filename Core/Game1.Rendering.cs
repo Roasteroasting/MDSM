@@ -73,7 +73,8 @@ public partial class Game1
                     Helmet: _session.Inventory.Equipped((int)ArmorSlot.Helmet).Item,
                     Chestplate: _session.Inventory.Equipped((int)ArmorSlot.Chestplate).Item,
                     Leggings: _session.Inventory.Equipped((int)ArmorSlot.Leggings).Item,
-                    Boots: _session.Inventory.Equipped((int)ArmorSlot.Boots).Item);
+                    Boots: _session.Inventory.Equipped((int)ArmorSlot.Boots).Item,
+                    Face: _session.Inventory.Equipped((int)ArmorSlot.Face).Item);
             }
             IReadOnlyList<RemotePlayerVisual> activeRemotes = ActiveRemotePlayers;
             long tShadow0 = Stopwatch.GetTimestamp();
@@ -164,7 +165,8 @@ public partial class Game1
                 _session.Bosses.ActiveBars(), chatBottomPadding);
             if (State == GameState.Inventory)
                 _inventoryScreen.Draw(_session, Mouse.GetState(), GraphicsDevice.Viewport,
-                    IsMultiplayerClient && _session.ActiveContainer != null ? _client.GetMachineStats(_session.ActiveContainer.Cell) : null);
+                    IsMultiplayerClient && _session.ActiveContainer != null ? _client.GetMachineStats(_session.ActiveContainer.Cell) : null,
+                    _remotePlayers, _settings.PlayerColor);
             if (State is GameState.Paused or GameState.HostMultiplayer or GameState.Death || SettingsLayout.IsSettingsScreen(State))
                 _menu.Draw(GraphicsDevice.Viewport, _session.Name);
             if (State == GameState.Sleeping) _menu.Draw(GraphicsDevice.Viewport, _session.Name, _session.Sleep.Fade);

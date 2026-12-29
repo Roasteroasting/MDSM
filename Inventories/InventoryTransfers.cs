@@ -31,7 +31,7 @@ internal static class InventoryTransfers
             else if(c.Block==BlockType.Chest)return false;
         }else if(c==null&&(crafting.Width==3||crafting.Station==CraftingStation.Mortar)){
             routed=true;remaining=Insert(stack,crafting.SlotCount,i=>crafting[i],crafting.SetSlot,_=>true);
-        }else if(c==null&&Items.Get(stack.Item).Armor is >=ArmorSlot.Helmet and <=ArmorSlot.Boots&&inv.Equipped((int)Items.Get(stack.Item).Armor).IsEmpty){
+        }else if(c==null&&Items.Get(stack.Item).Armor is >=ArmorSlot.Helmet and <=ArmorSlot.Face&&inv.Equipped((int)Items.Get(stack.Item).Armor).IsEmpty){
             inv.SetEquipment((int)Items.Get(stack.Item).Armor,stack);remaining=default;
         }
         if(remaining==stack&&!routed&&(c==null||c.Block!=BlockType.Chest)){

@@ -35,11 +35,13 @@ public static partial class WorldSerializer
         var identities=new HashSet<Guid>();
         void Check(ItemStack stack)
         {
-            if(!stack.IsEmpty){try{_=new ItemStack(stack.Item,stack.Count,stack.Durability,stack.InstanceId);}catch(ArgumentException e){throw new InvalidDataException("Invalid stored stack.",e);}}
+            if(!stack.IsEmpty){try{_=new ItemStack(stack.Item,stack.Count,stack.Durability,stack.InstanceId,stack.CustomName,stack.Sack,stack.PairId);}catch(ArgumentException e){throw new InvalidDataException("Invalid stored stack.",e);}}
             if(stack.Durability>0 && (stack.InstanceId==Guid.Empty || !identities.Add(stack.InstanceId)))throw new InvalidDataException("Duplicate/missing equipment instance identity.");
+            if(stack.Sack is { IsEmpty: false } sack)
+                for(int j=0;j<sack.Count;j++)Check(sack[j]);
         }
         for(int i=0;i<36;i++)Check(inventory[i]);foreach(var drop in drops)Check(drop.Stack);
-        for(int i=0;i<4;i++)Check(inventory.Equipped(i));
+        for(int i=0;i<Inventory.EquipmentSlotCount;i++)Check(inventory.Equipped(i));
         foreach(var container in containers)foreach(var stack in container.Slots)Check(stack);
     }
     private static void WriteSurvival(BinaryWriter writer,WorldSave save,Inventory inventory,DroppedItemState[] drops,BlockEntityState[] states)

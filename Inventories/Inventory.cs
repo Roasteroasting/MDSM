@@ -10,29 +10,31 @@ public sealed class Inventory
 {
     public const int HotbarSlots = 9;
     public const int SlotCount = 36;
+    public const int ArmorSlotCount = 4;
+    public const int EquipmentSlotCount = 5;
     private readonly ItemStack[] _slots = new ItemStack[SlotCount];
-    private readonly ItemStack[] _equipment=new ItemStack[4];
+    private readonly ItemStack[] _equipment = new ItemStack[EquipmentSlotCount];
     public ItemStack Equipped(int slot)=>_equipment[slot];
-    public int ArmorPoints { get {int points=0;foreach(var item in _equipment)points+=item.IsEmpty?0:Items.Get(item.Item).ArmorPoints;return points;} }
-    public float ArmorMovementSpeedBonus { get { float bonus = 0f; foreach (var item in _equipment) if (!item.IsEmpty) bonus += Items.Get(item.Item).MovementSpeedBonus; return bonus; } }
+    public int ArmorPoints { get {int points=0;for(int i=0;i<ArmorSlotCount;i++){var item=_equipment[i];points+=item.IsEmpty?0:Items.Get(item.Item).ArmorPoints;}return points;} }
+    public float ArmorMovementSpeedBonus { get { float bonus = 0f; for(int i=0;i<ArmorSlotCount;i++){var item=_equipment[i]; if (!item.IsEmpty) bonus += Items.Get(item.Item).MovementSpeedBonus;} return bonus; } }
     public bool HasFullFallDamageImmunity
     {
         get
         {
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < ArmorSlotCount; i++)
                 if (_equipment[i].IsEmpty || !Items.Get(_equipment[i].Item).SetFallDamageImmune)
                     return false;
             return true;
         }
     }
     public void SetEquipment(int slot,ItemStack stack)
-    {if(slot<0||slot>=4 || !stack.IsEmpty && !MDSM.ContentModel.RuntimeContent.IsMissing(stack.Item) && Items.Get(stack.Item).Armor!=(ArmorSlot)slot)throw new ArgumentException("Armor does not fit this slot.");_equipment[slot]=stack;}
+    {if(slot<0||slot>=EquipmentSlotCount || !stack.IsEmpty && !MDSM.ContentModel.RuntimeContent.IsMissing(stack.Item) && Items.Get(stack.Item).Armor!=(ArmorSlot)slot)throw new ArgumentException("Equipment does not fit this slot.");_equipment[slot]=stack;}
     public void ClickEquipment(int slot,InventoryInteraction interaction,bool right)
     {if(!interaction.Cursor.IsEmpty && Items.Get(interaction.Cursor.Item).Armor!=(ArmorSlot)slot)return;SetEquipment(slot,interaction.ClickStack(_equipment[slot],right));}
     internal bool TryEquipSelectedArmor()
     {
         ItemStack held=Selected;
-        if (held.IsEmpty || Items.Get(held.Item).Armor is not (>=ArmorSlot.Helmet and <=ArmorSlot.Boots))
+        if (held.IsEmpty || Items.Get(held.Item).Armor is not (>=ArmorSlot.Helmet and <=ArmorSlot.Face))
             return false;
         int slot=(int)Items.Get(held.Item).Armor;
         ItemStack previous=Equipped(slot);
@@ -40,7 +42,7 @@ public sealed class Inventory
         SetSlot(SelectedSlot,previous);
         return true;
     }
-    public void WearArmor(){for(int i=0;i<4;i++)if(!_equipment[i].IsEmpty){ItemStack old=_equipment[i];_equipment[i]=old.Wear();if(old.Durability==1)EquipmentBroken?.Invoke(old.Item);}}
+    public void WearArmor(){for(int i=0;i<ArmorSlotCount;i++)if(!_equipment[i].IsEmpty){ItemStack old=_equipment[i];_equipment[i]=old.Wear();if(old.Durability==1)EquipmentBroken?.Invoke(old.Item);}}
     private int _selected;
     public int SelectedSlot
     {
@@ -70,7 +72,7 @@ public sealed class Inventory
     }
     public bool Wear(Guid instance)
     {
-        for(int i=0;i<4;i++)if(instance!=Guid.Empty && _equipment[i].InstanceId==instance){_equipment[i]=_equipment[i].Wear();return true;}
+        for(int i=0;i<EquipmentSlotCount;i++)if(instance!=Guid.Empty && _equipment[i].InstanceId==instance){_equipment[i]=_equipment[i].Wear();return true;}
         for(int i=0;i<SlotCount;i++)if(instance!=Guid.Empty && _slots[i].InstanceId==instance){ItemStack before=_slots[i];_slots[i]=before.Wear();if(before.Durability==1)EquipmentBroken?.Invoke(before.Item);return true;}
         return false;
     }
@@ -109,7 +111,7 @@ public sealed class Inventory
     internal int Insert(int slot, ItemId item, int count)
     {
         ItemStack existing = _slots[slot];
-        if (!existing.IsEmpty && existing.Item != item) return count;
+        if (!existing.IsEmpty && (existing.Item != item || existing.CustomName != null || existing.PairId != Guid.Empty || existing.Sack != null)) return count;
         int accepted = Math.Min(Items.StackLimit(item) - existing.Count, count);
         if (accepted > 0) _slots[slot] = new ItemStack(item, existing.Count + accepted);
         return count - accepted;
@@ -167,6 +169,48 @@ public sealed class InventoryInteraction(Inventory inventory)
     // The same cursor and mouse rules serve real crafting inputs and inventory slots.
     public ItemStack ClickStack(ItemStack existing, bool right)
     {
+        // Obsidian Sack (modern bundle) right-click interactions.
+        if (right)
+        {
+            if (Cursor.IsEmpty && ObsidianSack.IsSack(existing))
+            {
+                if (ObsidianSack.TryExtractTop(existing, out ItemStack extracted, out ItemStack updated))
+                {
+                    Cursor = extracted;
+                    _originalSlot = -1;
+                    return updated;
+                }
+                // Empty sack: fall through to pick it up normally.
+            }
+            else if (!Cursor.IsEmpty && ObsidianSack.IsSack(existing) && !ObsidianSack.IsSack(Cursor))
+            {
+                if (ObsidianSack.TryInsert(existing, Cursor, out ItemStack updated, out ItemStack remainder))
+                {
+                    Cursor = remainder;
+                    if (Cursor.IsEmpty) _originalSlot = -1;
+                    return updated;
+                }
+                return existing;
+            }
+            else if (ObsidianSack.IsSack(Cursor) && !existing.IsEmpty && !ObsidianSack.IsSack(existing))
+            {
+                if (ObsidianSack.TryInsert(Cursor, existing, out ItemStack updated, out ItemStack remainder))
+                {
+                    Cursor = updated;
+                    return remainder;
+                }
+                return existing;
+            }
+            else if (ObsidianSack.IsSack(Cursor) && existing.IsEmpty)
+            {
+                if (ObsidianSack.TryExtractTop(Cursor, out ItemStack extracted, out ItemStack updated))
+                {
+                    Cursor = updated;
+                    return extracted;
+                }
+                // Empty sack: place it into the empty slot normally.
+            }
+        }
         if (Cursor.IsEmpty)
         {
             if (existing.IsEmpty) return existing;

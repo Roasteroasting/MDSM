@@ -409,7 +409,7 @@ public sealed partial class MultiplayerClient
             if (sync.ForceSelectedSlot)
                 inv.SelectedSlot = sync.SelectedSlot;
             if (sync.Armor != null)
-                for (int a = 0; a < Math.Min(4, sync.Armor.Length); a++)
+                for (int a = 0; a < Math.Min(Inventory.EquipmentSlotCount, sync.Armor.Length); a++)
                     inv.SetEquipment(a, sync.Armor[a]);
             session?.InventoryInteraction.SetCursor(sync.Cursor);
         }

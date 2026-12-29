@@ -101,8 +101,8 @@ public sealed partial class PassiveMob
     {
         get
         {
-            float radius = Baby ? Species == MobSpecies.Cow ? .75f : Species == MobSpecies.Chicken ? .5f : .7f : Species switch { MobSpecies.Cow => 1.2f, MobSpecies.Pig => 1.05f, MobSpecies.Sheep => 1.0f, MobSpecies.Chicken => .75f, MobSpecies.Spider => 1.25f, MobSpecies.GrizzlyBear => 1.45f, MobSpecies.Deer => 1.15f, MobSpecies.Wolf or MobSpecies.Coyote => 1.25f, MobSpecies.Slime => IsSlimeSplit ? 1.35f : .9f, MobSpecies.Tiger => 1.55f, MobSpecies.Rabbit => .65f, MobSpecies.Pheasant => 1.05f, MobSpecies.Turkey => .95f, MobSpecies.Robin or MobSpecies.Cardinal or MobSpecies.BlueJay or MobSpecies.Goldfinch => .55f, MobSpecies.Crow => .75f, MobSpecies.Raven => .95f, MobSpecies.Owl => .80f, _ => MathF.Max(1.05f, HalfWidth + 0.4f) };
-            float height = Baby ? Height + .15f : Species switch { MobSpecies.Chicken => 1.12f, MobSpecies.Cow => 1.88f, MobSpecies.Deer => 1.85f, MobSpecies.Zombie or MobSpecies.Skeleton => 1.95f, MobSpecies.Rabbit => 0.98f, MobSpecies.Tiger => 1.45f, MobSpecies.Pheasant => 1.15f, MobSpecies.Turkey => 1.38f, MobSpecies.Robin or MobSpecies.Cardinal or MobSpecies.BlueJay or MobSpecies.Goldfinch => 0.92f, MobSpecies.Crow => 1.05f, MobSpecies.Raven => 1.22f, MobSpecies.Owl => 1.22f, _ => Height + .22f };
+            float radius = Baby ? Species == MobSpecies.Cow ? .75f : Species == MobSpecies.Chicken ? .5f : .7f : Species switch { MobSpecies.Cow => 1.2f, MobSpecies.Pig => 1.05f, MobSpecies.Sheep => 1.0f, MobSpecies.Chicken => .75f, MobSpecies.Spider => 1.25f, MobSpecies.GrizzlyBear => 1.45f, MobSpecies.Deer => 1.15f, MobSpecies.Wolf or MobSpecies.Coyote => 1.25f, MobSpecies.Slime => IsSlimeSplit ? 1.35f : .9f, MobSpecies.Tiger => 1.55f, MobSpecies.Rabbit => .65f, MobSpecies.Pheasant => 1.05f, MobSpecies.Turkey => .95f, MobSpecies.Robin or MobSpecies.Cardinal or MobSpecies.BlueJay or MobSpecies.Goldfinch => .55f, MobSpecies.Crow => .75f, MobSpecies.Raven => .95f, MobSpecies.Owl => .80f, MobSpecies.Fairy => .85f, _ => MathF.Max(1.05f, HalfWidth + 0.4f) };
+            float height = Baby ? Height + .15f : Species switch { MobSpecies.Chicken => 1.12f, MobSpecies.Cow => 1.88f, MobSpecies.Deer => 1.85f, MobSpecies.Zombie or MobSpecies.Skeleton => 1.95f, MobSpecies.Rabbit => 0.98f, MobSpecies.Tiger => 1.45f, MobSpecies.Pheasant => 1.15f, MobSpecies.Turkey => 1.38f, MobSpecies.Robin or MobSpecies.Cardinal or MobSpecies.BlueJay or MobSpecies.Goldfinch => 0.92f, MobSpecies.Crow => 1.05f, MobSpecies.Raven => 1.22f, MobSpecies.Owl => 1.22f, MobSpecies.Fairy => 1.05f, _ => Height + .22f };
             return new(Position + new Vector3(-radius, 0, -radius), Position + new Vector3(radius, height, radius));
         }
     }
@@ -121,6 +121,7 @@ public sealed partial class PassiveMob
     private Vector3 _panicDirection;
     private float _idleSoundSeconds, _stepSoundDistance;
     private uint _soundSeed;
+    private readonly float _fairyHoverPhase;
     private float _hopPauseSeconds;
     private float _nextChargeCooldown = 6f;
     private float _nextPounceCooldown = 5f;
@@ -135,6 +136,7 @@ public sealed partial class PassiveMob
         Definition = Archetype.Definition;
         Position = state.Position; Yaw = state.Yaw; Health = state.Health;
         _soundSeed = unchecked((uint)aiSeed + (uint)Species * 997 + 1);
+        _fairyHoverPhase = (aiSeed & 0xFF) * 0.07f;
         ResetIdleSound();
         Sheared = state.Sheared; WoolSeconds = state.WoolSeconds;
         BabySeconds = state.BabySeconds; LoveSeconds = state.LoveSeconds; BreedCooldown = state.BreedCooldown; Bred = state.Bred;
@@ -150,6 +152,7 @@ public sealed partial class PassiveMob
         _decisionSeconds = 0.5f + _random.NextSingle() * 2;
         _hopPauseSeconds = 0.4f + _random.NextSingle() * 1.1f;
         _flightStateTimer = 2.0f + _random.NextSingle() * 6.0f;
+        if (Species == MobSpecies.Fairy) FlightState = BirdFlightState.Flying;
         _rabbitHopTimer = 0.6f + _random.NextSingle() * 1.4f;
         _peckCooldown = 2.0f + _random.NextSingle() * 4.0f;
         _flareCooldown = 4.0f + _random.NextSingle() * 6.0f;

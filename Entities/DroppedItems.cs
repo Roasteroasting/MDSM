@@ -11,9 +11,9 @@ using MDSM.Audio;
 namespace MDSM.Entities;
 
 public readonly record struct DroppedItemState(ItemId Item, int Count, Vector3 Position, float VerticalVelocity, float PickupDelay,
-    int Durability = 0, Guid InstanceId = default, string CustomName = null)
+    int Durability = 0, Guid InstanceId = default, string CustomName = null, SackContents Sack = null, Guid PairId = default)
 {
-    public ItemStack Stack => new(Item,Count,Durability,InstanceId,CustomName);
+    public ItemStack Stack => new(Item,Count,Durability,InstanceId,CustomName,Sack,PairId);
 }
 
 public sealed class DroppedItem
@@ -24,8 +24,10 @@ public sealed class DroppedItem
     public int Durability { get; private set; }
     public Guid InstanceId { get; }
     public string CustomName { get; }
+    public SackContents Sack { get; }
+    public Guid PairId { get; }
     internal uint NetworkId { get; set; }
-    public ItemStack Stack => new(Item,Count,Durability,InstanceId,CustomName);
+    public ItemStack Stack => new(Item,Count,Durability,InstanceId,CustomName,Sack,PairId);
     private FramedPosition _pose;
     private FramedPosition _previousPose;
     private float _phase, _previousPhase;
@@ -53,12 +55,12 @@ public sealed class DroppedItem
     public float VerticalVelocity { get; private set; }
     public float PickupDelay { get; internal set; }
     public float HeatBurnSeconds { get; internal set; }
-    public DroppedItemState Capture() => new(Item, Count, Position, VerticalVelocity, PickupDelay,Durability,InstanceId,CustomName);
+    public DroppedItemState Capture() => new(Item, Count, Position, VerticalVelocity, PickupDelay,Durability,InstanceId,CustomName,Sack,PairId);
     internal void Wear() { var next=Stack.Wear();Count=next.Count;Durability=next.Durability; }
 
     internal DroppedItem(DroppedItemState state)
     {
-        Item = state.Item; Count = state.Count; Position = state.Position;Durability=state.Durability;InstanceId=state.InstanceId;CustomName=state.CustomName;
+        Item = state.Item; Count = state.Count; Position = state.Position;Durability=state.Durability;InstanceId=state.InstanceId;CustomName=state.CustomName;Sack=state.Sack;PairId=state.PairId;
         VerticalVelocity = state.VerticalVelocity; PickupDelay = state.PickupDelay;
         _previousPose=_pose;
         float variation=state.Position.X*.73f+state.Position.Z*.51f+state.Item.Value*.013f;
@@ -195,7 +197,7 @@ public sealed partial class DroppedItems
             Math.Clamp(position.X, _world.LocalMinX + DroppedItem.Radius, _world.LocalMaxX - DroppedItem.Radius),
             Math.Clamp(position.Y, _world.MinY - 16f + DroppedItem.Radius, _world.MaxY + 16f),
             Math.Clamp(position.Z, _world.LocalMinZ + DroppedItem.Radius, _world.LocalMaxZ - DroppedItem.Radius));
-        var state=new DroppedItemState(stack.Item,stack.Count,clamped,0,pickupDelay,stack.Durability,stack.InstanceId,stack.CustomName);
+        var state=new DroppedItemState(stack.Item,stack.Count,clamped,0,pickupDelay,stack.Durability,stack.InstanceId,stack.CustomName,stack.Sack,stack.PairId);
         Validate(state,_world.Size);
         if(BurnsAt(stack.Item, clamped) || InstantlyHeatBurns(stack, clamped)){_world.Particles.BurnPuff(clamped);return true;}
         var entity=Make(state);entity.Throw(velocity);_items.Add(entity);
@@ -306,7 +308,7 @@ public sealed partial class DroppedItems
             }
         }
         if (!CanSpawn()) return;
-        var state = new DroppedItemState(stack.Item, stack.Count, _world.LocalPosition(position), 0, 0, stack.Durability, stack.InstanceId, stack.CustomName);
+        var state = new DroppedItemState(stack.Item, stack.Count, _world.LocalPosition(position), 0, 0, stack.Durability, stack.InstanceId, stack.CustomName, stack.Sack, stack.PairId);
         var entity = Make(state);
         entity.NetworkId = networkId;
         entity.ApplyRemoteState(_world, position, stack.Count, phase);
@@ -356,7 +358,7 @@ public sealed partial class DroppedItems
                     int next = _mergeNext[index];
                     var otherAbs = other.AbsolutePosition;
                     double ox = abs.X - otherAbs.X, oy = abs.Y - otherAbs.Y, oz = abs.Z - otherAbs.Z;
-                    if (ox * ox + oy * oy + oz * oz <= MergeRadius * MergeRadius)
+                    if (other.Stack.Compatible(item.Stack) && ox * ox + oy * oy + oz * oz <= MergeRadius * MergeRadius)
                     {
                         int moved = Math.Min(limit - other.Count, item.Count);
                         other.Count += moved; item.Count -= moved;

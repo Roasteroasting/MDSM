@@ -111,6 +111,11 @@ public sealed partial class PassiveMob
             StartFlutterGlide(away);
             return;
         }
+        if (Species == MobSpecies.Fairy)
+        {
+            ForcePanic(away, 2.8f);
+            return;
+        }
         if (MobDefinitions.IsFlyingBird(Species))
         {
             StartleToFlight(away);
@@ -167,6 +172,11 @@ public sealed partial class PassiveMob
             AttackSwingProgress = _attackSwingSeconds <= 0f ? 0f : 1f - (_attackSwingSeconds / AttackSwingDuration);
         }
 
+        if (Species == MobSpecies.Fairy)
+        {
+            UpdateFairyFlight(world, dt);
+            return;
+        }
         if (MobDefinitions.IsFlyingBird(Species))
         {
             if (!_birdInitialized)

@@ -151,6 +151,7 @@ public sealed partial class MultiplayerHost
             if (!removedCreative) world.Containers.Reattach(contents);
             else
             {
+                if (block == SubterraneanContent.TeleporterBlock) world.Teleporters.UnregisterBroken(req.Cell, out _);
                 Vector3 creativeCenter = world.Center(req.Cell);
                 world.Sounds?.Block(MDSM.Audio.SoundKind.Break, block, creativeCenter);
                 world.Particles.Burst(block, creativeCenter);
@@ -180,11 +181,17 @@ public sealed partial class MultiplayerHost
         world.Containers.Detach(req.Cell);
         bool removed = world.RemoveHarvestedBlock(req.Cell, session.Items, totalDrops);
         if (!removed) { world.Containers.Reattach(container); return; }
+        Guid brokenTelePair = Guid.Empty;
+        if (block == SubterraneanContent.TeleporterBlock)
+            world.Teleporters.UnregisterBroken(req.Cell, out brokenTelePair);
 
         Vector3 center = world.Center(req.Cell);
         world.Sounds?.Block(MDSM.Audio.SoundKind.Break, block, center);
         world.Particles.Burst(block, center);
-        for (int i = 0; i < lootCount; i++) session.Items.Spawn(loot[i], 1, center);
+        if (block == SubterraneanContent.TeleporterBlock)
+            session.Items.TrySpawn(new ItemStack(SubterraneanContent.TeleporterItem, 1, pairId: brokenTelePair), center, 0.35f);
+        else
+            for (int i = 0; i < lootCount; i++) session.Items.Spawn(loot[i], 1, center);
         if (container != null)
             for (int i = 0; i < container.SlotCount; i++)
                 if (!container[i].IsEmpty) session.Items.TrySpawn(container[i], center, 0.35f);

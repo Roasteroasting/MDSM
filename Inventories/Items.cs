@@ -10,7 +10,7 @@ namespace MDSM.Inventories;
 public readonly record struct ItemId(int Value);
 public enum ToolKind { None, Pickaxe, Axe, Sword, Shovel, Bow, Shears, Hoe, FlintAndSteel, GlassCutter }
 public enum ToolTier { None, Wood, Stone, Iron, Diamond, Obsidian, Titanium, HardenedSteel, Tantalum, TungstenCarbide, TantalumHafniumCarbide }
-public enum ArmorSlot { None=-1, Helmet, Chestplate, Leggings, Boots }
+public enum ArmorSlot { None=-1, Helmet, Chestplate, Leggings, Boots, Face }
 public enum ArmorMaterial { Leather, Wood, Stone, Iron, Diamond, Obsidian, Titanium, HardenedSteel, Tantalum, TungstenCarbide, TantalumHafniumCarbide }
 public readonly record struct ItemDefinition(string Name, int StackLimit = 64, ToolKind Tool = ToolKind.None,
     ToolTier Tier = ToolTier.None, int Durability = 0, int Sprite = -1, ArmorSlot Armor=ArmorSlot.None,int ArmorPoints=0,
@@ -107,7 +107,7 @@ public static class Items
         ?DeepContent.Armor(material,slot)
         :material is >=ArmorMaterial.Leather and <=ArmorMaterial.Obsidian && slot is >=ArmorSlot.Helmet and <=ArmorSlot.Boots
         ?new((ushort)(304+(int)material*4+(int)slot)):throw new ArgumentException("Invalid armor.");
-    public static bool LavaResistant(ItemId item)=>item.Value==(byte)BlockType.Obsidian || Get(item).Tier==ToolTier.Obsidian || item.Value is >=324 and <=327;
+    public static bool LavaResistant(ItemId item)=>item.Value==(byte)BlockType.Obsidian || Get(item).Tier==ToolTier.Obsidian || item.Value is >=324 and <=327 || item==SubterraneanContent.ObsidianSack;
     public static ItemId Tool(ToolTier tier,ToolKind kind) => tier is >=ToolTier.Titanium and <=ToolTier.TantalumHafniumCarbide
         ?DeepContent.Tool(tier,kind)
         :kind==ToolKind.Hoe && tier is >=ToolTier.Wood and <=ToolTier.Obsidian
@@ -150,9 +150,11 @@ public readonly record struct ItemStack
     public int Durability { get; }
     public Guid InstanceId { get; }
     public string CustomName { get; }
+    public SackContents Sack { get; }
+    public Guid PairId { get; }
     public int Limit => IsEmpty ? Maximum : Durability>0?1:Items.StackLimit(Item);
     public bool IsEmpty => Count == 0;
-    public ItemStack(ItemId item, int count, int durability = -1, Guid instanceId = default, string customName = null)
+    public ItemStack(ItemId item, int count, int durability = -1, Guid instanceId = default, string customName = null, SackContents sack = null, Guid pairId = default)
     {
         if (!Items.IsDefined(item) || count < 1 || count > Items.StackLimit(item))
             throw new ArgumentException("Invalid item stack quantity.");
@@ -161,7 +163,7 @@ public readonly record struct ItemStack
         {
             durability=Math.Max(0,durability);
             if(durability>0&&(count!=1||instanceId==Guid.Empty)||durability==0&&instanceId!=Guid.Empty)throw new ArgumentException("Invalid unknown equipment metadata.");
-            Item=item;Count=count;Durability=durability;InstanceId=instanceId;CustomName=null;return;
+            Item=item;Count=count;Durability=durability;InstanceId=instanceId;CustomName=null;Sack=null;PairId=Guid.Empty;return;
         }
         if (maximumDurability > 0)
         {
@@ -178,13 +180,17 @@ public readonly record struct ItemStack
         Count = count;
         Durability=durability;
         CustomName=item==WildlifeContent.Nametag?WildlifeContent.SanitizeCustomName(customName):null;
+        Sack=item==SubterraneanContent.ObsidianSack && sack is { IsEmpty: false } ? sack : null;
+        PairId=item==SubterraneanContent.TeleporterItem ? pairId : Guid.Empty;
     }
-    public ItemStack WithCount(int count) => count == 0 ? default : new ItemStack(Item, count, Durability, InstanceId, CustomName);
-    public ItemStack WithCustomName(string name) => IsEmpty || Item != WildlifeContent.Nametag ? this : new ItemStack(Item, Count, Durability, InstanceId, name);
+    public ItemStack WithCount(int count) => count == 0 ? default : new ItemStack(Item, count, Durability, InstanceId, CustomName, Sack, PairId);
+    public ItemStack WithCustomName(string name) => IsEmpty || Item != WildlifeContent.Nametag ? this : new ItemStack(Item, Count, Durability, InstanceId, name, Sack, PairId);
+    public ItemStack WithSack(SackContents sack) => IsEmpty || Item != SubterraneanContent.ObsidianSack ? this : new ItemStack(Item, Count, Durability, InstanceId, CustomName, sack, PairId);
+    public ItemStack WithPairId(Guid pairId) => IsEmpty || Item != SubterraneanContent.TeleporterItem ? this : new ItemStack(Item, Count, Durability, InstanceId, CustomName, Sack, pairId);
     public ItemStack Wear() => Wear(1);
-    public ItemStack Wear(int amount) => MDSM.ContentModel.RuntimeContent.IsMissing(Item)||Durability <= 0||amount <= 0 ? this : Durability <= amount ? default : new(Item,1,Durability-amount,InstanceId,CustomName);
-    public ItemStack Fresh() => MDSM.ContentModel.RuntimeContent.IsMissing(Item)?this:Durability>0 ? new(Item,1) : this;
-    public bool Compatible(ItemStack other) => !IsEmpty && !other.IsEmpty && Item==other.Item && Limit>1 && CustomName==other.CustomName;
+    public ItemStack Wear(int amount) => MDSM.ContentModel.RuntimeContent.IsMissing(Item)||Durability <= 0||amount <= 0 ? this : Durability <= amount ? default : new(Item,1,Durability-amount,InstanceId,CustomName,Sack,PairId);
+    public ItemStack Fresh() => MDSM.ContentModel.RuntimeContent.IsMissing(Item)?this:Durability>0 ? new(Item,1) : Item==SubterraneanContent.TeleporterItem ? new(Item,Count,pairId:Guid.NewGuid()) : this;
+    public bool Compatible(ItemStack other) => !IsEmpty && !other.IsEmpty && Item==other.Item && Limit>1 && CustomName==other.CustomName && PairId==other.PairId && Sack==null && other.Sack==null;
 
     // Only binary compatibility readers may temporarily hold pre-v9 stacked food.
     // It is split into valid stacks before the loaded world is returned to gameplay.
