@@ -218,6 +218,9 @@ internal static class StructureGenerationChecks
                     // Verify foundation / stilt grounding on key structural columns.
                     VerifyGrounding(world, in anchor);
 
+                    // Verify roof completeness, unobstructed window exteriors, and watchtower stair headroom.
+                    VerifyStructureGeometry(world, in anchor);
+
                     // Verify daytime guard roof cover + Peaceful stripping.
                     if (kind is StructureKind.MossyWatchtower or StructureKind.ScrublandShrine)
                     {
@@ -471,6 +474,116 @@ internal static class StructureGenerationChecks
         }
     }
 
+    private static BlockType LocalBlock(World world, in StructureAnchor anchor, int lx, int ly, int lz)
+    {
+        StructureStampContext.RotateOffset(lx, lz, anchor.Rotation, out int rx, out int rz);
+        return world.GetBlock(anchor.Origin.X + rx, anchor.Origin.Y + ly, anchor.Origin.Z + rz);
+    }
+
+    private static void VerifyStructureGeometry(World world, in StructureAnchor anchor)
+    {
+        switch (anchor.Kind)
+        {
+            case StructureKind.TrappersCabin:
+            {
+                (int Lz, int Ly)[] profile = { (-4, 3), (-3, 4), (-2, 5), (-1, 6), (0, 6), (0, 7), (1, 6), (2, 5), (3, 4), (4, 3) };
+                for (int lx = -5; lx <= 5; lx++)
+                foreach (var (lz, ly) in profile)
+                {
+                    BlockType b = LocalBlock(world, in anchor, lx, ly, lz);
+                    Require(b != BlockType.Air, $"TrappersCabin roof hole at local ({lx},{ly},{lz}).");
+                }
+                ((int Wx, int Wy, int Wz), (int Ox, int Oy, int Oz))[] windows =
+                {
+                    ((-4, 2, 0), (-5, 2, 0)),
+                    ((-4, 2, -1), (-5, 2, -1)),
+                    ((-2, 2, -3), (-2, 2, -4)),
+                    ((2, 2, -3), (2, 2, -4)),
+                    ((-2, 2, 3), (-2, 2, 4)),
+                    ((2, 2, 3), (2, 2, 4))
+                };
+                foreach (var (win, ext) in windows)
+                {
+                    Require(LocalBlock(world, in anchor, win.Wx, win.Wy, win.Wz) == BlockType.GlassPane, $"TrappersCabin missing window at {win}.");
+                    BlockType outside = LocalBlock(world, in anchor, ext.Ox, ext.Oy, ext.Oz);
+                    Require(outside == BlockType.Air, $"TrappersCabin window {win} blocked outside at {ext} by {outside}.");
+                }
+                break;
+            }
+            case StructureKind.BogShack:
+            {
+                (int Lx, int Ly)[] profile = { (-3, 3), (-2, 4), (-1, 5), (0, 5), (0, 6), (1, 5), (2, 4), (3, 3) };
+                for (int lz = -3; lz <= 3; lz++)
+                foreach (var (lx, ly) in profile)
+                {
+                    BlockType b = LocalBlock(world, in anchor, lx, ly, lz);
+                    Require(b != BlockType.Air, $"BogShack roof hole at local ({lx},{ly},{lz}).");
+                }
+                ((int Wx, int Wy, int Wz), (int Ox, int Oy, int Oz))[] windows =
+                {
+                    ((-2, 2, 0), (-3, 2, 0)),
+                    ((2, 2, 0), (3, 2, 0)),
+                    ((0, 2, -2), (0, 2, -3))
+                };
+                foreach (var (win, ext) in windows)
+                {
+                    Require(LocalBlock(world, in anchor, win.Wx, win.Wy, win.Wz) == BlockType.GlassPane, $"BogShack missing window at {win}.");
+                    BlockType outside = LocalBlock(world, in anchor, ext.Ox, ext.Oy, ext.Oz);
+                    Require(outside == BlockType.Air, $"BogShack window {win} blocked outside at {ext} by {outside}.");
+                }
+                break;
+            }
+            case StructureKind.AlpineRefuge:
+            {
+                (int Lx, int Ly)[] profile = { (-4, 3), (-3, 4), (-2, 5), (-1, 6), (0, 6), (0, 7), (1, 6), (2, 5), (3, 4), (4, 3) };
+                for (int lz = -4; lz <= 3; lz++)
+                foreach (var (lx, ly) in profile)
+                {
+                    BlockType b = LocalBlock(world, in anchor, lx, ly, lz);
+                    Require(b != BlockType.Air, $"AlpineRefuge roof hole at local ({lx},{ly},{lz}).");
+                }
+                ((int Wx, int Wy, int Wz), (int Ox, int Oy, int Oz))[] windows =
+                {
+                    ((-3, 2, -1), (-4, 2, -1)),
+                    ((0, 2, -3), (0, 2, -4))
+                };
+                foreach (var (win, ext) in windows)
+                {
+                    Require(LocalBlock(world, in anchor, win.Wx, win.Wy, win.Wz) == BlockType.GlassPane, $"AlpineRefuge missing window at {win}.");
+                    BlockType outside = LocalBlock(world, in anchor, ext.Ox, ext.Oy, ext.Oz);
+                    Require(outside == BlockType.Air, $"AlpineRefuge window {win} blocked outside at {ext} by {outside}.");
+                }
+                break;
+            }
+            case StructureKind.MossyWatchtower:
+            {
+                (int Lx, int Ly, int Lz, bool IsStair)[] flightCells =
+                {
+                    // Flight 1 (Ground -> Floor 1)
+                    (-2, 0, 2, false), (-2, 1, 1, true), (-2, 2, 0, true), (-2, 3, -1, true),
+                    // Flight 2 (Floor 1 -> Floor 2)
+                    (-2, 4, -2, false), (-1, 5, -2, true), (0, 6, -2, true), (1, 7, -2, true),
+                    // Flight 3 (Floor 2 -> Lookout Deck)
+                    (2, 8, -2, false), (2, 9, -1, true), (2, 10, 0, true), (2, 11, 1, true)
+                };
+                foreach (var (lx, ly, lz, isStair) in flightCells)
+                {
+                    BlockType baseBlock = LocalBlock(world, in anchor, lx, ly, lz);
+                    if (isStair)
+                        Require(baseBlock == BlockType.CobblestoneStairs, $"MossyWatchtower expected stair at ({lx},{ly},{lz}), got {baseBlock}.");
+                    else
+                        Require(Blocks.IsSolid(baseBlock), $"MossyWatchtower expected solid stair entry at ({lx},{ly},{lz}), got {baseBlock}.");
+                    for (int h = 1; h <= 3; h++)
+                    {
+                        BlockType above = LocalBlock(world, in anchor, lx, ly + h, lz);
+                        Require(above == BlockType.Air, $"MossyWatchtower stair headroom blocked at ({lx},{ly + h},{lz}) above ({lx},{ly},{lz}): found {above}.");
+                    }
+                }
+                break;
+            }
+        }
+    }
+
     private static void VerifyGrounding(World world, in StructureAnchor anchor)
     {
         (int Lx, int Lz)[] probes = anchor.Kind switch
@@ -494,7 +607,7 @@ internal static class StructureGenerationChecks
                 BlockType b = world.GetBlock(wx, y, wz);
                 if (!Blocks.IsSolid(b) || Water.IsWater(b) || WoodContent.IsLeaves(b))
                     throw new InvalidOperationException($"{anchor.Kind} floating column at ({wx},{y},{wz}) found {b}.");
-                if (b is BlockType.Stone or BlockType.Dirt or BlockType.Sand or BlockType.Gravel or BlockType.Clay or BlockType.Grass)
+                if (RockContent.IsNaturalHostRock(b) || b is BlockType.Dirt or BlockType.Sand or BlockType.Gravel or BlockType.Clay or BlockType.Grass)
                 {
                     hitNaturalGround = true;
                     break;

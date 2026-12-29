@@ -140,10 +140,13 @@ internal sealed class BogShackBuilder : IStructureBuilder
             ctx.SetStairs(3, 3, lz, willow.Stairs, 3, false);
         }
 
-        // Side windows and doorway.
+        // Side windows (unobstructed exterior Air) and doorway.
         ctx.SetBlock(-2, 2, 0, BlockType.GlassPane);
+        ctx.SetBlock(-3, 2, 0, BlockType.Air);
         ctx.SetBlock(2, 2, 0, BlockType.GlassPane);
+        ctx.SetBlock(3, 2, 0, BlockType.Air);
         ctx.SetBlock(0, 2, -2, BlockType.GlassPane);
+        ctx.SetBlock(0, 2, -3, BlockType.Air);
         ctx.SetDoor(0, 1, 2, willow, 2, rightHinge: false, open: false);
 
         // Warm marsh lanterns on dock & porch posts.
@@ -158,6 +161,6 @@ internal sealed class BogShackBuilder : IStructureBuilder
         ctx.SetChest(-1, 1, -1, 2, StructureKind.BogShack);
         ctx.SetOrientedBlock(1, 1, -1, BlockType.CraftingTable, 2);
         ctx.SetFurnace(1, 1, 0, 3, BlockType.Smoker, fuelCount: 3);
-        ctx.SetWallTorch(-1, 2, 0, 3);
+        ctx.SetWallTorch(-1, 2, 1, 3);
     }
 }

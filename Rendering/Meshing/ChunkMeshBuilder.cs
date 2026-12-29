@@ -487,6 +487,8 @@ internal sealed partial class ChunkMeshBuilder
                 int orientation = Blocks.HasPlacementOrientation(block) && world.Structures.TryGetValue(new(worldX, y, worldZ), out var placement)
                     ? placement.Facing : 0;
                 bool isGrass = block == BlockType.Grass;
+                bool isOre = RockContent.IsOre(block);
+                int oreTile = -1;
                 BlockType aboveBlock = isGrass ? SampleHaloBlock(worldX, y + 1, worldZ) : BlockType.Air;
                 bool snowyGrass = isGrass && (aboveBlock == BlockType.Snow || IsSnowLoggedPlant(aboveBlock, worldX, y + 1, worldZ));
                 bool isGlassCube = Blocks.GlassCube(block);
@@ -519,7 +521,16 @@ internal sealed partial class ChunkMeshBuilder
                         EvaluateLeafTint(world, block, x, y, z, worldX, worldZ, activeProfile);
                     }
 
-                    int tile = isGrass && face.Normal.Y == 0 && snowyGrass ? Blocks.SnowyGrassTile : Blocks.Tile(block, face.Normal);
+                    int tile;
+                    if (isOre)
+                    {
+                        if (oreTile < 0) oreTile = ResolveOreTile(block, worldX, y, worldZ);
+                        tile = oreTile;
+                    }
+                    else
+                    {
+                        tile = isGrass && face.Normal.Y == 0 && snowyGrass ? Blocks.SnowyGrassTile : Blocks.Tile(block, face.Normal);
+                    }
                     if (block == BlockType.PowerSwitch && face.Normal.Z < 0 && world.Structure(new(worldX, y, worldZ)).Open) tile = 110;
                     if (ElectricalNetwork.IsGate(block) && face.Normal.Z > 0) tile = 111;
                     bool skipShadow = isLeaf && isNeighborLeaf;
@@ -659,6 +670,25 @@ internal sealed partial class ChunkMeshBuilder
         if (text) TextVertexCount = at;
         else if (translucent) TranslucentVertexCount = at;
         else VertexCount = at;
+    }
+
+    private int ResolveOreTile(BlockType ore, long worldX, int y, long worldZ)
+    {
+        Span<int> total = stackalloc int[6];
+        Span<int> cardinal = stackalloc int[6];
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            if (dx == 0 && dy == 0 && dz == 0) continue;
+            BlockType neighbor = SampleHaloBlock(worldX + dx, y + dy, worldZ + dz);
+            int hostIdx = RockContent.NaturalHostRockIndex(neighbor);
+            if (hostIdx < 0) continue;
+            total[hostIdx]++;
+            if ((dx == 0 ? 0 : 1) + (dy == 0 ? 0 : 1) + (dz == 0 ? 0 : 1) == 1)
+                cardinal[hostIdx]++;
+        }
+        return RockContent.OreTileForHostIndex(ore, RockContent.SelectHostRockPlurality(total, cardinal));
     }
 
     private Color Lit(Color color, Vector3 position)

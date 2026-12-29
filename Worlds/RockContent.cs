@@ -49,6 +49,72 @@ public static class RockContent
         => b == BlockType.Stone || b == Limestone || b == Slate || b == Granite || b == Basalt || b == Marble;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsOre(BlockType b)
+        => b is BlockType.IronOre or BlockType.CoalOre or BlockType.DiamondOre or BlockType.CopperOre;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int NaturalHostRockIndex(BlockType b)
+    {
+        if (b == BlockType.Stone) return 0;
+        if (b == Limestone) return 1;
+        if (b == Slate) return 2;
+        if (b == Granite) return 3;
+        if (b == Basalt) return 4;
+        if (b == Marble) return 5;
+        return -1;
+    }
+
+    public static BlockType HostRockFromIndex(int index) => index switch
+    {
+        1 => Limestone,
+        2 => Slate,
+        3 => Granite,
+        4 => Basalt,
+        5 => Marble,
+        _ => BlockType.Stone
+    };
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int OreTileForHostIndex(BlockType ore, int hostIndex)
+    {
+        if ((uint)(hostIndex - 1) < 5u)
+        {
+            return ore switch
+            {
+                BlockType.IronOre => 251 + hostIndex,
+                BlockType.CoalOre => 256 + hostIndex,
+                BlockType.DiamondOre => 261 + hostIndex,
+                BlockType.CopperOre => 266 + hostIndex,
+                _ => Blocks.Get(ore).SideTile
+            };
+        }
+        return Blocks.Get(ore).SideTile;
+    }
+
+    public static int OreTileForHost(BlockType ore, BlockType hostRock)
+        => OreTileForHostIndex(ore, NaturalHostRockIndex(hostRock));
+
+    internal static int SelectHostRockPlurality(System.ReadOnlySpan<int> totalCounts, System.ReadOnlySpan<int> cardinalCounts)
+    {
+        int bestIdx = -1;
+        int bestTotal = 0;
+        int bestCardinal = -1;
+        for (int i = 0; i < 6; i++)
+        {
+            int t = totalCounts[i];
+            if (t <= 0) continue;
+            int c = cardinalCounts[i];
+            if (t > bestTotal || (t == bestTotal && c > bestCardinal))
+            {
+                bestIdx = i;
+                bestTotal = t;
+                bestCardinal = c;
+            }
+        }
+        return bestIdx;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsRawRock(BlockType b)
         => b == Limestone || b == Slate || b == Granite || b == Basalt || b == Marble;
 
@@ -147,5 +213,30 @@ public static class RockContent
         Marble = marble.Raw; PolishedMarble = marble.Crafted; PolishedMarbleSlab = marble.Slab; PolishedMarbleStairs = marble.Stairs; DoublePolishedMarbleSlab = marble.DoubleSlab;
 
         Families = new[] { lime, slate, granite, basalt, marble };
+
+        // Register dynamic mesh-time ore texture variants (terrain.png 252..255, terrain-2.png 256..271).
+        TextureRegistries.Terrain.Alias(new("mdsm:block/limestone_iron_ore/side"), 252);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/slate_iron_ore/side"), 253);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/granite_iron_ore/side"), 254);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/basalt_iron_ore/side"), 255);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/marble_iron_ore/side"), 256);
+
+        TextureRegistries.Terrain.Alias(new("mdsm:block/limestone_coal_ore/side"), 257);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/slate_coal_ore/side"), 258);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/granite_coal_ore/side"), 259);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/basalt_coal_ore/side"), 260);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/marble_coal_ore/side"), 261);
+
+        TextureRegistries.Terrain.Alias(new("mdsm:block/limestone_diamond_ore/side"), 262);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/slate_diamond_ore/side"), 263);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/granite_diamond_ore/side"), 264);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/basalt_diamond_ore/side"), 265);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/marble_diamond_ore/side"), 266);
+
+        TextureRegistries.Terrain.Alias(new("mdsm:block/limestone_copper_ore/side"), 267);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/slate_copper_ore/side"), 268);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/granite_copper_ore/side"), 269);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/basalt_copper_ore/side"), 270);
+        TextureRegistries.Terrain.Alias(new("mdsm:block/marble_copper_ore/side"), 271);
     }
 }

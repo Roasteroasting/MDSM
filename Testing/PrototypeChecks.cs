@@ -359,7 +359,7 @@ internal static class PrototypeChecks
         float tileSpanPx = (TextureAtlas.Uv(17, 1, 1).X - TextureAtlas.Uv(17, 0, 0).X) * 256f;
         Require(tileSpanPx >= 15.99f && tileSpanPx < 16f, $"Expected full edge-to-edge 16x16 UV span inside tile bounds, got {tileSpanPx:F4}px.");
 
-        foreach (int invalid in new[] { -1, 256 })
+        foreach (int invalid in new[] { -1, MDSM.ContentModel.TextureRegistries.Terrain.Count })
         {
             bool rejected = false;
             try { TextureAtlas.Source(invalid); }

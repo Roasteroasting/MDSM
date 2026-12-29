@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using MDSM.ContentModel;
 using MDSM.Gameplay;
 using MDSM.Inventories;
+using MDSM.Rendering;
 using MDSM.Worlds;
 using MDSM.Worlds.Generation;
 using MDSM.Worlds.Streaming;
@@ -38,6 +42,7 @@ internal static class GeologicalRockChecks
         DropsCraftingAndDoubleSlabs();
         DistributionAndContiguity();
         AlpineHighlandsGeology();
+        OreHostTextureVariants();
         OresAndDeterminism();
     }
 
@@ -437,6 +442,209 @@ internal static class GeologicalRockChecks
             Require(shareHigh <= 75.0, $"AlpineHighlands rock {rock} dominates too much at y >= 64 ({shareHigh:F1}% > 75%).");
         }
         Require(singletonPct < 1.0, $"AlpineHighlands singleton rate too high ({singletonPct:F3}% >= 1.0%).");
+    }
+
+    private static void OreHostTextureVariants()
+    {
+        // 1. Verify all 20 registered ore-host variant aliases, tiles, and pages.
+        (BlockType Ore, BlockType Host, int Tile, int Page, string Key)[] expected =
+        {
+            (BlockType.IronOre, RockContent.Limestone, 252, 0, "mdsm:block/limestone_iron_ore/side"),
+            (BlockType.IronOre, RockContent.Slate,     253, 0, "mdsm:block/slate_iron_ore/side"),
+            (BlockType.IronOre, RockContent.Granite,   254, 0, "mdsm:block/granite_iron_ore/side"),
+            (BlockType.IronOre, RockContent.Basalt,    255, 0, "mdsm:block/basalt_iron_ore/side"),
+            (BlockType.IronOre, RockContent.Marble,    256, 1, "mdsm:block/marble_iron_ore/side"),
+
+            (BlockType.CoalOre, RockContent.Limestone, 257, 1, "mdsm:block/limestone_coal_ore/side"),
+            (BlockType.CoalOre, RockContent.Slate,     258, 1, "mdsm:block/slate_coal_ore/side"),
+            (BlockType.CoalOre, RockContent.Granite,   259, 1, "mdsm:block/granite_coal_ore/side"),
+            (BlockType.CoalOre, RockContent.Basalt,    260, 1, "mdsm:block/basalt_coal_ore/side"),
+            (BlockType.CoalOre, RockContent.Marble,    261, 1, "mdsm:block/marble_coal_ore/side"),
+
+            (BlockType.DiamondOre, RockContent.Limestone, 262, 1, "mdsm:block/limestone_diamond_ore/side"),
+            (BlockType.DiamondOre, RockContent.Slate,     263, 1, "mdsm:block/slate_diamond_ore/side"),
+            (BlockType.DiamondOre, RockContent.Granite,   264, 1, "mdsm:block/granite_diamond_ore/side"),
+            (BlockType.DiamondOre, RockContent.Basalt,    265, 1, "mdsm:block/basalt_diamond_ore/side"),
+            (BlockType.DiamondOre, RockContent.Marble,    266, 1, "mdsm:block/marble_diamond_ore/side"),
+
+            (BlockType.CopperOre, RockContent.Limestone, 267, 1, "mdsm:block/limestone_copper_ore/side"),
+            (BlockType.CopperOre, RockContent.Slate,     268, 1, "mdsm:block/slate_copper_ore/side"),
+            (BlockType.CopperOre, RockContent.Granite,   269, 1, "mdsm:block/granite_copper_ore/side"),
+            (BlockType.CopperOre, RockContent.Basalt,    270, 1, "mdsm:block/basalt_copper_ore/side"),
+            (BlockType.CopperOre, RockContent.Marble,    271, 1, "mdsm:block/marble_copper_ore/side"),
+        };
+        foreach (var e in expected)
+        {
+            Require(RockContent.OreTileForHost(e.Ore, e.Host) == e.Tile, $"Mapping mismatch for {e.Ore} in {e.Host}.");
+            Require(TextureRegistries.Terrain.Resolve(new(e.Key)) == e.Tile, $"Alias mismatch for {e.Key}.");
+            Require(TextureRegistries.Terrain.Region(e.Tile).Page == e.Page, $"Page mismatch for tile {e.Tile}.");
+        }
+        Require(RockContent.OreTileForHost(BlockType.IronOre, BlockType.Stone) == Blocks.Get(BlockType.IronOre).SideTile, "Stone fallback failed.");
+        Require(RockContent.OreTileForHost(BlockType.CoalOre, BlockType.Dirt) == Blocks.Get(BlockType.CoalOre).SideTile, "Non-rock fallback failed.");
+
+        static void FillNeighbors(World w, Point3 center, Func<int, int, int, BlockType> pick)
+        {
+            for (int dy = -1; dy <= 1; dy++)
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dy == 0 && dz == 0) continue;
+                w.SetBlock(center.X + dx, center.Y + dy, center.Z + dz, pick(dx, dy, dz));
+            }
+        }
+
+        static void AssertOreQuadMatchesTile(ChunkMeshBuilder builder, int expectedTile, string label)
+        {
+            int expectedPage = TextureRegistries.Terrain.Region(expectedTile).Page;
+            Require(builder.VertexCount >= 6, $"{label}: expected emitted ore geometry, got {builder.VertexCount} verts.");
+            Require(builder.TexturePages[0] == expectedPage, $"{label}: expected page {expectedPage}, got {builder.TexturePages[0]}.");
+            Require(builder.HasMultiPageTextures == (expectedPage != 0), $"{label}: HasMultiPageTextures mismatch.");
+            var r = TextureRegistries.Terrain.Region(expectedTile);
+            float uMin = r.Pixels.X / (float)r.Width, uMax = r.Pixels.Right / (float)r.Width;
+            float vMin = r.Pixels.Y / (float)r.Height, vMax = r.Pixels.Bottom / (float)r.Height;
+            for (int i = 0; i < builder.VertexCount; i++)
+            {
+                var uv = builder.Vertices[i].TextureCoordinate;
+                Require(uv.X >= uMin && uv.X <= uMax && uv.Y >= vMin && uv.Y <= vMax,
+                    $"{label}: UV ({uv.X:F4},{uv.Y:F4}) outside tile {expectedTile} bounds [{uMin:F4}..{uMax:F4}]x[{vMin:F4}..{vMax:F4}].");
+            }
+        }
+
+        var world = new World(1, WorldSize.Small, false);
+        var builder = new ChunkMeshBuilder { SmoothLighting = false };
+
+        // 2. Exact requested scenario: 14 non-rock/ore + 7 Granite + 5 Slate -> Granite Coal Ore (259, page 1).
+        var c1 = new Point3(8, 20, 8);
+        world.SetBlock(c1.X, c1.Y, c1.Z, BlockType.CoalOre);
+        BlockType[] nonRocks = { BlockType.Air, BlockType.Dirt, BlockType.Gravel, BlockType.IronOre, BlockType.Bedrock, BlockType.WaterSource };
+        int nIdx = 0;
+        FillNeighbors(world, c1, (dx, dy, dz) =>
+        {
+            int k = nIdx++;
+            if (k < 7) return RockContent.Granite;
+            if (k < 12) return RockContent.Slate;
+            return nonRocks[(k - 12) % nonRocks.Length]; // Starts with Air so face is exposed!
+        });
+        builder.BuildBlock(world, c1);
+        AssertOreQuadMatchesTile(builder, 259, "14 non-rock + 7 Granite + 5 Slate");
+
+        // 3. Zero natural rocks -> default Stone Diamond Ore (21, page 0).
+        var c2 = new Point3(16, 20, 8);
+        world.SetBlock(c2.X, c2.Y, c2.Z, BlockType.DiamondOre);
+        nIdx = 0;
+        FillNeighbors(world, c2, (_, _, _) => nonRocks[(nIdx++) % nonRocks.Length]);
+        builder.BuildBlock(world, c2);
+        AssertOreQuadMatchesTile(builder, Blocks.Get(BlockType.DiamondOre).SideTile, "0 natural rock fallback");
+
+        // 4a. Tie-break by 6-cardinal face-adjacent neighbors: 4 Slate (1 cardinal + 3 corners) vs 4 Basalt (3 cardinal + 1 corner) -> Basalt Copper Ore (270).
+        var c3 = new Point3(24, 20, 8);
+        world.SetBlock(c3.X, c3.Y, c3.Z, BlockType.CopperOre);
+        FillNeighbors(world, c3, (dx, dy, dz) =>
+        {
+            if (dx == 1 && dy == 0 && dz == 0) return RockContent.Slate;
+            if (dx == 1 && dy == 1 && dz == 1) return RockContent.Slate;
+            if (dx == -1 && dy == 1 && dz == 1) return RockContent.Slate;
+            if (dx == 1 && dy == -1 && dz == 1) return RockContent.Slate;
+            if (dx == -1 && dy == 0 && dz == 0) return RockContent.Basalt;
+            if (dx == 0 && dy == 1 && dz == 0) return RockContent.Basalt;
+            if (dx == 0 && dy == -1 && dz == 0) return RockContent.Basalt;
+            if (dx == -1 && dy == -1 && dz == -1) return RockContent.Basalt;
+            return BlockType.Air;
+        });
+        builder.BuildBlock(world, c3);
+        AssertOreQuadMatchesTile(builder, 270, "Cardinal tie-break Basalt over Slate");
+
+        // 4b. Exact tie on both 26-neighbor and 6-cardinal counts (2 cardinal Limestone vs 2 cardinal Marble) -> deterministic Limestone Iron Ore (252).
+        var c4 = new Point3(32, 20, 8);
+        world.SetBlock(c4.X, c4.Y, c4.Z, BlockType.IronOre);
+        FillNeighbors(world, c4, (dx, dy, dz) =>
+        {
+            if ((dx == 1 || dx == -1) && dy == 0 && dz == 0) return RockContent.Limestone;
+            if (dx == 0 && dy == 0 && (dz == 1 || dz == -1)) return RockContent.Marble;
+            return BlockType.Air;
+        });
+        builder.BuildBlock(world, c4);
+        AssertOreQuadMatchesTile(builder, 252, "Deterministic exact tie Limestone over Marble");
+
+        // 5. Inventory/held/drop AppendCube remains default Stone ore texture (page 0).
+        builder.Clear();
+        builder.AppendCube(BlockType.CoalOre, Vector3.Zero);
+        AssertOreQuadMatchesTile(builder, Blocks.Get(BlockType.CoalOre).SideTile, "AppendCube default Stone Coal Ore");
+
+        // 6. Cross-section boundary sampling via real Infinite SectionMeshSnapshot (local 15,0,15 reading Marble in neighbors).
+        string parent = Path.GetFullPath(AppContext.BaseDirectory);
+        string dir = Path.Combine(parent, ".ore-variant-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        World streamed = null;
+        try
+        {
+            streamed = World.OpenStreamed(173, Path.Combine(dir, "regions"), loaded: 2, render: 0, simulation: 0, generatorVersion: 6);
+            var centerCoord = new SectionCoord(0, -10, 0);
+            var sw = Stopwatch.StartNew();
+            while (!streamed.TryGetCubicSection(centerCoord, out _)
+                || !streamed.TryGetCubicSection(new(1, -10, 0), out _)
+                || !streamed.TryGetCubicSection(new(0, -11, 0), out _)
+                || !streamed.TryGetCubicSection(new(0, -10, 1), out _)
+                || !streamed.TryGetCubicSection(new(1, -11, 1), out _))
+            {
+                streamed.UpdateSectionStreaming(centerCoord);
+                if (streamed.ChunkLifecycle?.Error is Exception err) throw err;
+                if (sw.Elapsed.TotalSeconds > 30) throw new TimeoutException("Timed out streaming sections for ore boundary test.");
+                Thread.Sleep(1);
+            }
+
+            Point3 oreCell = new(15, centerCoord.BlockY, 15);
+            streamed.SetBlock(oreCell.X, oreCell.Y, oreCell.Z, BlockType.IronOre);
+            for (int dy = -1; dy <= 1; dy++)
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dy == 0 && dz == 0) continue;
+                long wx = oreCell.X + dx, wz = oreCell.Z + dz;
+                int wy = oreCell.Y + dy;
+                // Place Marble strictly across the section boundaries (+X, -Y, +Z) and Air inside same section to expose face!
+                bool acrossBoundary = wx >= 16 || wy < centerCoord.BlockY || wz >= 16;
+                streamed.SetBlock(wx, wy, wz, acrossBoundary ? RockContent.Marble : BlockType.Air);
+            }
+
+            streamed.TryGetCubicSection(centerCoord, out var sec);
+            var snap = streamed.SectionMeshSnapshot(sec);
+            try
+            {
+                snap.PopulateMissingSnapshotHeightmaps();
+                var localCoord = new SectionCoord(0, centerCoord.Y, 0);
+                snap.TryGetCubicSection(localCoord, out var localSec);
+                builder.BuildSection(snap, localSec);
+            }
+            finally { snap.Lighting.ReleaseWorkerScratch(); }
+
+            // Find the emitted IronOre face facing -X from (15, centerY, 15) — its vertices sit at X=15, Y in [centerY..centerY+1], Z in [15..16].
+            var marbleIron = TextureRegistries.Terrain.Region(256);
+            float muMin = marbleIron.Pixels.X / (float)marbleIron.Width, muMax = marbleIron.Pixels.Right / (float)marbleIron.Width;
+            float mvMin = marbleIron.Pixels.Y / (float)marbleIron.Height, mvMax = marbleIron.Pixels.Bottom / (float)marbleIron.Height;
+            int foundOreVerts = 0;
+            for (int i = 0; i < builder.VertexCount; i++)
+            {
+                var p = builder.Vertices[i].Position;
+                if (MathF.Abs(p.X - 15f) < 0.01f && p.Y >= oreCell.Y - 0.01f && p.Y <= oreCell.Y + 1.01f && p.Z >= 15f - 0.01f && p.Z <= 16f + 0.01f)
+                {
+                    if (builder.TexturePages[i] == 1)
+                    {
+                        var uv = builder.Vertices[i].TextureCoordinate;
+                        if (uv.X >= muMin && uv.X <= muMax && uv.Y >= mvMin && uv.Y <= mvMax)
+                            foundOreVerts++;
+                    }
+                }
+            }
+            Require(builder.HasMultiPageTextures && foundOreVerts >= 6,
+                $"Cross-section ore at (15,{oreCell.Y},15) failed to resolve Marble Iron Ore (256, page 1); foundOreVerts={foundOreVerts}.");
+        }
+        finally
+        {
+            streamed?.ChunkLifecycle?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            if (Path.GetDirectoryName(Path.GetFullPath(dir)) == Path.TrimEndingDirectorySeparator(parent) && Directory.Exists(dir))
+                Directory.Delete(dir, true);
+        }
     }
 
     private static void OresAndDeterminism()

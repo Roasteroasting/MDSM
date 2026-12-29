@@ -59,8 +59,8 @@ internal sealed class MossyWatchtowerBuilder : IStructureBuilder
         foreach (var (bx, bz) in buttresses)
             ctx.ExtendFoundation(bx, -1, bz, BlockType.Cobblestone, BlockType.MossyCobblestone, 0.45);
 
-        // Carve interior cylinder and doorway approach.
-        ctx.CarveAir(-2, 1, -2, 2, 12, 2);
+        // Carve interior shaft (4-block story height up to deck at ly = 12) and doorway approach.
+        ctx.CarveAir(-2, 1, -2, 2, 14, 2);
         ctx.CarveAir(-1, 1, 4, 1, 3, 5);
 
         // Tower floor at ly = 0.
@@ -68,8 +68,8 @@ internal sealed class MossyWatchtowerBuilder : IStructureBuilder
         for (int lx = -3; lx <= 3; lx++)
             ctx.SetBlock(lx, 0, lz, StoneWall(ctx, lx, 0, lz));
 
-        // Outer stone walls (ly = 1..11) with trim bands at ly = 4 and ly = 8.
-        for (int ly = 1; ly <= 11; ly++)
+        // Outer stone walls (ly = 1..12) with trim bands at ly = 4 and ly = 8.
+        for (int ly = 1; ly <= 12; ly++)
         {
             bool trimBand = ly == 4 || ly == 8;
             for (int lz = -3; lz <= 3; lz++)
@@ -104,27 +104,28 @@ internal sealed class MossyWatchtowerBuilder : IStructureBuilder
         ctx.SetBlock(0, 6, 3, BlockType.Air);
         ctx.SetBlock(-3, 6, 0, BlockType.Air);
         ctx.SetBlock(3, 6, 0, BlockType.Air);
-        ctx.SetBlock(0, 9, -3, BlockType.Air);
-        ctx.SetBlock(-3, 9, 0, BlockType.Air);
-        ctx.SetBlock(3, 9, 0, BlockType.Air);
+        ctx.SetBlock(0, 10, -3, BlockType.Air);
+        ctx.SetBlock(-3, 10, 0, BlockType.Air);
+        ctx.SetBlock(3, 10, 0, BlockType.Air);
 
-        // Intermediate oak floors at ly = 4 and ly = 8, leaving clean stairwell openings.
+        // Intermediate oak floors at ly = 4 and ly = 8, lookout deck at ly = 12.
         for (int lz = -2; lz <= 2; lz++)
         for (int lx = -2; lx <= 2; lx++)
         {
             ctx.SetBlock(lx, 4, lz, oak.Planks);
             ctx.SetBlock(lx, 8, lz, oak.Planks);
-            ctx.SetBlock(lx, 11, lz, oak.Planks);
+            ctx.SetBlock(lx, 12, lz, oak.Planks);
         }
 
-        // Flight 1 opening (along west wall lx = -2).
+        // Stairwell openings include entry approach cells so every flight has >= 3 blocks of vertical Air headroom.
+        // Flight 1 opening (along west wall lx = -2, entry at (-2, 0, 2)).
         ctx.CarveAir(-2, 4, -1, -2, 4, 2);
-        // Flight 2 opening (along north wall lz = -2).
-        ctx.CarveAir(-1, 8, -2, 1, 8, -2);
-        // Flight 3 opening (along east wall lx = 2).
-        ctx.CarveAir(2, 11, -1, 2, 11, 1);
+        // Flight 2 opening (along north wall lz = -2, entry at (-2, 4, -2)).
+        ctx.CarveAir(-2, 8, -2, 1, 8, -2);
+        // Flight 3 opening (along east wall lx = 2, entry at (2, 8, -2)).
+        ctx.CarveAir(2, 12, -2, 2, 12, 1);
 
-        // Walkable perimeter spiral stairway from ly = 0 to lookout deck (ly = 11).
+        // Walkable perimeter spiral stairway from ly = 0 to lookout deck (ly = 12).
         // Flight 1: Ground -> Floor 1 (climbing north along west wall).
         ctx.SetStairs(-2, 1, 1, BlockType.CobblestoneStairs, 0, false);
         ctx.SetStairs(-2, 2, 0, BlockType.CobblestoneStairs, 0, false);
@@ -140,7 +141,7 @@ internal sealed class MossyWatchtowerBuilder : IStructureBuilder
         ctx.SetStairs(2, 10, 0, BlockType.CobblestoneStairs, 2, false);
         ctx.SetStairs(2, 11, 1, BlockType.CobblestoneStairs, 2, false);
 
-        // Overhanging corbelled parapet at ly = 11..13.
+        // Overhanging corbelled parapet at ly = 12..14.
         for (int lz = -4; lz <= 4; lz++)
         for (int lx = -4; lx <= 4; lx++)
         {
@@ -149,12 +150,12 @@ internal sealed class MossyWatchtowerBuilder : IStructureBuilder
             if (!corner)
             {
                 int corbelFacing = lx == -4 ? 1 : lx == 4 ? 3 : lz == -4 ? 2 : 0;
-                ctx.SetStairs(lx, 11, lz, BlockType.CobblestoneStairs, corbelFacing, true);
+                ctx.SetStairs(lx, 12, lz, BlockType.CobblestoneStairs, corbelFacing, true);
             }
-            ctx.SetBlock(lx, 12, lz, StoneWall(ctx, lx, 12, lz));
+            ctx.SetBlock(lx, 13, lz, StoneWall(ctx, lx, 13, lz));
             // Crenellations every second block around the battlement.
             if (((lx + lz) & 1) == 0)
-                ctx.SetBlock(lx, 13, lz, StoneWall(ctx, lx, 13, lz));
+                ctx.SetBlock(lx, 14, lz, StoneWall(ctx, lx, 14, lz));
         }
 
         // Crumble 1-2 battlement corners deterministically for weathered silhouette.
@@ -165,22 +166,22 @@ internal sealed class MossyWatchtowerBuilder : IStructureBuilder
         {
             var (cx, cz) = corners[(startCorner + i) & 3];
             int sx = Math.Sign(cx), sz = Math.Sign(cz);
+            ctx.SetBlock(cx, 14, cz, BlockType.Air);
             ctx.SetBlock(cx, 13, cz, BlockType.Air);
-            ctx.SetBlock(cx, 12, cz, BlockType.Air);
-            ctx.SetBlock(cx - sx, 13, cz, BlockType.Air);
-            ctx.SetBlock(cx, 13, cz - sz, BlockType.Air);
-            ctx.SetSlab(cx - sx, 12, cz, BlockType.CobblestoneSlab, false);
-            ctx.SetSlab(cx - sx, 12, cz - sz, BlockType.CobblestoneSlab, false);
+            ctx.SetBlock(cx - sx, 14, cz, BlockType.Air);
+            ctx.SetBlock(cx, 14, cz - sz, BlockType.Air);
+            ctx.SetSlab(cx - sx, 13, cz, BlockType.CobblestoneSlab, false);
+            ctx.SetSlab(cx - sx, 13, cz - sz, BlockType.CobblestoneSlab, false);
         }
 
         // Lookout chest at top deck, protected inside parapet.
-        ctx.SetChest(-2, 12, -2, 2, StructureKind.MossyWatchtower);
+        ctx.SetChest(-2, 13, -2, 2, StructureKind.MossyWatchtower);
 
         // Dim interior torches along the stair landings.
         ctx.SetWallTorch(2, 3, -2, 1);
         ctx.SetWallTorch(-2, 7, 2, 3);
-        ctx.SetWallTorch(-2, 10, 2, 3);
-        ctx.SetFloorTorch(-1, 12, 2);
+        ctx.SetWallTorch(-2, 11, 2, 3);
+        ctx.SetFloorTorch(-1, 13, 2);
 
         // 1-2 hostile guards spawned under solid tower floors so they survive daytime loading.
         MobSpecies guard1 = ((anchor.Hash >> 26) & 1) == 0 ? MobSpecies.Skeleton : MobSpecies.Zombie;

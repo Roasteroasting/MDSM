@@ -38,11 +38,18 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 
 ## 2. Available / Vacant Atlas Slots
 
-### `Content/Blocks/terrain.png` (`256×256`)
-- **Occupied:** `149` tiles (`0..148` contiguous).
-- **Reclaimed slots remaining:** **`0`** (all previously reclaimed slots `117–134` are allocated).
-- **Vacant / Available:** `107` tiles (**`149..255`**), starting at **tile `149` (`col 5, row 9`, pixels `80,144`–`95,159`)**.
+### `Content/Blocks/terrain.png` (`256×256`, Page `0`, handles `0..255`)
+- **Occupied:** `256` tiles (`0..255` — **page full**).
+- **Reclaimed slots remaining:** **`0`**.
+- **Vacant / Available:** **`0` tiles** (use `Content/Blocks/terrain-2.png` below for new block textures).
 - Note: **tile `118`** (`col 6, row 7`) holds retained historical battery artwork. It is unreferenced by active blocks (replaced by `121–123`) but is not currently cleared or marked vacant.
+
+### `Content/Blocks/terrain-2.png` (`256×256`, Page `1`, handles `256..511`)
+- **Registered via:** `TextureRegistries.Terrain` (`mdsm:terrain-2`, asset `Blocks/terrain-2`, `margin = 0`, `stride = 16`, `Content/Content.mgcb` explicit entry).
+- **Occupied:** `16` tiles (local slots **`0..15`**, global handles **`256..271`**, ore host-rock texture variants).
+- **Vacant / Available:** **`240` tiles** (global handles **`272..511`**, local slots **`16..255`**, registered as `mdsm:terrain-2/unused_16` .. `mdsm:terrain-2/unused_255`).
+- All vacant tiles are blank/transparent (`RGBA(0,0,0,0)`) and guarded by `Testing/OvernightChecks.cs` and `Testing/ContentRegistrationChecks.cs`.
+- Import into this page with `Tools/ImportAtlasTiles.ps1 -Atlas terrain-2 ...` using local slot indices `0..255`.
 
 ### `Content/Items/items.png` (`273×273`, `1px` `#4A4A52` grid, `stride = 17`)
 - **Occupied:** `138` tiles (`0..85`, `87..138`).
@@ -240,7 +247,32 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 | 249 | 9,15 | `144,240`–`159,255` | Opaque | Basalt Bricks | `BasaltBricks`, `BasaltBrickSlab`, `DoubleBasaltBrickSlab`, `BasaltBrickStairs`. |
 | 250 | 10,15 | `160,240`–`175,255` | Opaque | Marble | `Marble` all faces (`mdsm:marble`). |
 | 251 | 11,15 | `176,240`–`191,255` | Opaque | Polished Marble | `PolishedMarble`, `PolishedMarbleSlab`, `DoublePolishedMarbleSlab`, `PolishedMarbleStairs`. |
-| 252–255 | 12,15–15,15 | `192,240`–`255,255` | Vacant | *(unused / transparent)* | **4 available fresh tiles.** Guarded transparent by `Testing/OvernightChecks.cs`. |
+| 252 | 12,15 | `192,240`–`207,255` | Opaque | Limestone Iron Ore | Dynamic mesh-time variant (`mdsm:block/limestone_iron_ore/side`). |
+| 253 | 13,15 | `208,240`–`223,255` | Opaque | Slate Iron Ore | Dynamic mesh-time variant (`mdsm:block/slate_iron_ore/side`). |
+| 254 | 14,15 | `224,240`–`239,255` | Opaque | Granite Iron Ore | Dynamic mesh-time variant (`mdsm:block/granite_iron_ore/side`). |
+| 255 | 15,15 | `240,240`–`255,255` | Opaque | Basalt Iron Ore | Dynamic mesh-time variant (`mdsm:block/basalt_iron_ore/side`). |
+
+### `Content/Blocks/terrain-2.png` Tile Map (Page `1`, global `256..511`, local `0..255`)
+
+| Global Tiles | Local Slots | Pixel Bounds (incl.) | Alpha | Texture Content | Notes |
+| :---: | :---: | :---: | :---: | :--- | :--- |
+| 256 | 0 | `0,0`–`15,15` | Opaque | Marble Iron Ore | `mdsm:block/marble_iron_ore/side` |
+| 257 | 1 | `16,0`–`31,15` | Opaque | Limestone Coal Ore | `mdsm:block/limestone_coal_ore/side` |
+| 258 | 2 | `32,0`–`47,15` | Opaque | Slate Coal Ore | `mdsm:block/slate_coal_ore/side` |
+| 259 | 3 | `48,0`–`63,15` | Opaque | Granite Coal Ore | `mdsm:block/granite_coal_ore/side` |
+| 260 | 4 | `64,0`–`79,15` | Opaque | Basalt Coal Ore | `mdsm:block/basalt_coal_ore/side` |
+| 261 | 5 | `80,0`–`95,15` | Opaque | Marble Coal Ore | `mdsm:block/marble_coal_ore/side` |
+| 262 | 6 | `96,0`–`111,15` | Opaque | Limestone Diamond Ore | `mdsm:block/limestone_diamond_ore/side` |
+| 263 | 7 | `112,0`–`127,15` | Opaque | Slate Diamond Ore | `mdsm:block/slate_diamond_ore/side` |
+| 264 | 8 | `128,0`–`143,15` | Opaque | Granite Diamond Ore | `mdsm:block/granite_diamond_ore/side` |
+| 265 | 9 | `144,0`–`159,15` | Opaque | Basalt Diamond Ore | `mdsm:block/basalt_diamond_ore/side` |
+| 266 | 10 | `160,0`–`175,15` | Opaque | Marble Diamond Ore | `mdsm:block/marble_diamond_ore/side` |
+| 267 | 11 | `176,0`–`191,15` | Opaque | Limestone Copper Ore | `mdsm:block/limestone_copper_ore/side` |
+| 268 | 12 | `192,0`–`207,15` | Opaque | Slate Copper Ore | `mdsm:block/slate_copper_ore/side` |
+| 269 | 13 | `208,0`–`223,15` | Opaque | Granite Copper Ore | `mdsm:block/granite_copper_ore/side` |
+| 270 | 14 | `224,0`–`239,15` | Opaque | Basalt Copper Ore | `mdsm:block/basalt_copper_ore/side` |
+| 271 | 15 | `240,0`–`255,15` | Opaque | Marble Copper Ore | `mdsm:block/marble_copper_ore/side` |
+| 272–511 | 16–255 | `0,16`–`255,255` | Vacant | *(unused / transparent)* | **240 available fresh tiles** registered as `mdsm:terrain-2/unused_16..255`. Guarded transparent by `Testing/OvernightChecks.cs`. |
 
 ---
 

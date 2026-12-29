@@ -54,6 +54,20 @@ internal static class ContentRegistrationChecks
         atlas.Add(new("mdsm:test"),p,new(1008,496,16,16));atlas.Add(new("mdsm:alias"),p,new(1008,496,16,16));atlas.Add(new("mdsm:other"),q,new(0,0,16,16));
         var region=atlas.Resolve(new("mdsm:test"));C(region==atlas.Resolve(new("mdsm:alias"))&&Microsoft.Xna.Framework.Vector2.Distance(region.Uv(1,1),new Microsoft.Xna.Framework.Vector2((1024f-TextureRegion.EdgeInset)/1024,(512f-TextureRegion.EdgeInset)/512))<1e-6f&&atlas.Resolve(new("mdsm:other")).Page==q,"Paged atlas coordinates/alias.");
         Bad(()=>atlas.Add(new("mdsm:bad"),p,new(1020,0,16,16)));
+        var terrainPage2=TextureRegistries.Terrain.GetPage(TextureRegistries.TerrainPage2Index);
+        C(TextureRegistries.Terrain.PageCount>=2 && terrainPage2.Key==new ContentKey("mdsm:terrain-2") && terrainPage2.Asset=="Blocks/terrain-2" && terrainPage2.Width==256 && terrainPage2.Height==256,"Terrain page 2 metadata mismatch.");
+        for(int i=0;i<256;i++)
+        {
+            int handle=TextureRegistries.TerrainPage2FirstTile+i;
+            C(TextureRegistries.Terrain.Resolve(new(i<16?"mdsm:terrain-2/slot_"+i:"mdsm:terrain-2/unused_"+i))==handle,"Unexpected terrain-2 handle.");
+            var r=TextureRegistries.Terrain.Region(handle);
+            var expectedRect=new Microsoft.Xna.Framework.Rectangle(i%16*16,i/16*16,16,16);
+            C(r.Page==TextureRegistries.TerrainPage2Index && r.Pixels==expectedRect && r.Width==256 && r.Height==256,"Terrain page 2 region mismatch.");
+            C(MDSM.Rendering.TextureAtlas.Source(handle)==expectedRect,"TextureAtlas.Source mismatch for terrain-2.");
+            var uv0=MDSM.Rendering.TextureAtlas.Uv(handle,0,0);
+            var uv1=MDSM.Rendering.TextureAtlas.Uv(handle,1,1);
+            C(Microsoft.Xna.Framework.Vector2.Distance(uv0,r.Uv(0,0))<1e-6f && Microsoft.Xna.Framework.Vector2.Distance(uv1,r.Uv(1,1))<1e-6f,"TextureAtlas.Uv mismatch for terrain-2.");
+        }
         var bytes=new byte[PaletteChunk.CellCount];for(int i=0;i<bytes.Length;i++)bytes[i]=(byte)(i/256<50?3:i/256<64?2:0);
         var chunk=PaletteChunk.FromLegacy(bytes);C(chunk.ToLegacy().AsSpan().SequenceEqual(bytes),"Legacy palette conversion changed cells.");
         chunk[32767]=100000;C(chunk[32767]==100000,"Chunk truncates state handles.");

@@ -67,8 +67,10 @@ function Resolve-RepoPath([string]$PathValue) {
 
 function Resolve-AtlasPath([string]$AtlasName) {
     switch ($AtlasName.ToLowerInvariant()) {
-        'terrain' { return (Join-Path $projectRoot 'Content\Blocks\terrain.png') }
-        'blocks'  { return (Join-Path $projectRoot 'Content\Blocks\terrain.png') }
+        'terrain'   { return (Join-Path $projectRoot 'Content\Blocks\terrain.png') }
+        'terrain-2' { return (Join-Path $projectRoot 'Content\Blocks\terrain-2.png') }
+        'terrain2'  { return (Join-Path $projectRoot 'Content\Blocks\terrain-2.png') }
+        'blocks'    { return (Join-Path $projectRoot 'Content\Blocks\terrain.png') }
         'items'   { return (Join-Path $projectRoot 'Content\Items\items.png') }
         default   { return (Resolve-RepoPath $AtlasName) }
     }

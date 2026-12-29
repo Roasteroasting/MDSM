@@ -46,7 +46,7 @@ internal sealed class AlpineRefugeBuilder : IStructureBuilder
         ctx.ClearNaturalTrees(-6, 1, -5, 5, 15, 6);
 
         // Carve shelter volume and entrance approach cleanly into rocky slopes.
-        ctx.CarveAir(-3, 1, -3, 3, 5, 2);
+        ctx.CarveAir(-3, 1, -3, 3, 6, 2);
         ctx.CarveAir(-1, 1, 3, 1, 3, 4);
 
         // Retaining stone foundation extending downhill.
@@ -99,40 +99,43 @@ internal sealed class AlpineRefugeBuilder : IStructureBuilder
         // Front and back gable fills (running along Z).
         for (int endZ = -3; endZ <= 2; endZ += 5)
         {
-            for (int lx = -1; lx <= 1; lx++) ctx.SetBlock(lx, 4, endZ, wood.Planks);
-            ctx.SetBlock(0, 5, endZ, wood.Planks);
+            for (int lx = -2; lx <= 2; lx++) ctx.SetBlock(lx, 4, endZ, wood.Planks);
+            for (int lx = -1; lx <= 1; lx++) ctx.SetBlock(lx, 5, endZ, wood.Planks);
+            ctx.SetBlock(0, 6, endZ, wood.Planks);
         }
 
-        // Snow-shedding pitched conifer roof (slopes east and west).
+        // Snow-shedding pitched conifer roof (slopes east and west, lowest eaves at ly = 3 above all windows).
         for (int lz = -4; lz <= 3; lz++)
         {
-            ctx.SetStairs(-4, 2, lz, wood.Stairs, 1, false);
-            ctx.SetStairs(-3, 3, lz, wood.Stairs, 1, false);
-            ctx.SetStairs(-2, 4, lz, wood.Stairs, 1, false);
-            ctx.SetStairs(-1, 5, lz, wood.Stairs, 1, false);
-            ctx.SetBlock(0, 5, lz, wood.Planks);
-            ctx.SetSlab(0, 6, lz, wood.Slab, false);
-            ctx.SetStairs(1, 5, lz, wood.Stairs, 3, false);
-            ctx.SetStairs(2, 4, lz, wood.Stairs, 3, false);
-            ctx.SetStairs(3, 3, lz, wood.Stairs, 3, false);
-            ctx.SetStairs(4, 2, lz, wood.Stairs, 3, false);
+            ctx.SetStairs(-4, 3, lz, wood.Stairs, 1, false);
+            ctx.SetStairs(-3, 4, lz, wood.Stairs, 1, false);
+            ctx.SetStairs(-2, 5, lz, wood.Stairs, 1, false);
+            ctx.SetStairs(-1, 6, lz, wood.Stairs, 1, false);
+            ctx.SetBlock(0, 6, lz, wood.Planks);
+            ctx.SetSlab(0, 7, lz, wood.Slab, false);
+            ctx.SetStairs(1, 6, lz, wood.Stairs, 3, false);
+            ctx.SetStairs(2, 5, lz, wood.Stairs, 3, false);
+            ctx.SetStairs(3, 4, lz, wood.Stairs, 3, false);
+            ctx.SetStairs(4, 3, lz, wood.Stairs, 3, false);
         }
 
-        // Cobblestone chimney on east side.
-        for (int ly = 0; ly <= 5; ly++)
+        // Cobblestone chimney on east side (solid masonry cleanly piercing raised roof).
+        for (int ly = 0; ly <= 6; ly++)
         for (int lz = -1; lz <= 0; lz++)
         {
             ctx.SetBlock(3, ly, lz, ctx.Weathered(3, ly, lz, BlockType.Cobblestone, BlockType.Stone, 0.35));
-            if (ly <= 4)
+            if (ly <= 5)
                 ctx.SetBlock(4, ly, lz, ctx.Weathered(4, ly, lz, BlockType.Cobblestone, BlockType.Stone, 0.35));
         }
-        ctx.SetBlock(4, 5, -1, BlockType.Cobblestone);
         ctx.SetBlock(4, 6, -1, BlockType.Cobblestone);
-        ctx.SetSlab(4, 7, -1, StoneMaterials.StoneSlab, false);
+        ctx.SetBlock(4, 7, -1, BlockType.Cobblestone);
+        ctx.SetSlab(4, 8, -1, StoneMaterials.StoneSlab, false);
 
-        // Windows & recessed south door.
+        // Windows & recessed south door (keep Air directly outside every window).
         ctx.SetBlock(-3, 2, -1, BlockType.GlassPane);
+        ctx.SetBlock(-4, 2, -1, BlockType.Air);
         ctx.SetBlock(0, 2, -3, BlockType.GlassPane);
+        ctx.SetBlock(0, 2, -4, BlockType.Air);
         ctx.CarveAir(-2, 1, -2, 2, 4, 1);
         ctx.SetDoor(0, 1, 2, wood, 2, rightHinge: false, open: false);
 

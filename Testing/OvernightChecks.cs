@@ -123,9 +123,13 @@ internal static class OvernightChecks
         string root=AppContext.BaseDirectory;while(!File.Exists(Path.Combine(root,"MDSM.csproj")))root=Directory.GetParent(root)?.FullName??throw new Exception("Missing source assets.");
         var atlas=ItemAtlasChecks.Read(Path.Combine(root,"Content/UI/text.png"));
         var terrain=ItemAtlasChecks.Read(Path.Combine(root,"Content/Blocks/terrain.png"));
-        // Terrain, seasonal, industrial, ice, cherry leaves, 8 wood families, grass side overlay, wildlife/decor + multi-block rugs (incl. Tigerskin), and 5 geological rock families (tiles 242..251) occupy tiles 0..251; remaining tiles stay transparent.
-        for(int tile=252;tile<=255;tile++)
-        {var source=MDSM.Rendering.TextureAtlas.Source(tile);for(int y=0;y<16;y++)for(int x=0;x<16;x++)Check(terrain.Pixels[((source.Y+y)*256+source.X+x)*4+3]==0,"A sign glyph remains in terrain.png.");}
+        Check(MDSM.ContentModel.TextureRegistries.Terrain.PageCount>=2 && MDSM.ContentModel.TextureRegistries.Terrain.GetPage(1).Asset=="Blocks/terrain-2","Second terrain atlas page is not registered.");
+        var terrain2=ItemAtlasChecks.Read(Path.Combine(root,"Content/Blocks/terrain-2.png"));
+        Check(terrain2.Width==256 && terrain2.Height==256,"terrain-2.png must be 256x256.");
+        // terrain.png (0..255) is fully allocated including Iron Ore variants (252..255).
+        // terrain-2.png slots 0..15 (global 256..271) hold the remaining 16 ore variants; 16..255 stay transparent.
+        for(int tile=16;tile<256;tile++)
+        {var source=MDSM.Rendering.TextureAtlas.Source(MDSM.ContentModel.TextureRegistries.TerrainPage2FirstTile+tile);for(int y=0;y<16;y++)for(int x=0;x<16;x++)Check(terrain2.Pixels[((source.Y+y)*256+source.X+x)*4+3]==0,"An unused terrain-2.png tile is not transparent.");}
         foreach(char c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@[]<>+?!-.,'")
         {
             var tile=MDSM.Rendering.TextureAtlas.Source(MDSM.UI.PixelFont.SignTile(c));

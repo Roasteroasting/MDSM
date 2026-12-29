@@ -115,13 +115,17 @@ internal sealed class TrappersCabinBuilder : IStructureBuilder
         ctx.SetBlock(1, 1, 5, wood.Fence);
         ctx.SetStairs(0, 0, 6, wood.Stairs, 0, false);
 
-        // Glass pane windows with rustic wooden slab sills.
+        // Glass pane windows with rustic wooden slab sills and unobstructed exterior Air.
         ctx.SetBlock(-4, 2, 0, BlockType.GlassPane);
         ctx.SetBlock(-4, 2, -1, BlockType.GlassPane);
         ctx.SetBlock(-2, 2, -3, BlockType.GlassPane);
         ctx.SetBlock(2, 2, -3, BlockType.GlassPane);
         ctx.SetBlock(-2, 2, 3, BlockType.GlassPane);
         ctx.SetBlock(2, 2, 3, BlockType.GlassPane);
+        ctx.SetBlock(-5, 2, 0, BlockType.Air);
+        ctx.SetBlock(-5, 2, -1, BlockType.Air);
+        ctx.SetBlock(-2, 2, -4, BlockType.Air);
+        ctx.SetBlock(2, 2, -4, BlockType.Air);
         ctx.SetSlab(-5, 1, 0, wood.Slab, true);
         ctx.SetSlab(-5, 1, -1, wood.Slab, true);
         ctx.SetSlab(-2, 1, -4, wood.Slab, true);
@@ -179,12 +183,12 @@ internal sealed class TrappersCabinBuilder : IStructureBuilder
         ctx.SetSlab(-2, 1, -2, wood.Slab, true); // Rustic work table.
         ctx.SetChest(-3, 1, 1, 1, StructureKind.TrappersCabin);
 
-        // Wall antler trophy opposite hearth and warm torches.
+        // Wall antler trophy opposite hearth and warm torches (kept off glass panes & window exteriors).
         ctx.SetWallTrophy(0, 3, -2, 0);
         ctx.SetWallTorch(3, 2, -2, 1);
-        ctx.SetWallTorch(-3, 2, -1, 3);
-        ctx.SetWallTorch(-2, 2, 4, 0);
-        ctx.SetWallTorch(2, 2, 4, 0);
+        ctx.SetWallTorch(-3, 2, -2, 3);
+        ctx.SetWallTorch(-1, 2, 4, 0);
+        ctx.SetWallTorch(1, 2, 4, 0);
 
         // 65% chance to lay down a multi-block Bearskin (2x3) or Wolfskin (2x2) rug.
         ulong rugRoll = (anchor.Hash >> 20) % 100;
