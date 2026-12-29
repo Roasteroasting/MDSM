@@ -528,7 +528,7 @@ public sealed partial class PassiveMobPopulation
         MobDefinition d = MobDefinitions.Get(state.Species); Vector3 p = state.Position;
         if (!float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z)
             || size != WorldSize.Infinite && (p.X < d.HalfWidth || p.X > size.Width() - d.HalfWidth || p.Z < d.HalfWidth || p.Z > size.Width() - d.HalfWidth)
-            || p.Y < -16 || p.Y > World.Height + 16 || !float.IsFinite(state.Yaw) || MathF.Abs(state.Yaw) > MathHelper.Pi
+            || p.Y < (size == WorldSize.Infinite ? DimensionConfig.Overworld.Bounds.VoidKillY : -16) || p.Y > World.Height + 16 || !float.IsFinite(state.Yaw) || MathF.Abs(state.Yaw) > MathHelper.Pi
             || state.Health < 1 || state.Health > d.MaximumHealth
             || !double.IsFinite(state.WoolSeconds) || state.WoolSeconds < 0 || state.WoolSeconds > 360
             || (state.Sheared ? state.Species != MobSpecies.Sheep || state.WoolSeconds <= 0 : state.WoolSeconds != 0)

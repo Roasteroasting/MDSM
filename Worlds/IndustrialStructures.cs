@@ -174,6 +174,7 @@ public sealed class IndustrialStructures(World world)
                 s.Status=!loaded?"WAITING FOR CHUNKS":!complete?"NEEDS 57 STEEL + TOP ARC":"READY: 3 KW AT BASE";
             }
             s.Complete=loaded&&complete;
+            if(MDSM.Gameplay.DepthHeatSystem.IsHeatedDepth(p.Y))s.Status=MDSM.Gameplay.DepthHeatSystem.OverheatedStatus;
             if(!s.Complete)s.Rim.Clear();
             bool rimChanged=oldRim.Length!=s.Rim.Count||oldRim.Any(r=>!s.Rim.Contains(r));
             foreach(var r in oldRim)if(!s.Rim.Contains(r)){RemoveRim(r);world.DirtyDetail(r);world.Lighting.Invalidate(r);}
@@ -195,6 +196,7 @@ public sealed class IndustrialStructures(World world)
     internal double WheelOutput(Point3 p,double dt)
     {
         if(!_structures.TryGetValue(p,out var s)||!s.Complete||!s.Wet)return 0;
+        if(MDSM.Gameplay.DepthHeatSystem.IsHeatedDepth(p.Y)){s.Running=false;s.Status=MDSM.Gameplay.DepthHeatSystem.OverheatedStatus;return 0;}
         s.Running=true;s.LastMotion=world.Weather.MotionSeconds;
         s.Rotation=(s.Rotation+dt*.8)% (Math.PI*2);return IndustrialBalance.Positive(IndustrialBalance.WheelWatts,400);
     }
@@ -203,7 +205,7 @@ public sealed class IndustrialStructures(World world)
     private sealed class Tower(World w,Point3 p):IElectricalConsumer
     {
         public Point3 Cell=>p;
-        public double RequestedWatts=>w.Industry.At(p)?.Complete==true?IndustrialBalance.Positive(IndustrialBalance.TowerWatts,3000):0;
-        public void ReceivePower(double watts,double elapsedSeconds){var s=w.Industry.At(p);if(s==null)return;watts=s.Complete&&w.IsLoaded(p)?Math.Clamp(watts,0,RequestedWatts):0;if(Math.Abs(s.Watts-watts)>1e-5){s.Watts=watts;w.Industry.LightingRevision++;}w.Lighting.SetTower(s.Lamp,s.Complete&&watts>=IndustrialBalance.Positive(IndustrialBalance.TowerWatts,3000)*.99);}
+        public double RequestedWatts=>!MDSM.Gameplay.DepthHeatSystem.IsHeatedDepth(p.Y)&&w.Industry.At(p)?.Complete==true?IndustrialBalance.Positive(IndustrialBalance.TowerWatts,3000):0;
+        public void ReceivePower(double watts,double elapsedSeconds){var s=w.Industry.At(p);if(s==null)return;if(MDSM.Gameplay.DepthHeatSystem.IsHeatedDepth(p.Y)){if(Math.Abs(s.Watts)>1e-5){s.Watts=0;w.Industry.LightingRevision++;}w.Lighting.SetTower(s.Lamp,false);return;}watts=s.Complete&&w.IsLoaded(p)?Math.Clamp(watts,0,RequestedWatts):0;if(Math.Abs(s.Watts-watts)>1e-5){s.Watts=watts;w.Industry.LightingRevision++;}w.Lighting.SetTower(s.Lamp,s.Complete&&watts>=IndustrialBalance.Positive(IndustrialBalance.TowerWatts,3000)*.99);}
     }
 }

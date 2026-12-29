@@ -190,10 +190,11 @@ public sealed partial class MultiplayerHost
                 if (!container[i].IsEmpty) session.Items.TrySpawn(container[i], center, 0.35f);
 
         if (MiningRules.Wears(held)
+            || (DepthHeatSystem.IsWoodTool(held.Item) && DepthHeatSystem.IsHeatedDepth(req.Cell.Y))
             || (GlassConstruction.Fragile(block) && Items.Get(held.Item).Tool == ToolKind.GlassCutter)
             || (block is BlockType.Leaves or BlockType.DeadBush && held.Item == Items.Shears))
         {
-            peer.Inventory.WearSelected();
+            peer.Inventory.WearSelectedAtDepth(req.Cell.Y);
             peer.InventoryDirty = true;
         }
     }
@@ -236,7 +237,7 @@ public sealed partial class MultiplayerHost
             {
                 if (session.Tnt.TryPrimeBlock(req.Cell))
                 {
-                    if (!creative) peer.Inventory.WearSelected();
+                    if (!creative) peer.Inventory.WearSelectedAtDepth(req.Cell.Y);
                     peer.InventoryDirty = true;
                     BroadcastTnt(session);
                 }
@@ -244,7 +245,7 @@ public sealed partial class MultiplayerHost
             }
             if (world.IsLoaded(hit.PlacementCell) && world.Fire.Ignite(hit.PlacementCell, support))
             {
-                if (!creative) peer.Inventory.WearSelected();
+                if (!creative) peer.Inventory.WearSelectedAtDepth(hit.PlacementCell.Y);
                 peer.InventoryDirty = true;
             }
             return;

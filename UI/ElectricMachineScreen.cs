@@ -34,16 +34,31 @@ internal sealed partial class InventoryScreen
                 machine.SelectedRecipe==10?"MASHED POTATO+WHEAT":machine.SelectedRecipe==11?"MASHED POTATO+BOWL":
                 machine.SelectedRecipe==7?"1 RAW BEEF":machine.SelectedRecipe==8?"1 RAW CHICKEN":machine.SelectedRecipe==9?"1 RAW MUTTON":machine.SelectedRecipe==5?"1 MILK > 3 BUTTER":machine.SelectedRecipe==6?"SUGAR+2 BUTTER+3 WHT":machine.SelectedRecipe==4?"CARROT+POTATO+POT":machine.SelectedRecipe==0?"1 RAW PORK":machine.SelectedRecipe==1?"1 POTATO":machine.SelectedRecipe==2?"1 CARROT":"1 EGG";
             Label(material,28,MdsmUiStyle.Ink);
-            Label("MIN "+ElectricalBalance.Power(machine.MinimumWatts),38,MdsmUiStyle.Light);
-            Label("HAVE "+ElectricalBalance.Power(supply),48,MdsmUiStyle.Ink);
-            Label("USING "+ElectricalBalance.Power(allocated),58,MdsmUiStyle.Accent);
+            if(machine.IsOverheated)
+            {
+                DrawOverheatBanner(viewport,27,38,122,twoLine:true);
+            }
+            else
+            {
+                Label("MIN "+ElectricalBalance.Power(machine.MinimumWatts),38,MdsmUiStyle.Light);
+                Label("HAVE "+ElectricalBalance.Power(supply),48,MdsmUiStyle.Ink);
+                Label("USING "+ElectricalBalance.Power(allocated),58,MdsmUiStyle.Accent);
+            }
 
         }
         else
         {
-            Label("MIN "+ElectricalBalance.Power(machine.MinimumWatts),18,MdsmUiStyle.Light);
-            Label("HAVE "+ElectricalBalance.Power(supply),29,MdsmUiStyle.Ink);
-            Label("USING "+ElectricalBalance.Power(allocated),40,MdsmUiStyle.Accent);
+            if(machine.IsOverheated)
+            {
+                DrawOverheatBanner(viewport,47,16,82,twoLine:true);
+                Label("USING 0 W",41,MdsmUiStyle.Light);
+            }
+            else
+            {
+                Label("MIN "+ElectricalBalance.Power(machine.MinimumWatts),18,MdsmUiStyle.Light);
+                Label("HAVE "+ElectricalBalance.Power(supply),29,MdsmUiStyle.Ink);
+                Label("USING "+ElectricalBalance.Power(allocated),40,MdsmUiStyle.Accent);
+            }
             Label($"{100*machine.Progress/Math.Max(.001,machine.ProcessingSeconds):0}%",59,MdsmUiStyle.Ink);
         }
         int y=furnace?52:69;

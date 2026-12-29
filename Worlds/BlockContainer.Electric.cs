@@ -13,7 +13,7 @@ public sealed partial class BlockContainer : IElectricalConsumer
     public double NominalWatts=>AdvancedProcessing.Machine(Block)?AdvancedProcessing.Watts(Block):0;
     public double MinimumWatts=>AdvancedProcessing.Machine(Block)?AdvancedProcessing.MinimumWatts:0;
     public double MaximumWatts=>AdvancedProcessing.Machine(Block)?AdvancedProcessing.MaximumWatts(Block):0;
-    public double RequestedWatts=>AdvancedProcessing.Machine(Block)&&TryJob(out _,out _)?MaximumWatts:0;
+    public double RequestedWatts=>AdvancedProcessing.Machine(Block)&&!IsOverheated&&TryJob(out _,out _)?MaximumWatts:0;
     public ProcessingRecipe PreviewRecipe
     {
         get
@@ -88,6 +88,7 @@ public sealed partial class BlockContainer : IElectricalConsumer
     }
     public void ReceivePower(double watts,double elapsedSeconds)
     {
+        if(IsOverheated){AllocatedWatts=0;return;}
         AllocatedWatts=double.IsFinite(watts)?Math.Clamp(watts,0,MaximumWatts):0;
         if(AllocatedWatts+1e-7<MinimumWatts)AllocatedWatts=0;
         if(!double.IsFinite(elapsedSeconds)||elapsedSeconds<=0||AllocatedWatts<=0)return;

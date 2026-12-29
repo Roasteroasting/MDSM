@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
 using MDSM.Audio;
+using MDSM.Gameplay;
 using MDSM.Worlds.Streaming;
 
 namespace MDSM.Worlds;
@@ -13,10 +14,14 @@ public sealed partial class FireSimulation(World world)
 {
     public const int Maximum=4096,Budget=64;
     public const double SpreadChancePerTick=.25;
+    private const int HeatIgniteBudget = 8;
+    private const double HeatIgniteDelay = 0.5;
     private sealed class Flame {public double Expires,Due;public int Version;public FireAttachment Attachment;}
     private readonly Dictionary<Point3,Flame> _flames=new();
     private readonly PriorityQueue<(Point3 Cell,int Version),double> _ticks=new();
     private readonly Queue<Point3> _lava=new();private readonly HashSet<Point3> _lavaQueued=new();
+    private readonly PriorityQueue<Point3,double> _heatFlammables=new();
+    private readonly HashSet<Point3> _heatQueued=new();
     private readonly Random _random=new(unchecked(world.Seed^0x46495245));
     private double _time;
     private double _effectsClock;
@@ -77,6 +82,11 @@ public sealed partial class FireSimulation(World world)
         else {min.Z=d.Z>0?.665f:.015f;max.Z=d.Z>0?.985f:.335f;}
         boxes[0]=new(origin+min,origin+max);return 1;
     }
+    internal void EnqueueHeatFlammable(Point3 cell)
+    {
+        if(!DepthHeatSystem.IsHeatedDepth(cell.Y)||_heatQueued.Count>=Maximum||!_heatQueued.Add(cell))return;
+        _heatFlammables.Enqueue(cell,_time+HeatIgniteDelay);
+    }
     internal void Changed(Point3 cell,BlockType before,BlockType after)
     {
         if(before==BlockType.Fire)_flames.Remove(cell);
@@ -87,6 +97,18 @@ public sealed partial class FireSimulation(World world)
         if(Lava.IsLava(after) || Flammable(after))
         {
             if(_lavaQueued.Count<Maximum && _lavaQueued.Add(cell))_lava.Enqueue(cell);
+        }
+        if(DepthHeatSystem.IsHeatedDepth(cell.Y))
+        {
+            if(Flammable(after))EnqueueHeatFlammable(cell);
+            if(after==BlockType.Air)
+            {
+                foreach(var d in Adjacent)
+                {
+                    Point3 n=cell+d;
+                    if(DepthHeatSystem.IsHeatedDepth(n.Y)&&Flammable(world.GetBlock(n.X,n.Y,n.Z)))EnqueueHeatFlammable(n);
+                }
+            }
         }
         if(Water.IsWater(after))foreach(var d in Adjacent)
         {Point3 p=cell+d;if(world.GetBlock(p.X,p.Y,p.Z)==BlockType.Fire)world.SetBlock(p.X,p.Y,p.Z,BlockType.Air);}
@@ -115,6 +137,33 @@ public sealed partial class FireSimulation(World world)
                 Point3 fuel=Flammable(b)?p:other;
                 foreach(Point3 air in Adjacent)if(Ignite(fuel+air,new(-air.X,-air.Y,-air.Z)))break;
             }
+        }
+        int heatProcessed=0;
+        while(heatProcessed<HeatIgniteBudget && _heatFlammables.TryPeek(out Point3 hp,out double hDue) && hDue<=_time)
+        {
+            _heatFlammables.Dequeue();_heatQueued.Remove(hp);heatProcessed++;
+            if(!DepthHeatSystem.IsHeatedDepth(hp.Y))continue;
+            if(!world.IsSimulated(hp)){if(_heatQueued.Add(hp))_heatFlammables.Enqueue(hp,_time+1.0);continue;}
+            BlockType b=world.GetBlock(hp.X,hp.Y,hp.Z);
+            if(!Flammable(b))continue;
+            bool blocked=false;
+            foreach(Point3 d in Adjacent)
+            {
+                BlockType adj=world.GetBlock(hp.X+d.X,hp.Y+d.Y,hp.Z+d.Z);
+                if(adj==BlockType.Fire||Water.IsWater(adj)){blocked=true;break;}
+            }
+            if(blocked)continue;
+            bool ignited=Ignite(hp+new Point3(0,1,0),new Point3(0,-1,0));
+            if(!ignited)
+            {
+                for(int i=0;i<4;i++)
+                {
+                    Point3 side=World.FacingDirection(i);
+                    if(Ignite(hp+side,new Point3(-side.X,0,-side.Z))){ignited=true;break;}
+                }
+            }
+            if(!ignited && !Blocks.IsSolid(b) && world.SupportsVoxelTop(new(hp.X,hp.Y-1,hp.Z)))
+                world.SetBlock(hp.X,hp.Y,hp.Z,BlockType.Fire);
         }
         while(LastProcessed<Budget && _ticks.TryPeek(out var next,out var due) && due<=_time)
         {

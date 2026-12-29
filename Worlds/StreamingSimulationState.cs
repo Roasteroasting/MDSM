@@ -382,6 +382,55 @@ namespace MDSM.Worlds
                 if(ChunkGameplay.Owns(a,p.Key))(found??=new()).Add(new FireState(p.Key,Math.Max(0,p.Value.Expires-_time),Math.Max(0,p.Value.Due-_time),Attachment(p.Key)));
             return found==null?Array.Empty<FireState>():found.ToArray();
         }
+        internal void InitializeSection(CubicSection section)
+        {
+            if(section==null||section.Coord.Y>=0)return;
+            var storage=section.Storage;
+            bool anyFlammable=false;
+            var palette=storage.StatePalette;
+            for(int i=0;i<palette.Count;i++)
+            {
+                if(Flammable(MDSM.ContentModel.BlockStates.Get(palette[i]).Type)){anyFlammable=true;break;}
+            }
+            if(!anyFlammable)return;
+            for(int ly=0;ly<16;ly++)
+            for(int lz=0;lz<16;lz++)
+            for(int lx=0;lx<16;lx++)
+            {
+                BlockType b=storage.TypeAt(SectionCoord.LocalIndex(lx,ly,lz));
+                if(Flammable(b))EnqueueHeatFlammable(new(section.OriginX+lx,section.OriginY+ly,section.OriginZ+lz));
+            }
+        }
+        internal FireState[] CaptureSection(SectionCoord coord)
+        {
+            if(_flames.Count==0)return Array.Empty<FireState>();
+            List<FireState> found=null;
+            foreach(var p in _flames)
+                if(ChunkGameplay.OwnsSection(coord,p.Key))(found??=new()).Add(new FireState(p.Key,Math.Max(0,p.Value.Expires-_time),Math.Max(0,p.Value.Due-_time),Attachment(p.Key)));
+            return found==null?Array.Empty<FireState>():found.ToArray();
+        }
+        internal void DetachSection(SectionCoord coord)
+        {
+            if(_flames.Count>0)
+            {
+                bool removed=false;
+                foreach(var p in _flames.Keys.Where(p=>ChunkGameplay.OwnsSection(coord,p)).ToArray()){_flames.Remove(p);removed=true;}
+                if(removed){_ticks.Clear();foreach(var p in _flames)_ticks.Enqueue((p.Key,p.Value.Version),p.Value.Due);}
+            }
+            if(_lava.Count>0 && _lavaQueued.RemoveWhere(p=>ChunkGameplay.OwnsSection(coord,p))>0)
+            {
+                var keep=_lava.Where(p=>_lavaQueued.Contains(p)).ToArray();
+                _lava.Clear();_lavaQueued.Clear();foreach(var p in keep){_lava.Enqueue(p);_lavaQueued.Add(p);}
+            }
+            if(_heatFlammables.Count>0 && _heatQueued.RemoveWhere(p=>ChunkGameplay.OwnsSection(coord,p))>0)
+            {
+                var keep=new List<(Point3 Cell,double Due)>(_heatQueued.Count);
+                foreach(var item in _heatFlammables.UnorderedItems)
+                    if(_heatQueued.Contains(item.Element))keep.Add((item.Element,item.Priority));
+                _heatFlammables.Clear();
+                for(int i=0;i<keep.Count;i++)_heatFlammables.Enqueue(keep[i].Cell,keep[i].Due);
+            }
+        }
         internal void DetachChunk(ChunkAddress a)
         {
             if(_flames.Count>0)
@@ -394,6 +443,14 @@ namespace MDSM.Worlds
             {
                 var keep=_lava.Where(p=>_lavaQueued.Contains(p)).ToArray();
                 _lava.Clear();_lavaQueued.Clear();foreach(var p in keep){_lava.Enqueue(p);_lavaQueued.Add(p);}
+            }
+            if(_heatFlammables.Count>0 && _heatQueued.RemoveWhere(p=>ChunkGameplay.Owns(a,p))>0)
+            {
+                var keep=new List<(Point3 Cell,double Due)>(_heatQueued.Count);
+                foreach(var item in _heatFlammables.UnorderedItems)
+                    if(_heatQueued.Contains(item.Element))keep.Add((item.Element,item.Priority));
+                _heatFlammables.Clear();
+                for(int i=0;i<keep.Count;i++)_heatFlammables.Enqueue(keep[i].Cell,keep[i].Due);
             }
         }
     }

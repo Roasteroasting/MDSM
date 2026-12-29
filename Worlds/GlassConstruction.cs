@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xna.Framework;
 using MDSM.ContentModel;
+using MDSM.Gameplay;
 using MDSM.Inventories;
 
 namespace MDSM.Worlds;
@@ -36,7 +37,7 @@ public static class GlassConstruction
             }
         }
         TextureRegistries.Items.Alias(new("mdsm:item/glass_cutter"),109);
-        Cutter=RuntimeContent.RegisterItem(new("mdsm:glass_cutter"),new("GLASS CUTTER",1,ToolKind.GlassCutter,Durability:256,Sprite:109));
+        Cutter=RuntimeContent.RegisterItem(new("mdsm:glass_cutter"),new("GLASS CUTTER",1,ToolKind.GlassCutter,Durability:256,Sprite:109,HeatTier:HeatTier.Iron));
     }
     public static bool Product(ItemId item,out BlockType block,out int color){if(Products.TryGetValue(item,out var p)){block=p.Block;color=p.Color;return true;}block=default;color=0;return false;}
     public static ItemId Item(BlockType block,int color)=>ItemsByState[(block,color)];

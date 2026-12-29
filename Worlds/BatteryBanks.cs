@@ -100,6 +100,7 @@ public sealed partial class ElectricalNetwork
             }
             var cells=members.OrderBy(i=>i).Select(i=>world.Containers.Get(edges[i].Cell)).ToArray();
             void Invalid(string status)=>_banks[panel.Cell]=new(status,cells);
+            if(MDSM.Gameplay.DepthHeatSystem.IsHeatedDepth(panel.Cell.Y)||cells.Any(c=>MDSM.Gameplay.DepthHeatSystem.IsHeatedDepth(c.Cell.Y))){Invalid(MDSM.Gameplay.DepthHeatSystem.OverheatedStatus);continue;}
             if(panel.Negative<0||panel.Positive<0){Invalid("OPEN CIRCUIT");continue;}
             if(panel.Negative==panel.Positive||members.Any(i=>edges[i].From==edges[i].To)){Invalid("SHORTED");continue;}
             if(panels.Count(p=>buses.Contains(p.Positive)||buses.Contains(p.Negative))>1){Invalid("MULTIPLE PANELS");continue;}

@@ -85,9 +85,9 @@ public sealed class HouseholdPower(World world)
     internal sealed class Fixture(World world,Point3 cell,BlockType block):IElectricalConsumer
     {
         public Point3 Cell=>cell;
-        public double RequestedWatts=>HouseholdElectrical.Watts(block);
+        public double RequestedWatts=>MDSM.Gameplay.DepthHeatSystem.IsHeatedDepth(cell.Y)?0:HouseholdElectrical.Watts(block);
         public bool HouseholdCompatible=>true;
-        public void ReceivePower(double watts,double elapsedSeconds)=>world.Household.Apply(cell,block,watts,watts==0&&elapsedSeconds==0);
+        public void ReceivePower(double watts,double elapsedSeconds)=>world.Household.Apply(cell,block,MDSM.Gameplay.DepthHeatSystem.IsHeatedDepth(cell.Y)?0:watts,watts==0&&elapsedSeconds==0);
     }
     private void Apply(Point3 p,BlockType block,double watts,bool forget)
     {

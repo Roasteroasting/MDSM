@@ -45,8 +45,14 @@ public sealed partial class PassiveMobPopulation
         }
 
         // Tamed Slime pet follow & auto-teleport (works in Creative too).
+        // Slimes refuse to follow or teleport into heated depths below y = 0.
         if (mob.Species == MobSpecies.Slime && mob.SlimeTamed && !mob.SlimeChilled && hostAbs.HasValue && hostLocal.HasValue)
         {
+            if (DepthHeatSystem.IsHeatedDepth(hostAbs.Value.Y))
+            {
+                direction = Vector3.Zero;
+                return;
+            }
             double petDistSq = DistSq3(mobAbs, hostAbs.Value);
             if (petDistSq > 18.0 * 18.0)
             {
@@ -223,6 +229,7 @@ public sealed partial class PassiveMobPopulation
 
     private void TeleportSlimeNear(PassiveMob slime, WorldPosition ownerAbs)
     {
+        if (DepthHeatSystem.IsHeatedDepth(ownerAbs.Y)) return;
         long ox = (long)Math.Floor(ownerAbs.X);
         long oz = (long)Math.Floor(ownerAbs.Z);
         int oy = (int)Math.Floor(ownerAbs.Y);
@@ -242,7 +249,7 @@ public sealed partial class PassiveMobPopulation
                 for (int dy = 0; dy <= 3; dy++)
                 {
                     int py = oy + (dy == 0 ? 0 : (dy == 1 ? -1 : dy - 1));
-                    if (py <= _world.MinY || py + 1 >= _world.MaxY) continue;
+                    if (py < DepthHeatSystem.HeatStartY || py <= _world.MinY || py + 1 >= _world.MaxY) continue;
                     var local = _world.LocalPosition(new WorldPosition(tx + 0.5, py, tz + 0.5));
                     var box = PassiveMob.BoundsAt(slime.Species, local);
                     if (_world.IsSolid((int)MathF.Floor(local.X), py - 1, (int)MathF.Floor(local.Z))
@@ -256,11 +263,11 @@ public sealed partial class PassiveMobPopulation
             else
             {
                 int ty = _world.SurfaceY(tx, tz) + 1;
-                if (ty <= _world.MinY || ty >= _world.MaxY - 1) continue;
+                if (ty < DepthHeatSystem.HeatStartY || ty <= _world.MinY || ty >= _world.MaxY - 1) continue;
                 slime.SetAbsolute(new WorldPosition(tx + 0.5, ty, tz + 0.5));
                 return;
             }
         }
-        slime.SetAbsolute(new(ownerAbs.X + 1.5, ownerAbs.Y + 0.25, ownerAbs.Z + 1.5));
+        slime.SetAbsolute(new(ownerAbs.X + 1.5, Math.Max(DepthHeatSystem.HeatStartY, ownerAbs.Y + 0.25), ownerAbs.Z + 1.5));
     }
 }

@@ -8,11 +8,12 @@ public sealed partial class BlockContainer
     public double EnergyWh {get;private set;}
     // Positive is charging, negative is discharging. Derived, never persisted.
     public double BatteryFlowWatts {get;private set;}
-    internal double ChargeLimit(double seconds)=>Math.Min(IndustrialBalance.Positive(IndustrialBalance.BatteryChargeWatts,2000),Math.Max(0,IndustrialBalance.Capacity-EnergyWh)*3600/seconds);
-    internal double DischargeLimit(double seconds)=>Math.Min(IndustrialBalance.Positive(IndustrialBalance.BatteryDischargeWatts,4000),EnergyWh*3600/seconds);
+    internal double ChargeLimit(double seconds)=>IsOverheated?0:Math.Min(IndustrialBalance.Positive(IndustrialBalance.BatteryChargeWatts,2000),Math.Max(0,IndustrialBalance.Capacity-EnergyWh)*3600/seconds);
+    internal double DischargeLimit(double seconds)=>IsOverheated?0:Math.Min(IndustrialBalance.Positive(IndustrialBalance.BatteryDischargeWatts,4000),EnergyWh*3600/seconds);
     internal void BatteryFlow(double watts,double seconds)
     {
         if(Block!=IndustrialContent.Battery)throw new InvalidOperationException();
+        if(IsOverheated){BatteryFlowWatts=0;return;}
         BatteryFlowWatts=watts;
         if(watts==0)return;
         EnergyWh=Math.Clamp(EnergyWh+watts*seconds/3600,0,IndustrialBalance.Capacity);

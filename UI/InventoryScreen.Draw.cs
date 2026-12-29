@@ -11,6 +11,34 @@ namespace MDSM.UI;
 
 internal sealed partial class InventoryScreen
 {
+    private void DrawOverheatBanner(Viewport viewport, int x, int y, int width, bool twoLine)
+    {
+        int height = twoLine ? 22 : 12;
+        Rectangle outer = InventoryLayout.At(viewport, false, x, y, width, height);
+        int edge = _menuScale;
+        Fill(outer, new Color(165, 38, 28));
+        Fill(new Rectangle(outer.X + edge, outer.Y + edge, Math.Max(1, outer.Width - edge * 2), Math.Max(1, outer.Height - edge * 2)), new Color(72, 16, 14));
+        Color ink = new(255, 200, 120);
+        if (twoLine)
+        {
+            const string line1 = "OVERHEATED";
+            const string line2 = "TOO DEEP";
+            int tx1 = outer.X + (outer.Width - line1.Length * 6 * _menuScale) / 2;
+            int tx2 = outer.X + (outer.Width - line2.Length * 6 * _menuScale) / 2;
+            int ty1 = outer.Y + 3 * _menuScale;
+            int ty2 = outer.Y + 12 * _menuScale;
+            Text(line1, tx1, ty1, _menuScale, ink);
+            Text(line2, tx2, ty2, _menuScale, ink);
+        }
+        else
+        {
+            string text = MDSM.Gameplay.DepthHeatSystem.OverheatedStatus;
+            int tx = outer.X + (outer.Width - text.Length * 6 * _menuScale) / 2;
+            int ty = outer.Y + (outer.Height - 7 * _menuScale) / 2;
+            Text(text, tx, ty, _menuScale, ink);
+        }
+    }
+
     private void DrawElectrical(GameSession session, BlockContainer container, Viewport viewport, MachineStatsPacket? remoteStats = null)
     {
         double prod, cons, avail, req;
@@ -23,6 +51,26 @@ internal sealed partial class InventoryScreen
         int x = generator ? 33 : 7;
         void Label(string text, int y, Color color)
         { var at = InventoryLayout.At(viewport, false, x, y, 138, 8); Text(text, at.X, at.Y, _menuScale, color); }
+        if (container.IsOverheated)
+        {
+            DrawOverheatBanner(viewport, generator ? 31 : 7, 17, generator ? 138 : 162, twoLine: false);
+            if (generator)
+            {
+                double reserves = container.Burn + (container[0].IsEmpty ? 0 : container[0].Count * ElectricalBalance.CoalBurnSeconds * Smelting.CoalUnits(container[0].Item));
+                Label("PROD 0 W", 33, MdsmUiStyle.Light);
+                Label($"FUEL {reserves:0} S", 45, MdsmUiStyle.Ink);
+                int width = (int)(136 * container.Burn / Math.Max(1, container.BurnTotal));
+                Fill(InventoryLayout.At(viewport, false, 33, 64, 136, 3), MdsmUiStyle.Inset);
+                if (width > 0) Fill(InventoryLayout.At(viewport, false, 33, 64, width, 3), Color.OrangeRed);
+            }
+            else
+            {
+                Label("PROD " + ElectricalBalance.Power(prod), 33, MdsmUiStyle.Light);
+                Label("USED " + ElectricalBalance.Power(cons), 44, MdsmUiStyle.Light);
+                Label($"{sources} SOURCES / {outputs} OUT", 55, MdsmUiStyle.Light);
+            }
+            return;
+        }
         Label("PROD " + ElectricalBalance.Power(prod), 19, MdsmUiStyle.Ink);
         Label("USED " + ElectricalBalance.Power(cons), 30, MdsmUiStyle.Ink);
         Label("FREE " + ElectricalBalance.Power(avail), 41, MdsmUiStyle.Accent);

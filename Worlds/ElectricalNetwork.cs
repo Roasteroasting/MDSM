@@ -135,6 +135,42 @@ public sealed partial class ElectricalNetwork(World world)
         for(int y=0;y<World.Height;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)
         {var b=chunk.GetBlock(x,y,z);if(IsBlock(b))Add(new(chunk.OriginX+x,y,chunk.OriginZ+z),b);else if(AdvancedProcessing.Machine(b))world.Containers.Get(new(chunk.OriginX+x,y,chunk.OriginZ+z));else if(HouseholdElectrical.IsFixture(b)){var p=new Point3(chunk.OriginX+x,y,chunk.OriginZ+z);if(!_consumers.ContainsKey(p))Register(new HouseholdPower.Fixture(world,p,b));}}
     }
+    internal void PublishSection(CubicSection section)
+    {
+        if (section == null) return;
+        var storage = section.Storage;
+        if (!storage.ContainsTypeRange((int)BlockType.CopperWire, (int)BlockType.ElectricCooker)
+            && !storage.ContainsTypeRange((int)HouseholdElectrical.Bulb, (int)HouseholdElectrical.LightSwitch)
+            && !storage.ContainsTypeRange((int)IndustrialContent.Axle, (int)IndustrialContent.BatteryPanel))
+            return;
+        for (int ly = 0; ly < 16; ly++)
+        for (int lz = 0; lz < 16; lz++)
+        for (int lx = 0; lx < 16; lx++)
+        {
+            var b = storage.TypeAt(SectionCoord.LocalIndex(lx, ly, lz));
+            var p = new Point3(section.OriginX + lx, section.OriginY + ly, section.OriginZ + lz);
+            if (IsBlock(b)) Add(p, b);
+            else if (AdvancedProcessing.Machine(b)) world.Containers.Get(p);
+            else if (HouseholdElectrical.IsFixture(b) && !_consumers.ContainsKey(p)) Register(new HouseholdPower.Fixture(world, p, b));
+        }
+    }
+    internal void DetachSection(SectionCoord coord)
+    {
+        var address = coord.Column;
+        if (_chunks.TryGetValue(address, out var cells))
+        {
+            List<Point3> remove = null;
+            foreach (var p in cells)
+                if (ChunkGameplay.OwnsSection(coord, p)) (remove ??= new()).Add(p);
+            if (remove != null)
+                foreach (var p in remove) Remove(p);
+        }
+        List<IElectricalConsumer> removeConsumers = null;
+        foreach (var pair in _consumers)
+            if (ChunkGameplay.OwnsSection(coord, pair.Key)) (removeConsumers ??= new()).Add(pair.Value);
+        if (removeConsumers != null)
+            foreach (var c in removeConsumers) Unregister(c);
+    }
     internal void Detach(ChunkAddress address)
     {
         world.Industry.Detach(address);
@@ -307,7 +343,7 @@ public sealed partial class ElectricalNetwork(World world)
     public double SolarOutput(Point3 cell)=>SolarOutput(cell,false);
     private double SolarOutput(Point3 cell,bool residentTower)
     {
-        if(!residentTower&&!world.IsSimulated(cell))return 0;
+        if(MDSM.Gameplay.DepthHeatSystem.IsHeatedDepth(cell.Y)||(!residentTower&&!world.IsSimulated(cell)))return 0;
         if(!_sky.TryGetValue(cell,out bool exposed))
         {
             exposed=true;

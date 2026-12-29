@@ -270,7 +270,8 @@ public sealed partial class MultiplayerHost
         ItemStack tool = session.Inventory.Selected;
         int damage = Math.Max(1, Items.Get(tool.Item).AttackDamage);
         if (!victimPeer.Player.TakeDamage(damage, invulnerability: true, bypassArmor: false, invulnerabilitySeconds: 0.35)) return false;
-        if (!session.Player.Creative && MiningRules.Wears(tool)) session.Inventory.WearSelected();
+        int hostY = (int)Math.Floor(session.Player.AbsolutePosition.Y);
+        if (!session.Player.Creative && (MiningRules.Wears(tool) || (DepthHeatSystem.IsWoodTool(tool.Item) && DepthHeatSystem.IsHeatedDepth(hostY)))) session.Inventory.WearSelectedAtDepth(hostY);
         if (victimPeer.Visual != null)
             victimPeer.Visual.Flags |= PlayerPoseFlags.Hurt | (victimPeer.Player.IsDead ? PlayerPoseFlags.Dead : PlayerPoseFlags.None);
         if (victimPeer.Player.IsDead) DropPeerDeathInventory(session, victimPeer);
@@ -508,6 +509,7 @@ public sealed partial class MultiplayerHost
         peer.TouchingCactus = false;
         peer.CactusSeconds = 0;
         peer.LavaSeconds = 0;
+        peer.DepthHeat.Reset();
         peer.Sleeping = false;
         peer.WasInBoat = false;
         peer.BoatCrouch = false;
@@ -579,6 +581,7 @@ public sealed partial class MultiplayerHost
                 peer.TouchingCactus = false;
                 peer.CactusSeconds = 0;
                 peer.LavaSeconds = 0;
+                peer.DepthHeat.Reset();
             }
             else
             {
@@ -601,8 +604,11 @@ public sealed partial class MultiplayerHost
                     }
                 }
 
-                int burnDamage = peer.Player.Burning.Update(session.World, peer.Player.Bounds, dt);
+                bool woodArmorIgnite = DepthHeatSystem.IsHeatedDepth(peer.Player.AbsolutePosition.Y) && DepthHeatSystem.HasWoodArmor(peer.Player);
+                int burnDamage = peer.Player.Burning.Update(session.World, peer.Player.Bounds, dt, externalIgnite: woodArmorIgnite);
                 if (burnDamage > 0) peer.Player.TakeDamage(burnDamage, false);
+                DepthHeatSystem.UpdatePlayerHeat(peer.Player, session.World, ref peer.DepthHeat, dt, out bool armorWorn);
+                if (armorWorn) peer.InventoryDirty = true;
 
                 if (Lava.Intersects(session.World, peer.Player.Bounds))
                 {
@@ -616,7 +622,7 @@ public sealed partial class MultiplayerHost
                 }
                 else peer.LavaSeconds = 0;
 
-                if (peer.Player.AbsolutePosition.Y < -12)
+                if (peer.Player.AbsolutePosition.Y < session.World.MinY - 12)
                     peer.Player.TakeDamage(4.0, invulnerability: true, bypassArmor: true);
             }
 

@@ -32,7 +32,8 @@ public enum MobImmunities : ushort
     Drowning = 1 << 3,
     Knockback = 1 << 4,
     PeacefulClear = 1 << 5,
-    Despawn = 1 << 6
+    Despawn = 1 << 6,
+    Heat = 1 << 7
 }
 
 public enum DamageKind : byte
@@ -45,7 +46,8 @@ public enum DamageKind : byte
     Fall = 5,
     Drowning = 6,
     Contact = 7,
-    Command = 8
+    Command = 8,
+    Heat = 9
 }
 
 public readonly record struct DamageSource(

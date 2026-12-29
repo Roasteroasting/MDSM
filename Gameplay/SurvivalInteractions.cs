@@ -57,11 +57,11 @@ public static class SurvivalInteractions
                 if(session.World.GetBlock(h.Cell.X,h.Cell.Y,h.Cell.Z)==TntContent.Block)
                 {
                     if(session.Tnt.TryPrimeBlock(h.Cell))
-                    {if(!session.Player.Creative)session.Inventory.WearSelected();session.Swing.Trigger();}
+                    {if(!session.Player.Creative)session.Inventory.WearSelectedAtDepth(h.Cell.Y);session.Swing.Trigger();}
                     return true;
                 }
                 if(h.HasPlacementFace && session.World.Fire.Ignite(h.PlacementCell,new(-h.Normal.X,-h.Normal.Y,-h.Normal.Z)))
-                {if(!session.Player.Creative)session.Inventory.WearSelected();session.Swing.Trigger();session.Sounds.Local(SoundKind.Ignite);}
+                {if(!session.Player.Creative)session.Inventory.WearSelectedAtDepth(h.PlacementCell.Y);session.Swing.Trigger();session.Sounds.Local(SoundKind.Ignite);}
             }
             return true;
         }

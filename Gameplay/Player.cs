@@ -67,7 +67,9 @@ public sealed partial class Player
     private readonly FallTracker _fall = new();
     private double _health;
     private readonly Inventory _equipment;
+    public Inventory Equipment => _equipment;
     private double _invulnerable, _lavaSeconds;
+    public bool IsInvulnerable => _invulnerable > 0;
     public float HurtSeconds { get; private set; }
     public double HealthValue => _health;
     public int Health => (int)Math.Ceiling(_health);

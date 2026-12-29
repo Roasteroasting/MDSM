@@ -25,8 +25,9 @@ internal sealed class ParticleRenderer:IDisposable
         foreach(var p in world.Particles.Active)
         {
             if(p.Life<=0||Vector3.DistanceSquared(p.Position,camera.Position)>48*48)continue;
-            bool untextured=p.Spark;
-            Color color=p.Spark?new Color(255,175,65)*Math.Clamp(p.Life*3,0,1)
+            bool untextured=p.Spark||p.Smoke;
+            Color color=p.Smoke?new Color(72,68,66)*Math.Clamp(p.Life*1.5f,0,.72f)
+                :p.Spark?new Color(255,175,65)*Math.Clamp(p.Life*3,0,1)
                 :atmo.ApplyEntityLight(Color.White,BlockLighting.Visibility(world.Lighting.ForRendering(p.Position),brightness),atmo.OutdoorRainMask(world,p.Position));
             var region=MDSM.ContentModel.TextureRegistries.Terrain.Region(p.Tile);Rectangle tile=region.Pixels;float du=1f/region.Width,dv=1f/region.Height;
             float u=(tile.X+p.Patch%8*2+.5f)/region.Width,v=(tile.Y+p.Patch/8*2+.5f)/region.Height;

@@ -21,6 +21,7 @@ internal sealed class PostProcessPipeline : IDisposable
     private readonly EffectParameter _exposureParam;
     private readonly EffectParameter _enableTonemapParam;
     private readonly EffectParameter _psxColorLevelsParam;
+    private readonly EffectParameter _depthHeatIntensityParam;
     private readonly EffectParameter _sceneTexParam;
     private readonly EffectParameter _bloomTexParam;
 
@@ -45,6 +46,7 @@ internal sealed class PostProcessPipeline : IDisposable
     private bool _useBloom;
     private bool _useTonemap;
     private float _psxColorLevels;
+    private float _depthHeatIntensity;
 
     public bool SupportsHdr => _device.GraphicsProfile == GraphicsProfile.HiDef;
     internal RenderTarget2D SceneTarget => _sceneTarget;
@@ -89,20 +91,25 @@ internal sealed class PostProcessPipeline : IDisposable
         _exposureParam = _effect.Parameters["Exposure"];
         _enableTonemapParam = _effect.Parameters["EnableTonemap"];
         _psxColorLevelsParam = _effect.Parameters["PsxColorLevels"];
+        _depthHeatIntensityParam = _effect.Parameters["DepthHeatIntensity"];
         _sceneTexParam = _effect.Parameters["SceneTexture"];
         _bloomTexParam = _effect.Parameters["BloomTexture"];
     }
 
-    public bool BeginScene(GameSettings settings)
+    public bool BeginScene(GameSettings settings, float depthHeatIntensity = 0f)
     {
         _sceneActive = false;
+        float clampedHeat = float.IsFinite(depthHeatIntensity) ? Math.Clamp(depthHeatIntensity, 0f, 1f) : 0f;
         bool wantTonemap = settings.PostProcessing && SupportsHdr;
         bool wantPsx = settings.PsxFilter != PsxFilterMode.Off;
-        if (!wantTonemap && !wantPsx)
+        bool wantHeat = clampedHeat > 0.001f;
+        if (!wantTonemap && !wantPsx && !wantHeat)
         {
+            _depthHeatIntensity = 0f;
             ReleaseTargets(releaseScene: true, releaseBloom: true);
             return false;
         }
+        _depthHeatIntensity = clampedHeat;
 
         int fullW = _device.Viewport.Width;
         int fullH = _device.Viewport.Height;
@@ -200,6 +207,7 @@ internal sealed class PostProcessPipeline : IDisposable
             _bloomStrengthParam.SetValue(0.14f);
             _exposureParam.SetValue(0.88f);
             _psxColorLevelsParam.SetValue(_psxColorLevels);
+            _depthHeatIntensityParam?.SetValue(_depthHeatIntensity);
             _targetResParam.SetValue(new Vector2(_sceneWidth, _sceneHeight));
             _sceneTexParam.SetValue(_sceneTarget);
             _bloomTexParam.SetValue(_useBloom ? _bloomA : _sceneTarget);

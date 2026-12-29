@@ -53,6 +53,7 @@ public sealed partial class BlockContainer
     public double Progress { get; private set; }
     public double Burn { get; private set; }
     public double BurnTotal { get; private set; }
+    public bool IsOverheated => MDSM.Gameplay.DepthHeatSystem.IsMachineOverheated(Block, Cell.Y);
     public BlockContainer(Point3 cell,BlockType block,Action wake,Action processed=null)
     {Cell=cell;Block=block;_slots=new ItemStack[BlockEntities.SlotCount(block)];_wake=wake;_processed=processed;}
     public void SetSlot(int slot,ItemStack stack)
@@ -91,7 +92,7 @@ public sealed partial class BlockContainer
     }
     internal double Generate(double elapsed)
     {
-        if(Block!=BlockType.CoalGenerator || elapsed<=0)return 0;
+        if(Block!=BlockType.CoalGenerator || elapsed<=0 || IsOverheated)return 0;
         double time=elapsed,produced=0;
         for(int i=0;i<65 && time>1e-9;i++)
         {

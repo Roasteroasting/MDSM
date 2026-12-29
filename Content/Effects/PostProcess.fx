@@ -15,6 +15,7 @@ float BloomStrength;
 float Exposure;
 float EnableTonemap;
 float PsxColorLevels;
+float DepthHeatIntensity;
 
 texture SceneTexture;
 sampler SceneSampler = sampler_state { Texture = <SceneTexture>; MinFilter = Point; MagFilter = Point; MipFilter = Point; AddressU = Clamp; AddressV = Clamp; };
@@ -111,6 +112,17 @@ float4 PSComposite(VSOutput input) : COLOR0
         float3 lin = pow(max(col, 0.00001), 2.2) * Exposure;
         float3 mapped = AcesFilm(lin);
         col = pow(max(saturate(mapped), 0.00001), 1.0 / 2.2);
+    }
+
+    if (DepthHeatIntensity > 0.001)
+    {
+        float2 centered = input.Uv - 0.5;
+        float r2 = dot(centered, centered) * 4.0;
+        float vig = saturate((r2 - 0.22) * 0.85);
+        float3 heatTint = float3(1.0, 0.34, 0.08);
+        float3 rimTint = float3(0.95, 0.20, 0.04);
+        col = lerp(col, col * float3(1.08, 0.86, 0.72) + heatTint * 0.06, DepthHeatIntensity * 0.52);
+        col = lerp(col, rimTint * 0.85 + col * float3(1.0, 0.55, 0.35), vig * DepthHeatIntensity * 0.48);
     }
 
     if (PsxColorLevels > 0.5)

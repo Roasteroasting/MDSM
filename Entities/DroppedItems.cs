@@ -52,6 +52,7 @@ public sealed class DroppedItem
     internal void Throw(Vector3 velocity){HorizontalVelocity=new(velocity.X,velocity.Z);VerticalVelocity=velocity.Y;}
     public float VerticalVelocity { get; private set; }
     public float PickupDelay { get; internal set; }
+    public float HeatBurnSeconds { get; internal set; }
     public DroppedItemState Capture() => new(Item, Count, Position, VerticalVelocity, PickupDelay,Durability,InstanceId,CustomName);
     internal void Wear() { var next=Stack.Wear();Count=next.Count;Durability=next.Durability; }
 
@@ -133,6 +134,14 @@ public sealed partial class DroppedItems
     private int[] _mergeNext = Array.Empty<int>();
     private float _mergeElapsed;
     public IReadOnlyList<DroppedItem> Entities => _items;
+    internal Func<ItemStack, bool> HeatProofCheck { get; set; }
+    private bool IsHeatProof(ItemStack stack) => HeatProofCheck != null ? HeatProofCheck(stack) : DepthHeatSystem.IsHeatProofItem(stack);
+    private bool InstantlyHeatBurns(ItemStack stack, Vector3 position)
+    {
+        if (IsHeatProof(stack)) return false;
+        var layer = DepthHeatSystem.GetLayerAtY(position.Y);
+        return layer.HasHeat && layer.ItemBurnSeconds <= 0f;
+    }
     public bool CanSpawn(int count = 1) => count >= 0 && count <= MaximumEntities - _items.Count;
     internal int RemoveAll()
     {
@@ -175,7 +184,7 @@ public sealed partial class DroppedItems
                 Math.Clamp(position.Z, _world.LocalMinZ + DroppedItem.Radius, _world.LocalMaxZ - DroppedItem.Radius)), 0, pickupDelay,stack.Durability,stack.InstanceId);
         Validate(state, _world.Size);
         if (!CanSpawn()) throw new InvalidOperationException("Dropped-item limit reached.");
-        if(BurnsAt(item, state.Position))return;
+        if(BurnsAt(item, state.Position) || InstantlyHeatBurns(stack, state.Position)){_world.Particles.BurnPuff(state.Position);return;}
         _items.Add(Make(state));
     }
 
@@ -188,7 +197,7 @@ public sealed partial class DroppedItems
             Math.Clamp(position.Z, _world.LocalMinZ + DroppedItem.Radius, _world.LocalMaxZ - DroppedItem.Radius));
         var state=new DroppedItemState(stack.Item,stack.Count,clamped,0,pickupDelay,stack.Durability,stack.InstanceId,stack.CustomName);
         Validate(state,_world.Size);
-        if(BurnsAt(stack.Item, clamped))return true;
+        if(BurnsAt(stack.Item, clamped) || InstantlyHeatBurns(stack, clamped)){_world.Particles.BurnPuff(clamped);return true;}
         var entity=Make(state);entity.Throw(velocity);_items.Add(entity);
         return true;
     }
@@ -209,12 +218,27 @@ public sealed partial class DroppedItems
             if(!_world.IsSimulated(World.GlobalCell(abs)))continue;
             using var _ = _world.TemporaryOrigin(abs);
             if(BurnsAt(current.Item, current.Position))
-            {_items[i]=_items[^1];_items.RemoveAt(_items.Count-1);i--;continue;}
+            {_world.Particles.BurnPuff(current.Position);_items[i]=_items[^1];_items.RemoveAt(_items.Count-1);i--;continue;}
             _items[i].PickupDelay = Math.Max(0, _items[i].PickupDelay - elapsed);
             _items[i].Update(_world, dt);
             current=_items[i];
             if(BurnsAt(current.Item, current.Position))
-            {_items[i]=_items[^1];_items.RemoveAt(_items.Count-1);i--;}
+            {_world.Particles.BurnPuff(current.Position);_items[i]=_items[^1];_items.RemoveAt(_items.Count-1);i--;continue;}
+            if(!IsHeatProof(current.Stack))
+            {
+                var heatLayer = DepthHeatSystem.GetLayerAtY(current.Position.Y);
+                if(heatLayer.HasHeat)
+                {
+                    if(heatLayer.ItemBurnSeconds <= 0f || (current.HeatBurnSeconds += elapsed) >= heatLayer.ItemBurnSeconds - 1e-5f)
+                    {
+                        _world.Particles.BurnPuff(current.Position);
+                        _items[i]=_items[^1];_items.RemoveAt(_items.Count-1);i--;
+                        continue;
+                    }
+                }
+                else current.HeatBurnSeconds = 0f;
+            }
+            else current.HeatBurnSeconds = 0f;
         }
         _mergeElapsed += elapsed;
         if (_mergeElapsed >= 0.25f)
@@ -337,6 +361,7 @@ public sealed partial class DroppedItems
                         int moved = Math.Min(limit - other.Count, item.Count);
                         other.Count += moved; item.Count -= moved;
                         other.PickupDelay = item.PickupDelay = Math.Max(item.PickupDelay, other.PickupDelay);
+                        other.HeatBurnSeconds = Math.Max(other.HeatBurnSeconds, item.HeatBurnSeconds);
                     }
                     if (other.Count == limit)
                     {

@@ -51,6 +51,7 @@ public sealed class RemotePlayerSession
     internal double CactusSeconds;
     internal bool TouchingCactus;
     internal double LavaSeconds;
+    internal DepthHeatTracker DepthHeat;
     internal double LastKnownHealth = Player.MaximumHealth;
     internal double LastSyncedBreath = BreathMeter.Capacity;
     internal double LastSyncedBurning;

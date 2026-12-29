@@ -110,7 +110,7 @@ public static class MobRegistry
             0.30f, 0.65f, 3.20f, 14f, 16f, 18f, false);
         Add(MobSpecies.Slime, "mdsm:slime", MobDefinitions.Get(MobSpecies.Slime),
             MobFaction.Passive, MobLocomotion.Hopper,
-            MobImmunities.Fire | MobImmunities.Lava | MobImmunities.Fall | MobImmunities.Drowning,
+            MobImmunities.Fire | MobImmunities.Lava | MobImmunities.Fall | MobImmunities.Drowning | MobImmunities.Heat,
             0.30f, 0.65f, 0f, 14f, 16f, 18f, false);
 
         // Ecosystem expansion (15..25)

@@ -80,7 +80,8 @@ public partial class Game1
             _renderer.RenderShadowMap(_session.Camera, _mobRenderer, _session.Mobs, _session.Hostiles, _remotePlayers, localPlayerVisual, activeRemotes);
             double shadowMs = Stopwatch.GetElapsedTime(tShadow0).TotalMilliseconds;
             long tPost0 = Stopwatch.GetTimestamp();
-            bool usingPost = _postProcess.BeginScene(_settings);
+            float depthHeat = DepthHeatSystem.GetHeatVisualIntensity(_session.Player.Position.Y);
+            bool usingPost = _postProcess.BeginScene(_settings, depthHeat);
             double postMs = Stopwatch.GetElapsedTime(tPost0).TotalMilliseconds;
             double terrainMs = 0, mobsMs = 0, waterMs = 0, particlesMs = 0;
             try

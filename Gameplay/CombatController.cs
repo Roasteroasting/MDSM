@@ -58,7 +58,7 @@ public sealed class CombatController
             }
             ItemStack tool=inventory?.Selected??default;int damage=Items.Get(tool.Item).AttackDamage;
             bool hit=MobDefinitions.IsHostile(Target.Species)?hostiles.Hit(Target,damage>0?damage:Random.Shared.Next(1,3),origin,items):damage>0?pigs.Hit(Target,damage,origin,items,true,creative):pigs.Punch(Target,origin,items,creative);
-            if(hit){world.Sounds?.At(AttackSound(tool.Item),origin);_cooldown=AttackCooldown;if(!creative && inventory!=null && MiningRules.Wears(tool))inventory.WearSelected();}
+            if(hit){world.Sounds?.At(AttackSound(tool.Item),origin);_cooldown=AttackCooldown;int useY=player!=null?(int)Math.Floor(player.AbsolutePosition.Y):(int)Math.Floor(Target.Position.Y);if(!creative && inventory!=null && (MiningRules.Wears(tool) || (DepthHeatSystem.IsWoodTool(tool.Item) && DepthHeatSystem.IsHeatedDepth(useY))))inventory.WearSelectedAtDepth(useY);}
         }
     }
 }

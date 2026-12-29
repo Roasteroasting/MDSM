@@ -106,7 +106,7 @@ public sealed class MiningController
         Vector3 center = world.Center(hit.Cell);
         for(int i=0;i<lootCount;i++)items.Spawn(loot[i],1,center);
         if(container!=null)for(int i=0;i<container.SlotCount;i++)if(!container[i].IsEmpty)items.TrySpawn(container[i],center,.35f);
-        if(inventory!=null && (MiningRules.Wears(tool) || GlassConstruction.Fragile(block)&&Items.Get(tool.Item).Tool==ToolKind.GlassCutter || (CherryContent.IsAnyLeaves(block) || block==BlockType.DeadBush) && tool.Item==Items.Shears))inventory.WearSelected();
+        if(inventory!=null && (MiningRules.Wears(tool) || (DepthHeatSystem.IsWoodTool(tool.Item) && DepthHeatSystem.IsHeatedDepth(hit.Cell.Y)) || GlassConstruction.Fragile(block)&&Items.Get(tool.Item).Tool==ToolKind.GlassCutter || (CherryContent.IsAnyLeaves(block) || block==BlockType.DeadBush) && tool.Item==Items.Shears))inventory.WearSelectedAtDepth(hit.Cell.Y);
         Reset();
         CooldownRemaining=BreakCooldownSeconds;
         return true;

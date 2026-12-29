@@ -1,6 +1,7 @@
 using System;
 using Microsoft.Xna.Framework;
 using MDSM.Audio;
+using MDSM.Gameplay;
 using MDSM.Inventories;
 using MDSM.Worlds;
 using MDSM.Worlds.Streaming;
@@ -153,7 +154,7 @@ public sealed partial class PassiveMobPopulation
         int count = _random.Next(1, 5);
         if (!drops.TrySpawn(new ItemStack(Items.FromBlock(BlockType.WhiteWool), count), mob.Position + Vector3.Up * .4f, .7f)) return false;
         mob.Shear();
-        inventory.WearSelected();
+        inventory.WearSelectedAtDepth((int)Math.Floor(mob.Position.Y));
         _world.Sounds?.At(SoundKind.Shear, mob.Position);
         return true;
     }

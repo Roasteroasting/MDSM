@@ -89,7 +89,8 @@ public sealed partial class MultiplayerHost
             if (victim.TakeDamage(hitDamage, invulnerability: true, bypassArmor: false, invulnerabilitySeconds: 0.35))
             {
                 peer.AttackCooldown = CombatController.AttackCooldown;
-                if (!creative && MiningRules.Wears(tool)) { peer.Inventory.WearSelected(); peer.InventoryDirty = true; }
+                int peerY = (int)Math.Floor(peer.Player.AbsolutePosition.Y);
+                if (!creative && (MiningRules.Wears(tool) || (DepthHeatSystem.IsWoodTool(tool.Item) && DepthHeatSystem.IsHeatedDepth(peerY)))) { peer.Inventory.WearSelectedAtDepth(peerY); peer.InventoryDirty = true; }
                 if (victimPeer != null)
                 {
                     if (victimPeer.Visual != null)
@@ -115,9 +116,10 @@ public sealed partial class MultiplayerHost
         if (hit)
         {
             peer.AttackCooldown = CombatController.AttackCooldown;
-            if (!creative && MiningRules.Wears(tool))
+            int peerY = (int)Math.Floor(peer.Player.AbsolutePosition.Y);
+            if (!creative && (MiningRules.Wears(tool) || (DepthHeatSystem.IsWoodTool(tool.Item) && DepthHeatSystem.IsHeatedDepth(peerY))))
             {
-                peer.Inventory.WearSelected();
+                peer.Inventory.WearSelectedAtDepth(peerY);
                 peer.InventoryDirty = true;
             }
         }

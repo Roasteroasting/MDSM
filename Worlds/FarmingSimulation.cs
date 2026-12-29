@@ -68,7 +68,7 @@ public sealed partial class FarmingSimulation(World world)
         if(Items.Get(inventory.Selected.Item).Tool!=ToolKind.Hoe || world.GetBlock(p.X,p.Y,p.Z) is not (BlockType.Dirt or BlockType.Grass)
             || world.GetBlock(p.X,p.Y+1,p.Z)!=BlockType.Air)return false;
         if(!world.SetBlock(p.X,p.Y,p.Z,Hydrated(p)?BlockType.FarmlandWet:BlockType.FarmlandDry))return false;
-        world.Sounds?.At(SoundKind.Till,world.Center(p));if(!creative)inventory.WearSelected();return true;
+        world.Sounds?.At(SoundKind.Till,world.Center(p));if(!creative)inventory.WearSelectedAtDepth(p.Y);return true;
     }
     public bool Plant(Point3 soil,Inventory inventory,bool creative=false)
     {

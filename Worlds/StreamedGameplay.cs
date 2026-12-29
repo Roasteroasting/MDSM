@@ -74,9 +74,10 @@ public sealed partial class World
             foreach (var d in LiveDrops.CaptureChunk(sc.Column)) if (ChunkGameplay.OwnsSection(sc, d.Position)) (found ??= new()).Add(d);
             if (found != null) drops = found.ToArray();
         }
-        if (containers.Length == 0 && signs.Length == 0 && passive.Length == 0 && hostile.Length == 0 && drops.Length == 0)
+        FireState[] fire = Fire.CaptureSection(sc);
+        if (containers.Length == 0 && signs.Length == 0 && passive.Length == 0 && hostile.Length == 0 && drops.Length == 0 && fire.Length == 0)
             return ChunkGameplay.Empty;
-        return new ChunkGameplay { Containers = containers, Signs = signs, Passive = passive, Hostile = hostile, Drops = drops };
+        return new ChunkGameplay { Containers = containers, Signs = signs, Passive = passive, Hostile = hostile, Drops = drops, Fire = fire };
     }
     internal void RestoreSectionGameplay(SectionCoord sc, ChunkGameplay state)
     {
@@ -85,6 +86,7 @@ public sealed partial class World
             state = state with { Hostile = Array.Empty<LocatedMob>() };
         foreach (var s in state.Signs) if (ValidSignText(s.Text)) Signs[s.Cell] = s.Text;
         if (state.Containers.Length > 0) Containers.Restore(state.Containers);
+        if (state.Fire.Length > 0) Fire.Restore(state.Fire);
         if (state.Passive.Length > 0) LiveMobs?.AttachChunk(state.Passive, Array.Empty<MobRespawnState>());
         if (state.Hostile.Length > 0) LiveHostiles?.AttachChunk(state.Hostile);
         if (state.Drops.Length > 0) LiveDrops?.AttachChunk(state.Drops);
@@ -93,6 +95,8 @@ public sealed partial class World
     {
         Fluids.DetachSection(sc);
         LavaFlow.DetachSection(sc);
+        Fire.DetachSection(sc);
+        Electricity.DetachSection(sc);
         if (Structures.Count > 0)
         {
             List<Point3> remove = null;

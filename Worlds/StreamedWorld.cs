@@ -346,8 +346,10 @@ public sealed partial class World
             if (resident.DecodedMetadata != null && !resident.DecodedMetadata.IsEmpty)
                 RestoreSectionGameplay(resident.Coord, resident.DecodedMetadata);
             Structures.IndexSection(section);
+            Electricity.PublishSection(section);
             Fluids.EnqueueInitializeSection(section);
             LavaFlow.EnqueueInitializeSection(section);
+            Fire.InitializeSection(section);
         }
         catch { DetachSectionGameplay(resident.Coord); _residentSections.Remove(resident.Coord); SectionVersion++; throw; }
         // Neighbor face-sharing invalidation only when at least one side can expose a face.
@@ -382,6 +384,8 @@ public sealed partial class World
     {
         Fluids.DetachSection(resident.Coord);
         LavaFlow.DetachSection(resident.Coord);
+        Fire.DetachSection(resident.Coord);
+        Electricity.DetachSection(resident.Coord);
         if (_residentSections.Remove(resident.Coord, out var removed))
         {
             SectionVersion++;

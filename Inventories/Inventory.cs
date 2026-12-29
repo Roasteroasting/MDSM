@@ -1,6 +1,7 @@
 using System;
 
 using MDSM.Entities;
+using MDSM.Gameplay;
 using MDSM.Worlds;
 
 namespace MDSM.Inventories;
@@ -40,8 +41,17 @@ public sealed class Inventory
     public ItemStack this[int slot] => _slots[slot];
     public void SetSlot(int slot, ItemStack stack) => _slots[slot] = stack;
     public void ConsumeSelected() => _slots[_selected] = Selected.WithCount(Selected.Count - 1);
-    public void WearSelected()
-    {ItemStack before=Selected;_slots[_selected]=before.Wear();if(before.Durability==1)EquipmentBroken?.Invoke(before.Item);}
+    public void WearSelected() => WearSelected(1);
+    public void WearSelected(int amount)
+    {
+        if (amount <= 0) return;
+        ItemStack before = Selected;
+        if (before.IsEmpty || before.Durability <= 0) return;
+        ItemStack after = before.Wear(amount);
+        _slots[_selected] = after;
+        if (after.IsEmpty) EquipmentBroken?.Invoke(before.Item);
+    }
+    public void WearSelectedAtDepth(int y) => WearSelected(DepthHeatSystem.ComputeToolDurabilityLoss(Selected, y));
     public bool Consume(ItemId item)
     {
         for(int i=0;i<SlotCount;i++)if(!_slots[i].IsEmpty && _slots[i].Item==item){_slots[i]=_slots[i].WithCount(_slots[i].Count-1);return true;}

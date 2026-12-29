@@ -95,6 +95,8 @@ public sealed partial class PassiveMob
             }
             if (world.IsSolid(cx, y, cz))
             {
+                if (Species == MobSpecies.Slime && feetY >= 0 && y + 1 < 0)
+                    return false;
                 if (avoidDaylight && y + 1 < world.MaxY && IsCellDaylit(world, cx, y + 1, cz))
                     return false;
                 return true; // Drop distance <= maxDrop.

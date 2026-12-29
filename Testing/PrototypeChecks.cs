@@ -20,6 +20,7 @@ internal static class PrototypeChecks
         (string Name, Action Check)[] checks =
         {
             ("Cactus side-only timed contact and bounded fire ambience/sparks",CactusFireChecks.Cpu),
+            ("Depth/heat engine, penalties, flammable ignition, item burning, machine overheating and slime AI",DepthHeatChecks.Fast),
             ("Cubic chunks, deep bedrock ramp, ores, skylight and negative-Y persistence",CubicChunkChecks.Fast),
             ("Geological rock families, drops, AnyStone crafting, strata worldgen and contiguity",GeologicalRockChecks.Fast),
             ("Rare Beta-style surface lava pools, containment, Basalt/Stone rims and flora cleanup",SurfaceLavaPoolChecks.Fast),

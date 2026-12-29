@@ -12,6 +12,7 @@ public sealed class EnvironmentalHazards
     internal const double CactusDamageInterval = .8;
     private double _cactusSeconds;
     private bool _touchingCactus;
+    private DepthHeatTracker _playerHeat;
     internal static bool CactusSideContact(World world,BoundingBox body)
     {
         const float skin=.012f;
@@ -50,8 +51,18 @@ public sealed class EnvironmentalHazards
                 session.Player.TakeDamage(1,false);
             }
         }
-        if(session.Player.Creative)session.Player.Burning.Reset();
-        else {int damage=session.Player.Burning.Update(session.World,session.Player.Bounds,dt);if(damage>0)session.Player.TakeDamage(damage,false);}
+        if(session.Player.Creative||session.Player.IsDead)
+        {
+            if(session.Player.Creative)session.Player.Burning.Reset();
+            _playerHeat.Reset();
+        }
+        else
+        {
+            bool woodArmorIgnite=DepthHeatSystem.IsHeatedDepth(session.Player.AbsolutePosition.Y)&&DepthHeatSystem.HasWoodArmor(session.Player);
+            int damage=session.Player.Burning.Update(session.World,session.Player.Bounds,dt,externalIgnite:woodArmorIgnite);
+            if(damage>0)session.Player.TakeDamage(damage,false);
+            DepthHeatSystem.UpdatePlayerHeat(session.Player,session.World,ref _playerHeat,dt,out _);
+        }
         _actors+=dt;if(_actors<.25)return;double elapsed=_actors;_actors=0;
         for(int i=session.Mobs.Entities.Count-1;i>=0;i--)
         {
