@@ -110,6 +110,36 @@ internal static class PassiveMobModels
         mesh.Sprite(Items.Bow, center, right, up, mob.HurtSeconds > 0 ? new Color(255, 85, 85) : Color.White);
     }
 
+    internal static void AppendFoxMouthItem(CuboidModelBuilder mesh, PassiveMob mob, Matrix? headBoneMatrix = null)
+    {
+        if (mob == null || mob.Species != MobSpecies.DesertFox || mob.MouthItem == default || !Items.IsSprite(mob.MouthItem))
+            return;
+        Matrix headWorld;
+        if (headBoneMatrix.HasValue)
+        {
+            headWorld = headBoneMatrix.Value;
+        }
+        else
+        {
+            var bones = _scratchBones ??= new Dictionary<string, Matrix>(16, StringComparer.Ordinal);
+            bones.Clear();
+            BlockbenchModel model = GetModel(mob.Species);
+            MobPose pose = _scratchPose ??= new MobPose();
+            MobAnimator.PopulatePose(mob, pose);
+            Matrix world = Matrix.CreateRotationY(mob.Yaw) * Matrix.CreateTranslation(mob.Position);
+            model.EvaluateBoneMatrices(world, pose, bones);
+            if (!bones.TryGetValue("head", out headWorld))
+                headWorld = Matrix.CreateTranslation(0f, 8.2f * BlockbenchModel.UnitScale, -4.4f * BlockbenchModel.UnitScale) * world;
+        }
+
+        // desert_fox.bbmodel snout spans [-1.5..1.5, 6.45..8.45, -12.0..-9.0]; tuck item horizontally protruding from the jaw.
+        Vector3 mouthLocal = new Vector3(0f, 6.60f, -12.1f) * BlockbenchModel.UnitScale;
+        Vector3 mouthWorld = Vector3.Transform(mouthLocal, headWorld);
+        Vector3 right = Vector3.TransformNormal(Vector3.Right, headWorld) * 2.2f;
+        Vector3 up = Vector3.TransformNormal(new Vector3(0f, -0.25f, -0.97f), headWorld) * 2.2f;
+        mesh.Sprite(mob.MouthItem, mouthWorld, right, up, mob.HurtSeconds > 0 ? new Color(255, 85, 85) : Color.White);
+    }
+
     public static bool TryGetSnoutWorldPosition(PassiveMob mob, out Vector3 worldPos, out Vector3 forwardDir)
     {
         worldPos = mob.Position + Vector3.Up * (mob.Definition.Height * 0.65f);

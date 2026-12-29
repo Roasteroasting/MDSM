@@ -206,6 +206,11 @@ public sealed partial class MultiplayerHost
             peer.InventoryDirty = true;
             return;
         }
+        if (target.Species == MobSpecies.DesertFox && target.MouthItem != default && held != Items.Lead)
+        {
+            if (session.Mobs.TryTakeFoxItem(target, peer.Inventory, session.Items)) peer.InventoryDirty = true;
+            return;
+        }
         if (held == Items.Shears && target.Species == MobSpecies.Sheep)
         {
             if (session.Mobs.TryShear(target, peer.Inventory, session.Items)) peer.InventoryDirty = true;
@@ -365,23 +370,28 @@ public sealed partial class MultiplayerHost
             | (mob.HurtSeconds > 0.01f ? WorldEntityFlags.Hurt : WorldEntityFlags.None)
             | (mob.Sheared ? WorldEntityFlags.Sheared : WorldEntityFlags.None)
             | (mob.Baby ? WorldEntityFlags.Baby : WorldEntityFlags.None)
+            | (mob.DiscontentSeconds > 0.01f ? WorldEntityFlags.Discontent : WorldEntityFlags.None)
             | (hostile ? WorldEntityFlags.Hostile : WorldEntityFlags.None);
         short health = (short)Math.Clamp(mob.Health, 0, short.MaxValue);
+        byte meta = mob.Species == MobSpecies.DesertFox ? PassiveMob.EncodeFoxMouthItem(mob.MouthItem) : (byte)1;
 
         if (!tracked)
         {
             EnqueueControl(peer, MessageType.EntityLifecycle,
                 MultiplayerCodec.EncodeMobSpawn(new MobSpawnPacket(id, mob.Species, pos, mob.Yaw, health, flags)));
             peer.TrackedEntities.Add(id);
-            peer.SentEntities[id] = new(pos, mob.Yaw, mob.WalkPhase, flags, health, 1);
+            peer.SentEntities[id] = new(pos, mob.Yaw, mob.WalkPhase, flags, health, meta);
+            if (meta != 1)
+                _server.Send(peer.ConnectionId, MessageType.EntityState,
+                    MultiplayerCodec.EncodeWorldEntityState(new WorldEntityStatePacket(tick, id, pos, mob.Yaw, mob.WalkPhase, flags, health, meta)));
         }
         else
         {
-            var snap = new WorldEntitySnapshot(pos, mob.Yaw, mob.WalkPhase, flags, health, 1);
+            var snap = new WorldEntitySnapshot(pos, mob.Yaw, mob.WalkPhase, flags, health, meta);
             if (!peer.SentEntities.TryGetValue(id, out var prev) || MobChanged(prev, snap))
             {
                 if (_server.Send(peer.ConnectionId, MessageType.EntityState,
-                    MultiplayerCodec.EncodeWorldEntityState(new WorldEntityStatePacket(tick, id, pos, mob.Yaw, mob.WalkPhase, flags, health, 1))))
+                    MultiplayerCodec.EncodeWorldEntityState(new WorldEntityStatePacket(tick, id, pos, mob.Yaw, mob.WalkPhase, flags, health, meta))))
                     peer.SentEntities[id] = snap;
             }
         }
@@ -391,7 +401,8 @@ public sealed partial class MultiplayerHost
         => DistanceSq(prev.Position, next.Position) > 0.0025
         || MathF.Abs(prev.Yaw - next.Yaw) > 0.04f
         || prev.Flags != next.Flags
-        || prev.Health != next.Health;
+        || prev.Health != next.Health
+        || prev.Count != next.Count;
 
     private static bool DropChanged(WorldEntitySnapshot prev, WorldEntitySnapshot next)
         => DistanceSq(prev.Position, next.Position) > 0.0025 || prev.Count != next.Count;

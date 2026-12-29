@@ -204,6 +204,7 @@ public sealed partial class World
         {float height=Lava.IsLava(block)?Lava.Height(block):Water.Height(block);boxes[0]=new(origin,origin+new Vector3(1,height,1));return 1;}
         if(shape is BlockShape.Farmland){boxes[0]=new(origin,origin+new Vector3(1,15f/16,1));return 1;}
         if(shape==BlockShape.Snow){boxes[0]=new(origin,origin+new Vector3(1,3f/16,1));return 1;}
+        if(shape==BlockShape.Pad){boxes[0]=new(origin,origin+new Vector3(1,SubterraneanContent.TeleporterPadHeight,1));return 1;}
         if(block==BlockType.Carpet || WildlifeContent.IsRug(block)){boxes[0]=new(origin,origin+new Vector3(1,1f/16,1));return 1;}
         if(block==WildlifeContent.MarshLantern){boxes[0]=new(origin+new Vector3(.25f,0,.25f),origin+new Vector3(.75f,.625f,.75f));return 1;}
         if(block==WildlifeContent.AntlerTrophy)

@@ -53,7 +53,7 @@ internal static class ItemAtlasChecks
             for(int y=bounds.Top;y<bounds.Bottom;y++)for(int x=bounds.Left;x<bounds.Right;x++)
                 if(atlas.Pixels[(y*atlas.Width+x)*4+3]!=0)throw new Exception($"Vacant item slot {tile} is not transparent.");
         }
-        for(int tile=54;tile<256;tile++)
+        for(int tile=57;tile<256;tile++)
         {
             var bounds=TextureAtlas.ItemTileSource(tile);
             for(int y=bounds.Top;y<bounds.Bottom;y++)for(int x=bounds.Left;x<bounds.Right;x++)

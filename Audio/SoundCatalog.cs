@@ -12,7 +12,7 @@ public enum SoundKind
     DoorOpen, DoorClose, GateOpen, GateClose, ChestOpen, ChestClose,
     InventoryOpen, InventoryClose, InventoryMove, Craft, Equip, Click,
     Eat, Drop, ToolBreak, BowDraw, BowShoot, ArrowHit, Swing, Shear, Till, Plant, Pour, Scoop, Ignite, Smelt, Fizz, Feed, FireCrackle, GoatHorn,
-    Explode, Drink, Milk, LavaScoop, LavaPour, PunchSwing, GlassDoorOpen, GlassDoorClose, SwitchClick, PowerOn
+    Explode, Drink, Milk, LavaScoop, LavaPour, PunchSwing, GlassDoorOpen, GlassDoorClose, SwitchClick, PowerOn, FoxGrumble
 }
 
 public sealed record SoundGroup(SoundKind Kind, SoundMaterial Material, int Species, string Path,
@@ -68,6 +68,8 @@ public static class SoundCatalog
             if(kind<=SoundKind.MobDeath)continue;
             if(kind==SoundKind.FireCrackle)
             {result.Add(new(kind,SoundMaterial.Stone,0,"Ambient/firecrackle",SoundCategory.Effects,2,.14f,16,.1,0));continue;}
+            if(kind==SoundKind.FoxGrumble)
+            {result.Add(new(kind,SoundMaterial.Stone,0,"Mobs/desert_fox/grumble",SoundCategory.Mobs,2,.82f,20,.15,2));continue;}
             bool ui=kind is SoundKind.InventoryOpen or SoundKind.InventoryClose or SoundKind.InventoryMove or SoundKind.Craft or SoundKind.Equip or SoundKind.Click or SoundKind.Drop;
             string folder=ui?"Interface":kind is SoundKind.WaterEnter or SoundKind.WaterExit or SoundKind.Swim or SoundKind.WaterFlow or SoundKind.Pour or SoundKind.Scoop or SoundKind.LavaPour or SoundKind.LavaScoop?"Water"
                 :kind is SoundKind.PlayerHurt or SoundKind.PlayerDeath or SoundKind.Eat or SoundKind.Drink or SoundKind.Jump or SoundKind.Pickup?"Player":"Interactions";

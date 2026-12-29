@@ -24,7 +24,7 @@ public readonly record struct MobState(
     double EggSeconds = 300, BurningState Burning = default, Guid Id = default,
     LeashState Leash = default,
     byte SlimeColor = 0, bool SlimeTamed = false, bool SlimeChilled = false,
-    string CustomName = null, byte HornsRemaining = 2, byte CoatVariant = 0);
+    string CustomName = null, byte HornsRemaining = 2, byte CoatVariant = 0, ItemId MouthItem = default);
 // Legacy pig-only save representation; binary readers/writers retain its existing fields.
 public readonly record struct PigState(Vector3 Position, float Yaw, int Health,double BabySeconds=0,double LoveSeconds=0,double BreedCooldown=0,bool Bred=false,BurningState Burning=default,Guid Id=default,LeashState Leash=default)
 {

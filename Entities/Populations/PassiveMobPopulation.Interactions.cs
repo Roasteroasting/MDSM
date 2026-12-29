@@ -34,9 +34,9 @@ public sealed partial class PassiveMobPopulation
             entities += meatCount;
             ItemId bonus = default;
             int bonusCount = 0;
-            if (mob.Species == MobSpecies.DesertFox && !mob.Baby && _random.Next(4) == 0)
+            if (mob.Species == MobSpecies.DesertFox && mob.MouthItem != default)
             {
-                bonus = _random.Next(3) switch { 0 => Items.Flint, 1 => Items.Bone, _ => WildlifeContent.CopperNugget };
+                bonus = mob.MouthItem;
                 bonusCount = 1;
                 entities++;
             }
@@ -63,6 +63,7 @@ public sealed partial class PassiveMobPopulation
             while (count > 0) { int take = Math.Min(count, limit); items.TrySpawn(new ItemStack(mob.Definition.Drop, take), mob.Position + Vector3.Up * .25f, .35f); count -= take; }
             for (int i = 0; i < meatCount; i++) items.TrySpawn(new ItemStack(meat, 1), mob.Position + Vector3.Up * .25f, .35f);
             for (int i = 0; i < bonusCount; i++) items.TrySpawn(new ItemStack(bonus, 1), mob.Position + Vector3.Up * .25f, .35f);
+            if (mob.Species == MobSpecies.DesertFox && bonusCount > 0) mob.MouthItem = default;
         }
         mob.Damage(damage, mob.Position - attacker, knockback, creativeAttacker);
         _world.Sounds?.Mob(mob.IsDead ? SoundKind.MobDeath : SoundKind.MobHurt, mob);
@@ -112,6 +113,23 @@ public sealed partial class PassiveMobPopulation
                 : new(CoastalContent.Milk, existing.Count + 1));
         }
         _world.Sounds?.At(SoundKind.Milk, mob.Position);
+        return true;
+    }
+
+    public bool TryTakeFoxItem(PassiveMob mob, Inventory inventory, DroppedItems drops)
+    {
+        if (mob == null || !_mobs.Contains(mob) || mob.IsDead || mob.Species != MobSpecies.DesertFox || mob.MouthItem == default)
+            return false;
+        ItemStack stack = new(mob.MouthItem, 1);
+        ItemStack leftover = inventory.Add(stack);
+        if (!leftover.IsEmpty)
+        {
+            if (drops == null || !drops.CanSpawn(1)) return false;
+            if (!drops.TrySpawn(leftover, mob.Position + Vector3.Up * 0.45f, 0.35f)) return false;
+        }
+        mob.MouthItem = default;
+        mob.TriggerDiscontent();
+        _world.Sounds?.At(SoundKind.FoxGrumble, mob.Position);
         return true;
     }
 

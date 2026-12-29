@@ -74,6 +74,8 @@ public sealed partial class PassiveMob
     public string CustomName { get; internal set; }
     public byte HornsRemaining { get; internal set; } = 2;
     public byte CoatVariant { get; internal set; }
+    public MDSM.Inventories.ItemId MouthItem { get; internal set; }
+    public float DiscontentSeconds { get; internal set; }
     public BirdFlightState FlightState { get; internal set; }
     public float WingFlapPhase { get; internal set; }
     public float FlightBank { get; internal set; }
@@ -125,6 +127,7 @@ public sealed partial class PassiveMob
     private float _hopPauseSeconds;
     private float _nextChargeCooldown = 6f;
     private float _nextPounceCooldown = 5f;
+    private double _forageSeconds;
     private int _cacheRevision = -1;
 
     internal PassiveMob(MobState state, int aiSeed)
@@ -147,6 +150,7 @@ public sealed partial class PassiveMob
         CustomName = (state.Species == MobSpecies.Slime || Archetype.IsBoss) ? WildlifeContent.SanitizeCustomName(state.CustomName) : null;
         HornsRemaining = state.Species == MobSpecies.MountainGoat ? (byte)Math.Min(state.HornsRemaining, (byte)2) : (byte)0;
         CoatVariant = state.CoatVariant;
+        MouthItem = state.Species == MobSpecies.DesertFox && !Baby && IsValidFoxMouthItem(state.MouthItem) ? state.MouthItem : default;
         Burning.Restore(state.Burning);
         _random = new Random(aiSeed);
         _decisionSeconds = 0.5f + _random.NextSingle() * 2;
@@ -156,9 +160,46 @@ public sealed partial class PassiveMob
         _rabbitHopTimer = 0.6f + _random.NextSingle() * 1.4f;
         _peckCooldown = 2.0f + _random.NextSingle() * 4.0f;
         _flareCooldown = 4.0f + _random.NextSingle() * 6.0f;
+        _forageSeconds = 180.0 + _random.NextDouble() * 180.0;
     }
 
-    public MobState CaptureState() => new(Species, Position, Yaw, Health, Sheared, WoolSeconds, BabySeconds, LoveSeconds, BreedCooldown, Bred, EggSeconds, Burning.Capture(), Id, Leash, SlimeColor, SlimeTamed, SlimeChilled, CustomName, HornsRemaining, CoatVariant);
+    public static bool IsValidFoxMouthItem(MDSM.Inventories.ItemId item)
+        => item == MDSM.Inventories.Items.Flint
+        || item == MDSM.Inventories.Items.Bone
+        || item == WildlifeContent.CopperNugget
+        || item == WildlifeContent.IronNugget
+        || item == WildlifeContent.DiamondNugget
+        || item == WildlifeContent.TungstenNugget;
+
+    internal static byte EncodeFoxMouthItem(MDSM.Inventories.ItemId item)
+    {
+        if (item == MDSM.Inventories.Items.Flint) return 1;
+        if (item == MDSM.Inventories.Items.Bone) return 2;
+        if (item == WildlifeContent.CopperNugget) return 3;
+        if (item == WildlifeContent.IronNugget) return 4;
+        if (item == WildlifeContent.DiamondNugget) return 5;
+        if (item == WildlifeContent.TungstenNugget) return 6;
+        return 0;
+    }
+
+    internal static MDSM.Inventories.ItemId DecodeFoxMouthItem(byte code) => code switch
+    {
+        1 => MDSM.Inventories.Items.Flint,
+        2 => MDSM.Inventories.Items.Bone,
+        3 => WildlifeContent.CopperNugget,
+        4 => WildlifeContent.IronNugget,
+        5 => WildlifeContent.DiamondNugget,
+        6 => WildlifeContent.TungstenNugget,
+        _ => default
+    };
+
+    internal void TriggerDiscontent()
+    {
+        DiscontentSeconds = 1.6f;
+        _forageSeconds = 180.0 + _random.NextDouble() * 180.0;
+    }
+
+    public MobState CaptureState() => new(Species, Position, Yaw, Health, Sheared, WoolSeconds, BabySeconds, LoveSeconds, BreedCooldown, Bred, EggSeconds, Burning.Capture(), Id, Leash, SlimeColor, SlimeTamed, SlimeChilled, CustomName, HornsRemaining, CoatVariant, MouthItem);
 
     private void ResetIdleSound()
     {
@@ -221,7 +262,8 @@ public sealed partial class PassiveMob
     }
 
     internal void ApplyRemoteState(World world, MDSM.Worlds.Streaming.WorldPosition position, float yaw, float walkPhase,
-        bool walking, bool hurt, bool sheared, bool baby, int health, bool snap = false)
+        bool walking, bool hurt, bool sheared, bool baby, int health, bool snap = false,
+        MDSM.Inventories.ItemId mouthItem = default, bool discontent = false)
     {
         Bind(world);
         _remoteTarget = position;
@@ -239,12 +281,18 @@ public sealed partial class PassiveMob
         Sheared = sheared;
         BabySeconds = baby ? Math.Max(BabySeconds, 60.0) : 0;
         Health = Math.Clamp(health, 0, Definition.MaximumHealth);
+        if (Species == MobSpecies.DesertFox)
+        {
+            MouthItem = !baby && IsValidFoxMouthItem(mouthItem) ? mouthItem : default;
+            if (discontent) DiscontentSeconds = MathF.Max(DiscontentSeconds, 1.2f);
+        }
     }
 
     internal void InterpolateRemote(float elapsed)
     {
         if (!_remoteHasTarget || !float.IsFinite(elapsed) || elapsed <= 0) return;
         HurtSeconds = Math.Max(0, HurtSeconds - elapsed);
+        if (DiscontentSeconds > 0f) DiscontentSeconds = MathF.Max(0f, DiscontentSeconds - elapsed);
         float dt = Math.Min(elapsed, 0.25f);
         AnimTime += dt;
         float blendRate = 1f - MathF.Exp(-10f * dt);

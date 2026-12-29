@@ -21,9 +21,11 @@ internal sealed class PassiveMobRenderer : IDisposable
     private readonly DrawSpan[] _spans = new DrawSpan[TextureSlotCount];
     private readonly DrawSpan[] _shadowSpans = new DrawSpan[MobDefinitions.TotalSpeciesCount];
     private readonly Texture2D _bowAtlas;
+    private readonly Texture2D _itemAtlas2;
     private readonly LeashRenderer _leashes;
     private readonly MobBreathParticles _breath;
     private readonly FairySparkleParticles _fairySparkles;
+    private readonly FoxDiscontentParticles _foxDiscontent;
     private readonly AlphaTestEffect _effect;
     private readonly BasicEffect _slimeEffect;
     private readonly SpriteBatch _sprites;
@@ -31,7 +33,8 @@ internal sealed class PassiveMobRenderer : IDisposable
     private readonly CuboidModelBuilder _builder = new(64, 64);
     private readonly CuboidModelBuilder _slimeBuilder = new(64, 64);
     private readonly CuboidModelBuilder _shadowBuilder = new(64, 64);
-    private readonly CuboidModelBuilder _bows = new(TextureAtlas.AtlasSize, TextureAtlas.AtlasSize);
+    private readonly CuboidModelBuilder _bows = new(TextureAtlas.ItemAtlasSize, TextureAtlas.ItemAtlasSize);
+    private readonly CuboidModelBuilder _mouthItemsPage2 = new(TextureAtlas.ItemAtlasSize, TextureAtlas.ItemAtlasSize);
     private readonly BoundingFrustum _frustum = new(Matrix.Identity);
     private readonly System.Collections.Generic.Dictionary<string, Matrix> _boneScratch = new(24, StringComparer.Ordinal);
     private DynamicVertexBuffer _buffer;
@@ -90,6 +93,7 @@ internal sealed class PassiveMobRenderer : IDisposable
         _leashes = new(device);
         _breath = new(device);
         _fairySparkles = new(device);
+        _foxDiscontent = new(device);
         for (int i = 0; i < _textures.Length; i++)
         {
             var species = (MobSpecies)i;
@@ -108,6 +112,7 @@ internal sealed class PassiveMobRenderer : IDisposable
         _slotTextures[MobDefinitions.TotalSpeciesCount + 1] = content.Load<Texture2D>("Mobs/rabbit_sand");
         _slotTextures[MobDefinitions.TotalSpeciesCount + 2] = content.Load<Texture2D>("Mobs/owl_snowy");
         _bowAtlas = content.Load<Texture2D>("Items/items");
+        _itemAtlas2 = content.Load<Texture2D>("Items/items-2");
         _effect = new AlphaTestEffect(device)
         {
             World = Matrix.Identity,
@@ -280,6 +285,7 @@ internal sealed class PassiveMobRenderer : IDisposable
                 if (dt > 0f)
                     _breath.Update(dt, world, camera.Position, population, hostiles);
                 _fairySparkles.Update(dt, camera.Position, population);
+                _foxDiscontent.Update(dt, camera.Position, population);
             }
             _lastBreathTicks = now;
             _manualBreathTicked = false;
@@ -293,6 +299,7 @@ internal sealed class PassiveMobRenderer : IDisposable
         try
         {
             _bows.Clear();
+            _mouthItemsPage2.Clear();
             _slimesToDraw.Clear();
             _namedMobsToDraw.Clear();
             for (int b = 0; b < TextureSlotCount; b++)
@@ -384,6 +391,12 @@ internal sealed class PassiveMobRenderer : IDisposable
                 LastVbUploads++;
                 LastDrawCalls++;
             }
+            if (_mouthItemsPage2.Count > 0)
+            {
+                DrawBatch(_mouthItemsPage2, _itemAtlas2);
+                LastVbUploads++;
+                LastDrawCalls++;
+            }
             if (_slimesToDraw.Count > 0)
             {
                 DrawSlimes(camera, world, brightness, rainAtmosphere, in atmo);
@@ -397,6 +410,7 @@ internal sealed class PassiveMobRenderer : IDisposable
                 _leashes.Draw(camera, population, world, leashPlayer, rainAtmosphere);
                 _breath.Draw(_device, camera, in atmo);
                 _fairySparkles.Draw(_device, camera);
+                _foxDiscontent.Draw(_device, camera);
             }
         }
         finally
@@ -412,7 +426,7 @@ internal sealed class PassiveMobRenderer : IDisposable
         void Append(PassiveMob mob)
         {
             int start = _builder.Count;
-            if (mob.Species == MobSpecies.Skeleton)
+            if (mob.Species == MobSpecies.Skeleton || (mob.Species == MobSpecies.DesertFox && mob.MouthItem != default))
             {
                 _boneScratch.Clear();
                 PassiveMobModels.Append(_builder, mob, _boneScratch);
@@ -433,6 +447,15 @@ internal sealed class PassiveMobRenderer : IDisposable
                 Matrix? grip = _boneScratch.TryGetValue("bow_grip", out Matrix g) ? g : null;
                 PassiveMobModels.AppendBow(_bows, mob, grip);
                 Shade(_bows, bowStart, light, rainMask, in atmo);
+            }
+            else if (mob.Species == MobSpecies.DesertFox && mob.MouthItem != default)
+            {
+                int page = MDSM.ContentModel.TextureRegistries.Items.Region(MDSM.Inventories.Items.Get(mob.MouthItem).Sprite).Page;
+                CuboidModelBuilder target = page == 1 ? _mouthItemsPage2 : _bows;
+                int itemStart = target.Count;
+                Matrix? head = _boneScratch.TryGetValue("head", out Matrix h) ? h : null;
+                PassiveMobModels.AppendFoxMouthItem(target, mob, head);
+                Shade(target, itemStart, light, rainMask, in atmo);
             }
         }
     }
@@ -554,5 +577,6 @@ internal sealed class PassiveMobRenderer : IDisposable
         _leashes.Dispose();
         _breath.Dispose();
         _fairySparkles.Dispose();
+        _foxDiscontent.Dispose();
     }
 }

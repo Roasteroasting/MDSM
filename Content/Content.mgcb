@@ -826,6 +826,8 @@
 /copy:Sounds/Mobs/desert_fox/hurt-1.wav
 /copy:Sounds/Mobs/desert_fox/death-0.wav
 /copy:Sounds/Mobs/desert_fox/death-1.wav
+/copy:Sounds/Mobs/desert_fox/grumble-0.wav
+/copy:Sounds/Mobs/desert_fox/grumble-1.wav
 /copy:Sounds/Mobs/marsh_frog/idle-0.wav
 /copy:Sounds/Mobs/marsh_frog/idle-1.wav
 /copy:Sounds/Mobs/marsh_frog/hurt-0.wav

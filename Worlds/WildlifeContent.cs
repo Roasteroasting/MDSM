@@ -52,6 +52,9 @@ public static class WildlifeContent
     public const int GoatHornSprite = 182;
     public const int FoxPeltSprite = 183;
     public const int CopperNuggetSprite = 184;
+    public const int IronNuggetSprite = TextureRegistries.ItemsPage2FirstTile + 54;     // 310
+    public const int DiamondNuggetSprite = TextureRegistries.ItemsPage2FirstTile + 55;  // 311
+    public const int TungstenNuggetSprite = TextureRegistries.ItemsPage2FirstTile + 56; // 312
     public const int MarshSlimeSprite = 185;
     public const int WolfPeltSprite = 186;
     public const int CoyotePeltSprite = 187;
@@ -114,6 +117,9 @@ public static class WildlifeContent
     public static ItemId GoatHorn { get; private set; }
     public static ItemId FoxPelt { get; private set; }
     public static ItemId CopperNugget { get; private set; }
+    public static ItemId IronNugget { get; private set; }
+    public static ItemId DiamondNugget { get; private set; }
+    public static ItemId TungstenNugget { get; private set; }
     public static ItemId MarshSlime { get; private set; }
     public static ItemId WolfPelt { get; private set; }
     public static ItemId CoyotePelt { get; private set; }
@@ -295,6 +301,9 @@ public static class WildlifeContent
         BearPelt = Mat("bear_pelt", "BEAR PELT", BearPeltSprite);
         FoxPelt = Mat("fox_pelt", "FOX PELT", FoxPeltSprite);
         CopperNugget = Mat("copper_nugget", "COPPER NUGGET", CopperNuggetSprite);
+        IronNugget = Mat("iron_nugget", "IRON NUGGET", IronNuggetSprite);
+        DiamondNugget = Mat("diamond_nugget", "DIAMOND NUGGET", DiamondNuggetSprite);
+        TungstenNugget = Mat("tungsten_nugget", "TUNGSTEN NUGGET", TungstenNuggetSprite);
         MarshSlime = Mat("marsh_slime", "MARSH SLIME", MarshSlimeSprite);
         WolfPelt = Mat("wolf_pelt", "WOLF PELT", WolfPeltSprite);
         CoyotePelt = Mat("coyote_pelt", "COYOTE PELT", CoyotePeltSprite);

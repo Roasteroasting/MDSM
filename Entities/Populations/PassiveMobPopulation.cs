@@ -94,22 +94,36 @@ public sealed partial class PassiveMobPopulation
         return null;
     }
 
+    public static ItemId RollDesertFoxMouthItem(Random random)
+    {
+        int roll = random.Next(1000);
+        if (roll < 300) return Items.Flint;                  // 30.0%
+        if (roll < 560) return Items.Bone;                   // 26.0%
+        if (roll < 800) return WildlifeContent.CopperNugget; // 24.0%
+        if (roll < 930) return WildlifeContent.IronNugget;   // 13.0%
+        if (roll < 985) return WildlifeContent.DiamondNugget;// 5.5%
+        return WildlifeContent.TungstenNugget;               // 1.5%
+    }
+
     internal void UpsertRemote(uint networkId, MobSpecies species, MDSM.Worlds.Streaming.WorldPosition position, float yaw,
-        float walkPhase, bool walking, bool hurt, bool sheared, bool baby, int health)
+        float walkPhase, bool walking, bool hurt, bool sheared, bool baby, int health,
+        ItemId mouthItem = default, bool discontent = false)
     {
         var existing = FindByNetworkId(networkId);
         if (existing != null)
         {
-            existing.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, sheared, baby, health);
+            existing.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, sheared, baby, health,
+                mouthItem: mouthItem, discontent: discontent);
             return;
         }
         if (_mobs.Count >= MaximumMobs || !MobDefinitions.IsPassive(species)) return;
         var def = MobDefinitions.Get(species);
         var mob = new PassiveMob(new MobState(species, _world.LocalPosition(position), yaw, Math.Clamp(health, 1, def.MaximumHealth),
-            Sheared: sheared, BabySeconds: baby ? 60 : 0, Bred: true), unchecked((int)networkId));
+            Sheared: sheared, BabySeconds: baby ? 60 : 0, Bred: true, MouthItem: mouthItem), unchecked((int)networkId));
         mob.NetworkId = networkId;
         mob.Bind(_world);
-        mob.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, sheared, baby, health, snap: true);
+        mob.ApplyRemoteState(_world, position, yaw, walkPhase, walking, hurt, sheared, baby, health, snap: true,
+            mouthItem: mouthItem, discontent: discontent);
         _mobs.Add(mob);
         if (networkId != 0) _byNetworkId[networkId] = mob;
     }
@@ -494,7 +508,8 @@ public sealed partial class PassiveMobPopulation
                     { occupied = true; break; }
                 }
             if (occupied) continue;
-            AddSaved(new MobState(species, feet, _respawnRandom.NextSingle() * MathHelper.TwoPi - MathHelper.Pi, MobDefinitions.Get(species).MaximumHealth, CoatVariant: SelectCoatVariant(species, _world.Climate.At(x, z))));
+            ItemId mouthItem = species == MobSpecies.DesertFox && _respawnRandom.Next(4) != 0 ? RollDesertFoxMouthItem(_respawnRandom) : default;
+            AddSaved(new MobState(species, feet, _respawnRandom.NextSingle() * MathHelper.TwoPi - MathHelper.Pi, MobDefinitions.Get(species).MaximumHealth, CoatVariant: SelectCoatVariant(species, _world.Climate.At(x, z)), MouthItem: mouthItem));
             return true;
         }
         return false;

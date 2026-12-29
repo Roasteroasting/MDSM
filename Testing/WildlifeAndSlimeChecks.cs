@@ -33,6 +33,7 @@ internal static class WildlifeAndSlimeChecks
         Ecosystem11Checks();
         BirdPerchAndFlightQualityChecks();
         DesertBootsAndBirdRangeChecks();
+        NuggetsAndDesertFoxMouthChecks();
         ZeroAllocationHotLoops();
     }
 
@@ -1057,5 +1058,119 @@ internal static class WildlifeAndSlimeChecks
             $"Flying Crow at 64 blocks froze in midair (moved only {Vector3.Distance(crow.Position, crowStart):F3}m).");
         Check(Vector3.Distance(pig.Position, pigStart) < 0.01f,
             $"Ground Pig at 64 blocks should remain outside DefaultActiveRange (32m), moved {Vector3.Distance(pig.Position, pigStart):F3}m.");
+    }
+
+    private static void NuggetsAndDesertFoxMouthChecks()
+    {
+        // 1. Bidirectional 9:1 crafting recipes for Iron, Diamond, and Tungsten Nuggets.
+        foreach (var (nugget, ingot, name) in new[]
+        {
+            (WildlifeContent.IronNugget, Items.IronIngot, "Iron"),
+            (WildlifeContent.DiamondNugget, Items.Diamond, "Diamond"),
+            (WildlifeContent.TungstenNugget, DeepContent.TungstenCarbideIngot, "Tungsten")
+        })
+        {
+            var g2 = new CraftingGrid(2, CraftingStation.Standard);
+            g2.SetSlot(0, new(ingot, 1));
+            Check(g2.Preview.Item == nugget && g2.Preview.Count == 9, $"{name} ingot -> 9 nuggets failed.");
+            var g3 = new CraftingGrid(3, CraftingStation.Standard);
+            for (int i = 0; i < 9; i++) g3.SetSlot(i, new(nugget, 1));
+            Check(g3.Preview.Item == ingot && g3.Preview.Count == 1, $"9 {name} nuggets -> ingot failed.");
+        }
+
+        // 2. Weighted Desert Fox mouth-item loot table (strictly Copper > Iron > Diamond > Tungsten).
+        var rng = new Random(173173);
+        var counts = new Dictionary<ItemId, int>();
+        for (int i = 0; i < 20_000; i++)
+        {
+            var rolled = PassiveMobPopulation.RollDesertFoxMouthItem(rng);
+            Check(PassiveMob.IsValidFoxMouthItem(rolled), $"Invalid fox mouth item rolled: {rolled}");
+            Check(Items.IsSprite(rolled), $"Fox mouth item must have a sprite: {rolled}");
+            counts[rolled] = counts.GetValueOrDefault(rolled) + 1;
+        }
+        int cFlint = counts.GetValueOrDefault(Items.Flint);
+        int cBone = counts.GetValueOrDefault(Items.Bone);
+        int cCopper = counts.GetValueOrDefault(WildlifeContent.CopperNugget);
+        int cIron = counts.GetValueOrDefault(WildlifeContent.IronNugget);
+        int cDiamond = counts.GetValueOrDefault(WildlifeContent.DiamondNugget);
+        int cTungsten = counts.GetValueOrDefault(WildlifeContent.TungstenNugget);
+        Check(cFlint > 0 && cBone > 0 && cCopper > cIron && cIron > cDiamond && cDiamond > cTungsten && cTungsten > 0,
+            $"Desert fox nugget rarity order invalid: Flint={cFlint}, Bone={cBone}, Cu={cCopper}, Fe={cIron}, Dia={cDiamond}, W={cTungsten}");
+
+        // 3. Compact multiplayer mouth-item encoding round-trips all 6 items + empty.
+        foreach (var it in new[] { default, Items.Flint, Items.Bone, WildlifeContent.CopperNugget, WildlifeContent.IronNugget, WildlifeContent.DiamondNugget, WildlifeContent.TungstenNugget })
+            Check(PassiveMob.DecodeFoxMouthItem(PassiveMob.EncodeFoxMouthItem(it)) == it, $"Fox mouth encoding mismatch for {it}");
+
+        // 4. Right-click TryTakeFoxItem transfers item, emits FoxGrumble, sets discontent, spawns anger marks, never aggros.
+        var world = FlatWorld(BlockType.Sand);
+        var sounds = new MDSM.Audio.SoundEvents();
+        world.Sounds = sounds;
+        var pop = new PassiveMobPopulation(world);
+        var drops = new DroppedItems(world);
+        Check(pop.TrySummon(MobSpecies.DesertFox, new Vector3(12.5f, 4f, 12.5f)), "Summon DesertFox failed.");
+        var fox = pop.Entities[0];
+        fox.MouthItem = WildlifeContent.TungstenNugget;
+        var inv = new Inventory();
+        Check(pop.TryTakeFoxItem(fox, inv, drops), "TryTakeFoxItem failed.");
+        Check(fox.MouthItem == default, "Fox MouthItem was not cleared after taking.");
+        Check(inv[0].Item == WildlifeContent.TungstenNugget && inv[0].Count == 1, "Taken fox item did not enter inventory.");
+        Check(fox.DiscontentSeconds > 0f && !fox.IsAggro, "Taking fox item should make fox discontented without aggro.");
+        bool sawGrumble = false;
+        while (sounds.TryDequeue(out var ev))
+            if (MDSM.Audio.SoundCatalog.Groups[ev.Group].Kind == MDSM.Audio.SoundKind.FoxGrumble) sawGrumble = true;
+        Check(sawGrumble, "Taking fox item did not emit FoxGrumble SFX.");
+
+        // 5. FoxDiscontentParticles spawns active anger-vein marks while DiscontentSeconds > 0.
+        var marks = new FoxDiscontentParticles();
+        for (int i = 0; i < 6; i++) marks.Update(0.08f, fox.Position + Vector3.UnitZ * 3f, pop);
+        Check(marks.ActiveCount > 0, "FoxDiscontentParticles did not spawn anger marks for discontented fox.");
+
+        // 6. Full inventory drops taken item safely on ground.
+        fox.MouthItem = WildlifeContent.DiamondNugget;
+        for (int i = 0; i < Inventory.SlotCount; i++) inv.SetSlot(i, new(Items.Stick, 64));
+        Check(pop.TryTakeFoxItem(fox, inv, drops), "TryTakeFoxItem failed with full inventory.");
+        Check(drops.Entities.Any(d => d.Item == WildlifeContent.DiamondNugget), "Full inventory did not drop taken fox item.");
+
+        // 7. Killing empty-mouth fox drops no bonus nuggets/flint/bones; holding item drops exact held item.
+        int beforeDrops = drops.Entities.Count;
+        Check(pop.Hit(fox, 100, fox.Position + Vector3.UnitX, drops), "Kill empty-mouth fox failed.");
+        Check(drops.Entities.Skip(beforeDrops).All(d => !PassiveMob.IsValidFoxMouthItem(d.Item)),
+            "Empty-mouth DesertFox should not drop bonus scavenged items.");
+
+        Check(pop.TrySummon(MobSpecies.DesertFox, new Vector3(14.5f, 4f, 12.5f)), "Summon second DesertFox failed.");
+        var fox2 = pop.Entities[^1];
+        fox2.MouthItem = WildlifeContent.IronNugget;
+
+        // 8. AppendFoxMouthItem emits 12 finite vertices near snout for both Page 0 and Page 1 items.
+        var mesh = new CuboidModelBuilder(TextureAtlas.ItemAtlasSize, TextureAtlas.ItemAtlasSize);
+        foreach (var testItem in new[] { WildlifeContent.CopperNugget, WildlifeContent.TungstenNugget })
+        {
+            fox2.MouthItem = testItem;
+            mesh.Clear();
+            PassiveMobModels.AppendFoxMouthItem(mesh, fox2);
+            Check(mesh.Count == ItemSpriteGeometry.VertexCount, $"Expected {ItemSpriteGeometry.VertexCount} mouth vertices for {testItem}, got {mesh.Count}.");
+            for (int v = 0; v < mesh.Count; v++)
+            {
+                var p = mesh.Vertices[v].Position;
+                Check(float.IsFinite(p.LengthSquared()) && Vector3.Distance(p, fox2.Position) < 1.5f,
+                    $"Mouth item vertex out of bounds: {p}");
+            }
+        }
+
+        // 9. Persistence round-trip preserves MouthItem via MobState/StreamingJson.
+        fox2.MouthItem = WildlifeContent.IronNugget;
+        var cap = fox2.CaptureState();
+        Check(cap.MouthItem == WildlifeContent.IronNugget, "CaptureState dropped fox MouthItem.");
+        byte[] json = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new[] { cap }, MDSM.Persistence.StreamingJson.Options);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<MobState[]>(json, MDSM.Persistence.StreamingJson.Options);
+        Check(restored != null && restored.Length == 1 && restored[0].MouthItem == WildlifeContent.IronNugget,
+            "StreamingJson lost fox MouthItem.");
+
+        // Killing fox2 while holding IronNugget drops that exact item and clears MouthItem.
+        beforeDrops = drops.Entities.Count;
+        Check(pop.Hit(fox2, 100, fox2.Position + Vector3.UnitX, drops), "Kill fox2 failed.");
+        Check(drops.Entities.Skip(beforeDrops).Count(d => d.Item == WildlifeContent.IronNugget) == 1,
+            "Killing DesertFox holding IronNugget did not drop exact mouth item.");
+        Check(fox2.MouthItem == default, "Killed fox MouthItem was not cleared.");
     }
 }

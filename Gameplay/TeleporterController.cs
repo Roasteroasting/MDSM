@@ -33,6 +33,18 @@ public sealed class TeleporterController
         _latchedCell = destinationCell;
     }
 
+    public static Point3 PadCellUnder(WorldPosition abs)
+        => new((long)Math.Floor(abs.X), (int)Math.Floor(abs.Y - 0.08), (long)Math.Floor(abs.Z));
+
+    public static bool IsStandingOnPad(WorldPosition abs, Point3 padCell)
+    {
+        double heightAboveTop = abs.Y - (padCell.Y + SubterraneanContent.TeleporterPadHeight);
+        return heightAboveTop is >= -0.05 and <= 0.25;
+    }
+
+    public static WorldPosition ArrivalPosition(Point3 partner)
+        => new(partner.X + 0.5, partner.Y + SubterraneanContent.TeleporterPadHeight + 0.01, partner.Z + 0.5);
+
     public bool Update(GameSession session, double elapsedSeconds)
     {
         if (session == null || session.Player == null || session.World == null) return false;
@@ -44,7 +56,7 @@ public sealed class TeleporterController
 
         World world = session.World;
         WorldPosition abs = session.Player.AbsolutePosition;
-        Point3 underfoot = new((long)Math.Floor(abs.X), (int)Math.Floor(abs.Y - 0.08), (long)Math.Floor(abs.Z));
+        Point3 underfoot = PadCellUnder(abs);
 
         if (_latchedCell.HasValue && underfoot != _latchedCell.Value)
             _latchedCell = null;
@@ -52,8 +64,7 @@ public sealed class TeleporterController
         if (_cooldownSeconds > 0 || _latchedCell.HasValue)
             return false;
 
-        double heightAboveTop = abs.Y - (underfoot.Y + 1.0);
-        if (heightAboveTop is < -0.05 or > 0.25)
+        if (!IsStandingOnPad(abs, underfoot))
             return false;
 
         if (!world.Contains(underfoot.X, underfoot.Y, underfoot.Z)
@@ -63,7 +74,7 @@ public sealed class TeleporterController
         if (!world.Teleporters.TryGetPartner(underfoot, out Point3 partner, out _))
             return false;
 
-        WorldPosition dest = new(partner.X + 0.5, partner.Y + 1.01, partner.Z + 0.5);
+        WorldPosition dest = ArrivalPosition(partner);
         if (world.IsInfinite)
         {
             return session.RequestTeleporterArrival(dest, partner);
@@ -72,7 +83,11 @@ public sealed class TeleporterController
         if (!world.Contains(partner.X, partner.Y, partner.Z)
             || world.GetBlock(partner.X, partner.Y, partner.Z) != SubterraneanContent.TeleporterBlock)
             return false;
-        if (partner.Y + 2 < world.MaxY && (world.IsSolid(partner.X, partner.Y + 1, partner.Z) || world.IsSolid(partner.X, partner.Y + 2, partner.Z)))
+        Vector3 localDest = world.LocalPosition(dest);
+        var arrivalBounds = new BoundingBox(
+            localDest + new Vector3(-Player.HalfWidth, 0f, -Player.HalfWidth),
+            localDest + new Vector3(Player.HalfWidth, Player.BodyHeight, Player.HalfWidth));
+        if (world.IntersectsSolid(arrivalBounds))
             return false;
 
         session.Player.SetAbsolute(dest);

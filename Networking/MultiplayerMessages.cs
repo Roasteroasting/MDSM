@@ -72,7 +72,8 @@ public enum WorldEntityFlags : byte
     Hurt = 1 << 1,
     Sheared = 1 << 2,
     Baby = 1 << 3,
-    Hostile = 1 << 4
+    Hostile = 1 << 4,
+    Discontent = 1 << 5
 }
 
 public enum BoatActionKind : byte { Place = 1, ToggleMount = 2, Hit = 3, Steer = 4 }

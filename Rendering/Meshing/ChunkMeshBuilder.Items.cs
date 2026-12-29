@@ -49,15 +49,16 @@ internal sealed partial class ChunkMeshBuilder
             Vector3 min = new(0, 0, 7f / 16), max = new(1, 1, 9f / 16);
             foreach (Face face in Faces) PaneFace(origin + min * size, origin + max * size, min, max, face, definition.SideTile, face.Normal.X != 0, block);
         }
-        else if (block == BlockType.Carpet || WildlifeContent.IsRug(block) || definition.Shape is BlockShape.Snow or BlockShape.Farmland)
+        else if (block == BlockType.Carpet || WildlifeContent.IsRug(block) || definition.Shape is BlockShape.Snow or BlockShape.Farmland or BlockShape.Pad)
         {
-            float height = block == BlockType.Carpet || WildlifeContent.IsRug(block) ? 1f / 16 : definition.Shape == BlockShape.Snow ? 3f / 16 : 15f / 16;
-            int rows = block == BlockType.Carpet || WildlifeContent.IsRug(block) ? 1 : definition.Shape == BlockShape.Snow ? 3 : 15;
+            float height = block == BlockType.Carpet || WildlifeContent.IsRug(block) ? 1f / 16 : definition.Shape == BlockShape.Snow ? 3f / 16 : definition.Shape == BlockShape.Pad ? SubterraneanContent.TeleporterPadHeight : 15f / 16;
+            int rows = block == BlockType.Carpet || WildlifeContent.IsRug(block) ? 1 : definition.Shape == BlockShape.Snow ? 3 : definition.Shape == BlockShape.Pad ? SubterraneanContent.TeleporterPadTexels : 15;
+            int cropY = definition.Shape == BlockShape.Pad ? 0 : 16 - rows;
             Vector3 extent = new(1, height, 1);
             foreach (Face face in Faces)
                 AddQuad(origin + face.A * extent * size, origin + face.B * extent * size, origin + face.C * extent * size, origin + face.D * extent * size,
                     Blocks.Tile(block, face.Normal), new Color(DyePalette.Tint(block).ToVector3() * face.Shade), false,
-                    face.Normal.Y == 0 ? new Rectangle(0, 16 - rows, 16, rows) : null);
+                    face.Normal.Y == 0 ? new Rectangle(0, cropY, 16, rows) : null);
         }
         else
             foreach (Face face in Faces)

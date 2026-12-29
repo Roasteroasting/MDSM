@@ -989,6 +989,21 @@ def synth_desert_fox(rng: random.Random, action: str, var: int) -> tuple[list[fl
         buf = [0.0] * int(0.32 * SR)
         yip(buf, 0.01, 0.25, 760 + var * 50, 1480, 680, 0.94)
         return buf, {"peak_db": -4.2, "drive": 1.14}
+    if action == "grumble":
+        dur = 0.28 + var * 0.04
+        buf = [0.0] * int(dur * SR)
+        fb = FormantBank([(460.0, 2.0, 1.0), (960.0, 2.1, 0.55), (260.0, 1.6, 0.65)])
+        phase = 0.0
+        for i in range(len(buf)):
+            t = i / SR
+            u = t / dur
+            f = lerp(300.0 + var * 25.0, 185.0 - var * 15.0, smoothstep(u)) + 16.0 * math.sin(TAU * 28.0 * t)
+            phase += f / SR
+            flutter = 0.72 + 0.28 * math.sin(TAU * 24.0 * t)
+            exc = (glottal_pulse(phase, 0.48) * 0.76 + rng.uniform(-0.26, 0.26)) * flutter
+            env = smoothstep(u / 0.14) * smoothstep((1.0 - u) / 0.34)
+            buf[i] = fb.process(exc) * env
+        return buf, {"peak_db": -4.8, "drive": 1.12}
     buf = [0.0] * int(0.64 * SR)
     yip(buf, 0.02, 0.52, 920 + var * 50, 780, 340, 0.82)
     return buf, {"peak_db": -4.6, "drive": 1.10}
@@ -1316,6 +1331,7 @@ def build_all_recipes() -> dict[str, tuple[str, object]]:
     for sp, fn in MAMMAL_SPECIES.items():
         for act in ("idle", "hurt", "death"):
             out[f"Mobs/{sp}/{act}"] = ("mammals", lambda rng, var, _fn=fn, _act=act: _fn(rng, _act, var))
+    out["Mobs/desert_fox/grumble"] = ("mammals", lambda rng, var: synth_desert_fox(rng, "grumble", var))
     return out
 
 

@@ -63,6 +63,21 @@ internal sealed partial class ChunkMeshBuilder
             }
             return true;
         }
+        if (definition.Shape == BlockShape.Pad)
+        {
+            Vector3 padSize = new(1f, MDSM.Worlds.SubterraneanContent.TeleporterPadHeight, 1f);
+            foreach (Face face in Faces)
+            {
+                BlockType adjacent = SampleHaloBlock(worldX + face.Offset.X, y + face.Offset.Y, worldZ + face.Offset.Z);
+                if (face.Normal.Y < 0 && Blocks.IsOpaque(adjacent)
+                    || face.Normal.Y == 0 && (Blocks.IsOpaque(adjacent) || adjacent == block))
+                    continue;
+                AddQuad(position + face.A * padSize, position + face.B * padSize, position + face.C * padSize, position + face.D * padSize,
+                    Blocks.Tile(block, face.Normal), new Color(new Vector3(face.Shade)), false,
+                    face.Normal.Y == 0 ? new Rectangle(0, 0, 16, MDSM.Worlds.SubterraneanContent.TeleporterPadTexels) : null);
+            }
+            return true;
+        }
         if (definition.Shape is BlockShape.Farmland or BlockShape.Snow or BlockShape.Fence or BlockShape.Gate or BlockShape.Door)
         {
             int count = world.BlockBoxes(new(worldX, y, worldZ), boxes);

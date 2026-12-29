@@ -286,7 +286,9 @@ public sealed partial class MultiplayerClient
                         if (kind == 1 && _mobSpecies.TryGetValue(worldEnt.EntityId, out var passiveSp))
                             session.Mobs.UpsertRemote(worldEnt.EntityId, passiveSp, worldEnt.Position, worldEnt.Yaw, worldEnt.WalkPhase,
                                 (worldEnt.Flags & WorldEntityFlags.Walking) != 0, (worldEnt.Flags & WorldEntityFlags.Hurt) != 0,
-                                (worldEnt.Flags & WorldEntityFlags.Sheared) != 0, (worldEnt.Flags & WorldEntityFlags.Baby) != 0, worldEnt.Health);
+                                (worldEnt.Flags & WorldEntityFlags.Sheared) != 0, (worldEnt.Flags & WorldEntityFlags.Baby) != 0, worldEnt.Health,
+                                passiveSp == MobSpecies.DesertFox ? PassiveMob.DecodeFoxMouthItem(worldEnt.Count) : default,
+                                (worldEnt.Flags & WorldEntityFlags.Discontent) != 0);
                         else if (kind == 2 && _mobSpecies.TryGetValue(worldEnt.EntityId, out var hostileSp))
                             session.Hostiles.UpsertRemote(worldEnt.EntityId, hostileSp, worldEnt.Position, worldEnt.Yaw, worldEnt.WalkPhase,
                                 (worldEnt.Flags & WorldEntityFlags.Walking) != 0, (worldEnt.Flags & WorldEntityFlags.Hurt) != 0, worldEnt.Health);

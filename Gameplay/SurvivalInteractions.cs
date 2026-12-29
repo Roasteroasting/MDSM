@@ -40,6 +40,16 @@ public static class SurvivalInteractions
                 return true;
             }
         }
+        if(item!=Items.Lead)
+        {
+            PassiveMob fox=EntityRaycaster.Cast(session.World,session.Mobs,session.Camera.Position,session.Camera.Forward);
+            if(fox?.Species==MobSpecies.DesertFox && fox.MouthItem!=default)
+            {
+                if(session.Mobs.TryTakeFoxItem(fox,session.Inventory,session.Items))
+                    session.Swing.Trigger();
+                return true;
+            }
+        }
         if(item==Items.Lead || item==default)
         {
             var target=EntityRaycaster.Cast(session.World,session.Mobs,session.Camera.Position,session.Camera.Forward);

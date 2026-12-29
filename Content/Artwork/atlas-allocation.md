@@ -57,8 +57,8 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 
 ### `Content/Items/items-2.png` (`273×273`, Page `1`, handles `256..511`, `1px` `#4A4A52` grid, `stride = 17`)
 - **Registered via:** `TextureRegistries.Items` (`mdsm:items-2`, asset `Items/items-2`, `margin = 1`, `stride = 17`, `Content/Content.mgcb` explicit entry).
-- **Occupied:** `54` tiles (local slots **`0..50`**, global handles **`256..306`**: `0..5` deep ingots/alloys, `6..14` Titanium gear, `15..23` Hardened Steel gear, `24..32` Tantalum gear, `33..41` Tungsten Carbide gear, `42..50` Tantalum Hafnium Carbide gear; local slots **`51..53`**, global handles **`307..309`**: `51` Obsidian Sack, `52` Locator Glasses, `53` Fairy Dust).
-- **Vacant / Available:** **`202` tiles** (local slots **`54..255`**, global handles **`310..511`**, registered as `mdsm:items-2/unused_54..255`). Guarded transparent by `Testing/ItemAtlasChecks.cs`.
+- **Occupied:** `57` tiles (local slots **`0..50`**, global handles **`256..306`**: `0..5` deep ingots/alloys, `6..14` Titanium gear, `15..23` Hardened Steel gear, `24..32` Tantalum gear, `33..41` Tungsten Carbide gear, `42..50` Tantalum Hafnium Carbide gear; local slots **`51..53`**, global handles **`307..309`**: `51` Obsidian Sack, `52` Locator Glasses, `53` Fairy Dust; local slots **`54..56`**, global handles **`310..312`**: `54` Iron Nugget, `55` Diamond Nugget, `56` Tungsten Nugget).
+- **Vacant / Available:** **`199` tiles** (local slots **`57..255`**, global handles **`313..511`**, registered as `mdsm:items-2/unused_57..255`). Guarded transparent by `Testing/ItemAtlasChecks.cs`.
 - Import into this page with `Tools/ImportAtlasTiles.ps1 -Atlas items-2 ...` using local slot indices `0..255`.
 
 ---

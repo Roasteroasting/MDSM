@@ -74,7 +74,8 @@ internal sealed partial class InfiniteFeatures
                 }
             }
             byte coatVariant = PassiveMobPopulation.SelectCoatVariant(species, biome);
-            _animals.Add(new(new(species, Vector3.Zero, random.NextSingle() * MathHelper.TwoPi - MathHelper.Pi, def.MaximumHealth, SlimeColor: slimeColor, CoatVariant: coatVariant), new(x + .5, spawnY, z + .5)));
+            MDSM.Inventories.ItemId mouthItem = species == MobSpecies.DesertFox && random.Next(4) != 0 ? PassiveMobPopulation.RollDesertFoxMouthItem(random) : default;
+            _animals.Add(new(new(species, Vector3.Zero, random.NextSingle() * MathHelper.TwoPi - MathHelper.Pi, def.MaximumHealth, SlimeColor: slimeColor, CoatVariant: coatVariant, MouthItem: mouthItem), new(x + .5, spawnY, z + .5)));
             break;
         }
     }

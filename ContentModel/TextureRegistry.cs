@@ -83,7 +83,7 @@ public static class TextureRegistries
         var registry=Create("items","Items/items",1,17);
         int page2=registry.AddPage(new("mdsm:items-2"),"Items/items-2",273,273);
         for(int i=0;i<256;i++)
-            registry.Register(new(i<54?"mdsm:items-2/slot_"+i:"mdsm:items-2/unused_"+i),page2,new(1+i%16*17,1+i/16*17,16,16));
+            registry.Register(new(i<57?"mdsm:items-2/slot_"+i:"mdsm:items-2/unused_"+i),page2,new(1+i%16*17,1+i/16*17,16,16));
         return registry;
     }
     private static TextureRegistry Create(string name,string asset,int margin,int stride)

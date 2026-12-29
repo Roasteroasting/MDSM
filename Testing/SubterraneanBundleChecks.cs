@@ -12,6 +12,7 @@ using MDSM.Gameplay;
 using MDSM.Inventories;
 using MDSM.Networking;
 using MDSM.Persistence;
+using MDSM.Rendering;
 using MDSM.UI;
 using MDSM.Worlds;
 using MDSM.Worlds.Streaming;
@@ -372,17 +373,79 @@ internal static class SubterraneanBundleChecks
         Check(flat.Teleporters.TryGetPartner(posA, out var partnerOfA, out var regIdA) && partnerOfA == posB && regIdA == pairA.PairId, "Registry A->B mismatch.");
         Check(flat.Teleporters.TryGetPartner(posB, out var partnerOfB, out _) && partnerOfB == posA, "Registry B->A mismatch.");
 
-        // Bare-hand step-to-teleport A -> B with anti-ping-pong latch.
+        // Pad shape, collision, selection hitbox, top-support, and non-stretched side UV assertions.
+        var tpDef = Blocks.Get(SubterraneanContent.TeleporterBlock);
+        Check(tpDef.Shape == BlockShape.Pad && tpDef.Solid && !tpDef.Opaque, "TeleporterBlock should be a solid non-opaque Pad.");
+        Span<BoundingBox> padBoxes = stackalloc BoundingBox[4];
+        int colCount = flat.BlockBoxes(posA, padBoxes, collision: true);
+        Check(colCount == 1 && MathF.Abs((padBoxes[0].Max.Y - padBoxes[0].Min.Y) - SubterraneanContent.TeleporterPadHeight) < 1e-5f,
+            $"Teleporter collision box height expected {SubterraneanContent.TeleporterPadHeight}, got count={colCount}.");
+        int selCount = flat.BlockBoxes(posA, padBoxes, collision: false);
+        Check(selCount == 1 && MathF.Abs((padBoxes[0].Max.Y - padBoxes[0].Min.Y) - SubterraneanContent.TeleporterPadHeight) < 1e-5f,
+            $"Teleporter selection box height expected {SubterraneanContent.TeleporterPadHeight}, got count={selCount}.");
+        Check(!flat.SupportsVoxelTop(posA), "Teleporter pad must not claim full-voxel top support.");
+
+        var meshBuilder = new ChunkMeshBuilder();
+        meshBuilder.BuildBlock(flat, posA);
+        Check(meshBuilder.VertexCount > 0, "Teleporter placed mesh is empty.");
+        float wMinY = float.MaxValue, wMaxY = float.MinValue;
+        int wSideTris = 0;
+        for (int i = 0; i < meshBuilder.VertexCount; i += 3)
+        {
+            float y0 = meshBuilder.Vertices[i].Position.Y, y1 = meshBuilder.Vertices[i + 1].Position.Y, y2 = meshBuilder.Vertices[i + 2].Position.Y;
+            float triMinY = MathF.Min(y0, MathF.Min(y1, y2)), triMaxY = MathF.Max(y0, MathF.Max(y1, y2));
+            wMinY = MathF.Min(wMinY, triMinY); wMaxY = MathF.Max(wMaxY, triMaxY);
+            if (triMaxY - triMinY > 0.05f)
+            {
+                wSideTris++;
+                float v0 = meshBuilder.Vertices[i].TextureCoordinate.Y, v1 = meshBuilder.Vertices[i + 1].TextureCoordinate.Y, v2 = meshBuilder.Vertices[i + 2].TextureCoordinate.Y;
+                float vSpan = MathF.Max(v0, MathF.Max(v1, v2)) - MathF.Min(v0, MathF.Min(v1, v2));
+                Check(vSpan <= (SubterraneanContent.TeleporterPadTexels / 256f) + 0.001f, $"Placed teleporter side UV stretched (vSpan={vSpan}).");
+            }
+        }
+        Check(MathF.Abs((wMaxY - wMinY) - SubterraneanContent.TeleporterPadHeight) < 1e-5f && wSideTris > 0,
+            $"Placed teleporter mesh height mismatch ({wMaxY - wMinY}, sideTris={wSideTris}).");
+
+        meshBuilder.AppendInventoryItem(SubterraneanContent.TeleporterBlock);
+        Check(meshBuilder.VertexCount > 0, "Teleporter inventory mesh is empty.");
+        float iMinY = float.MaxValue, iMaxY = float.MinValue;
+        int iSideTris = 0;
+        for (int i = 0; i < meshBuilder.VertexCount; i += 3)
+        {
+            float y0 = meshBuilder.Vertices[i].Position.Y, y1 = meshBuilder.Vertices[i + 1].Position.Y, y2 = meshBuilder.Vertices[i + 2].Position.Y;
+            float triMinY = MathF.Min(y0, MathF.Min(y1, y2)), triMaxY = MathF.Max(y0, MathF.Max(y1, y2));
+            iMinY = MathF.Min(iMinY, triMinY); iMaxY = MathF.Max(iMaxY, triMaxY);
+            if (triMaxY - triMinY > 0.05f)
+            {
+                iSideTris++;
+                float v0 = meshBuilder.Vertices[i].TextureCoordinate.Y, v1 = meshBuilder.Vertices[i + 1].TextureCoordinate.Y, v2 = meshBuilder.Vertices[i + 2].TextureCoordinate.Y;
+                float vSpan = MathF.Max(v0, MathF.Max(v1, v2)) - MathF.Min(v0, MathF.Min(v1, v2));
+                Check(vSpan <= (SubterraneanContent.TeleporterPadTexels / 256f) + 0.001f, $"Inventory teleporter side UV stretched (vSpan={vSpan}).");
+            }
+        }
+        Check(MathF.Abs((iMaxY - iMinY) - SubterraneanContent.TeleporterPadHeight) < 1e-5f && iSideTris > 0,
+            $"Inventory teleporter mesh height mismatch ({iMaxY - iMinY}, sideTris={iSideTris}).");
+
+        // Normal 2-block-tall room ceiling at posB.Y + 2 must still allow teleport arrival onto the 3/16 pad.
+        flat.SetBlock(posB.X, posB.Y + 1, posB.Z, BlockType.Air);
+        flat.SetBlock(posB.X, posB.Y + 2, posB.Z, BlockType.Stone);
+
+        // Standing in midair above the pad at old full-block height must NOT trigger teleportation.
         session.Player.SetAbsolute(new WorldPosition(posA.X + 0.5, posA.Y + 1.01, posA.Z + 0.5));
+        Check(!session.Teleporters.Update(session, 0.05), "Midair above teleporter pad should not trigger teleport.");
+
+        // Bare-hand step-to-teleport A -> B with anti-ping-pong latch.
+        session.Player.SetAbsolute(TeleporterController.ArrivalPosition(posA));
         Check(session.Teleporters.Update(session, 0.05), "Step on A did not teleport to B.");
-        Check(Math.Abs(session.Player.Position.X - (posB.X + 0.5f)) < 0.01f && Math.Abs(session.Player.Position.Z - (posB.Z + 0.5f)) < 0.01f, "Player did not land on B.");
+        var expectedB = TeleporterController.ArrivalPosition(posB);
+        Check(Math.Abs(session.Player.Position.X - expectedB.X) < 0.01 && Math.Abs(session.Player.Position.Y - expectedB.Y) < 0.01 && Math.Abs(session.Player.Position.Z - expectedB.Z) < 0.01, "Player did not land on B pad.");
 
         // Staying on B for > cooldown MUST NOT ping-pong back to A!
         Check(!session.Teleporters.Update(session, 2.0), "Player ping-ponged while still standing on B.");
         // Step off B, then step back onto B -> teleports to A.
-        session.Player.SetAbsolute(new WorldPosition(posB.X + 2.5, posB.Y + 1.01, posB.Z + 0.5));
+        session.Player.SetAbsolute(new WorldPosition(posB.X + 2.5, posB.Y + SubterraneanContent.TeleporterPadHeight + 0.01, posB.Z + 0.5));
         Check(!session.Teleporters.Update(session, 0.05), "Stepping off B should only unlatch.");
-        session.Player.SetAbsolute(new WorldPosition(posB.X + 0.5, posB.Y + 1.01, posB.Z + 0.5));
+        session.Player.SetAbsolute(TeleporterController.ArrivalPosition(posB));
         Check(session.Teleporters.Update(session, 0.05), "Step back onto B did not teleport to A.");
         Check(Math.Abs(session.Player.Position.X - (posA.X + 0.5f)) < 0.01f, "Player did not return to A.");
 
@@ -441,7 +504,8 @@ internal static class SubterraneanBundleChecks
             inv.SetSlot(0, sack);
             inv.SetEquipment((int)ArmorSlot.Face, glasses);
 
-            session = new GameSession("inf-save", new(world, "InfSub", new(surfCell.X + 0.5f, surfCell.Y + 1.01f, surfCell.Z + 0.5f), 0f, 0f, inv));
+            var surfArrival = TeleporterController.ArrivalPosition(surfCell);
+            session = new GameSession("inf-save", new(world, "InfSub", new((float)surfArrival.X, (float)surfArrival.Y, (float)surfArrival.Z), 0f, 0f, inv));
             InfiniteWorldPersistence.Save(dir, session.Capture());
             session.CloseStreaming(checkpointIsCurrent: true);
             session = null;
@@ -454,7 +518,7 @@ internal static class SubterraneanBundleChecks
 
             // Ensure surface section is loaded, step onto surface teleporter, and stream down to deep y = -401 across section boundary.
             PumpSection(reloaded.World, SectionCoord.At(surfCell.X, surfCell.Y, surfCell.Z), () => reloaded.World.IsLoaded(surfCell));
-            reloaded.Player.SetAbsolute(new WorldPosition(surfCell.X + 0.5, surfCell.Y + 1.01, surfCell.Z + 0.5));
+            reloaded.Player.SetAbsolute(surfArrival);
             var surfBlock = reloaded.World.GetBlock(surfCell.X, surfCell.Y, surfCell.Z);
             bool tpUpdated = reloaded.Teleporters.Update(reloaded, 0.05);
             Check(tpUpdated && reloaded.PendingTeleport.HasValue,
@@ -468,8 +532,9 @@ internal static class SubterraneanBundleChecks
                     throw new TimeoutException("Vertical Infinite teleporter streaming timed out.");
                 Thread.Sleep(1);
             }
+            var deepArrival = TeleporterController.ArrivalPosition(deepCell);
             Check(reloaded.World.GetBlock(deepCell.X, deepCell.Y, deepCell.Z) == SubterraneanContent.TeleporterBlock, "Destination teleporter section not loaded on arrival.");
-            Check(Math.Abs(reloaded.Player.AbsolutePosition.Y - (deepCell.Y + 1.01)) < 0.05, $"Player arrived at unexpected Y {reloaded.Player.AbsolutePosition.Y}.");
+            Check(Math.Abs(reloaded.Player.AbsolutePosition.Y - deepArrival.Y) < 0.05, $"Player arrived at unexpected Y {reloaded.Player.AbsolutePosition.Y}.");
             Check(reloaded.Teleporters.LatchedCell == deepCell, "Arrival anti-ping-pong latch not armed on deep partner.");
         }
         finally

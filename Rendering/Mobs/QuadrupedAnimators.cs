@@ -414,11 +414,14 @@ internal sealed class DesertFoxRigAnimator : IMobRigAnimator
 
         pose.AddOffset(_body, new Vector3(0f, c.BreathBobY + bounceY, 0f));
         pose.AddRotation(_body, pouncePitch + MathF.Cos(c.Phase * 2f) * 0.025f * c.WalkAmp, 0f, MathF.Sin(c.Phase) * 0.03f * c.WalkAmp);
-        pose.AddRotation(_head, c.HeadPitch + MathF.Sin(c.Phase * 2f) * 0.035f * c.WalkAmp, c.HeadYaw, mob.HeadTilt);
+        float discontent = Math.Clamp(mob.DiscontentSeconds / 0.5f, 0f, 1f);
+        float discontentShake = discontent > 0f ? MathF.Sin(c.Time * 34f) * 0.16f * discontent : 0f;
+        pose.AddRotation(_head, c.HeadPitch + MathF.Sin(c.Phase * 2f) * 0.035f * c.WalkAmp - 0.10f * discontent, c.HeadYaw + discontentShake, mob.HeadTilt);
         float earSwivelL = MathF.Sin(c.Time * 1.1f + c.Seed) * 0.14f * c.IdleFade;
         float earSwivelR = MathF.Sin(c.Time * 0.9f + c.Seed + 1.8f) * 0.14f * c.IdleFade;
-        pose.AddRotation(_earL, earSwivelL * 0.6f, earSwivelL, -MathF.Abs(MathF.Sin(c.Phase)) * 0.18f * c.WalkAmp);
-        pose.AddRotation(_earR, earSwivelR * 0.6f, -earSwivelR, MathF.Abs(MathF.Sin(c.Phase)) * 0.18f * c.WalkAmp);
+        float earFlatten = discontent * 0.52f;
+        pose.AddRotation(_earL, earSwivelL * 0.6f - earFlatten, earSwivelL, -MathF.Abs(MathF.Sin(c.Phase)) * 0.18f * c.WalkAmp - discontent * 0.28f);
+        pose.AddRotation(_earR, earSwivelR * 0.6f - earFlatten, -earSwivelR, MathF.Abs(MathF.Sin(c.Phase)) * 0.18f * c.WalkAmp + discontent * 0.28f);
         float tailStraight = airborne ? 0.25f : MathF.Cos(c.Time * 1.2f) * 0.08f * c.IdleFade + 0.14f * c.WalkAmp;
         pose.AddRotation(_tail, tailStraight, MathF.Sin(c.Time * 1.75f) * 0.24f * c.IdleFade + MathF.Sin(c.Phase) * 0.16f * c.WalkAmp, 0f);
         if (airborne)

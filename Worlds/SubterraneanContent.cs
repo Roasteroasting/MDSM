@@ -15,6 +15,8 @@ public static class SubterraneanContent
 {
     public const int TeleporterTopTile = TextureRegistries.TerrainPage2FirstTile + 46;  // 302
     public const int TeleporterSideTile = TextureRegistries.TerrainPage2FirstTile + 47; // 303
+    public const int TeleporterPadTexels = 3;
+    public const float TeleporterPadHeight = TeleporterPadTexels / 16f; // 0.1875f (trapdoor-height pad)
 
     public const int ObsidianSackSprite = TextureRegistries.ItemsPage2FirstTile + 51;   // 307
     public const int LocatorGlassesSprite = TextureRegistries.ItemsPage2FirstTile + 52; // 308
@@ -63,8 +65,8 @@ public static class SubterraneanContent
             new BlockDefinition(
                 "TELEPORTER",
                 Solid: true,
-                Opaque: true,
-                Shape: BlockShape.Cube,
+                Opaque: false,
+                Shape: BlockShape.Pad,
                 SideTile: TeleporterSideTile,
                 TopTile: TeleporterTopTile,
                 BottomTile: TeleporterSideTile,

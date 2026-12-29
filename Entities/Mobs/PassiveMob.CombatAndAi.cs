@@ -160,6 +160,12 @@ public sealed partial class PassiveMob
         _panicTurnCooldown = Math.Max(0, _panicTurnCooldown - dt);
         if (_panicSeconds > 0f) _panicSeconds = Math.Max(0f, _panicSeconds - dt);
         if (SlimeSplitSeconds > 0f) SlimeSplitSeconds = Math.Max(0f, SlimeSplitSeconds - dt);
+        if (DiscontentSeconds > 0f) DiscontentSeconds = Math.Max(0f, DiscontentSeconds - dt);
+        if (Species == MobSpecies.DesertFox && !Baby && MouthItem == default && (_forageSeconds -= dt) <= 0)
+        {
+            MouthItem = PassiveMobPopulation.RollDesertFoxMouthItem(_random);
+            _forageSeconds = 180.0 + _random.NextDouble() * 180.0;
+        }
         if (AggroSeconds > 0f) AggroSeconds = Math.Max(0f, AggroSeconds - dt);
         if (AttackCooldown > 0f) AttackCooldown = Math.Max(0f, AttackCooldown - dt);
         if (_nextChargeCooldown > 0f) _nextChargeCooldown = Math.Max(0f, _nextChargeCooldown - dt);

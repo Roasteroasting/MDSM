@@ -655,6 +655,7 @@ public partial class Game1
             bool canInteract = (selected.Item == Items.Shears && interactMob.Species == MobSpecies.Sheep)
                 || (selected.Item == Items.Bucket && interactMob.Species is MobSpecies.Cow or MobSpecies.MountainGoat)
                 || (interactMob.Species == MobSpecies.Slime && (selected.Item == CoastalContent.Sugar || selected.Item == WildlifeContent.Lavender || (selected.Item == WildlifeContent.Nametag && !string.IsNullOrEmpty(selected.CustomName))))
+                || (interactMob.Species == MobSpecies.DesertFox && interactMob.MouthItem != default && selected.Item != Items.Lead)
                 || (PassiveMobPopulation.IsBreedingFood(selected.Item) && PassiveMobPopulation.BreedingFood(interactMob.Species, selected.Item))
                 || selected.Item == Items.Lead
                 || selected.IsEmpty;

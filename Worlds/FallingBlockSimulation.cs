@@ -205,7 +205,7 @@ public sealed partial class FallingBlockSimulation
                     {
                         Point3 ground=new(block.X,(int)floor-1,block.Z);
                         BlockType floorBlock=_world.GetBlock(ground.X,ground.Y,ground.Z);
-                        bool partial=(Blocks.Get(floorBlock).Shape is BlockShape.Slab or BlockShape.Stairs or BlockShape.Carpet || WildlifeContent.IsRug(floorBlock))
+                        bool partial=(Blocks.Get(floorBlock).Shape is BlockShape.Slab or BlockShape.Stairs or BlockShape.Carpet or BlockShape.Pad || WildlifeContent.IsRug(floorBlock))
                             && !_world.SupportsVoxelTop(ground);
                         bool settled=partial?_world.LiveDrops?.TrySpawn(new(MDSM.Inventories.Items.FromBlock(block.Block),1),_world.LocalPosition(new Point3(block.X,0,block.Z))+new Vector3(.5f,(float)floor+.2f,.5f),.35f)==true
                             :_world.SetBlock(block.X, (int)floor, block.Z, block.Block);

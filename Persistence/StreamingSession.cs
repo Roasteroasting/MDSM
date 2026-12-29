@@ -72,7 +72,10 @@ public sealed partial class GameSession
         int floorBlockY = Math.Clamp((int)Math.Floor(target.Y) - 1, World.MinY, World.MaxY - 1);
         int floorSecY = (int)Coordinates.FloorDiv(floorBlockY, 16);
         bool checkFloorSec = PendingTeleport.HasValue && World.Config.CubicStreaming && floorSecY != center3D.Y;
-        bool centerFailed=World.ChunkLifecycle.HasFailed(center3D) || (checkFloorSec && World.ChunkLifecycle.HasFailed(new SectionCoord(center3D.X, floorSecY, center3D.Z)));
+        int headBlockY = Math.Clamp((int)Math.Floor(target.Y + Gameplay.Player.BodyHeight), World.MinY, World.MaxY - 1);
+        int headSecY = (int)Coordinates.FloorDiv(headBlockY, 16);
+        bool checkHeadSec = PendingTeleport.HasValue && World.Config.CubicStreaming && headSecY != center3D.Y && headSecY != floorSecY;
+        bool centerFailed=World.ChunkLifecycle.HasFailed(center3D) || (checkFloorSec && World.ChunkLifecycle.HasFailed(new SectionCoord(center3D.X, floorSecY, center3D.Z))) || (checkHeadSec && World.ChunkLifecycle.HasFailed(new SectionCoord(center3D.X, headSecY, center3D.Z)));
         bool anyNeighborFailed=false;
         bool ready=true;
         for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++)
@@ -81,14 +84,15 @@ public sealed partial class GameSession
             if(!Coordinates.Valid(bx,bz)||!Coordinates.Valid(bx+15,bz+15))continue;
             var cell3D=new SectionCoord(center3D.X+x,center3D.Y,center3D.Z+z);
             var floorCell3D=new SectionCoord(center3D.X+x,floorSecY,center3D.Z+z);
-            if(World.ChunkLifecycle.HasFailed(cell3D) || (checkFloorSec && World.ChunkLifecycle.HasFailed(floorCell3D)))
+            var headCell3D=new SectionCoord(center3D.X+x,headSecY,center3D.Z+z);
+            if(World.ChunkLifecycle.HasFailed(cell3D) || (checkFloorSec && World.ChunkLifecycle.HasFailed(floorCell3D)) || (checkHeadSec && World.ChunkLifecycle.HasFailed(headCell3D)))
             {
                 anyNeighborFailed=true;
                 if(x==0&&z==0)ready=false;
             }
-            else if(!World.IsLoaded(new(bx,checkY,bz)) || (checkFloorSec && !World.IsLoaded(new(bx,floorBlockY,bz))))ready=false;
+            else if(!World.IsLoaded(new(bx,checkY,bz)) || (checkFloorSec && !World.IsLoaded(new(bx,floorBlockY,bz))) || (checkHeadSec && !World.IsLoaded(new(bx,headBlockY,bz))))ready=false;
         }
-        bool centerLoaded=World.IsLoaded(new(center.BlockX,checkY,center.BlockZ)) && (!checkFloorSec || World.IsLoaded(new(center.BlockX,floorBlockY,center.BlockZ)));
+        bool centerLoaded=World.IsLoaded(new(center.BlockX,checkY,center.BlockZ)) && (!checkFloorSec || World.IsLoaded(new(center.BlockX,floorBlockY,center.BlockZ))) && (!checkHeadSec || World.IsLoaded(new(center.BlockX,headBlockY,center.BlockZ)));
         if(PendingTeleport.HasValue && ((centerFailed&&!centerLoaded) || (anyNeighborFailed&&!ready)))
         {
             PendingTeleport=null;_pendingTeleportAllowFluid=false;_pendingTeleporterPartner=null;

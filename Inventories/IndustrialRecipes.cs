@@ -120,6 +120,17 @@ internal static class IndustrialRecipes
         var nuggets=new ItemId[9];Array.Fill(nuggets,WildlifeContent.CopperNugget);
         Shape(3,3,Items.CopperIngot,1,CraftingStation.Standard,nuggets);
         Shape(1,1,WildlifeContent.CopperNugget,9,CraftingStation.Standard,Items.CopperIngot);
+        foreach(var (nugget,ingot) in new[]
+        {
+            (WildlifeContent.IronNugget,Items.IronIngot),
+            (WildlifeContent.DiamondNugget,Items.Diamond),
+            (WildlifeContent.TungstenNugget,DeepContent.TungstenCarbideIngot)
+        })
+        {
+            var pack=new ItemId[9];Array.Fill(pack,nugget);
+            Shape(3,3,ingot,1,CraftingStation.Standard,pack);
+            Shape(1,1,nugget,9,CraftingStation.Standard,ingot);
+        }
         foreach(var shape in new[]{GlassConstruction.Door,GlassConstruction.Trapdoor,GlassConstruction.Railing})foreach(DyeColor dye in Enum.GetValues<DyeColor>()){var clear=GlassConstruction.Item(shape,0);Shape(3,3,GlassConstruction.Item(shape,(int)dye+1),8,CraftingStation.Standard,clear,clear,clear,clear,Items.Dye(dye),clear,clear,clear,clear);}
         foreach(GlassProduct product in new[]{GlassProduct.Slab,GlassProduct.Stairs,GlassProduct.Vase})
         foreach(DyeColor color in Enum.GetValues<DyeColor>())
