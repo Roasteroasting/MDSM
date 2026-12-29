@@ -21,6 +21,7 @@ internal static class PrototypeChecks
         {
             ("Cactus side-only timed contact and bounded fire ambience/sparks",CactusFireChecks.Cpu),
             ("Depth/heat engine, penalties, flammable ignition, item burning, machine overheating and slime AI",DepthHeatChecks.Fast),
+            ("Phase 2 deep ores, alloys, gear tiers, armor perks and slow Bedrock breaking",DeepProgressionChecks.Fast),
             ("Cubic chunks, deep bedrock ramp, ores, skylight and negative-Y persistence",CubicChunkChecks.Fast),
             ("Geological rock families, drops, AnyStone crafting, strata worldgen and contiguity",GeologicalRockChecks.Fast),
             ("Rare Beta-style surface lava pools, containment, Basalt/Stone rims and flora cleanup",SurfaceLavaPoolChecks.Fast),

@@ -15,7 +15,9 @@ if (args.Length != 1 || !File.Exists(Path.Combine(args[0], "MDSM.csproj")))
 string root = Path.GetFullPath(args[0]);
 string wiki = Path.Combine(root, "Wiki");
 Directory.CreateDirectory(Path.Combine(wiki, "assets"));
-string Name(string raw) => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(raw.ToLowerInvariant());
+string Name(string raw) => raw.StartsWith("THC ", StringComparison.Ordinal)
+    ? "THC " + CultureInfo.InvariantCulture.TextInfo.ToTitleCase(raw[4..].ToLowerInvariant())
+    : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(raw.ToLowerInvariant());
 var allBlocks = Enumerable.Range(0, Blocks.MaximumId + 1).Where(i=>i<190||i>206).Select(id => (BlockType)id).ToArray();
 string BlockName(BlockType block)
 {
@@ -109,6 +111,14 @@ var concreteRecipe=AdvancedProcessing.Recipe(BlockType.ElectricFurnace,1,Items.F
 processing.Add(new {block=(int)BlockType.ElectricFurnace,choice=1,name="Concrete (Automatic)",
     ingredients=new[]{new {id=Items.FromBlock(BlockType.Sand).Value,count=4},new {id=Items.FromBlock(BlockType.Gravel).Value,count=4}},
     output=concreteRecipe.Output.Value,count=concreteRecipe.Quantity,seconds=concreteRecipe.Seconds,watts=AdvancedProcessing.FurnaceWatts});
+foreach(var (input,label) in new[]{(IndustrialContent.SteelIngot,"Hardened Steel Ingot (Automatic)"),(Items.FromBlock(DeepContent.TungstenOre),"Tungsten Carbide Ingot (Automatic)"),(Items.FromBlock(DeepContent.HafniumOre),"Tantalum Hafnium Carbide Ingot (Automatic)")})
+{
+    var alloy=AdvancedProcessing.Recipe(BlockType.ElectricFurnace,0,input);
+    var alloyIngredients=new[]{(alloy.Input,alloy.Amount),(alloy.Second,alloy.SecondAmount),(alloy.Vessel,alloy.VesselAmount)}
+        .Where(i=>i.Item1!=default).Select(i=>new {id=i.Item1.Value,count=i.Item2}).ToArray();
+    processing.Add(new {block=(int)BlockType.ElectricFurnace,choice=0,name=label,
+        ingredients=alloyIngredients,output=alloy.Output.Value,count=alloy.Quantity,seconds=alloy.Seconds,watts=AdvancedProcessing.FurnaceWatts});
+}
 var electrical=new {wheelWatts=IndustrialBalance.WheelWatts,batteryCapacityWh=IndustrialBalance.Capacity,
     batteryChargeWatts=IndustrialBalance.BatteryChargeWatts,batteryDischargeWatts=IndustrialBalance.BatteryDischargeWatts,
     towerWatts=IndustrialBalance.TowerWatts,towerRadius=IndustrialBalance.TowerRadius,solarWatts=ElectricalBalance.SolarWatts,coalWatts=ElectricalBalance.CoalWatts,
@@ -133,7 +143,7 @@ if (recipes.Any(r=>!itemIds.Contains(r.output)||r.cells.Any(c=>c.id!=0&&!itemIds
 var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 File.WriteAllText(Path.Combine(wiki,"data.js"), "globalThis.MDSM_WIKI = " +
     JsonSerializer.Serialize(new {blocks,items,recipes,smelting,processing,electrical,fuels,mobs},options) + ";\n");
-foreach(var (source,target) in new[] {("Blocks/terrain.png","terrain.png"),("Items/items.png","items.png"),("UI/Panorama/0.png","world.png"),("Blocks/water.png","water.png")})
+foreach(var (source,target) in new[] {("Blocks/terrain.png","terrain.png"),("Blocks/terrain-2.png","terrain-2.png"),("Items/items.png","items.png"),("Items/items-2.png","items-2.png"),("UI/Panorama/0.png","world.png"),("Blocks/water.png","water.png")})
     File.Copy(Path.Combine(root,"Content",source), Path.Combine(wiki,"assets",target), true);
 Console.WriteLine($"Exported {blocks.Length} block IDs, {items.Length} inventory entries, {recipes.Length} crafting recipes, {smelting.Length} smelting recipes and {processing.Count} electric processing recipes.");
 return 0;

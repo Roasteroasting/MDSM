@@ -26,7 +26,11 @@ internal static class InventoryIconChecks
             foreach(var normal in new[]{Vector3.Up,Vector3.Down,Vector3.Forward,Vector3.Right})
             {
                 int tile=definition.Tile(normal);
-                C(builder.Vertices.Take(builder.VertexCount).Any(v=>(int)(v.TextureCoordinate.Y*16)*16+(int)(v.TextureCoordinate.X*16)==tile),"Missing per-face texture in inventory cube.");
+                var region=MDSM.ContentModel.TextureRegistries.Terrain.Region(tile);
+                int localCol=region.Pixels.X/16,localRow=region.Pixels.Y/16;
+                C(Enumerable.Range(0,builder.VertexCount).Any(vi=>builder.TexturePages[vi]==region.Page
+                    && (int)(builder.Vertices[vi].TextureCoordinate.X*16)==localCol
+                    && (int)(builder.Vertices[vi].TextureCoordinate.Y*16)==localRow),"Missing per-face texture in inventory cube.");
             }
         }
         builder.AppendInventoryItem(BlockType.WoodenSlab);float slab=builder.Vertices.Take(builder.VertexCount).Max(v=>v.Position.Y)-builder.Vertices.Take(builder.VertexCount).Min(v=>v.Position.Y);

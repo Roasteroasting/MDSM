@@ -210,6 +210,21 @@ public static class CraftingRecipes
             MaterialRecipe(3,3,Items.Armor((ArmorMaterial)material,ArmorSlot.Leggings),M,"MMMM.MM.M".ToCharArray());
             MaterialRecipe(3,2,Items.Armor((ArmorMaterial)material,ArmorSlot.Boots),M,"M.MM.M".ToCharArray());
         }
+        foreach(var spec in DeepContent.TierSpecs)
+        {
+            ItemId M=DeepContent.IngotFor(spec.ToolTier);
+            MaterialRecipe(3,3,Items.Tool(spec.ToolTier,ToolKind.Pickaxe),M,"MMM.S..S.".ToCharArray());
+            MaterialRecipe(2,3,Items.Tool(spec.ToolTier,ToolKind.Axe),M,"MMMS.S".ToCharArray());
+            MaterialRecipe(2,3,Items.Tool(spec.ToolTier,ToolKind.Axe),M,"MMSMS.".ToCharArray());
+            MaterialRecipe(1,3,Items.Tool(spec.ToolTier,ToolKind.Sword),M,"MMS".ToCharArray());
+            MaterialRecipe(1,3,Items.Tool(spec.ToolTier,ToolKind.Shovel),M,"MSS".ToCharArray());
+            MaterialRecipe(2,3,Items.Tool(spec.ToolTier,ToolKind.Hoe),M,"MM.S.S".ToCharArray());
+            MaterialRecipe(2,3,Items.Tool(spec.ToolTier,ToolKind.Hoe),M,"MMS.S.".ToCharArray());
+            MaterialRecipe(3,2,Items.Armor(spec.ArmorMaterial,ArmorSlot.Helmet),M,"MMMM.M".ToCharArray());
+            MaterialRecipe(3,3,Items.Armor(spec.ArmorMaterial,ArmorSlot.Chestplate),M,"M.MMMMMMM".ToCharArray());
+            MaterialRecipe(3,3,Items.Armor(spec.ArmorMaterial,ArmorSlot.Leggings),M,"MMMM.MM.M".ToCharArray());
+            MaterialRecipe(3,2,Items.Armor(spec.ArmorMaterial,ArmorSlot.Boots),M,"M.MM.M".ToCharArray());
+        }
         // Decorative recipes for the 5 geological rock families (no raw-rock slabs/stairs).
         foreach(var rf in RockContent.Families)
         {

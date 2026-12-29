@@ -85,13 +85,21 @@ internal static class InventoryLayout
         return At(v, true, 8 + (index < 6 ? index : index - 6) * 26, index < 6 ? 2 : 162, 24, 29);
     }
 
+    internal const int TooltipLineAdvance = 9;
+    internal static int TooltipScale(int menuScale) => Math.Max(1, (menuScale + 1) / 2);
+
     internal static Rectangle Tooltip(Viewport v, Point mouse, int characters, int scale, out Point textOrigin, out int textScale)
+        => Tooltip(v, mouse, characters, 1, scale, out textOrigin, out textScale);
+
+    internal static Rectangle Tooltip(Viewport v, Point mouse, int maxCharacters, int lineCount, int scale, out Point textOrigin, out int textScale)
     {
+        lineCount = Math.Max(1, lineCount);
+        int textHeightUnits = 7 + (lineCount - 1) * TooltipLineAdvance;
         int s = Math.Max(1, scale);
-        while (s > 1 && characters * 6 * s + 6 * s + 4 > v.Width) s--;
+        while (s > 1 && (maxCharacters * 6 * s + 6 * s + 4 > v.Width || textHeightUnits * s + 4 * s + 4 > v.Height)) s--;
         int padX = 3 * s, padY = 2 * s;
-        int width = characters * 6 * s + padX * 2;
-        int height = 7 * s + padY * 2;
+        int width = maxCharacters * 6 * s + padX * 2;
+        int height = textHeightUnits * s + padY * 2;
         int x = Math.Clamp(mouse.X + 8 * s - padX, 2, Math.Max(2, v.Width - width - 2));
         int y = Math.Clamp(mouse.Y - height - 4 * s, 2, Math.Max(2, v.Height - height - 2));
         textOrigin = new(x + padX, y + padY);

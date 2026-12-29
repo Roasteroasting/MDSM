@@ -217,7 +217,8 @@ public sealed partial class Player
             if (!WearingDesertBoots || touchingWater || Crouching || Flying) _desertBoostAirborne = false;
             else if (Grounded) _desertBoostAirborne = onSand;
             bool desertBoost = WearingDesertBoots && !touchingWater && !Crouching && (onSand || _desertBoostAirborne);
-            float speed = (desertBoost ? MoveSpeed * DesertBootsMultiplier : sprinting ? MoveSpeed * SprintMultiplier : MoveSpeed) * SpeedMultiplier;
+            float armorSpeedMult = Math.Clamp(1f + (_equipment?.ArmorMovementSpeedBonus ?? 0f), 0.5f, 2.0f);
+            float speed = (desertBoost ? MoveSpeed * DesertBootsMultiplier : sprinting ? MoveSpeed * SprintMultiplier : MoveSpeed) * SpeedMultiplier * armorSpeedMult;
             float surfaceCap = touchingWater && !Grounded ? 2.0f * SpeedMultiplier : speed;
             Vector3 target = movement * surfaceCap * (Crouching ? 0.35f : 1f);
             float iceDecay = WearingFurBoots ? 12f : 2.2f;
@@ -265,7 +266,8 @@ public sealed partial class Player
         else if (Grounded)
         {
             int fallDamage = _fall.Land(Position.Y);
-            if (!world.IsRemote) TakeDamage(fallDamage);
+            if (!world.IsRemote && fallDamage > 0 && !(_equipment?.HasFullFallDamageImmunity ?? false))
+                TakeDamage(fallDamage);
         }
     }
 

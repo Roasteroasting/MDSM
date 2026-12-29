@@ -32,6 +32,11 @@ public static class EntityRaycaster
 public sealed class CombatController
 {
     public const float AttackCooldown = 0.4f;
+    public static float CooldownFor(ItemId item)
+    {
+        float custom = Items.Get(item).AttackCooldown;
+        return custom > 0f ? custom : AttackCooldown;
+    }
     internal static SoundKind AttackSound(ItemId item)
         => Items.Get(item).Tool is ToolKind.Sword or ToolKind.Axe || item == Items.Shears
             ? SoundKind.Swing
@@ -53,12 +58,16 @@ public sealed class CombatController
             if (boatTarget != null)
             {
                 if (boats.TryHit(boatTarget, items, inventory?.Selected ?? default, creative, player))
-                    _cooldown = AttackCooldown;
+                    _cooldown = CooldownFor(inventory?.Selected.Item ?? default);
                 return;
             }
             ItemStack tool=inventory?.Selected??default;int damage=Items.Get(tool.Item).AttackDamage;
             bool hit=MobDefinitions.IsHostile(Target.Species)?hostiles.Hit(Target,damage>0?damage:Random.Shared.Next(1,3),origin,items):damage>0?pigs.Hit(Target,damage,origin,items,true,creative):pigs.Punch(Target,origin,items,creative);
-            if(hit){world.Sounds?.At(AttackSound(tool.Item),origin);_cooldown=AttackCooldown;int useY=player!=null?(int)Math.Floor(player.AbsolutePosition.Y):(int)Math.Floor(Target.Position.Y);if(!creative && inventory!=null && (MiningRules.Wears(tool) || (DepthHeatSystem.IsWoodTool(tool.Item) && DepthHeatSystem.IsHeatedDepth(useY))))inventory.WearSelectedAtDepth(useY);}
+            if(hit){
+                float igniteSeconds = Items.Get(tool.Item).IgniteSeconds;
+                if (igniteSeconds > 0f && !Target.IsDead && !Target.HasImmunity(MobImmunities.Fire))
+                    Target.Burning.Ignite(igniteSeconds);
+                world.Sounds?.At(AttackSound(tool.Item),origin);_cooldown=CooldownFor(tool.Item);int useY=player!=null?(int)Math.Floor(player.AbsolutePosition.Y):(int)Math.Floor(Target.Position.Y);if(!creative && inventory!=null && (MiningRules.Wears(tool) || (DepthHeatSystem.IsWoodTool(tool.Item) && DepthHeatSystem.IsHeatedDepth(useY))))inventory.WearSelectedAtDepth(useY);}
         }
     }
 }

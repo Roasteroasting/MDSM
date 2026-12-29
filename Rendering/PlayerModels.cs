@@ -8,7 +8,7 @@ namespace MDSM.Rendering;
 
 internal static class PlayerModels
 {
-    public const int ArmorStyleCount = 7; // Leather, Wood, Stone, Iron, Diamond, Obsidian, RunningBoots
+    public const int ArmorStyleCount = 12; // Leather..Obsidian, RunningBoots, Titanium..THC
     public static readonly string[] ArmorTextureNames =
     {
         "Mobs/armor_leather",
@@ -18,6 +18,11 @@ internal static class PlayerModels
         "Mobs/armor_diamond",
         "Mobs/armor_obsidian",
         "Mobs/armor_running",
+        "Mobs/armor_titanium",
+        "Mobs/armor_hardened_steel",
+        "Mobs/armor_tantalum",
+        "Mobs/armor_tungsten_carbide",
+        "Mobs/armor_thc",
     };
 
     private static readonly Lazy<BlockbenchModel> PlayerLazy =
@@ -49,7 +54,7 @@ internal static class PlayerModels
             styleIndex = (item.Value - 304) / 4;
             return true;
         }
-        return false;
+        return MDSM.Worlds.DeepContent.TryGetArmorStyleIndex(item, out styleIndex);
     }
 
     public static void AppendPlayer(

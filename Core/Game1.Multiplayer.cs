@@ -495,7 +495,7 @@ public partial class Game1
                 _client.SendAttackEntity(aimPeer.Value, slot);
                 _session.Swing.Trigger();
                 _session.Sounds.At(CombatController.AttackSound(_session.Inventory.Selected.Item), camera.Position);
-                _remoteAttackCooldown = CombatController.AttackCooldown;
+                _remoteAttackCooldown = CombatController.CooldownFor(_session.Inventory.Selected.Item);
             }
         }
         else if (aimMob != null)
@@ -508,7 +508,7 @@ public partial class Game1
                 _client.SendAttackEntity(aimMob.NetworkId, slot);
                 _session.Swing.Trigger();
                 _session.Sounds.At(CombatController.AttackSound(_session.Inventory.Selected.Item), camera.Position);
-                _remoteAttackCooldown = CombatController.AttackCooldown;
+                _remoteAttackCooldown = CombatController.CooldownFor(_session.Inventory.Selected.Item);
             }
         }
         else if (aimBoat != null)
@@ -521,7 +521,7 @@ public partial class Game1
                 _client.SendBoatAction(new(BoatActionKind.Hit, aimBoat.NetworkId, slot, 0, 0, 0, camera.Yaw));
                 _session.Swing.Trigger();
                 _session.Sounds.At(CombatController.AttackSound(_session.Inventory.Selected.Item), camera.Position);
-                _remoteAttackCooldown = CombatController.AttackCooldown;
+                _remoteAttackCooldown = CombatController.CooldownFor(_session.Inventory.Selected.Item);
             }
         }
         else if (held && _selection is BlockHit mineHit)

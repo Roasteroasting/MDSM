@@ -294,7 +294,7 @@ public partial class Game1
                 {
                     _session.Swing.Trigger();
                     _session.Sounds.At(CombatController.AttackSound(_session.Inventory.Selected.Item), camera.Position);
-                    _remoteAttackCooldown = CombatController.AttackCooldown;
+                    _remoteAttackCooldown = CombatController.CooldownFor(_session.Inventory.Selected.Item);
                 }
             }
         }

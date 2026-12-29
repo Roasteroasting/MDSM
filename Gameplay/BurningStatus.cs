@@ -11,6 +11,11 @@ public sealed class BurningStatus
     public double Remaining {get;private set;}
     private double _damage;
     public void Reset(){Remaining=_damage=0;}
+    public void Ignite(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds <= 0) return;
+        Remaining = Math.Max(Remaining, Math.Min(Duration, seconds));
+    }
     public int Update(World world,BoundingBox bounds,double dt,bool sunlight=false,bool externalIgnite=false)
     {
         if(!double.IsFinite(dt)||dt<=0)return 0;

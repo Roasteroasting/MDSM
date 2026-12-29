@@ -14,20 +14,30 @@ internal static class ItemAtlasChecks
         string root=AppContext.BaseDirectory;
         while(!File.Exists(Path.Combine(root,"MDSM.csproj")))root=Directory.GetParent(root)?.FullName??throw new Exception("Run source-asset checks from this repository.");
         var atlas=Read(Path.Combine(root,"Content/Items/items.png"));
+        var atlas2=Read(Path.Combine(root,"Content/Items/items-2.png"));
         if(atlas.Width!=TextureAtlas.ItemAtlasSize || atlas.Height!=TextureAtlas.ItemAtlasSize)throw new Exception($"Item atlas dimensions changed: {atlas.Width}x{atlas.Height}");
-        for(int y=0;y<atlas.Height;y++)for(int x=0;x<atlas.Width;x++)
+        if(atlas2.Width!=TextureAtlas.ItemAtlasSize || atlas2.Height!=TextureAtlas.ItemAtlasSize)throw new Exception($"Item atlas page 2 dimensions changed: {atlas2.Width}x{atlas2.Height}");
+        void CheckGrid((int Width,int Height,byte[] Pixels) page,string label)
         {
-            if(x%TextureAtlas.ItemTileStride!=0 && y%TextureAtlas.ItemTileStride!=0)continue;
-            int idx=(y*atlas.Width+x)*4;
-            if(atlas.Pixels[idx]!=0x4A || atlas.Pixels[idx+1]!=0x4A || atlas.Pixels[idx+2]!=0x52 || atlas.Pixels[idx+3]!=255)
-                throw new Exception($"Item atlas grid line broken at ({x},{y}).");
+            for(int y=0;y<page.Height;y++)for(int x=0;x<page.Width;x++)
+            {
+                if(x%TextureAtlas.ItemTileStride!=0 && y%TextureAtlas.ItemTileStride!=0)continue;
+                int idx=(y*page.Width+x)*4;
+                if(page.Pixels[idx]!=0x4A || page.Pixels[idx+1]!=0x4A || page.Pixels[idx+2]!=0x52 || page.Pixels[idx+3]!=255)
+                    throw new Exception($"{label} grid line broken at ({x},{y}).");
+            }
         }
+        CheckGrid(atlas,"Item atlas");
+        CheckGrid(atlas2,"Item atlas page 2");
         foreach(ItemId item in Items.Sprites)
         {
-            int tile=Items.Get(item).Sprite;var bounds=TextureAtlas.ItemTileSource(tile);bool opaque=false,clear=false;
+            int tile=Items.Get(item).Sprite;
+            var region=MDSM.ContentModel.TextureRegistries.Items.Region(tile);
+            var page=region.Page==1?atlas2:atlas;
+            var bounds=region.Pixels;bool opaque=false,clear=false;
             for(int y=bounds.Top;y<bounds.Bottom;y++)for(int x=bounds.Left;x<bounds.Right;x++)
             {
-                byte alpha=atlas.Pixels[(y*atlas.Width+x)*4+3];
+                byte alpha=page.Pixels[(y*page.Width+x)*4+3];
                 opaque|=alpha>=128;clear|=alpha==0;
             }
             if(!opaque || !clear)throw new Exception("Item atlas tile missing silhouette/transparency: "+Items.Name(item));
@@ -43,7 +53,13 @@ internal static class ItemAtlasChecks
             for(int y=bounds.Top;y<bounds.Bottom;y++)for(int x=bounds.Left;x<bounds.Right;x++)
                 if(atlas.Pixels[(y*atlas.Width+x)*4+3]!=0)throw new Exception($"Vacant item slot {tile} is not transparent.");
         }
-        Console.WriteLine($"  Item atlas {atlas.Width}x{atlas.Height} gridded layout, grid integrity, vacant cells, UVs and {Items.Sprites.Length} registered sprite tiles verified.");
+        for(int tile=51;tile<256;tile++)
+        {
+            var bounds=TextureAtlas.ItemTileSource(tile);
+            for(int y=bounds.Top;y<bounds.Bottom;y++)for(int x=bounds.Left;x<bounds.Right;x++)
+                if(atlas2.Pixels[(y*atlas2.Width+x)*4+3]!=0)throw new Exception($"Vacant items-2 slot {tile} is not transparent.");
+        }
+        Console.WriteLine($"  Item atlases ({atlas.Width}x{atlas.Height}, pages 0 & 1) gridded layout, grid integrity, vacant cells, UVs and {Items.Sprites.Length} registered sprite tiles verified.");
     }
     // Small test-only RGBA8 PNG reader. Independent of MGCB/GPU premultiplication;
     // validates source atlas pixels without relying on runtime texture loading.

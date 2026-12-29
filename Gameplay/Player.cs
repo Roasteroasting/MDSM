@@ -112,7 +112,10 @@ public sealed partial class Player
         if (!double.IsFinite(amount) || amount < 0) throw new ArgumentOutOfRangeException(nameof(amount));
         if (Creative || amount == 0 || IsDead || (invulnerability && _invulnerable > 0)) return false;
         if (!bypassArmor) amount *= Settings.DamageMultiplier;
-        double reduction = bypassArmor ? 0 : Math.Min(26, _equipment?.ArmorPoints ?? 0) * .03;
+        int armorPoints = _equipment?.ArmorPoints ?? 0;
+        double reduction = bypassArmor ? 0 : armorPoints <= 26
+            ? armorPoints * .03
+            : Math.Min(.92, .78 + (armorPoints - 26) * .01);
         _health = Math.Max(0, _health - amount * (1 - reduction)); if (!bypassArmor) _equipment?.WearArmor();
         HurtSeconds = 0.25f;
         Sounds?.Local(IsDead ? SoundKind.PlayerDeath : SoundKind.PlayerHurt);

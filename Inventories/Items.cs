@@ -9,16 +9,18 @@ namespace MDSM.Inventories;
 // future non-block items can extend this registry without changing stack operations.
 public readonly record struct ItemId(int Value);
 public enum ToolKind { None, Pickaxe, Axe, Sword, Shovel, Bow, Shears, Hoe, FlintAndSteel, GlassCutter }
-public enum ToolTier { None, Wood, Stone, Iron, Diamond, Obsidian }
+public enum ToolTier { None, Wood, Stone, Iron, Diamond, Obsidian, Titanium, HardenedSteel, Tantalum, TungstenCarbide, TantalumHafniumCarbide }
 public enum ArmorSlot { None=-1, Helmet, Chestplate, Leggings, Boots }
-public enum ArmorMaterial { Leather, Wood, Stone, Iron, Diamond, Obsidian }
+public enum ArmorMaterial { Leather, Wood, Stone, Iron, Diamond, Obsidian, Titanium, HardenedSteel, Tantalum, TungstenCarbide, TantalumHafniumCarbide }
 public readonly record struct ItemDefinition(string Name, int StackLimit = 64, ToolKind Tool = ToolKind.None,
     ToolTier Tier = ToolTier.None, int Durability = 0, int Sprite = -1, ArmorSlot Armor=ArmorSlot.None,int ArmorPoints=0,
     CreativeCategory? Category = null, int FoodHealing = 0, ItemId FoodContainer = default,
-    HeatTier HeatTier = HeatTier.None, bool HeatProof = false)
+    HeatTier HeatTier = HeatTier.None, bool HeatProof = false,
+    float MiningSpeed = 0f, int Damage = -1, float AttackCooldown = 0f,
+    float MovementSpeedBonus = 0f, bool SetFallDamageImmune = false, float IgniteSeconds = 0f)
 {
-    public float Efficiency => Tier switch { ToolTier.Wood => 2, ToolTier.Stone => 4, ToolTier.Iron => 6, ToolTier.Diamond => 8, ToolTier.Obsidian=>10, _ => 1 };
-    public int AttackDamage => Tool == ToolKind.Sword ? Tier==ToolTier.Obsidian?9:3 + (int)Tier : Tool is >= ToolKind.Pickaxe and <= ToolKind.Shovel ? Tier==ToolTier.Obsidian?4:1 + (int)Tier / 2 : 0;
+    public float Efficiency => MiningSpeed > 0f ? MiningSpeed : Tier switch { ToolTier.Wood => 2, ToolTier.Stone => 4, ToolTier.Iron => 6, ToolTier.Diamond => 8, ToolTier.Obsidian=>10, _ => 1 };
+    public int AttackDamage => Damage >= 0 ? Damage : Tool == ToolKind.Sword ? Tier==ToolTier.Obsidian?9:3 + (int)Tier : Tool is >= ToolKind.Pickaxe and <= ToolKind.Shovel ? Tier==ToolTier.Obsidian?4:1 + (int)Tier / 2 : 0;
 }
 
 public static class Items
@@ -101,10 +103,14 @@ public static class Items
         }
         return all.ToArray();
     }
-    public static ItemId Armor(ArmorMaterial material,ArmorSlot slot)=>material is >=ArmorMaterial.Leather and <=ArmorMaterial.Obsidian && slot is >=ArmorSlot.Helmet and <=ArmorSlot.Boots
+    public static ItemId Armor(ArmorMaterial material,ArmorSlot slot)=>material is >=ArmorMaterial.Titanium and <=ArmorMaterial.TantalumHafniumCarbide
+        ?DeepContent.Armor(material,slot)
+        :material is >=ArmorMaterial.Leather and <=ArmorMaterial.Obsidian && slot is >=ArmorSlot.Helmet and <=ArmorSlot.Boots
         ?new((ushort)(304+(int)material*4+(int)slot)):throw new ArgumentException("Invalid armor.");
     public static bool LavaResistant(ItemId item)=>item.Value==(byte)BlockType.Obsidian || Get(item).Tier==ToolTier.Obsidian || item.Value is >=324 and <=327;
-    public static ItemId Tool(ToolTier tier,ToolKind kind) => kind==ToolKind.Hoe && tier is >=ToolTier.Wood and <=ToolTier.Obsidian
+    public static ItemId Tool(ToolTier tier,ToolKind kind) => tier is >=ToolTier.Titanium and <=ToolTier.TantalumHafniumCarbide
+        ?DeepContent.Tool(tier,kind)
+        :kind==ToolKind.Hoe && tier is >=ToolTier.Wood and <=ToolTier.Obsidian
         ?new((ushort)(tier==ToolTier.Obsidian?303:294+(int)tier))
         :tier==ToolTier.Obsidian && kind is >=ToolKind.Pickaxe and <=ToolKind.Shovel?new((ushort)(298+(int)kind))
         :tier is >= ToolTier.Wood and <= ToolTier.Diamond && kind is >= ToolKind.Pickaxe and <= ToolKind.Shovel

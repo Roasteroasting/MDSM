@@ -91,7 +91,9 @@ internal static class PlayerModelChecks
             foreach (ArmorSlot slot in new[] { ArmorSlot.Helmet, ArmorSlot.Chestplate, ArmorSlot.Leggings, ArmorSlot.Boots })
             {
                 ItemId item = Items.Armor(mat, slot);
-                Require(PlayerModels.TryGetArmorStyleIndex(item, out int style) && style == (int)mat,
+                // Style index 6 is reserved for Running Boots; deep tiers (Titanium..THC) shift by +1 to 7..11.
+                int expectedStyle = mat >= ArmorMaterial.Titanium ? (int)mat + 1 : (int)mat;
+                Require(PlayerModels.TryGetArmorStyleIndex(item, out int style) && style == expectedStyle,
                     $"Unexpected armor style mapping for {mat} {slot}: {style}.");
                 var armorMesh = new CuboidModelBuilder(64, 64);
                 PlayerModels.AppendArmorSlot(armorMesh, in state, slot);

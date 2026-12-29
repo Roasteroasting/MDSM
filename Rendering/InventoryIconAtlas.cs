@@ -27,16 +27,27 @@ internal sealed class InventoryIconAtlas : IDisposable
     internal InventoryIconAtlas(TextureAtlas atlas)
     {
         var device=atlas.Texture.GraphicsDevice;
-        // Read each existing atlas once, only at content load. Preserve artwork;
+        // Read each atlas page once, only at content load. Preserve artwork;
         // alpha bounds center sprites at their original texel scale.
-        var terrain=new Color[atlas.Texture.Width*atlas.Texture.Height];var items=new Color[atlas.ItemAtlas.Width*atlas.ItemAtlas.Height];atlas.Texture.GetData(terrain);atlas.ItemAtlas.GetData(items);
+        var pagePixels=new Dictionary<Texture2D,Color[]>();
+        Color[] ReadPage(Texture2D tex)
+        {
+            if(!pagePixels.TryGetValue(tex,out var data))
+            {
+                data=new Color[tex.Width*tex.Height];
+                tex.GetData(data);
+                pagePixels[tex]=data;
+            }
+            return data;
+        }
+        ReadPage(atlas.Texture);
+        ReadPage(atlas.ItemAtlas);
         foreach(var item in Items.Obtainable)
         {
             if(!Items.IsSprite(item)&&Items.TryGetBlock(item,out var block)&&Blocks.Get(block).Shape is not (BlockShape.Cross or BlockShape.Crop or BlockShape.Fire))
             {_models.Add(item,_models.Count);continue;}
             Rectangle tile=atlas.ItemSource(item);var sourceTexture=atlas.ItemTexture(item);
-            var pixels=ReferenceEquals(sourceTexture,atlas.ItemAtlas)?items:ReferenceEquals(sourceTexture,atlas.Texture)?terrain:new Color[sourceTexture.Width*sourceTexture.Height];
-            if(!ReferenceEquals(pixels,items)&&!ReferenceEquals(pixels,terrain))sourceTexture.GetData(pixels);
+            var pixels=ReadPage(sourceTexture);
             int left=16,top=16,right=-1,bottom=-1;
             for(int y=0;y<16;y++)for(int x=0;x<16;x++)if(pixels[(tile.Y+y)*sourceTexture.Width+tile.X+x].A>0)
             {left=Math.Min(left,x);top=Math.Min(top,y);right=Math.Max(right,x);bottom=Math.Max(bottom,y);}

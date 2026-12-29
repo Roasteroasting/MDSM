@@ -14,6 +14,17 @@ public sealed class Inventory
     private readonly ItemStack[] _equipment=new ItemStack[4];
     public ItemStack Equipped(int slot)=>_equipment[slot];
     public int ArmorPoints { get {int points=0;foreach(var item in _equipment)points+=item.IsEmpty?0:Items.Get(item.Item).ArmorPoints;return points;} }
+    public float ArmorMovementSpeedBonus { get { float bonus = 0f; foreach (var item in _equipment) if (!item.IsEmpty) bonus += Items.Get(item.Item).MovementSpeedBonus; return bonus; } }
+    public bool HasFullFallDamageImmunity
+    {
+        get
+        {
+            for (int i = 0; i < 4; i++)
+                if (_equipment[i].IsEmpty || !Items.Get(_equipment[i].Item).SetFallDamageImmune)
+                    return false;
+            return true;
+        }
+    }
     public void SetEquipment(int slot,ItemStack stack)
     {if(slot<0||slot>=4 || !stack.IsEmpty && !MDSM.ContentModel.RuntimeContent.IsMissing(stack.Item) && Items.Get(stack.Item).Armor!=(ArmorSlot)slot)throw new ArgumentException("Armor does not fit this slot.");_equipment[slot]=stack;}
     public void ClickEquipment(int slot,InventoryInteraction interaction,bool right)

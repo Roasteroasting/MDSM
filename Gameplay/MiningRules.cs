@@ -8,8 +8,12 @@ public enum MiningCategory { Fragile, Earth, Wood, Mineral }
 public readonly record struct MiningProfile(MiningCategory Category, float Hardness, ToolTier Required = ToolTier.None);
 public static class MiningRules
 {
+    public const float BedrockBreakSeconds = 12.0f;
+    public static bool CanBreakBedrock(ItemStack held)
+        => Items.Get(held.Item) is { Tool: ToolKind.Pickaxe, Tier: >= ToolTier.TantalumHafniumCarbide };
     public static MiningProfile Profile(BlockType block) => MDSM.ContentModel.RuntimeContent.Traits(block).Mining ?? block switch
     {
+        BlockType.Bedrock => new(MiningCategory.Mineral,90f,ToolTier.TantalumHafniumCarbide),
         BlockType.Stone => new(MiningCategory.Mineral,1.5f,ToolTier.Wood),
         BlockType.Sandstone => new(MiningCategory.Mineral,.8f,ToolTier.Wood),
         BlockType.Cobblestone or BlockType.CobblestoneSlab or BlockType.CobblestoneStairs or BlockType.DoubleCobblestoneSlab or BlockType.MossyCobblestone => new(MiningCategory.Mineral,2,ToolTier.Wood),
@@ -32,6 +36,7 @@ public static class MiningRules
     {MiningCategory.Mineral=>ToolKind.Pickaxe,MiningCategory.Wood=>ToolKind.Axe,MiningCategory.Earth=>ToolKind.Shovel,_=>ToolKind.None});
     public static float Seconds(BlockType block,ItemStack held)
     {
+        if(block==BlockType.Bedrock)return CanBreakBedrock(held)?BedrockBreakSeconds:-1f;
         if(Blocks.Get(block).MiningSeconds<0)return -1;
         MiningProfile profile=Profile(block);ItemDefinition tool=Items.Get(held.Item);
         if(CherryContent.IsAnyLeaves(block) && tool.Tool==ToolKind.Shears)return .10f;
@@ -44,6 +49,7 @@ public static class MiningRules
         || Items.Get(tool.Item).Tool==ToolKind.Pickaxe && Items.Get(tool.Item).Tier>=Profile(block).Required;
     public static ItemId? Drop(BlockType block,ItemStack held,Random random)
     {
+        if(block==BlockType.Bedrock)return null;
         if(GlassConstruction.Fragile(block))return Items.Get(held.Item).Tool==ToolKind.GlassCutter&&Items.TryFromBlock(block,out var glassItem)?glassItem:null;
         if(!Harvests(block,held) || Blocks.GlassCube(block) || Blocks.GlassPane(block) || IceContent.IsIce(block) || block==BlockType.TallGrass || WoodContent.IsLeaves(block) || Blocks.Crop(block))return null;
         if(WoodContent.IsDoorUpper(block))return Items.FromBlock(WoodContent.DoorLower(block));

@@ -31,6 +31,22 @@ internal static class ClassicHudLayout
         int y = Math.Max(2, top - height - 4 * s);
         return new(x, y, width, height);
     }
+    internal static int NotificationMaxChars(Viewport v, int textScale)
+        => Math.Max(1, (v.Width - 23 * textScale) / (6 * textScale));
+    internal static Rectangle NotificationBox(Viewport v, int maxCharacters, int lineCount, out Point textOrigin, out int textScale)
+    {
+        textScale = v.Width >= 900 ? 2 : 1;
+        lineCount = Math.Max(1, lineCount);
+        maxCharacters = Math.Max(1, maxCharacters);
+        int textWidth = (maxCharacters * 6 - 1) * textScale;
+        int textHeight = (7 + (lineCount - 1) * 10) * textScale;
+        int leftPad = 6 * textScale, rightPad = 5 * textScale, padY = 4 * textScale;
+        int margin = 6 * textScale;
+        int width = Math.Min(v.Width - margin * 2, textWidth + leftPad + rightPad);
+        int height = Math.Min(v.Height - margin * 2, textHeight + padY * 2);
+        textOrigin = new(v.X + margin + leftPad, v.Y + margin + padY);
+        return new(v.X + margin, v.Y + margin, width, height);
+    }
 }
 // Original procedural hotbar and corner-bracket selection artwork.
 internal sealed class ClassicHudGraphics:IDisposable

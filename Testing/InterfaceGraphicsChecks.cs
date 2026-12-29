@@ -207,12 +207,12 @@ internal static class InterfaceGraphicsChecks
                 GraphicsDevice.SetRenderTarget(null);
                 var tipPixels=new Color[1280*720];tipTarget.GetData(tipPixels);
                 string tipName=Items.Name(Session.Inventory[0].Item);
-                Rectangle tipBox=InventoryLayout.Tooltip(tipViewport,hoverMouse.Position,tipName.Length,ClassicHudLayout.Scale(tipViewport),out _,out int tipScale);
-                Require(tipScale==3,"Expected inventory tooltip scale 3 at 1280x720.");
+                Rectangle tipBox=InventoryLayout.Tooltip(tipViewport,hoverMouse.Position,tipName.Length,InventoryLayout.TooltipScale(ClassicHudLayout.Scale(tipViewport)),out _,out int tipScale);
+                Require(tipScale==2,"Expected inventory tooltip scale 2 at 1280x720.");
                 int tipWhite=0;
                 for(int y=tipBox.Top;y<tipBox.Bottom;y++)for(int x=tipBox.Left;x<tipBox.Right;x++)
                     if(tipPixels[y*1280+x].R>240&&tipPixels[y*1280+x].G>240&&tipPixels[y*1280+x].B>240)tipWhite++;
-                Require(tipWhite>150,"Scaled inventory tooltip text did not render at UI scale.");
+                Require(tipWhite>80,"Scaled inventory tooltip text did not render at UI scale.");
                 using(var png=File.Create(Path.Combine(AppContext.BaseDirectory,"inventory-tooltip-1280.png")))tipTarget.SaveAsPng(png,1280,720);
             }
             void RenderGrid(int width,int w,int h,bool blocked=false)

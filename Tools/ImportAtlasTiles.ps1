@@ -72,6 +72,8 @@ function Resolve-AtlasPath([string]$AtlasName) {
         'terrain2'  { return (Join-Path $projectRoot 'Content\Blocks\terrain-2.png') }
         'blocks'    { return (Join-Path $projectRoot 'Content\Blocks\terrain.png') }
         'items'   { return (Join-Path $projectRoot 'Content\Items\items.png') }
+        'items-2' { return (Join-Path $projectRoot 'Content\Items\items-2.png') }
+        'items2'  { return (Join-Path $projectRoot 'Content\Items\items-2.png') }
         default   { return (Resolve-RepoPath $AtlasName) }
     }
 }

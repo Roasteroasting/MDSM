@@ -119,7 +119,7 @@ internal sealed partial class InventoryScreen
                     if (!left) return;
                     int granted = CreativeCatalog.Grant(interaction.Inventory, CatalogIcons[index].Item, shift);
                     if (granted > 0) session.Sounds.Local(SoundKind.InventoryMove);
-                    Message = granted == 0 ? "INVENTORY FULL." : $"GRANTED {granted} {Items.Name(CatalogIcons[index].Item)}";
+                    Message = granted == 0 ? "INVENTORY FULL." : "";
                     return;
                 }
             return;

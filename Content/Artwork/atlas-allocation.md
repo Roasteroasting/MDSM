@@ -46,16 +46,20 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 
 ### `Content/Blocks/terrain-2.png` (`256×256`, Page `1`, handles `256..511`)
 - **Registered via:** `TextureRegistries.Terrain` (`mdsm:terrain-2`, asset `Blocks/terrain-2`, `margin = 0`, `stride = 16`, `Content/Content.mgcb` explicit entry).
-- **Occupied:** `16` tiles (local slots **`0..15`**, global handles **`256..271`**, ore host-rock texture variants).
-- **Vacant / Available:** **`240` tiles** (global handles **`272..511`**, local slots **`16..255`**, registered as `mdsm:terrain-2/unused_16` .. `mdsm:terrain-2/unused_255`).
+- **Occupied:** `46` tiles (local slots **`0..15`**, global handles **`256..271`**, original 4 ore host-rock texture variants; local slots **`16..45`**, global handles **`272..301`**, Phase 2 deep ores × 6 host rocks).
+- **Vacant / Available:** **`210` tiles** (global handles **`302..511`**, local slots **`46..255`**, registered as `mdsm:terrain-2/unused_46` .. `mdsm:terrain-2/unused_255`).
 - All vacant tiles are blank/transparent (`RGBA(0,0,0,0)`) and guarded by `Testing/OvernightChecks.cs` and `Testing/ContentRegistrationChecks.cs`.
 - Import into this page with `Tools/ImportAtlasTiles.ps1 -Atlas terrain-2 ...` using local slot indices `0..255`.
 
-### `Content/Items/items.png` (`273×273`, `1px` `#4A4A52` grid, `stride = 17`)
-- **Occupied:** `138` tiles (`0..85`, `87..138`).
-- **Vacant / Available:** `118` tiles:
-  - **Tile `86`** (`col 6, row 5`, pixels `103,86`–`118,101`) — retired Item ID `340`, explicitly unused and available for reuse (`Inventories/Items.cs`).
-  - **Tiles `139..255`** — `117` contiguous fresh slots starting at **tile `139` (`col 11, row 8`, pixels `188,137`–`203,152`)**.
+### `Content/Items/items.png` (`273×273`, Page `0`, handles `0..255`, `1px` `#4A4A52` grid, `stride = 17`)
+- **Occupied:** `217` tiles (`0..85`, `87..217`).
+- **Vacant / Available:** `39` tiles (`86` retired, plus `218..255`).
+
+### `Content/Items/items-2.png` (`273×273`, Page `1`, handles `256..511`, `1px` `#4A4A52` grid, `stride = 17`)
+- **Registered via:** `TextureRegistries.Items` (`mdsm:items-2`, asset `Items/items-2`, `margin = 1`, `stride = 17`, `Content/Content.mgcb` explicit entry).
+- **Occupied:** `51` tiles (local slots **`0..50`**, global handles **`256..306`**: `0..5` deep ingots/alloys, `6..14` Titanium gear, `15..23` Hardened Steel gear, `24..32` Tantalum gear, `33..41` Tungsten Carbide gear, `42..50` Tantalum Hafnium Carbide gear).
+- **Vacant / Available:** **`205` tiles** (local slots **`51..255`**, global handles **`307..511`**, registered as `mdsm:items-2/unused_51..255`). Guarded transparent by `Testing/ItemAtlasChecks.cs`.
+- Import into this page with `Tools/ImportAtlasTiles.ps1 -Atlas items-2 ...` using local slot indices `0..255`.
 
 ---
 
@@ -272,7 +276,12 @@ Both primary atlases are **RGBA PNGs** containing a **16×16 grid of 16×16-pixe
 | 269 | 13 | `208,0`–`223,15` | Opaque | Granite Copper Ore | `mdsm:block/granite_copper_ore/side` |
 | 270 | 14 | `224,0`–`239,15` | Opaque | Basalt Copper Ore | `mdsm:block/basalt_copper_ore/side` |
 | 271 | 15 | `240,0`–`255,15` | Opaque | Marble Copper Ore | `mdsm:block/marble_copper_ore/side` |
-| 272–511 | 16–255 | `0,16`–`255,255` | Vacant | *(unused / transparent)* | **240 available fresh tiles** registered as `mdsm:terrain-2/unused_16..255`. Guarded transparent by `Testing/OvernightChecks.cs`. |
+| 272–277 | 16–21 | row 1–1 | Opaque | Titanium Ore (Stone, Limestone, Slate, Granite, Basalt, Marble) | `mdsm:block/*titanium_ore/side` |
+| 278–283 | 22–27 | row 1 | Opaque | Molybdenum Ore (Stone..Marble) | `mdsm:block/*molybdenum_ore/side` |
+| 284–289 | 28–33 | row 1–2 | Opaque | Tantalum Ore (Stone..Marble) | `mdsm:block/*tantalum_ore/side` |
+| 290–295 | 34–39 | row 2 | Opaque | Tungsten Ore (Stone..Marble) | `mdsm:block/*tungsten_ore/side` |
+| 296–301 | 40–45 | row 2 | Opaque | Hafnium Ore (Stone..Marble) | `mdsm:block/*hafnium_ore/side` |
+| 302–511 | 46–255 | `224,32`–`255,255` | Vacant | *(unused / transparent)* | **210 available fresh tiles** registered as `mdsm:terrain-2/unused_46..255`. Guarded transparent by `Testing/OvernightChecks.cs`. |
 
 ---
 

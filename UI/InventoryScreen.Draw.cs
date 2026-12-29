@@ -205,11 +205,17 @@ internal sealed partial class InventoryScreen
             if (_tooltipStack != _hovered)
             {
                 _tooltipStack = _hovered;
-                _tooltip = _hovered.CustomName != null ? $"NAMETAG: {_hovered.CustomName}" : Items.Name(_hovered.Item) + (_hovered.Durability > 0 ? $" {_hovered.Durability}/{Items.Get(_hovered.Item).Durability}" : "");
+                _tooltip = ItemTooltips.Build(_hovered);
             }
-            Rectangle box = InventoryLayout.Tooltip(viewport, mouse.Position, _tooltip.Length, _menuScale, out Point origin, out int tooltipScale);
-            Fill(box, Color.Black * .9f);
-            Text(_tooltip, origin.X, origin.Y, tooltipScale, Color.White);
+            int lineCount = 1 + (_tooltip.Details?.Length ?? 0);
+            Rectangle box = InventoryLayout.Tooltip(viewport, mouse.Position, _tooltip.MaxCharacters, lineCount, InventoryLayout.TooltipScale(_menuScale), out Point origin, out int tooltipScale);
+            Fill(box, new Color(56, 76, 120, 235));
+            Rectangle inner = new(box.X + 1, box.Y + 1, Math.Max(1, box.Width - 2), Math.Max(1, box.Height - 2));
+            Fill(inner, Color.Black * .92f);
+            Text(_tooltip.Title, origin.X, origin.Y, tooltipScale, Color.White);
+            var details = _tooltip.Details;
+            for (int i = 0; i < details.Length; i++)
+                Text(details[i], origin.X, origin.Y + (i + 1) * InventoryLayout.TooltipLineAdvance * tooltipScale, tooltipScale, ItemTooltips.DetailColor);
         }
         ItemIcons.Draw(_sprites, _atlas, _pixel, interaction.Cursor, new Rectangle(mouse.X + 8, mouse.Y + 8, 42, 42));
         _sprites.End();

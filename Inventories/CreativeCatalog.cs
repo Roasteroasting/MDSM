@@ -17,7 +17,11 @@ public static class CreativeCatalog
         ItemDefinition d=Items.Get(id);
         if(Items.TryGetBlock(id,out var block))return (0,BlockGroup(block),id.Value);
         if(d.Tool!=ToolKind.None)return (1,(int)d.Tier*20+(int)d.Tool,id.Value);
-        if(d.Armor!=ArmorSlot.None)return (2,(int)((id.Value-304)/4)*10+(int)d.Armor,id.Value);
+        if(d.Armor!=ArmorSlot.None)
+        {
+            int matOrder=d.HeatTier>=MDSM.Gameplay.HeatTier.Titanium?20+(int)d.HeatTier:(id.Value-304)/4;
+            return (2,matOrder*10+(int)d.Armor,id.Value);
+        }
         return (3,0,id.Value);
     }
     private static int BlockGroup(BlockType b)=>b switch
@@ -31,6 +35,7 @@ public static class CreativeCatalog
         _ when Blocks.GlassCube(b) || Blocks.GlassPane(b) || b==BlockType.WhiteWool=>3,
         _ when Blocks.Flower(b) || b is BlockType.Leaves or BlockType.Sapling or BlockType.TallGrass or BlockType.Cactus or BlockType.DeadBush=>4,
         BlockType.CoalOre or BlockType.IronOre or BlockType.DiamondOre or BlockType.CopperOre=>5,
+        _ when RockContent.IsOre(b)=>5,
         _=>6
     };
     public static bool Matches(ItemId item,string search)=>Items.Name(item).Contains(search.Replace('_',' '),System.StringComparison.OrdinalIgnoreCase)

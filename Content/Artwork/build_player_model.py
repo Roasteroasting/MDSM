@@ -888,6 +888,31 @@ def main() -> None:
         dk=hex_c("#4f1311"), trim=hex_c("#d9e0ea"), rivet=hex_c("#f8fafc"), seed=707,
         running_wings=True,
     )
+    paint_armor_material(
+        armor, "armor_titanium.png",
+        base=hex_c("#d2e2ea"), hi=hex_c("#f2f9fc"), sh=hex_c("#9cb4c2"),
+        dk=hex_c("#637a89"), trim=hex_c("#b8e4f0"), rivet=hex_c("#ffffff"), seed=808,
+    )
+    paint_armor_material(
+        armor, "armor_hardened_steel.png",
+        base=hex_c("#4c5964"), hi=hex_c("#748694"), sh=hex_c("#333d45"),
+        dk=hex_c("#1e252b"), trim=hex_c("#637c86"), rivet=hex_c("#a6c2cc"), seed=909,
+    )
+    paint_armor_material(
+        armor, "armor_tantalum.png",
+        base=hex_c("#6c529a"), hi=hex_c("#a284d4"), sh=hex_c("#47346c"),
+        dk=hex_c("#2b1e44"), trim=hex_c("#8c6ec0"), rivet=hex_c("#e2cffc"), seed=1010,
+    )
+    paint_armor_material(
+        armor, "armor_tungsten_carbide.png",
+        base=hex_c("#4c423f"), hi=hex_c("#73625c"), sh=hex_c("#322a28"),
+        dk=hex_c("#1e1816"), trim=hex_c("#8e6958"), rivet=hex_c("#c4967e"), seed=1111,
+    )
+    paint_armor_material(
+        armor, "armor_thc.png",
+        base=hex_c("#3a151c"), hi=hex_c("#6b2224"), sh=hex_c("#220b10"),
+        dk=hex_c("#140508"), trim=hex_c("#f09822"), rivet=hex_c("#fff09c"), seed=1212,
+    )
 
 
 if __name__ == "__main__":

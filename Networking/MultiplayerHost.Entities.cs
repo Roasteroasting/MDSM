@@ -88,7 +88,7 @@ public sealed partial class MultiplayerHost
             int hitDamage = damage > 0 ? damage : 1;
             if (victim.TakeDamage(hitDamage, invulnerability: true, bypassArmor: false, invulnerabilitySeconds: 0.35))
             {
-                peer.AttackCooldown = CombatController.AttackCooldown;
+                peer.AttackCooldown = CombatController.CooldownFor(tool.Item);
                 int peerY = (int)Math.Floor(peer.Player.AbsolutePosition.Y);
                 if (!creative && (MiningRules.Wears(tool) || (DepthHeatSystem.IsWoodTool(tool.Item) && DepthHeatSystem.IsHeatedDepth(peerY)))) { peer.Inventory.WearSelectedAtDepth(peerY); peer.InventoryDirty = true; }
                 if (victimPeer != null)
@@ -115,7 +115,10 @@ public sealed partial class MultiplayerHost
             : damage > 0 ? session.Mobs.Hit(target, damage, eye, session.Items, true, creative) : session.Mobs.Punch(target, eye, session.Items, creative);
         if (hit)
         {
-            peer.AttackCooldown = CombatController.AttackCooldown;
+            float igniteSeconds = Items.Get(tool.Item).IgniteSeconds;
+            if (igniteSeconds > 0f && !target.IsDead && !target.HasImmunity(MobImmunities.Fire))
+                target.Burning.Ignite(igniteSeconds);
+            peer.AttackCooldown = CombatController.CooldownFor(tool.Item);
             int peerY = (int)Math.Floor(peer.Player.AbsolutePosition.Y);
             if (!creative && (MiningRules.Wears(tool) || (DepthHeatSystem.IsWoodTool(tool.Item) && DepthHeatSystem.IsHeatedDepth(peerY))))
             {
@@ -452,7 +455,7 @@ public sealed partial class MultiplayerHost
                 {
                     if (session.Boats.TryHit(hitBoat, session.Items, peer.Inventory.Selected, peer.Player.Creative, session.Player))
                     {
-                        peer.AttackCooldown = CombatController.AttackCooldown;
+                        peer.AttackCooldown = CombatController.CooldownFor(peer.Inventory.Selected.Item);
                         BroadcastBoats(session);
                     }
                 }

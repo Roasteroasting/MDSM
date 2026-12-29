@@ -50,7 +50,8 @@ public static class RockContent
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsOre(BlockType b)
-        => b is BlockType.IronOre or BlockType.CoalOre or BlockType.DiamondOre or BlockType.CopperOre;
+        => b is BlockType.IronOre or BlockType.CoalOre or BlockType.DiamondOre or BlockType.CopperOre
+            || DeepContent.IsDeepOre(b);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int NaturalHostRockIndex(BlockType b)
@@ -79,6 +80,8 @@ public static class RockContent
     {
         if ((uint)(hostIndex - 1) < 5u)
         {
+            int deepBase = DeepContent.OreBaseTile(ore);
+            if (deepBase >= 0) return deepBase + hostIndex;
             return ore switch
             {
                 BlockType.IronOre => 251 + hostIndex,

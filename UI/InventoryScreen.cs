@@ -14,7 +14,7 @@ internal sealed partial class InventoryScreen : IDisposable
     private readonly TextureAtlas _atlas;
     public string Message { get; private set; } = "";
     private ItemStack _hovered, _tooltipStack;
-    private string _tooltip = "";
+    private ItemTooltips.TooltipContent _tooltip = new("", Array.Empty<string>(), 0);
     private int _creativeScroll;
     public CreativeCategory SelectedCategory { get; private set; } = CreativeCategory.Search;
     private bool _creativeItems => SelectedCategory != CreativeCategory.Inventory;

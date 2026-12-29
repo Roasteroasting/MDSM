@@ -30,6 +30,7 @@ internal static class TestRunner
         ["--content-registration-test"] = Wrap(ContentRegistrationChecks.Run),
         ["--crafting-test"] = CraftingChecks.Run,
         ["--cubic-test"] = CubicChunkChecks.Run,
+        ["--deep-progression-test"] = DeepProgressionChecks.Run,
         ["--depth-heat-test"] = DepthHeatChecks.Run,
         ["--dev-features-test"] = DevFeaturesChecks.Run,
         ["--cubic-descent-test"] = CubicChunkChecks.RunDescent,

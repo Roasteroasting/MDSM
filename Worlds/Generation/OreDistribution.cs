@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.CompilerServices;
+using MDSM.ContentModel;
 using MDSM.Worlds.Streaming;
 
 namespace MDSM.Worlds.Generation;
@@ -21,18 +23,30 @@ internal static class OreDistribution
         int MaxVein,
         int Salt);
 
-    private static readonly OreBand[] Bands =
+    private static readonly OreBand[] Bands = CreateBands();
+
+    private static OreBand[] CreateBands()
     {
-        // Surface & Upper Underground: Coal and Copper remain plentiful early.
-        new(BlockType.CoalOre,    -160,   40,  112,  5, 4, 8, 0x434f414c),
-        new(BlockType.CopperOre,  -192,   16,   96,  4, 3, 7, 0x434f5032),
-        // Iron: accessible early near surface + steady rewarding band deep down.
-        new(BlockType.IronOre,    -128,   16,   80,  4, 3, 7, 0x49524f31),
-        new(BlockType.IronOre,    -768, -320,  -64,  4, 3, 7, 0x49524f32),
-        // Diamond: rare shallow whisper + main deep curve rising smoothly toward the abyss.
-        new(BlockType.DiamondOre, -128,  -32,   16,  1, 2, 3, 0x44494131),
-        new(BlockType.DiamondOre, -1000, -900,  -96,  3, 2, 5, 0x44494132),
-    };
+        RuntimeHelpers.RunClassConstructor(typeof(RuntimeContent).TypeHandle);
+        return new OreBand[]
+        {
+            // Surface & Upper Underground: Coal and Copper remain plentiful early.
+            new(BlockType.CoalOre,        -160,   40,  112, 5, 4, 8, 0x434f414c),
+            new(BlockType.CopperOre,      -192,   16,   96, 4, 3, 7, 0x434f5032),
+            // Iron: accessible early near surface + steady rewarding band deep down.
+            new(BlockType.IronOre,        -128,   16,   80, 4, 3, 7, 0x49524f31),
+            new(BlockType.IronOre,        -768, -320,  -64, 4, 3, 7, 0x49524f32),
+            // Diamond: rare shallow whisper + main deep curve rising smoothly toward the abyss.
+            new(BlockType.DiamondOre,     -128,  -32,   16, 1, 2, 3, 0x44494131),
+            new(BlockType.DiamondOre,    -1000, -900,  -96, 3, 2, 5, 0x44494132),
+            // Phase 2 deep ores: strictly clamped to their respective subterranean heat layers.
+            new(DeepContent.TitaniumOre,   -383, -320, -256, 4, 3, 6, 0x54495441),
+            new(DeepContent.MolybdenumOre, -511, -448, -384, 4, 3, 6, 0x4d4f4c59),
+            new(DeepContent.TantalumOre,   -639, -576, -512, 3, 2, 5, 0x54414e54),
+            new(DeepContent.TungstenOre,   -767, -704, -640, 3, 2, 5, 0x54554e47),
+            new(DeepContent.HafniumOre,    -895, -832, -768, 3, 2, 4, 0x4841464e),
+        };
+    }
 
     private static readonly Point3[] Directions =
     {

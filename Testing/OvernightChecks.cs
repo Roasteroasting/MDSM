@@ -104,7 +104,7 @@ internal static class OvernightChecks
         Check(CreativeCatalog.All.Length==Items.Obtainable.Length && CreativeCatalog.All.ToArray().Distinct().Count()==Items.Obtainable.Length,"Catalog lost/duplicated items.");
         Check(CreativeCatalog.Matches(Items.Tool(ToolTier.Obsidian,ToolKind.Hoe),"obsidian") && !CreativeCatalog.Matches(Items.Wheat,"iron"),"Search mismatch.");
         var all=CreativeCatalog.All.ToArray();
-        foreach(var tier in new[]{ToolTier.Wood,ToolTier.Stone,ToolTier.Iron,ToolTier.Diamond,ToolTier.Obsidian})
+        foreach(var tier in new[]{ToolTier.Wood,ToolTier.Stone,ToolTier.Iron,ToolTier.Diamond,ToolTier.Obsidian,ToolTier.Titanium,ToolTier.HardenedSteel,ToolTier.Tantalum,ToolTier.TungstenCarbide,ToolTier.TantalumHafniumCarbide})
         {var positions=all.Select((id,i)=>(id,i)).Where(p=>Items.Get(p.id).Tier==tier && Items.Get(p.id).Tool!=ToolKind.None).Select(p=>p.i).ToArray();Check(positions.Max()-positions.Min()==4,"A tier's hoe is separated from its other tools.");}
     }
     private static void Autocomplete()
@@ -127,8 +127,8 @@ internal static class OvernightChecks
         var terrain2=ItemAtlasChecks.Read(Path.Combine(root,"Content/Blocks/terrain-2.png"));
         Check(terrain2.Width==256 && terrain2.Height==256,"terrain-2.png must be 256x256.");
         // terrain.png (0..255) is fully allocated including Iron Ore variants (252..255).
-        // terrain-2.png slots 0..15 (global 256..271) hold the remaining 16 ore variants; 16..255 stay transparent.
-        for(int tile=16;tile<256;tile++)
+        // terrain-2.png slots 0..15 hold the original 16 ore variants; 16..45 hold the 30 Phase 2 deep ore variants; 46..255 stay transparent.
+        for(int tile=46;tile<256;tile++)
         {var source=MDSM.Rendering.TextureAtlas.Source(MDSM.ContentModel.TextureRegistries.TerrainPage2FirstTile+tile);for(int y=0;y<16;y++)for(int x=0;x<16;x++)Check(terrain2.Pixels[((source.Y+y)*256+source.X+x)*4+3]==0,"An unused terrain-2.png tile is not transparent.");}
         foreach(char c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@[]<>+?!-.,'")
         {

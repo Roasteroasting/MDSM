@@ -109,6 +109,11 @@ public static class DepthHeatSystem
         ToolTier.Iron => HeatTier.Iron,
         ToolTier.Diamond => HeatTier.Diamond,
         ToolTier.Obsidian => HeatTier.Obsidian,
+        ToolTier.Titanium => HeatTier.Titanium,
+        ToolTier.HardenedSteel => HeatTier.HardenedSteel,
+        ToolTier.Tantalum => HeatTier.Tantalum,
+        ToolTier.TungstenCarbide => HeatTier.TungstenCarbide,
+        ToolTier.TantalumHafniumCarbide => HeatTier.TantalumHafniumCarbide,
         _ => HeatTier.None
     };
 
@@ -120,6 +125,11 @@ public static class DepthHeatSystem
         ArmorMaterial.Iron => HeatTier.Iron,
         ArmorMaterial.Diamond => HeatTier.Diamond,
         ArmorMaterial.Obsidian => HeatTier.Obsidian,
+        ArmorMaterial.Titanium => HeatTier.Titanium,
+        ArmorMaterial.HardenedSteel => HeatTier.HardenedSteel,
+        ArmorMaterial.Tantalum => HeatTier.Tantalum,
+        ArmorMaterial.TungstenCarbide => HeatTier.TungstenCarbide,
+        ArmorMaterial.TantalumHafniumCarbide => HeatTier.TantalumHafniumCarbide,
         _ => HeatTier.None
     };
 

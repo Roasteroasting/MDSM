@@ -56,8 +56,10 @@ public static class TextureRegistries
 {
     public const int TerrainPage2Index = 1;
     public const int TerrainPage2FirstTile = 256;
+    public const int ItemsPage2Index = 1;
+    public const int ItemsPage2FirstTile = 256;
     public static TextureRegistry Terrain {get;}=CreateTerrain();
-    public static TextureRegistry Items {get;}=Create("items","Items/items",1,17);
+    public static TextureRegistry Items {get;}=CreateItems();
     static TextureRegistries()
     {
         foreach(var row in LegacyContentNames.Blocks)
@@ -73,7 +75,15 @@ public static class TextureRegistries
         var registry=Create("terrain","Blocks/terrain",0,16);
         int page2=registry.AddPage(new("mdsm:terrain-2"),"Blocks/terrain-2",256,256);
         for(int i=0;i<256;i++)
-            registry.Register(new(i<16?"mdsm:terrain-2/slot_"+i:"mdsm:terrain-2/unused_"+i),page2,new(i%16*16,i/16*16,16,16));
+            registry.Register(new(i<46?"mdsm:terrain-2/slot_"+i:"mdsm:terrain-2/unused_"+i),page2,new(i%16*16,i/16*16,16,16));
+        return registry;
+    }
+    private static TextureRegistry CreateItems()
+    {
+        var registry=Create("items","Items/items",1,17);
+        int page2=registry.AddPage(new("mdsm:items-2"),"Items/items-2",273,273);
+        for(int i=0;i<256;i++)
+            registry.Register(new(i<51?"mdsm:items-2/slot_"+i:"mdsm:items-2/unused_"+i),page2,new(1+i%16*17,1+i/16*17,16,16));
         return registry;
     }
     private static TextureRegistry Create(string name,string asset,int margin,int stride)

@@ -20,6 +20,7 @@ public sealed class Hud : IDisposable
     private readonly ClassicHudGraphics _graphics;
     private readonly HotbarItemLabel _selectedLabel = new();
     private readonly string[] _debugLines = new string[13];
+    private readonly (int Start, int Length)[] _noticeLines = new (int, int)[8];
     private readonly char[] _profLine0 = new char[64];
     private readonly char[] _profLine1 = new char[64];
     private readonly char[] _profLine2 = new char[64];
@@ -94,13 +95,40 @@ public sealed class Hud : IDisposable
 
         if (!string.IsNullOrEmpty(notification))
         {
-            ReadOnlySpan<char> remaining=notification.AsSpan();int max=Math.Max(1,(width-28)/(6*textScale)),y=18+38*textScale;
-            while(!remaining.IsEmpty)
+            int max = ClassicHudLayout.NotificationMaxChars(viewport, textScale);
+            int lineCount = 0, maxChars = 1, pos = 0, total = notification.Length;
+            while (pos < total && lineCount < _noticeLines.Length)
             {
-                int count=Math.Min(max,remaining.Length);
-                if(count<remaining.Length){int space=remaining[..count].LastIndexOf(' ');if(space>0)count=space;}
-                PixelFont.Draw(_sprites,_pixel,remaining[..count],14,y,textScale,Color.White);
-                remaining=remaining[count..].TrimStart();y+=10*textScale;
+                while (pos < total && notification[pos] == ' ') pos++;
+                if (pos >= total) break;
+                int count = Math.Min(max, total - pos);
+                if (pos + count < total)
+                {
+                    int space = notification.AsSpan(pos, count).LastIndexOf(' ');
+                    if (space > 0) count = space;
+                }
+                int len = count;
+                while (len > 0 && notification[pos + len - 1] == ' ') len--;
+                if (len > 0)
+                {
+                    _noticeLines[lineCount++] = (pos, len);
+                    if (len > maxChars) maxChars = len;
+                }
+                pos += count;
+            }
+            if (lineCount > 0)
+            {
+                Rectangle box = ClassicHudLayout.NotificationBox(viewport, maxChars, lineCount, out Point origin, out int noticeScale);
+                MdsmUiStyle.Frame(_sprites, _pixel, box, noticeScale);
+                Fill(new Rectangle(box.X + 2 * noticeScale, box.Y + 2 * noticeScale, 2 * noticeScale, Math.Max(1, box.Height - 4 * noticeScale)), MdsmUiStyle.Accent);
+                for (int i = 0; i < lineCount; i++)
+                {
+                    var (start, len) = _noticeLines[i];
+                    ReadOnlySpan<char> line = notification.AsSpan(start, len);
+                    int ly = origin.Y + i * 10 * noticeScale;
+                    PixelFont.Draw(_sprites, _pixel, line, origin.X + noticeScale, ly + noticeScale, noticeScale, Color.Black * 0.55f);
+                    PixelFont.Draw(_sprites, _pixel, line, origin.X, ly, noticeScale, MdsmUiStyle.Ink);
+                }
             }
         }
 

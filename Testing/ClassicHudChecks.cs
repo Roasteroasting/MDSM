@@ -33,6 +33,12 @@ internal static class ClassicHudChecks
                 "Inventory tooltip did not scale with UI scale or escaped viewport.");
             Rectangle edgeTip=InventoryLayout.Tooltip(v,new Point(v.Width-1,1),20,s,out _,out _);
             Check(edgeTip.Left>=0 && edgeTip.Right<=v.Width && edgeTip.Top>=0 && edgeTip.Bottom<=v.Height,"Edge-clamped inventory tooltip escaped viewport.");
+            Rectangle shortNotice=ClassicHudLayout.NotificationBox(v,5,1,out Point snOrigin,out int snScale);
+            Rectangle longNotice=ClassicHudLayout.NotificationBox(v,16,1,out _,out _);
+            Rectangle twoLineNotice=ClassicHudLayout.NotificationBox(v,10,2,out _,out _);
+            Check(shortNotice.Width==(5*6-1)*snScale+11*snScale && longNotice.Width>shortNotice.Width && twoLineNotice.Height>shortNotice.Height
+                && snOrigin.X>shortNotice.X && snOrigin.Y>shortNotice.Y && v.Bounds.Contains(shortNotice) && v.Bounds.Contains(longNotice) && v.Bounds.Contains(twoLineNotice),
+                "HUD notification box did not fit text tightly or escaped viewport.");
         }
         var labelInv=new Inventory();
         labelInv.SetSlot(0,new ItemStack(Items.FromBlock(BlockType.Dirt),10));
@@ -128,6 +134,21 @@ internal static class ClassicHudChecks
                 for(int y=labelBox.Top;y<labelBox.Bottom;y++)for(int x=labelBox.Left;x<labelBox.Right;x++)
                     if(labelPixels[y*1280+x].R>240&&labelPixels[y*1280+x].G>240&&labelPixels[y*1280+x].B>240)hiddenWhite++;
                 Check(hiddenWhite==0,"Hotbar item label remained visible when inventory/menu was open.");
+                const string noticeText="WORLD SAVED";
+                GraphicsDevice.SetRenderTarget(labelTarget);GraphicsDevice.Clear(sky);
+                hud.Draw(lv,inventory,true,false,Vector3.Zero,world,new GameTime(TimeSpan.FromSeconds(0.048),TimeSpan.FromSeconds(0.016)),notification:noticeText,health:19);
+                GraphicsDevice.SetRenderTarget(null);labelTarget.GetData(labelPixels);
+                Rectangle noticeBox=ClassicHudLayout.NotificationBox(lv,noticeText.Length,1,out _,out _);
+                int edgeCount=0,accentCount=0,inkCount=0;
+                for(int y=noticeBox.Top;y<noticeBox.Bottom;y++)for(int x=noticeBox.Left;x<noticeBox.Right;x++)
+                {
+                    Color c=labelPixels[y*1280+x];
+                    if(c==MdsmUiStyle.Edge)edgeCount++;
+                    else if(c==MdsmUiStyle.Accent)accentCount++;
+                    else if(c==MdsmUiStyle.Ink)inkCount++;
+                }
+                Check(edgeCount>40 && accentCount>10 && inkCount>30,
+                    $"Notification toast missing UI styling pixels (edge={edgeCount}, accent={accentCount}, ink={inkCount}).");
             }
             Passed=true;Console.WriteLine("PASS: Classic HUD sizes, hearts/armor/breath, selection, inverted crosshair, translucent slots, hotbar item label and real hand previews.");Exit();
         }

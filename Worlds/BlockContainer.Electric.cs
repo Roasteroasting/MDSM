@@ -18,6 +18,7 @@ public sealed partial class BlockContainer : IElectricalConsumer
     {
         get
         {
+            if(TryJob(out var active,out _))return active;
             ItemId item=Block==BlockType.ElectricGlassKiln?Items.FromBlock(BlockType.Glass):default;
             for(int i=0;i<AdvancedProcessing.Inputs(Block);i++)if(!_slots[i].IsEmpty&&AdvancedProcessing.Recipe(Block,RecipeChoice(_slots[i].Item),_slots[i].Item).Output!=default){item=_slots[i].Item;break;}
             return AdvancedProcessing.Recipe(Block,RecipeChoice(item),item);
@@ -53,11 +54,19 @@ public sealed partial class BlockContainer : IElectricalConsumer
     {
         recipe=default;slot=-1;if(!AdvancedProcessing.Machine(Block))return false;
         int inputs=AdvancedProcessing.Inputs(Block);
+        int passes=Block==BlockType.ElectricFurnace&&Progress<=0?2:1;
+        for(int pass=0;pass<passes;pass++)
         for(int i=0;i<inputs;i++)
         {
             if(_slots[i].IsEmpty||Progress>0&&_workItem!=default&&_slots[i].Item!=_workItem)continue;
             var candidate=AdvancedProcessing.Recipe(Block,RecipeChoice(_slots[i].Item),_slots[i].Item);
-            if(candidate.Output==default||candidate.Input!=_slots[i].Item||CountInput(candidate.Input)<candidate.Amount
+            if(candidate.Output==default||candidate.Input!=_slots[i].Item)continue;
+            if(passes==2)
+            {
+                bool multi=candidate.Second!=default||candidate.Vessel!=default;
+                if((pass==0)!=multi)continue;
+            }
+            if(CountInput(candidate.Input)<candidate.Amount
                 ||candidate.Second!=default&&CountInput(candidate.Second)<candidate.SecondAmount||candidate.Vessel!=default&&CountInput(candidate.Vessel)<candidate.VesselAmount
                 ||!OutputsFit(candidate))continue;
             recipe=candidate;slot=i;return true;
@@ -115,7 +124,7 @@ public sealed partial class BlockContainer : IElectricalConsumer
         for(int i=AdvancedProcessing.Inputs(Block);i<SlotCount;i++)if(!state.Slots[i].IsEmpty)
         {
             ItemId item=state.Slots[i].Item;
-            bool valid=Block==BlockType.ElectricFurnace?(item==Items.FromBlock(StoneMaterials.Concrete)||item==IndustrialContent.SteelIngot||Smelting.Output(item,BlockType.Furnace)):Block==BlockType.ElectricGlassKiln?
+            bool valid=Block==BlockType.ElectricFurnace?AdvancedProcessing.IsElectricFurnaceOutput(item):Block==BlockType.ElectricGlassKiln?
                 Items.TryGetBlock(item,out var glass)&&(GlassProcessing.IsGlass(glass)&&!GlassProcessing.IsDouble(glass)||Blocks.GlassPane(glass)||GlassConstruction.Shape(glass)):
                 MeatContent.Cooked(item)||item==CoastalContent.Butter||item==CoastalContent.Shortbread||item==PotatoContent.PotatoKnish||item==PotatoContent.CookedMashedPotatoes||item==Items.Bucket||item==Items.CookedPorkchop||item==Items.BakedPotato||item==Items.RoastedCarrot||item==Items.FriedEgg||item==Items.VegetableStew;
             if(!valid)throw new InvalidDataException("Invalid electric machine output.");

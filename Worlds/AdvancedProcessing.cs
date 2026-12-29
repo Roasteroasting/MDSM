@@ -21,15 +21,27 @@ public static class AdvancedProcessing
     public static string ProductName(BlockType b,int choice)=>(b==BlockType.ElectricGlassKiln?GlassNames:FoodNames)[choice];
     public static bool Input(BlockType b,ItemId item)
     {
-        if(b==BlockType.ElectricFurnace)return item==Items.IronIngot||item==Items.Coal||item==Items.FromBlock(BlockType.Gravel)||Smelting.Result(item,BlockType.Furnace)!=default;
+        if(b==BlockType.ElectricFurnace)return item==Items.IronIngot||item==Items.Coal||item==IndustrialContent.SteelIngot
+            ||item==DeepContent.MolybdenumIngot||item==Items.FromBlock(DeepContent.TungstenOre)||item==Items.FromBlock(DeepContent.HafniumOre)
+            ||item==Items.FromBlock(BlockType.Gravel)||Smelting.Result(item,BlockType.Furnace)!=default;
         if(b==BlockType.ElectricGlassKiln)return Items.TryGetBlock(item,out var glass)&&GlassProcessing.BaseGlass(glass)>=0;
         return MeatContent.Raw(item)||item==CoastalContent.Milk||item==CoastalContent.Sugar||item==CoastalContent.Butter||item==PotatoContent.MashedPotatoes||item==PotatoContent.Bowl||item==Items.Wheat||item==Items.RawPorkchop||item==Items.Potato||item==Items.Carrot||item==Items.Egg||item==Items.CeramicPot;
     }
+    public static bool IsElectricFurnaceOutput(ItemId item)
+        => item==Items.FromBlock(StoneMaterials.Concrete)
+            || item==IndustrialContent.SteelIngot
+            || item==DeepContent.HardenedSteelIngot
+            || item==DeepContent.TungstenCarbideIngot
+            || item==DeepContent.TantalumHafniumCarbideIngot
+            || Smelting.Output(item,BlockType.Furnace);
     public static ProcessingRecipe Recipe(BlockType block,int choice,ItemId input)
     {
         if(!AvailableChoice(block,choice))return default;
         if(block==BlockType.ElectricFurnace&&choice==1)return input==Items.FromBlock(BlockType.Sand)?new(input,4,Items.FromBlock(BlockType.Gravel),default,Items.FromBlock(StoneMaterials.Concrete),8,8,SecondAmount:4):default;
         if(block==BlockType.ElectricFurnace&&input==Items.IronIngot)return new(input,2,Items.Coal,default,IndustrialContent.SteelIngot,2,8);
+        if(block==BlockType.ElectricFurnace&&input==IndustrialContent.SteelIngot)return new(input,1,DeepContent.MolybdenumIngot,default,DeepContent.HardenedSteelIngot,1,8);
+        if(block==BlockType.ElectricFurnace&&input==Items.FromBlock(DeepContent.TungstenOre))return new(input,1,Items.Coal,default,DeepContent.TungstenCarbideIngot,1,10);
+        if(block==BlockType.ElectricFurnace&&input==Items.FromBlock(DeepContent.HafniumOre))return new(input,1,Items.FromBlock(DeepContent.TantalumOre),Items.Coal,DeepContent.TantalumHafniumCarbideIngot,1,12);
         if(block==BlockType.ElectricFurnace)
             return new(input,1,default,default,Smelting.Result(input,BlockType.Furnace),1,FurnaceSeconds);
         if(block==BlockType.ElectricGlassKiln)
