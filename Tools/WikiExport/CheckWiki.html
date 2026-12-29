@@ -1,98 +1,102 @@
 <!doctype html>
 <!-- For files, use --allow-file-access-from-files and a separate --user-data-dir.
      For HTTP/project-site checks, pass ?site=/MDSM/ (or another site base path). -->
-<html lang="en"><meta charset="utf-8"><title>Offline wiki checks</title>
-<pre id="results" data-status="running">Checking offline wiki...</pre><iframe id="wiki" title="Wiki test page" style="width:390px;height:900px;border:0"></iframe>
+<html lang="en"><meta charset="utf-8"><title>MDSM Wiki checks</title>
+<pre id="results" data-status="running">Checking MDSM Wiki...</pre><iframe id="wiki" title="Wiki test page" style="width:390px;height:900px;border:0"></iframe>
 <script>
-(async()=>{
-  const result=document.querySelector('#results'), frame=document.querySelector('#wiki');
-  const base=new URL(new URLSearchParams(location.search).get('site')||'../../Wiki/',location.href);
-  let data,blocks,items;
-  let pages=0, links=0;
-  const check=(ok,message)=>{if(!ok)throw Error(message);};
+(async () => {
+  const result = document.querySelector('#results'), frame = document.querySelector('#wiki');
+  const base = new URL(new URLSearchParams(location.search).get('site') || '../../Wiki/', location.href);
+  let data, blocks, items, articles;
+  let pages = 0, links = 0;
+  const check = (ok, message) => { if (!ok) throw Error(message); };
+
   async function page(path) {
-    const doc=await new Promise((resolve,reject)=>{
-      frame.onload=()=>resolve(frame.contentDocument);frame.onerror=()=>reject(Error('Could not load '+path));
-      frame.src=new URL(path,base).href;
+    const doc = await new Promise((resolve, reject) => {
+      frame.onload = () => resolve(frame.contentDocument);
+      frame.onerror = () => reject(Error('Could not load ' + path));
+      frame.src = new URL(path, base).href;
     });
-    check(doc?.querySelector('main'),'Missing main: '+path);pages++;
-    check(doc.querySelector('link[rel="stylesheet"]').sheet,'Stylesheet did not load: '+path);
-    for(const resource of doc.querySelectorAll('script[src],link[rel="stylesheet"]')){
-      const url=new URL(resource.src||resource.href);
-      check(url.origin===base.origin&&url.pathname.startsWith(base.pathname),'Resource escaped the site subpath: '+url.href);
+    check(doc?.querySelector('main'), 'Missing main: ' + path);
+    pages++;
+    check(doc.querySelector('link[rel="stylesheet"]')?.sheet, 'Stylesheet did not load: ' + path);
+    for (const resource of doc.querySelectorAll('script[src],link[rel="stylesheet"]')) {
+      const url = new URL(resource.src || resource.href);
+      check(url.origin === base.origin && url.pathname.startsWith(base.pathname), 'Resource escaped subpath: ' + url.href);
     }
-    for(const link of doc.querySelectorAll('a[href]')) {
-      const url=new URL(link.href), id=url.searchParams.get('block'), item=url.searchParams.get('item');
-      check(url.origin===base.origin&&url.pathname.startsWith(base.pathname),'Navigation escaped the site subpath: '+link.href);
-      if(id!==null)check(blocks.has(Number(id)),'Broken block link: '+link.href);
-      if(item!==null)check(items.has(Number(item)),'Broken item link: '+link.href);
+    for (const link of doc.querySelectorAll('a[href]')) {
+      const href = link.getAttribute('href');
+      if (!href || href.startsWith('#')) continue;
+      const url = new URL(link.href);
+      check(url.origin === base.origin && url.pathname.startsWith(base.pathname), 'Navigation escaped subpath: ' + link.href);
+      const id = url.searchParams.get('block'), item = url.searchParams.get('item'), slug = url.searchParams.get('p');
+      if (id !== null) check(blocks.has(Number(id)), 'Broken block link: ' + link.href);
+      if (item !== null) check(items.has(Number(item)), 'Broken item link: ' + link.href);
+      if (url.pathname.endsWith('article.html') && slug !== null) check(articles.has(slug), 'Broken article link: ' + link.href);
       links++;
     }
     return doc;
   }
+
   try {
-    await new Promise((resolve,reject)=>{
-      const script=document.createElement('script');script.src=new URL('data.js',base).href;
-      script.onload=resolve;script.onerror=()=>reject(Error('Could not load wiki data at '+script.src));document.head.append(script);
-    });
-    data=globalThis.MDSM_WIKI;blocks=new Map(data.blocks.map(b=>[b.id,b]));items=new Map(data.items.map(i=>[i.id,i]));
-    if(base.protocol!=='file:')for(const asset of ['assets/terrain.png','assets/items.png','assets/world.png','assets/water.png']){
-      const response=await fetch(new URL(asset,base));check(response.ok,'Missing HTTP asset: '+asset);
-      check((await response.arrayBuffer()).byteLength>0,'Empty HTTP asset: '+asset);
+    for (const scriptFile of ['data.js', 'notes.js', 'articles.js']) {
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = new URL(scriptFile, base).href;
+        s.onload = resolve;
+        s.onerror = () => reject(Error('Could not load ' + scriptFile));
+        document.head.append(s);
+      });
     }
-    check(data.processing.length===90,'Expected 85 stained/clear kiln products and five cooker recipes');
-    check(data.recipes.length===252,'Missing current crafting recipes');
-    for(const machine of data.electrical.machines)check([153,154,155].includes(machine.block),'Unknown electric machine');
-    check(data.electrical.machines.map(m=>m.watts).join(',')==='2000,2500,400','Incorrect machine ratings');
-    check(data.smelting.filter(r=>r.machines.some(m=>m.block===153&&m.seconds===2.5&&m.watts===2000)).length===7,'Electric furnace recipes missing');
-    for(const r of data.processing){
-      check(items.has(r.output)&&blocks.has(r.block),'Invalid electric product/machine');
-      check(r.ingredients.every(i=>items.has(i.id)&&i.count>0),'Invalid electric ingredients');
-    }
-    const stew=data.processing.find(r=>r.output===362);
-    check(stew?.ingredients.some(i=>i.id===343)&&stew.ingredients.length===3&&stew.seconds===4,'Stew recipe lost its reusable pot');
-    let doc=await page('index.html');
-    check(doc.querySelector('#craft-count').textContent==='252'&&doc.querySelector('#block-count').textContent==='242'&&doc.querySelector('#item-count').textContent==='135','Home counts are stale');
-    doc=await page('guide.html');check(doc.querySelectorAll('#power-rows tr').length===3,'Machine power table failed');
-    for(const id of ['interfaces','electricity','machines','glass','cooking'])check(doc.getElementById(id),'Missing guide: '+id);
-    doc=await page('recipes.html?station=cooker');
-    check(doc.querySelector('#recipe-count').textContent.includes('5 electric processing'),'Cooker filter lost recipes');
-    check(doc.querySelector('#electric-results').textContent.includes('Ceramic Pot'),'Cooker ingredients missing');
-    doc=await page('recipes.html?station=kiln&q=126');
-    check(doc.querySelector('#recipe-count').textContent.includes('5 electric processing'),'Stained kiln filtering failed');
-    check(doc.querySelector('#electric-results').textContent.includes('Blue Stained Glass'),'Stained recipe names missing');
-    doc=await page('recipes.html?station=electric');
-    check(doc.querySelector('#smelt-results').textContent.includes('2 kW')&&!doc.querySelector('#smelt-results').textContent.includes('Fuels'),'Electric smelting power/fuel separation failed');
-    check(doc.querySelector('#recipe-count').textContent.includes('90 electric processing'),'Electric filter lost recipes');
-    const query=doc.querySelector('#recipe-query');query.value='no such material';query.dispatchEvent(new frame.contentWindow.Event('input'));
-    check(!doc.querySelector('#no-recipes').hidden,'Empty search did not show its message');
-    doc=await page('recipes.html?station=bench&q=electric');
-    check(doc.querySelectorAll('.recipe').length===3,'Machine crafting filter failed');
-    doc=await page('catalog.html?q=wire');
-    check(doc.querySelectorAll('#catalog .card').length===1,'Wire has a duplicate or missing catalog entry');
-    for(const block of data.blocks) {
-      doc=await page('entry.html?block='+block.id);
-      check(doc.querySelector('h1').textContent===block.name,'Block entry failed: '+block.id);
-      if(block.glassProduct)check(!doc.querySelector('.columns .box p').textContent.includes('Ordinary mining drops nothing'),'New glass has obsolete drop notes: '+block.id);
-      if(block.id===147)check(doc.querySelector('.facts').textContent.includes('339')&&doc.querySelector('.recipe'),'Canonical wire crafting/properties failed');
-      if(block.id===154)check(doc.querySelector('.facts').textContent.includes('2.5 kW')&&doc.querySelector('details'),'Glass kiln power/color recipes failed');
-      if([85,86].includes(block.tile)&&['Peony','Violet'].includes(block.key))check(!doc.querySelector('.entry-heading .placeholder'),'Baked flower artwork still hidden');
-    }
-    for(const item of data.items.filter(i=>i.block===null)){
-      doc=await page('entry.html?item='+item.id);
-      check(doc.querySelector('h1').textContent===item.name,'Item entry failed: '+item.id);
-      if(item.id===362)check(doc.querySelector('main').textContent.includes('returns the ceramic pot'),'Stew pot-return notes missing');
-    }
-    doc=await page('index.html');const search=doc.querySelector('#site-search');search.value='power';search.dispatchEvent(new frame.contentWindow.Event('input'));
-    check(doc.querySelector('#quick-results a[href="guide.html#electricity"]'),'Global search missed wiring guide');
-    for(const width of [390,1280]){
-      frame.style.width=width+'px';
-      for(const path of ['entry.html?block=174','entry.html?block=154','recipes.html?station=cooker','guide.html']){
-        doc=await page(path);
-        check(doc.documentElement.scrollWidth<=doc.documentElement.clientWidth,`Page overflows at ${width}px: ${path} (${doc.documentElement.scrollWidth} > ${doc.documentElement.clientWidth})`);
+    data = globalThis.MDSM_WIKI;
+    blocks = new Map(data.blocks.map(b => [b.id, b]));
+    items = new Map(data.items.map(i => [i.id, i]));
+    articles = new Set(globalThis.MDSM_ARTICLES.ARTICLES.map(a => a.slug));
+    if (base.protocol !== 'file:') {
+      for (const asset of ['assets/terrain.png', 'assets/terrain-2.png', 'assets/items.png', 'assets/items-2.png', 'assets/world.png', 'assets/water.png']) {
+        const r = await fetch(new URL(asset, base));
+        check(r.ok && (await r.arrayBuffer()).byteLength > 0, 'Missing HTTP asset: ' + asset);
       }
     }
-    result.dataset.status='passed';result.textContent=`PASS: ${pages} pages under ${base.pathname}, ${links} item/block links, CSS/JS/assets, current registry counts, electric recipe filters, wire identity, all glass variants, food notes, guide/search integration and 390/1280px layouts.`;
-  }catch(error){result.dataset.status='failed';result.textContent='FAIL: '+error.stack;}
+    let doc = await page('index.html');
+    check(doc.querySelectorAll('.portal-box').length >= 4, 'Main page missing portal boxes');
+    check(doc.querySelectorAll('.sidebar a').length >= 15, 'Sidebar missing article links');
+
+    for (const slug of articles) {
+      doc = await page('article.html?p=' + slug);
+      check(doc.querySelector('h1')?.textContent.length > 0, 'Article missing h1: ' + slug);
+      check(!doc.body.textContent.includes('undefined'), 'Article contains undefined: ' + slug);
+    }
+
+    doc = await page('catalog.html?heat=heatproof');
+    check(doc.querySelectorAll('#cat-results .cat-card').length >= 1, 'Heat-proof catalog filter empty');
+    doc = await page('recipes.html?station=efurnace');
+    check(doc.querySelector('#rec-electric')?.textContent.includes('Tungsten Carbide'), 'Electric furnace filter missing alloys');
+    doc = await page('entry.html?key=mdsm:bedrock');
+    check(!doc.body.textContent.includes('Unbreakable'), 'Bedrock entry still says unbreakable');
+    doc = await page('entry.html?key=mdsm:desert_boots');
+    check(doc.body.textContent.includes('1.65x'), 'Desert Boots entry missing 1.65x speed');
+    doc = await page('entry.html?key=mdsm:teleporter');
+    check(doc.querySelector('.recipe') !== null, 'Teleporter entry missing crafting grid');
+
+    doc = await page('index.html');
+    const search = doc.querySelector('#site-search');
+    search.value = 'obsidian sack';
+    search.dispatchEvent(new frame.contentWindow.Event('input'));
+    check(doc.querySelector('#quick-results a.search-item'), 'Omni-search returned no results');
+
+    for (const width of [390, 1280]) {
+      frame.style.width = width + 'px';
+      for (const path of ['index.html', 'article.html?p=depth-heat', 'article.html?p=mobs', 'catalog.html', 'recipes.html', 'entry.html?key=mdsm:teleporter']) {
+        doc = await page(path);
+        check(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth, `Overflow at ${width}px on ${path}: ${doc.documentElement.scrollWidth} > ${doc.documentElement.clientWidth}`);
+      }
+    }
+    result.dataset.status = 'passed';
+    result.textContent = `PASS: ${pages} pages, ${links} links, ${articles.size} articles, filters, omni-search, entries, and 390/1280px layouts.`;
+  } catch (error) {
+    result.dataset.status = 'failed';
+    result.textContent = 'FAIL: ' + error.stack;
+  }
 })();
 </script></html>

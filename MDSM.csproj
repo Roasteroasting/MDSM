@@ -27,6 +27,7 @@
     <Compile Remove="Testing/**/*.cs" />
     <Compile Remove="Tools/**/*.cs" />
     <InternalsVisibleTo Include="MDSM.Tests" />
+    <InternalsVisibleTo Include="WikiExport" />
     <MonoGameContentReference Include="Content/Content.mgcb" />
     <None Include="Content/Models/**/*.bbmodel" CopyToOutputDirectory="PreserveNewest" Link="Content/Models/%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="THIRD-PARTY-LICENSES.md" CopyToOutputDirectory="PreserveNewest" />

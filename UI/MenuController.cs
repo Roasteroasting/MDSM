@@ -17,6 +17,7 @@ internal sealed partial class MenuController : IDisposable
 {
     private readonly SpriteBatch _sprites;
     private MenuPanorama _panorama;
+    private MenuTitleLogo _titleLogo;
     private readonly Texture2D _pixel;
     private readonly TextureAtlas _atlas;
     private readonly GameSettings _settings;
@@ -191,6 +192,7 @@ internal sealed partial class MenuController : IDisposable
     public void UpdateMessage(double elapsed)
     {
         _panorama?.Update(elapsed);
+        _titleLogo?.Update(elapsed);
         if (double.IsFinite(elapsed) && elapsed > 0 && (_messageSeconds -= elapsed) <= 1e-9) _message = "";
     }
 
@@ -441,7 +443,14 @@ internal sealed partial class MenuController : IDisposable
             : _screen == GameState.Multiplayer ? (viewport.Height < 400 ? 8 : 20)
             : _screen == GameState.HostMultiplayer ? (viewport.Height < 400 ? 10 : Math.Max(20, viewport.Height / 2 - 225))
             : _screen == GameState.WorldCreation && viewport.Height < 400 ? 12 : Math.Max(20, viewport.Height / 2 - 210);
-        if (_screen == GameState.MainMenu) MenuChrome.Logo(_sprites, _pixel, viewport, titleY);
+        if (_screen == GameState.MainMenu)
+        {
+            int buttonTop = viewport.Height < 400 ? 64 : viewport.Height / 2 - 50;
+            _sprites.End();
+            _titleLogo ??= new MenuTitleLogo(_sprites.GraphicsDevice, _atlas);
+            _titleLogo.Draw(viewport, buttonTop);
+            _sprites.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone);
+        }
         else { Center(title, viewport, titleY + 2, titleScale, MdsmUiStyle.Edge); Center(title, viewport, titleY, titleScale, MdsmUiStyle.Ink); }
         if (_screen == GameState.Paused)
             Center(PixelFont.Fit(worldName ?? "", 44), viewport, viewport.Height / 2 - 140, scale, Color.LightGray);
@@ -524,6 +533,7 @@ internal sealed partial class MenuController : IDisposable
     public void Dispose()
     {
         _panorama?.Dispose();
+        _titleLogo?.Dispose();
         _sprites.Dispose();
         _pixel.Dispose();
     }

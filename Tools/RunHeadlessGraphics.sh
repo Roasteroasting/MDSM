@@ -3,7 +3,7 @@ set -euo pipefail
 
 project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 suite=${1:---graphics-test}
-if [[ $# -gt 1 || ! $suite =~ ^--[a-z0-9-]+-test$ ]] ||
+if [[ $# -gt 1 || ! $suite =~ ^--[a-z0-9-]+$ ]] ||
     ! grep -Fq -- "\"$suite\"" "$project_dir/Testing/TestRunner.cs"; then
     printf 'Usage: bash Tools/RunHeadlessGraphics.sh [--graphics-test or another test switch from Testing/TestRunner.cs]\n' >&2
     exit 2

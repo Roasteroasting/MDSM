@@ -64,6 +64,17 @@ internal static class OreDistribution
             : (double)(maxY - y) / Math.Max(1, maxY - peakY);
     }
 
+    internal static (BlockType Ore, int MinY, int PeakY, int MaxY, int MinVein, int MaxVein)[] ExportBands()
+    {
+        var result = new (BlockType, int, int, int, int, int)[Bands.Length];
+        for (int i = 0; i < Bands.Length; i++)
+        {
+            var b = Bands[i];
+            result[i] = (b.Ore, b.MinY, b.PeakY, b.MaxY, b.MinVein, b.MaxVein);
+        }
+        return result;
+    }
+
     internal static void GenerateSectionOres(
         int seed,
         SectionCoord section,
