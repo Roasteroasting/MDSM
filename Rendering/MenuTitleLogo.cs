@@ -158,10 +158,10 @@ internal sealed class MenuTitleLogo : IDisposable
 
         var grid = BuildVoxelMonument();
 
-        // Symmetrical Minecraft-inspired hero perspective: elevated enough to show crisp sunlit top ledges
-        // and the cradling rock/coal bed, low enough that the tall front faces read proud and monumental.
-        Vector3 center = new(GridW * 0.5f, 8.6f, 5.5f);
-        _camPos = new(GridW * 0.5f, center.Y + 8.6f, center.Z + 50.0f);
+        // Natural heroic Minecraft-inspired perspective: eye sits right above the rock/coal shelf looking
+        // gently upward (~4.3 deg) so front faces sit upright with the menu buttons while side walls flare in 3D.
+        Vector3 center = new(GridW * 0.5f, 9.2f, 5.5f);
+        _camPos = new(GridW * 0.5f, 5.8f, center.Z + 45.0f);
         _view = Matrix.CreateLookAt(_camPos, center, Vector3.Up);
 
         BuildMeshes(grid, _camPos, out var solidVerts, out var glowVerts);
@@ -177,7 +177,7 @@ internal sealed class MenuTitleLogo : IDisposable
             _glowBuffer.SetData(glowVerts);
         }
 
-        Matrix refProj = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(42f), 1f, 5f, 160f);
+        Matrix refProj = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(44f), 1f, 5f, 160f);
         Matrix refVp = _view * refProj;
         Vector3 minNdc = new(float.MaxValue), maxNdc = new(float.MinValue);
         for (int z = 0; z < GridD; z++)
@@ -220,7 +220,7 @@ internal sealed class MenuTitleLogo : IDisposable
         {
             TextureEnabled = false,
             VertexColorEnabled = false,
-            World = Matrix.CreateTranslation(0.45f, -0.85f, -1.0f),
+            World = Matrix.CreateTranslation(0.0f, -0.75f, -1.1f),
             View = _view,
             DiffuseColor = Vector3.Zero,
             Alpha = 0.55f,
@@ -259,10 +259,11 @@ internal sealed class MenuTitleLogo : IDisposable
         int availH = Math.Max(40, buttonTop - topMargin - bottomGap);
         int availW = Math.Max(80, (int)(viewport.Width * (viewport.Width < 500 ? 0.96f : 0.88f)));
 
-        float targetW = Math.Min(availW, availH * _modelAspect);
+        float scale = viewport.Height < 300 ? 0.78f : 0.72f;
+        float targetW = Math.Min(availW, availH * _modelAspect) * scale;
         float targetH = targetW / _modelAspect;
         float rectLeft = (viewport.Width - targetW) * 0.5f;
-        float rectTop = topMargin + (availH - targetH) * 0.52f;
+        float rectTop = topMargin + (availH - targetH) * 0.5f;
 
         float ndcW = MathF.Max(0.001f, _projectedBounds.Max.X - _projectedBounds.Min.X);
         float ndcH = MathF.Max(0.001f, _projectedBounds.Max.Y - _projectedBounds.Min.Y);
@@ -276,7 +277,7 @@ internal sealed class MenuTitleLogo : IDisposable
         float ox = targetLeftNdc - _projectedBounds.Min.X * sx;
         float oy = targetBottomNdc - _projectedBounds.Min.Y * sy;
 
-        Matrix refProj = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(42f), 1f, 5f, 160f);
+        Matrix refProj = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(44f), 1f, 5f, 160f);
         Matrix clipMap = new(
             sx, 0, 0, 0,
             0, sy, 0, 0,
@@ -357,7 +358,7 @@ internal sealed class MenuTitleLogo : IDisposable
 
     private void FillEmberVertices(float time)
     {
-        Vector3 right = Vector3.Normalize(Vector3.Cross(new Vector3(GridW * 0.5f, 8.6f, 5.5f) - _camPos, Vector3.Up));
+        Vector3 right = Vector3.Normalize(Vector3.Cross(new Vector3(GridW * 0.5f, 9.2f, 5.5f) - _camPos, Vector3.Up));
         Vector3 up = Vector3.Up;
         for (int i = 0; i < _embers.Length; i++)
         {
@@ -603,13 +604,9 @@ internal sealed class MenuTitleLogo : IDisposable
         var solid = new List<VertexPositionColorTexture>(26000);
         var glow = new List<VertexPositionColorTexture>(6144);
 
-        int camX = (int)MathF.Floor(camPos.X);
-        int camY = (int)MathF.Floor(camPos.Y);
-        int camZ = (int)MathF.Floor(camPos.Z);
-
-        int[] zOrder = AxisOrder(GridD, camZ);
-        int[] xOrder = AxisOrder(GridW, camX);
-        int[] yOrder = AxisOrder(GridH, camY);
+        int[] zOrder = AxisOrder(GridD, camPos.Z);
+        int[] xOrder = AxisOrder(GridW, camPos.X);
+        int[] yOrder = AxisOrder(GridH, camPos.Y);
 
         foreach (int z in zOrder)
         foreach (int x in xOrder)
@@ -630,11 +627,11 @@ internal sealed class MenuTitleLogo : IDisposable
         glowVerts = glow.ToArray();
     }
 
-    private static int[] AxisOrder(int length, int camCell)
+    private static int[] AxisOrder(int length, float camCoord)
     {
         var order = new int[length];
         for (int i = 0; i < length; i++) order[i] = i;
-        Array.Sort(order, (a, b) => Math.Abs(b - camCell).CompareTo(Math.Abs(a - camCell)));
+        Array.Sort(order, (a, b) => MathF.Abs((b + 0.5f) - camCoord).CompareTo(MathF.Abs((a + 0.5f) - camCoord)));
         return order;
     }
 
@@ -705,7 +702,7 @@ internal sealed class MenuTitleLogo : IDisposable
         // Warm fiery bounce glow on downward overhangs and lower inner letter side walls.
         if (cell.Kind == VoxelKind.Letter && (ny == -1 || (nx != 0 && y <= 10)))
         {
-            float bounce = Math.Clamp((13f - y) / 8f, 0.15f, 1f) * (ny == -1 ? 0.72f : 0.34f);
+            float bounce = Math.Clamp((11.5f - y) / 6.5f, 0.08f, 1f) * (ny == -1 ? 0.60f : 0.32f);
             cTop = LerpColor(cTop, new Color(255, 86, 24), bounce);
             cBot = LerpColor(cBot, new Color(255, 118, 36), bounce);
         }
