@@ -370,7 +370,92 @@ internal static class WaterGraphicsChecks
             reflDiff /= Math.Max(1, reflSamples * 3);
             Console.WriteLine($"WATER REFLECTION CHECK: angledMeanDiff={reflDiff:F2}");
             Require(reflDiff > 2.0, $"Expected visible SSR water difference vs flat water, got diff={reflDiff:F2}.");
+            VerifyBiomeWaterGpuBlending(atlas, target);
             renderer.EnhancedWater = false;
+        }
+
+        private void VerifyBiomeWaterGpuBlending(TextureAtlas atlas, RenderTarget2D target)
+        {
+            var climate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
+            MDSM.Worlds.Streaming.ChunkAddress leftAddr = default;
+            bool fenOnLeft = false, found = false;
+            for (int cz = -160; cz <= 160 && !found; cz++)
+            for (int cx = -160; cx <= 160 && !found; cx++)
+            {
+                Biome b0 = climate.At(cx * 16L + 15, cz * 16L + 8);
+                Biome b1 = climate.At((cx + 1) * 16L, cz * 16L + 8);
+                if (b0 == Biome.WillowFen && b1 == Biome.Temperate) { leftAddr = new(cx, cz); fenOnLeft = true; found = true; }
+                else if (b0 == Biome.Temperate && b1 == Biome.WillowFen) { leftAddr = new(cx, cz); fenOnLeft = false; found = true; }
+            }
+            Require(found, "Could not find a real WillowFen<->Temperate border for GPU water biome check.");
+
+            var remote = World.OpenRemote(173, render: 3, seasons: SeasonsMode.On);
+            remote.Seasons.TryOverride(Season.Summer);
+            remote.Time.Restore(300);
+
+            MDSM.ContentModel.PaletteChunk MakeBasin()
+            {
+                var pal = new MDSM.ContentModel.PaletteChunk();
+                for (int z = 2; z <= 13; z++)
+                for (int x = 0; x < 16; x++)
+                {
+                    pal[MDSM.Worlds.Streaming.Coordinates.Index(x, 0, z)] = MDSM.ContentModel.BlockStates.Default(BlockType.Sand);
+                    pal[MDSM.Worlds.Streaming.Coordinates.Index(x, 1, z)] = MDSM.ContentModel.BlockStates.Default(BlockType.WaterSource);
+                    pal[MDSM.Worlds.Streaming.Coordinates.Index(x, 2, z)] = MDSM.ContentModel.BlockStates.Default(BlockType.WaterSource);
+                }
+                return pal;
+            }
+
+            remote.ApplyRemoteChunk(leftAddr, MakeBasin());
+            remote.ApplyRemoteChunk(new MDSM.Worlds.Streaming.ChunkAddress(leftAddr.X + 1, leftAddr.Z), MakeBasin());
+
+            using var water = new WaterRenderer(GraphicsDevice, atlas, remote);
+            // Look straight down across the chunk border spanning WillowFen and Temperate.
+            float borderX = (leftAddr.X + 1) * 16f - remote.OriginX;
+            float centerZ = leftAddr.Z * 16f + 8f - remote.OriginZ;
+            var cam = new Camera { Position = new Vector3(borderX, 18f, centerZ) };
+            cam.RestoreOrientation(0f, -1.52f);
+
+            void CheckPass(bool enhanced)
+            {
+                water.EnhancedWater = enhanced;
+                GraphicsDevice.SetRenderTarget(target);
+                GraphicsDevice.Clear(Color.Magenta);
+                water.Draw(cam);
+                GraphicsDevice.SetRenderTarget(null);
+                var px = new Color[320 * 240];
+                target.GetData(px);
+                GraphicsDevice.Textures[0] = null;
+                GraphicsDevice.Textures[0] = atlas.Texture;
+
+                double AvgGb(int x0, int x1)
+                {
+                    double sum = 0; int n = 0;
+                    for (int y = 90; y < 150; y++)
+                    for (int x = x0; x < x1; x++)
+                    {
+                        Color c = px[y * 320 + x];
+                        if (c.R == 255 && c.G == 0 && c.B == 255) continue;
+                        sum += c.G - c.B;
+                        n++;
+                    }
+                    Require(n > 100, $"Biome water check lacked rendered pixels in band [{x0}..{x1}) (enhanced={enhanced}, n={n}).");
+                    return sum / n;
+                }
+
+                double leftGb = AvgGb(30, 85);
+                double midGb = AvgGb(140, 180);
+                double rightGb = AvgGb(235, 290);
+                double fenGb = fenOnLeft ? leftGb : rightGb;
+                double tempGb = fenOnLeft ? rightGb : leftGb;
+                Console.WriteLine($"BIOME WATER GPU CHECK (enhanced={enhanced}): fen(G-B)={fenGb:F2}, mid(G-B)={midGb:F2}, temp(G-B)={tempGb:F2}");
+                Require(fenGb - tempGb > 20.0, $"Expected WillowFen water visibly greener than Temperate on GPU (enhanced={enhanced}): fen={fenGb:F2}, temp={tempGb:F2}.");
+                double lo = Math.Min(leftGb, rightGb), hi = Math.Max(leftGb, rightGb);
+                Require(midGb > lo + 3.0 && midGb < hi - 3.0, $"Expected border water pixel hue smoothly between biomes (enhanced={enhanced}): left={leftGb:F2}, mid={midGb:F2}, right={rightGb:F2}.");
+            }
+
+            CheckPass(enhanced: false);
+            CheckPass(enhanced: true);
         }
 
         private void DumpWater(string name, Color[] pixels, int width, int height)

@@ -62,7 +62,7 @@ struct VSOutput
     float3 WorldPos : TEXCOORD1;
     float Distance : TEXCOORD2;
     float4 ClipPos : TEXCOORD3;
-    float3 BiomeTint : TEXCOORD4;
+    float4 BiomeTint : TEXCOORD4;
 };
 
 VSOutput VSMain(VSInput input)
@@ -88,14 +88,14 @@ VSOutput VSMain(VSInput input)
     output.Distance = AtmosphereFog > 0.5 ? radialDist : output.Position.w;
     output.Color = input.Color;
     output.Uv = input.Uv;
-    output.BiomeTint = float3(1.0, 1.0, 1.0);
+    output.BiomeTint = float4(1.0, 1.0, 1.0, 0.0);
     if (input.Uv.x >= 1.0)
     {
         float2 packed = floor(input.Uv);
         float red = floor((packed.x - 1.0) / 64.0);
         float green = packed.x - 1.0 - red * 64.0;
         float blue = fmod(packed.y, 32.0);
-        output.BiomeTint = float3(red / 31.0, green / 63.0, blue / 31.0);
+        output.BiomeTint = float4(red / 31.0, green / 63.0, blue / 31.0, 1.0);
         output.Uv = input.Uv - packed;
     }
     return output;
@@ -189,7 +189,9 @@ float4 PSMainLegacy(VSOutput input) : COLOR0
     float foam = ComputeSplashRings(input, isTop, pHash);
 
     float4 baseTex = tex2D(TextureSampler, saturate(input.Uv));
-    float3 lit = baseTex.rgb * input.BiomeTint * input.Color.r * light;
+    float texLum = saturate(0.62 + max(baseTex.r, max(baseTex.g, baseTex.b)) * 0.45);
+    float3 waterCol = lerp(baseTex.rgb, input.BiomeTint.rgb * texLum, input.BiomeTint.a);
+    float3 lit = waterCol * input.Color.r * light;
     if (OutdoorTintStrength > 0.001)
     {
         float skyLit = max(0.0, sky - (14.0 - floor(Daylight + 0.00001)));
@@ -253,8 +255,15 @@ float4 PSMainEnhanced(VSOutput input) : COLOR0
     float depthT = saturate(1.0 - exp(-effDepth * 0.26));
     float3 shallowCol = lerp(WaterShallowTint, WaterShallowTint * float3(0.68, 1.14, 1.02), saturate(1.0 - RainCover));
     float3 deepCol = WaterDeepTint * float3(0.84, 0.90, 1.06);
-    float3 tint = lerp(shallowCol, deepCol, depthT) * input.BiomeTint;
-    float3 rgb = tex.rgb * tint * input.Color.r * light * 1.10 * WaterBrightness;
+    float texWave = saturate(0.72 + max(tex.r, max(tex.g, tex.b)) * 0.34);
+    float atmoShallowLuma = max(WaterShallowTint.r, max(WaterShallowTint.g, WaterShallowTint.b));
+    float atmoDeepLuma = max(WaterDeepTint.r, max(WaterDeepTint.g, WaterDeepTint.b));
+    float3 bioBase = input.BiomeTint.rgb;
+    float3 bioShallow = lerp(bioBase * 1.12 + float3(0.04, 0.08, 0.06), bioBase * float3(0.84, 0.90, 0.96), RainCover) * atmoShallowLuma;
+    float3 bioDeep = bioBase * float3(0.32, 0.44, 0.58) * (atmoDeepLuma / 0.48);
+    float3 bioRgb = texWave * lerp(bioShallow, bioDeep, depthT);
+    float3 waterAlbedo = lerp(tex.rgb * lerp(shallowCol, deepCol, depthT), bioRgb, input.BiomeTint.a);
+    float3 rgb = waterAlbedo * input.Color.r * light * 1.10 * WaterBrightness;
     float alpha = lerp(0.54, 0.88, depthT);
 
     float skyVisibility = saturate(sky / 14.0);

@@ -97,14 +97,14 @@ internal sealed class BiomeColorBlender
 
     internal static Color RawWaterTint(Biome biome) => biome switch
     {
-        Biome.WildflowerMeadows => new Color(235, 255, 248),
-        Biome.WillowFen => new Color(156, 214, 152),
-        Biome.Desert => new Color(210, 255, 240),
-        Biome.DryScrublands => new Color(196, 232, 206),
-        Biome.AlpineHighlands => new Color(198, 224, 255),
-        Biome.SnowyForest => new Color(186, 210, 248),
-        Biome.IceFlats => new Color(176, 208, 255),
-        _ => Color.White,
+        Biome.WillowFen => new Color(62, 128, 86),         // Murky olive-teal / mossy green-blue
+        Biome.AlpineHighlands => new Color(42, 86, 206),   // Deep, crisp icy indigo-blue
+        Biome.SnowyForest => new Color(46, 82, 194),       // Cold dark boreal indigo-blue
+        Biome.IceFlats => new Color(52, 92, 212),          // Crisp arctic glacial indigo-blue
+        Biome.Desert => new Color(46, 184, 198),           // Bright warm oasis turquoise-blue
+        Biome.DryScrublands => new Color(66, 166, 178),    // Warm coastal savanna turquoise-blue
+        Biome.WildflowerMeadows => new Color(56, 152, 232),// Clear sunlit meadow blue
+        _ => new Color(48, 128, 224),                      // Clean classic natural blue (Temperate)
     };
 
     internal void PrepareTerrain(Climate climate, long absOriginX, long absOriginZ, SeasonProfile profile, int radius)

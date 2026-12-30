@@ -33,13 +33,15 @@ internal static class BiomeBlendChecks
 
     internal static void Fast()
     {
+        VerifyDistinctBiomeWaterPalette();
         VerifyMonotonicBorderGradients();
         VerifyChunkBorderContinuityAndBitExactness();
         VerifyOffModeExactMatch();
         VerifySettingsClampingAndPersistence();
         VerifyZeroAllocSteadyState();
         VerifyEndToEndChunkBorderMeshContinuity();
-        Console.WriteLine("PASS: 2D separable biome color blending (grass, foliage, water), monotonic 2R gradients, chunk-border continuity, R=0 exact match, settings persistence, and zero allocation.");
+        VerifyWillowFenToTemperateWaterMeshBorder();
+        Console.WriteLine("PASS: 2D separable biome color blending (grass, foliage, water), distinct water palette, monotonic 2R gradients, chunk-border continuity, R=0 exact match, settings persistence, and zero allocation.");
     }
 
     private static float Luminance(Color c) => 0.2126f * c.R + 0.7152f * c.G + 0.0722f * c.B;
@@ -53,6 +55,72 @@ internal static class BiomeBlendChecks
         int g6 = (packedX - 1) - r5 * 64;
         int b5 = packedY % 32;
         return new Color((r5 * 255 + 15) / 31, (g6 * 255 + 31) / 63, (b5 * 255 + 15) / 31, 255);
+    }
+
+    private static void VerifyDistinctBiomeWaterPalette()
+    {
+        Color fen = BiomeColorBlender.RawWaterTint(Biome.WillowFen);
+        Color temp = BiomeColorBlender.RawWaterTint(Biome.Temperate);
+        Color meadow = BiomeColorBlender.RawWaterTint(Biome.WildflowerMeadows);
+        Color desert = BiomeColorBlender.RawWaterTint(Biome.Desert);
+        Color scrub = BiomeColorBlender.RawWaterTint(Biome.DryScrublands);
+        Color alpine = BiomeColorBlender.RawWaterTint(Biome.AlpineHighlands);
+        Color snowy = BiomeColorBlender.RawWaterTint(Biome.SnowyForest);
+        Color ice = BiomeColorBlender.RawWaterTint(Biome.IceFlats);
+
+        Require(fen.G > fen.B && fen.G > fen.R, $"WillowFen water should be olive-teal (G>B>R), got {fen}.");
+        Require(temp.B > temp.G && temp.G > temp.R, $"Temperate water should be classic blue (B>G>R), got {temp}.");
+        Require(meadow.B > meadow.G && meadow.G >= temp.G, $"WildflowerMeadows water should be clear sunlit blue, got {meadow}.");
+        Require(desert.G > temp.G + 30 && Math.Abs(desert.B - desert.G) <= 25, $"Desert water should be warm turquoise, got {desert}.");
+        Require(scrub.G > temp.G + 20 && Math.Abs(scrub.B - scrub.G) <= 25, $"DryScrublands water should be warm savanna turquoise, got {scrub}.");
+        foreach (var (name, c) in new[] { ("AlpineHighlands", alpine), ("SnowyForest", snowy), ("IceFlats", ice) })
+            Require(c.B > c.G * 1.9f && c.G < temp.G, $"{name} water should be deep crisp icy indigo-blue, got {c}.");
+
+        // Flat non-varied worlds must keep Color.White identity so legacy/flat fixtures stay untinted.
+        var flatClimate = new Climate(173) { VariedGeneration = false };
+        var blender = new BiomeColorBlender();
+        blender.PrepareWater(flatClimate, 0, 0, 5);
+        Require(blender.GetWaterTint(8, 8) == Color.White, "Non-varied climate water must stay Color.White.");
+    }
+
+    private static void VerifyWillowFenToTemperateWaterMeshBorder()
+    {
+        var climate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
+        ChunkAddress fenAddr = default;
+        bool found = false;
+        for (int cz = -160; cz <= 160 && !found; cz++)
+        for (int cx = -160; cx <= 160 && !found; cx++)
+        {
+            Biome b0 = climate.At(cx * 16L + 15, cz * 16L + 8);
+            Biome b1 = climate.At((cx + 1) * 16L, cz * 16L + 8);
+            if ((b0 == Biome.WillowFen && b1 == Biome.Temperate) || (b0 == Biome.Temperate && b1 == Biome.WillowFen))
+            {
+                fenAddr = new ChunkAddress(cx, cz);
+                found = true;
+            }
+        }
+        Require(found, "Could not locate a real WillowFen<->Temperate border on seed 173.");
+        ChunkAddress rightAddr = new ChunkAddress(fenAddr.X + 1, fenAddr.Z);
+        var remote = World.OpenRemote(173, render: 3, seasons: SeasonsMode.On);
+        PaletteChunk MakeWater()
+        {
+            var pal = new PaletteChunk();
+            for (int lx = 0; lx < 16; lx++)
+                pal[Coordinates.Index(lx, 10, 8)] = BlockStates.Default(BlockType.WaterSource);
+            return pal;
+        }
+        remote.ApplyRemoteChunk(fenAddr, MakeWater());
+        remote.ApplyRemoteChunk(rightAddr, MakeWater());
+        remote.TryGetCubicSection(new SectionCoord(fenAddr.X, 0, fenAddr.Z), out var leftSec);
+        remote.TryGetCubicSection(new SectionCoord(rightAddr.X, 0, rightAddr.Z), out var rightSec);
+        var leftTints = SampleWaterTints(remote, leftSec, zRow: 8);
+        var rightTints = SampleWaterTints(remote, rightSec, zRow: 8);
+        AssertClose("WillowFen<->Temperate Water seam", leftTints[15], rightTints[0], maxDelta: 10);
+        // Far ends across the 32-block span must have clearly distinct hue shifts (olive-teal vs natural blue).
+        int leftGb = leftTints[0].G - leftTints[0].B;
+        int rightGb = rightTints[15].G - rightTints[15].B;
+        Require(Math.Abs(leftGb - rightGb) >= 60,
+            $"Expected distinct WillowFen vs Temperate water hues across border: left={leftTints[0]} (G-B={leftGb}), right={rightTints[15]} (G-B={rightGb}).");
     }
 
     private static void VerifyMonotonicBorderGradients()
@@ -203,8 +271,8 @@ internal static class BiomeBlendChecks
             "R=0 Temperate grass must remain un-tinted (TryGetGrassTint == false).");
         Require(blender.GetFoliageTint(0, 8) == Color.White,
             "R=0 Temperate foliage must remain Color.White.");
-        Require(blender.GetWaterTint(0, 8) == Color.White,
-            "R=0 Temperate water must remain Color.White.");
+        Require(blender.GetWaterTint(0, 8) == BiomeColorBlender.RawWaterTint(Biome.Temperate),
+            "R=0 Temperate water must match RawWaterTint(Biome.Temperate).");
     }
 
     private static void VerifySettingsClampingAndPersistence()
@@ -309,8 +377,8 @@ internal static class BiomeBlendChecks
 
         var leftGrass = SampleGrassAndLeafTints(remote, leftSec, builder, out var leftLeaf);
         var rightGrass = SampleGrassAndLeafTints(remote, rightSec, builder, out var rightLeaf);
-        var leftWater = SampleWaterTints(remote, leftSec);
-        var rightWater = SampleWaterTints(remote, rightSec);
+        var leftWater = SampleWaterTints(remote, leftSec, zRow: 12);
+        var rightWater = SampleWaterTints(remote, rightSec, zRow: 12);
 
         // RGB565 quantization can differ by at most ~8 per channel (1 LSB step in 5-bit R/B).
         AssertClose("RealMesh Grass seam", leftGrass[15], rightGrass[0], maxDelta: 10);
@@ -343,7 +411,7 @@ internal static class BiomeBlendChecks
         return grassTints;
     }
 
-    private static Color[] SampleWaterTints(World remote, CubicSection section)
+    private static Color[] SampleWaterTints(World remote, CubicSection section, int zRow)
     {
         var waterTints = new Color[16];
         var snap = remote.SectionMeshSnapshot(section);
@@ -356,7 +424,7 @@ internal static class BiomeBlendChecks
             if (f.Shade < 0.95f) continue; // top face only
             int lx = Math.Clamp((int)MathF.Floor(f.Center.X), 0, 15);
             int lz = Math.Clamp((int)MathF.Floor(f.Center.Z), 0, 15);
-            if (lz != 12) continue;
+            if (lz != zRow) continue;
             f.CopyTo(verts, 0);
             waterTints[lx] = DecodeRgb565FromUv(verts[0].TextureCoordinate);
         }
