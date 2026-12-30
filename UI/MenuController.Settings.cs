@@ -94,6 +94,7 @@ internal sealed partial class MenuController
             bool oldSunShadows = _settings.SunShadows, oldWater = _settings.EnhancedWater,
                 oldPost = _settings.PostProcessing, oldRainAtmo = _settings.RainAtmosphere;
             PsxFilterMode oldPsx = _settings.PsxFilter;
+            int oldBiomeBlend = _settings.BiomeBlendRadius;
 
             if (click && SettingsLayout.SunShadows(viewport).Contains(_mouse)) { _focus = 0; _settings.SunShadows = !_settings.SunShadows; }
             else if (_focus == 0 && (Pressed(Keys.Space) || Pressed(Keys.Enter))) _settings.SunShadows = !_settings.SunShadows;
@@ -114,8 +115,17 @@ internal sealed partial class MenuController
                 else if (Pressed(Keys.Right) || Pressed(Keys.Space) || Pressed(Keys.Enter)) _settings.PsxFilter = (PsxFilterMode)(((int)_settings.PsxFilter + 1) % 4);
             }
 
+            const int blendCount = GameSettings.MaximumBiomeBlend - GameSettings.MinimumBiomeBlend + 1;
+            if (click && SettingsLayout.BiomeBlend(viewport).Contains(_mouse)) { _focus = 5; _settings.BiomeBlendRadius = (_settings.BiomeBlendRadius + 1) % blendCount; }
+            else if (_focus == 5)
+            {
+                if (Pressed(Keys.Left)) _settings.BiomeBlendRadius = (_settings.BiomeBlendRadius + blendCount - 1) % blendCount;
+                else if (Pressed(Keys.Right) || Pressed(Keys.Space) || Pressed(Keys.Enter)) _settings.BiomeBlendRadius = (_settings.BiomeBlendRadius + 1) % blendCount;
+            }
+
             if (oldSunShadows != _settings.SunShadows || oldWater != _settings.EnhancedWater
-                || oldPost != _settings.PostProcessing || oldPsx != _settings.PsxFilter || oldRainAtmo != _settings.RainAtmosphere)
+                || oldPost != _settings.PostProcessing || oldPsx != _settings.PsxFilter || oldRainAtmo != _settings.RainAtmosphere
+                || oldBiomeBlend != _settings.BiomeBlendRadius)
                 return MenuAction.SettingsChanged;
             return MenuAction.None;
         }
@@ -206,6 +216,8 @@ internal sealed partial class MenuController
             Choice(SettingsLayout.PostProcessing(viewport), "BLOOM / TONEMAP", 2, _settings.PostProcessing);
             Choice(SettingsLayout.RainAtmosphere(viewport), "WEATHER ATMOSPHERE", 3, _settings.RainAtmosphere);
             Choice(SettingsLayout.PsxFilter(viewport), $"PSX FILTER: {_settings.PsxFilter.ToString().ToUpperInvariant()}", 4);
+            string blendLabel = _settings.BiomeBlendRadius == 0 ? "BIOME BLEND: OFF" : $"BIOME BLEND: {_settings.BiomeBlendRadius * 2 + 1}X{_settings.BiomeBlendRadius * 2 + 1}";
+            Choice(SettingsLayout.BiomeBlend(viewport), blendLabel, 5);
         }
         else if (_screen == GameState.SoundSettings)
         {

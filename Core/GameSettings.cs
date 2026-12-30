@@ -34,6 +34,7 @@ public sealed class GameSettings
     public const int MinimumFps = 5, MaximumFps = 360, DefaultFps = 60;
     public const int MinimumRenderDistance = 4, MaximumRenderDistance = 16, DefaultRenderDistance = 10;
     public const int MinimumFov = 50, MaximumFov = 110, DefaultFov = 75;
+    public const int MinimumBiomeBlend = 0, MaximumBiomeBlend = 7, DefaultBiomeBlend = 5;
     public const float MinimumSensitivity = 0.2f, MaximumSensitivity = 3.0f, DefaultSensitivity = 1.0f;
     private int _fpsCap = DefaultFps;
     private int _renderDistance = DefaultRenderDistance;
@@ -55,6 +56,8 @@ public sealed class GameSettings
     public bool RainAtmosphere { get; set; } = true;
     private PsxFilterMode _psxFilter = PsxFilterMode.Off;
     public PsxFilterMode PsxFilter { get => _psxFilter; set => _psxFilter = Enum.IsDefined(value) ? value : PsxFilterMode.Off; }
+    private int _biomeBlendRadius = DefaultBiomeBlend;
+    public int BiomeBlendRadius { get => _biomeBlendRadius; set => _biomeBlendRadius = Math.Clamp(value, MinimumBiomeBlend, MaximumBiomeBlend); }
     private float _brightness=.5f;
     public float Brightness { get=>_brightness;set=>_brightness=float.IsFinite(value)?Math.Clamp(value,0,1):.5f; }
     private float _masterVolume=.8f,_effectsVolume=1,_mobVolume=1,_interfaceVolume=1,_musicVolume=.65f;
@@ -140,6 +143,8 @@ public sealed class SettingsStore
                 else if(psxFilter.ValueKind==JsonValueKind.String && Enum.TryParse<PsxFilterMode>(psxFilter.GetString(),true,out var psxParsed) && Enum.IsDefined(psxParsed))
                     settings.PsxFilter=psxParsed;
             }
+            if(root.TryGetProperty("BiomeBlendRadius",out var biomeBlend) && biomeBlend.TryGetInt32(out int parsedBlend))
+                settings.BiomeBlendRadius=parsedBlend;
             // Mode/difficulty are active-world values, never application preferences.
             // Ignore obsolete JSON fields so they cannot override a loaded world.
             ReadVolume("MasterVolume",v=>settings.MasterVolume=v);ReadVolume("EffectsVolume",v=>settings.EffectsVolume=v);
@@ -174,7 +179,7 @@ public sealed class SettingsStore
             {
                 JsonSerializer.Serialize(file, new { settings.FpsCap, settings.RenderDistance, settings.FieldOfView, settings.MouseSensitivity, settings.FancyGraphics,
                     settings.UncappedFps, settings.VSync, settings.ViewBobbing, settings.SmoothLighting, settings.LegacyVisualPrecision,
-                    settings.SunShadows, settings.EnhancedWater, settings.PostProcessing, settings.RainAtmosphere, settings.PsxFilter, settings.Brightness,
+                    settings.SunShadows, settings.EnhancedWater, settings.PostProcessing, settings.RainAtmosphere, settings.PsxFilter, settings.BiomeBlendRadius, settings.Brightness,
                     settings.MasterVolume,settings.EffectsVolume,settings.MobVolume,settings.InterfaceVolume,settings.MusicVolume, settings.PlayerId, settings.PlayerName, settings.PlayerColor }, new JsonSerializerOptions { WriteIndented = true });
                 file.Flush(true);
             }

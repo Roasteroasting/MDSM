@@ -69,14 +69,11 @@ internal sealed partial class ChunkMeshBuilder
         }
         else if (!_snowyLeaves && !isConifer && activeProfile is SeasonProfile.Summer or SeasonProfile.Spring)
         {
-            if (leafBiome == Biome.WillowFen)
+            EnsureBiomeBlend(world, activeProfile);
+            Color folTint = _biomeBlender.GetFoliageTint(x, z);
+            if (folTint != Color.White)
             {
-                _seasonalTint = new Color(188, 224, 192);
-                _seasonalRecolor = false;
-            }
-            else if (leafBiome == Biome.DryScrublands)
-            {
-                _seasonalTint = new Color(220, 214, 152);
+                _seasonalTint = folTint;
                 _seasonalRecolor = false;
             }
         }
@@ -88,10 +85,11 @@ internal sealed partial class ChunkMeshBuilder
         {
             Biome grassBiome = ColumnBiome(x, z, worldX, worldZ);
             _noPuddleGrass = grassBiome == Biome.IceFlats;
-            if (TryBiomeGrassTint(grassBiome, activeProfile, out Color topTint, out Color sideTint))
+            EnsureBiomeBlend(world, activeProfile);
+            if (_biomeBlender.TryGetGrassTint(x, z, out Color blendedGrass))
             {
-                _grassTopTint = topTint;
-                _grassSideTint = sideTint;
+                _grassTopTint = blendedGrass;
+                _grassSideTint = blendedGrass;
                 _grassTopRecolor = true;
             }
         }
@@ -115,10 +113,10 @@ internal sealed partial class ChunkMeshBuilder
         }
         else if (block is BlockType.TallGrass or BlockType.DoubleTallGrassLower or BlockType.DoubleTallGrassUpper)
         {
-            Biome tgBiome = ColumnBiome(x, z, worldX, worldZ);
-            if (TryBiomeGrassTint(tgBiome, activeProfile, out Color tgTint, out _))
+            EnsureBiomeBlend(world, activeProfile);
+            if (_biomeBlender.TryGetGrassTint(x, z, out Color blendedTg))
             {
-                _seasonalTint = tgTint;
+                _seasonalTint = blendedTg;
                 _seasonalRecolor = true;
             }
         }

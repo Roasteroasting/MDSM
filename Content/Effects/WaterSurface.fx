@@ -62,6 +62,7 @@ struct VSOutput
     float3 WorldPos : TEXCOORD1;
     float Distance : TEXCOORD2;
     float4 ClipPos : TEXCOORD3;
+    float3 BiomeTint : TEXCOORD4;
 };
 
 VSOutput VSMain(VSInput input)
@@ -87,6 +88,16 @@ VSOutput VSMain(VSInput input)
     output.Distance = AtmosphereFog > 0.5 ? radialDist : output.Position.w;
     output.Color = input.Color;
     output.Uv = input.Uv;
+    output.BiomeTint = float3(1.0, 1.0, 1.0);
+    if (input.Uv.x >= 1.0)
+    {
+        float2 packed = floor(input.Uv);
+        float red = floor((packed.x - 1.0) / 64.0);
+        float green = packed.x - 1.0 - red * 64.0;
+        float blue = fmod(packed.y, 32.0);
+        output.BiomeTint = float3(red / 31.0, green / 63.0, blue / 31.0);
+        output.Uv = input.Uv - packed;
+    }
     return output;
 }
 
@@ -178,7 +189,7 @@ float4 PSMainLegacy(VSOutput input) : COLOR0
     float foam = ComputeSplashRings(input, isTop, pHash);
 
     float4 baseTex = tex2D(TextureSampler, saturate(input.Uv));
-    float3 lit = baseTex.rgb * input.Color.r * light;
+    float3 lit = baseTex.rgb * input.BiomeTint * input.Color.r * light;
     if (OutdoorTintStrength > 0.001)
     {
         float skyLit = max(0.0, sky - (14.0 - floor(Daylight + 0.00001)));
@@ -242,7 +253,7 @@ float4 PSMainEnhanced(VSOutput input) : COLOR0
     float depthT = saturate(1.0 - exp(-effDepth * 0.26));
     float3 shallowCol = lerp(WaterShallowTint, WaterShallowTint * float3(0.68, 1.14, 1.02), saturate(1.0 - RainCover));
     float3 deepCol = WaterDeepTint * float3(0.84, 0.90, 1.06);
-    float3 tint = lerp(shallowCol, deepCol, depthT);
+    float3 tint = lerp(shallowCol, deepCol, depthT) * input.BiomeTint;
     float3 rgb = tex.rgb * tint * input.Color.r * light * 1.10 * WaterBrightness;
     float alpha = lerp(0.54, 0.88, depthT);
 

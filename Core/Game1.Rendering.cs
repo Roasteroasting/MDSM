@@ -41,6 +41,7 @@ public partial class Game1
             float entityBrightness = _session.Fullbright ? MDSM.Rendering.WorldRenderer.FullbrightBrightness : _settings.Brightness;
             _renderer.SmoothLighting = _settings.SmoothLighting;
             _renderer.FancyGraphics = _settings.FancyGraphics;
+            _renderer.BiomeBlendRadius = _settings.BiomeBlendRadius;
             _renderer.ShadowsEnabled = _settings.SunShadows;
             _renderer.EnhancedWater = _settings.EnhancedWater;
             _renderer.RainAtmosphere = _settings.RainAtmosphere;

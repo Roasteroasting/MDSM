@@ -65,7 +65,8 @@ internal static class SettingsLayout
     public static Rectangle EnhancedWater(Viewport viewport) => Row(viewport, ShaderRows, 0, 1);
     public static Rectangle PostProcessing(Viewport viewport) => Row(viewport, ShaderRows, 1, 0);
     public static Rectangle RainAtmosphere(Viewport viewport) => Row(viewport, ShaderRows, 1, 1);
-    public static Rectangle PsxFilter(Viewport viewport) => Row(viewport, ShaderRows, 2);
+    public static Rectangle PsxFilter(Viewport viewport) => Row(viewport, ShaderRows, 2, 0);
+    public static Rectangle BiomeBlend(Viewport viewport) => Row(viewport, ShaderRows, 2, 1);
     public static Rectangle ShaderBack(Viewport viewport) => Row(viewport, ShaderRows, 3);
 
     // Sound settings sub-menu (GameState.SoundSettings)

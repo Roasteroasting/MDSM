@@ -64,6 +64,12 @@ internal sealed class WaterRenderer : IDisposable
     public bool RainAtmosphere { get; set; } = true;
     public float EmissiveBoost { get; set; }
     public float PsxVertexSnap { get; set; }
+    internal int BiomeBlendRadius { get; set; } = MDSM.Core.GameSettings.DefaultBiomeBlend;
+    internal void InvalidateAll()
+    {
+        _sectionRevisions.Clear();
+        Array.Fill(_revisions, -1);
+    }
     private const double RipplePhasePeriod = 20.0 * Math.PI;
     private const double TimeWrapPeriod = 2000.0 * Math.PI;
     private static float PositiveMod(long value, double period)
@@ -151,7 +157,7 @@ internal sealed class WaterRenderer : IDisposable
             return;
         }
         var faces = new List<WaterFace>();
-        WaterMeshBuilder.BuildSection(_world, section, faces);
+        WaterMeshBuilder.BuildSection(_world, section, faces, BiomeBlendRadius);
         UploadPreparedSection(section.Coord, faces, section.WaterRevision);
     }
     internal void PrepareChunk(int index)
@@ -161,7 +167,7 @@ internal sealed class WaterRenderer : IDisposable
         if (chunk.WaterCount == 0&&!_world.Industry.HasRim(chunk)) { Evict(index); _revisions[index] = chunk.WaterRevision; return; }
         if (_chunks[index] == null) { _chunks[index] = new List<WaterFace>(); CachedChunks++; }
         CachedFaces -= _chunks[index].Count;
-        WaterMeshBuilder.Build(_world, chunk, _chunks[index]);
+        WaterMeshBuilder.Build(_world, chunk, _chunks[index], BiomeBlendRadius);
         CachedFaces += _chunks[index].Count; _geometryChanged = true;
     }
 

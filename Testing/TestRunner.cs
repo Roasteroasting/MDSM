@@ -19,6 +19,7 @@ internal static class TestRunner
         ["--advanced-processing-test"] = AdvancedProcessingChecks.Run,
         ["--battery-bank-test"] = Wrap(BatteryBankChecks.Run),
         ["--bed-sleep-test"] = BedSleepChecks.Run,
+        ["--biome-blend-test"] = BiomeBlendChecks.Run,
         ["--boat-test"] = Wrap(BoatChecks.Run),
         ["--bobbing-test"] = ClassicBobbingChecks.Run,
         ["--coastal-test"] = Wrap(CoastalChecks.Run),

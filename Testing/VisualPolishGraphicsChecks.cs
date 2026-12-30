@@ -100,6 +100,7 @@ internal static class VisualPolishGraphicsChecks
                 SettingsLayout.PostProcessing(vp),
                 SettingsLayout.RainAtmosphere(vp),
                 SettingsLayout.PsxFilter(vp),
+                SettingsLayout.BiomeBlend(vp),
                 SettingsLayout.ShaderBack(vp)
             };
             foreach (Rectangle[] rects in new[] { videoRects, shaderRects })

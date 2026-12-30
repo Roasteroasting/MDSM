@@ -142,7 +142,7 @@ internal sealed partial class MenuController : IDisposable
 
     private int FocusOffset => _screen == GameState.WorldCreation ? 7
         : _screen == GameState.VideoSettings ? 10
-        : _screen == GameState.ShaderSettings ? 5
+        : _screen == GameState.ShaderSettings ? 6
         : _screen == GameState.SoundSettings ? 5
         : _screen == GameState.GameplaySettings ? 3
         : _screen == GameState.Multiplayer ? 4

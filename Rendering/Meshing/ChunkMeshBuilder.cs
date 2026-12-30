@@ -29,6 +29,9 @@ internal sealed partial class ChunkMeshBuilder
     public int TranslucentVertexCount { get; private set; }
     internal bool FancyGraphics { get; set; } = true;
     internal SeasonProfile FoliageProfile { get; set; } = SeasonProfile.Summer;
+    internal int BiomeBlendRadius { get; set; } = MDSM.Core.GameSettings.DefaultBiomeBlend;
+    private readonly BiomeColorBlender _biomeBlender = new();
+    private bool _biomeBlendPrepared;
     private World _world;
     private BlockLighting.Page _lightPage;
     private BlockLighting.SectionPage _sectionLightPage;
@@ -96,6 +99,7 @@ internal sealed partial class ChunkMeshBuilder
         _sectionLightPage = null;
         _buildingChunk = null;
         _buildingSection = null;
+        _biomeBlendPrepared = false;
         Array.Clear(_halo);
         Array.Clear(_sectionHalo);
     }
@@ -170,6 +174,7 @@ internal sealed partial class ChunkMeshBuilder
         _sectionEmpty = false;
         _sectionUniformOpaque = section.Storage.BitsPerCell == 0 && IsUniformPlainOpaque(section.Storage.TypeAt(0));
         _hasRims = world.Industry.HasAnyRims;
+        _biomeBlendPrepared = false;
         Array.Clear(_columnBiomes);
         Array.Fill(_columnGroundY, int.MinValue);
         _haloMissingMask = 0;
@@ -233,6 +238,7 @@ internal sealed partial class ChunkMeshBuilder
         _sectionY = -1;
         _sectionEmpty = _sectionUniformOpaque = false;
         _hasRims = world.Industry.HasAnyRims;
+        _biomeBlendPrepared = false;
         Array.Clear(_columnBiomes);
         Array.Fill(_columnGroundY, int.MinValue);
         _haloOriginX = chunk.OriginX;
@@ -322,6 +328,13 @@ internal sealed partial class ChunkMeshBuilder
             return !_world.IsInfinite;
         }
         return _world.TryMeshBlock(new(wx, wy, wz), out block);
+    }
+
+    private void EnsureBiomeBlend(World world, SeasonProfile activeProfile)
+    {
+        if (_biomeBlendPrepared) return;
+        _biomeBlendPrepared = true;
+        _biomeBlender.PrepareTerrain(world.Climate, world.MeshOriginX + _haloOriginX, world.MeshOriginZ + _haloOriginZ, activeProfile, BiomeBlendRadius);
     }
 
     private Biome ColumnBiome(int x, int z, long worldX, long worldZ)

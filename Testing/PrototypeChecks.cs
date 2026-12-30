@@ -28,6 +28,7 @@ internal static class PrototypeChecks
             ("Rare Beta-style surface lava pools, containment, Basalt/Stone rims and flora cleanup",SurfaceLavaPoolChecks.Fast),
             ("Dev commands, uncapped build height, dynamic lava, foam and bird water avoidance",DevFeaturesChecks.Fast),
             ("Biome expansion: 8-biome climate, terrain, flora, seasonal tints, weather and round-trip",BiomeExpansionChecks.Run),
+            ("2D separable biome color blending across grass, foliage and water",BiomeBlendChecks.Fast),
             ("Ice registration, slippery physics, mining, freezing, heat melting and persistence",IceChecks.Run),
             ("Blockbench .bbmodel loader, Box UV packing, head tracking, idle/fall animation and cold breath rules",MobModelChecks.Run),
             ("Smooth vertex lighting, AO, opaque/transparent corners, chunk seams and persistent settings",SmoothLightingCpuChecks.Cpu),

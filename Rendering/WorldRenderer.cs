@@ -82,6 +82,19 @@ public sealed partial class WorldRenderer : IDisposable
             else foreach(int index in _region.Indices)_meshes[index]?.Invalidate();
         }
     }
+    private int _biomeBlendRadius = MDSM.Core.GameSettings.DefaultBiomeBlend;
+    public int BiomeBlendRadius
+    {
+        get=>_biomeBlendRadius;
+        set
+        {
+            int clamped=Math.Clamp(value,MDSM.Core.GameSettings.MinimumBiomeBlend,MDSM.Core.GameSettings.MaximumBiomeBlend);
+            if(_biomeBlendRadius==clamped)return;
+            _biomeBlendRadius=clamped;_builder.BiomeBlendRadius=clamped;_water.BiomeBlendRadius=clamped;_water.InvalidateAll();_building=-1;
+            if(_world.IsInfinite)InvalidateAllInfiniteSections();
+            else foreach(int index in _region.Indices)_meshes[index]?.Invalidate();
+        }
+    }
     private void InvalidateCorner(Point3 cell)
     {
         int x=MDSM.Worlds.Streaming.Coordinates.Mod(cell.X,16),z=MDSM.Worlds.Streaming.Coordinates.Mod(cell.Z,16);

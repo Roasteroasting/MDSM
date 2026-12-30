@@ -186,7 +186,8 @@ public sealed partial class WorldRenderer
                     && live.Revision == job.Revision
                     && result.Terrain.SmoothLighting == SmoothLighting
                     && result.Terrain.FancyGraphics == FancyGraphics
-                    && result.Terrain.FoliageProfile == currentProfile;
+                    && result.Terrain.FoliageProfile == currentProfile
+                    && result.Terrain.BiomeBlendRadius == _biomeBlendRadius;
                 bool waterValid = result.Water != null && live.WaterRevision == job.WaterRevision;
 
                 if (terrainValid)
@@ -296,6 +297,7 @@ public sealed partial class WorldRenderer
                 bool buildWater = _water.SectionNeedsBuild(section);
                 bool smooth = SmoothLighting;
                 bool fancy = FancyGraphics;
+                int biomeBlend = _biomeBlendRadius;
                 int revision = section.Revision;
                 int waterRevision = section.WaterRevision;
                 World snapshot = _world.SectionMeshSnapshot(section);
@@ -317,13 +319,14 @@ public sealed partial class WorldRenderer
                             builder.SmoothLighting = smooth;
                             builder.FancyGraphics = fancy;
                             builder.FoliageProfile = currentProfile;
+                            builder.BiomeBlendRadius = biomeBlend;
                             builder.BuildSection(snapshot, center);
                         }
                         List<WaterFace> faces = null;
                         if (buildWater)
                         {
                             faces = new();
-                            WaterMeshBuilder.BuildSection(snapshot, center, faces);
+                            WaterMeshBuilder.BuildSection(snapshot, center, faces, biomeBlend);
                         }
                         byte[] lightData = cachedLight ? null : snapshot.Lighting.GetSectionPage(localCoord).Data;
                         return new StreamedMeshResult(builder, faces, lightData, completeLight);
