@@ -276,7 +276,7 @@ internal static class WoodFamilyChecks
                 }
             }
         }
-        Require(oakWhite, "Expected Oak leaves to remain snowy-white (mode 1) in SnowyForest.");
+        Require(!oakWhite, "Oak leaves must stay natural green (not mode 1 snowy-white) in SnowyForest.");
         Require(spruceSideFrost && spruceTopFrost, "Expected Spruce needles to use hoarfrost modes 2 (side) and 3 (top) in SnowyForest.");
         Require(larchFrost && firFrost && !larchBadMode, "Expected Larch and Fir needles to use hoarfrost modes 2/3 in SnowyForest Summer without UV wrapping.");
         snowWorld.Seasons.TryOverride(Season.Autumn);

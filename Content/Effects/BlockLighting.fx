@@ -230,8 +230,9 @@ float4 PSMain(VSOutput input) : COLOR0
     {
         if (tintMode < 1.5)
         {
-            float value = saturate(0.72 + max(tex.r, max(tex.g, tex.b)) * 0.42);
-            baseTex = lerp(tex.rgb, input.Tint.rgb * value, 0.94);
+            float texMax = max(tex.r, max(tex.g, tex.b));
+            float value = texMax * 1.66;
+            baseTex = lerp(tex.rgb, saturate(input.Tint.rgb * value), 0.94);
         }
         else
         {

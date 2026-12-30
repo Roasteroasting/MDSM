@@ -28,7 +28,7 @@ internal sealed partial class ChunkMeshBuilder
         Biome leafBiome = ColumnBiome(x, z, worldX, worldZ);
         bool snowyCol = leafBiome is Biome.SnowyForest or Biome.IceFlats
             || (leafBiome == Biome.AlpineHighlands && (isConifer || ColumnTerrainGroundY(x, z) >= world.Climate.AlpineSnowline(world.MeshOriginX + worldX, world.MeshOriginZ + worldZ) - 2));
-        _snowyLeaves = !isConifer && snowyCol;
+        _snowyLeaves = false; // Temperate/deciduous leaves stay natural green at cold biome edges instead of turning white.
         _frostedConifer = isConifer && snowyCol && activeProfile != SeasonProfile.NuclearWinter;
         if (activeProfile == SeasonProfile.Autumn && leafFamily != null && !_snowyLeaves)
         {
@@ -67,7 +67,7 @@ internal sealed partial class ChunkMeshBuilder
             _seasonalTint = _snowyLeaves ? new Color(142, 144, 140) : new Color(116, 112, 104);
             _seasonalRecolor = true;
         }
-        else if (!_snowyLeaves && !isConifer && activeProfile is SeasonProfile.Summer or SeasonProfile.Spring)
+        else if (!_snowyLeaves && !isConifer && activeProfile is SeasonProfile.Summer or SeasonProfile.Spring or SeasonProfile.Winter)
         {
             EnsureBiomeBlend(world, activeProfile);
             Color folTint = _biomeBlender.GetFoliageTint(x, z);

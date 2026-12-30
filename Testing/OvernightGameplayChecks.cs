@@ -167,18 +167,19 @@ internal static class OvernightGameplayChecks
             if(snowOnLeaves>0){snowyAddress=new(cx,cz);snowyGen=gen;}
         }
         C(snowOnLeaves>0,"Infinite SnowyForest trees did not receive snow on their leaves.");
-        // Verify Infinite worker MeshSnapshot preserves climate flags and chunk origin for snowy leaf recoloring.
+        // Verify Infinite worker MeshSnapshot preserves SnowyForest climate/origin for frosted conifer leaves,
+        // while keeping temperate deciduous leaves natural green (never recolored white).
         var infiniteWorld=World.OpenRemote(173,render:2);
         var snowyPalette=snowyGen.StateData??MDSM.ContentModel.PaletteChunk.FromLegacy(snowyGen.Blocks);
-        snowyPalette[MDSM.Worlds.Streaming.Coordinates.Index(8,90,8)]=MDSM.ContentModel.BlockStates.Default(BlockType.Leaves);
+        snowyPalette[MDSM.Worlds.Streaming.Coordinates.Index(8,90,8)]=MDSM.ContentModel.BlockStates.Default(WoodContent.Family(WoodSpecies.Spruce).Leaves);
         infiniteWorld.ApplyRemoteChunk(snowyAddress,snowyPalette);
         var infiniteChunk=infiniteWorld.GetChunk(snowyAddress.X,snowyAddress.Z);
         var snapshot=infiniteWorld.MeshSnapshot(infiniteChunk,false);
         var snapCenter=snapshot.GetChunk(0L,0L);snapCenter.RebuildCaches();
         var snapMesh=new ChunkMeshBuilder();snapMesh.Build(snapshot,snapCenter);
-        C(snapMesh.Vertices.Take(snapMesh.VertexCount).Any(v=>v.TextureCoordinate.X>=1f && v.TextureCoordinate.Y>=32f),
-            "Infinite MeshSnapshot lost SnowyForest climate/origin and failed to recolor snowy leaves.");
-        // Support clears snow when leaf below is broken, and mesh builder recolors leaves in SnowyForest.
+        C(snapMesh.Vertices.Take(snapMesh.VertexCount).Any(v=>v.TextureCoordinate.X>=1f && ((int)MathF.Floor(v.TextureCoordinate.Y/32f)&3) is 2 or 3),
+            "Infinite MeshSnapshot lost SnowyForest climate/origin and failed to frost conifer leaves.");
+        // Support clears snow when leaf below is broken, and deciduous leaves stay green (not white) in SnowyForest and Temperate.
         int snowyX=-1,snowyZ=-1,tempX=-1,tempZ=-1;
         for(int z=16;z<w.Depth-16 && (snowyX<0||tempX<0);z+=4)for(int x=16;x<w.Width-16 && (snowyX<0||tempX<0);x+=4)
         {
@@ -190,8 +191,17 @@ internal static class OvernightGameplayChecks
         w.SetBlock(snowyX,2,snowyZ,BlockType.Leaves);w.SetBlock(snowyX,3,snowyZ,BlockType.Snow);
         C(w.GetBlock(snowyX,3,snowyZ)==BlockType.Snow,"Snow was not supported on Leaves.");
         var leafMesh=new ChunkMeshBuilder();leafMesh.Build(w,w.GetChunk(snowyX/16,snowyZ/16));
-        C(leafMesh.Vertices.Take(leafMesh.VertexCount).Any(v=>v.TextureCoordinate.X>=1f && v.TextureCoordinate.Y>=32f),
-            "SnowyForest leaves did not encode snowy foliage recoloring in chunk mesh.");
+        bool snowyDeciduousWhite=false;
+        for(int i=0;i+5<leafMesh.VertexCount;i+=6)
+        {
+            var v0=leafMesh.Vertices[i];
+            if(v0.TextureCoordinate.X<1f || ((int)MathF.Floor(v0.TextureCoordinate.Y/32f)&3)!=1)continue;
+            float avgU=0f,avgV=0f;
+            for(int k=0;k<6;k++){var uv=leafMesh.Vertices[i+k].TextureCoordinate;avgU+=uv.X-MathF.Floor(uv.X);avgV+=uv.Y-MathF.Floor(uv.Y);}
+            int qTile=(int)(avgV/6f*16f)*16+(int)(avgU/6f*16f);
+            if(qTile==6)snowyDeciduousWhite=true;
+        }
+        C(!snowyDeciduousWhite,"Temperate/deciduous leaves turned white in SnowyForest.");
         w.SetBlock(snowyX,2,snowyZ,BlockType.Air);
         C(w.GetBlock(snowyX,3,snowyZ)==BlockType.Air,"Removing leaf below snow left floating snow.");
         w.SetBlock(tempX,2,tempZ,BlockType.Leaves);

@@ -80,7 +80,7 @@ internal sealed class BiomeColorBlender
 
     internal static Color RawFoliageTint(Biome biome, SeasonProfile profile)
     {
-        if (profile is not (SeasonProfile.Summer or SeasonProfile.Spring))
+        if (profile is not (SeasonProfile.Summer or SeasonProfile.Spring or SeasonProfile.Winter))
             return Color.White;
         return biome switch
         {

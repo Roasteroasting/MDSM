@@ -100,6 +100,15 @@ internal sealed partial class ChunkMeshBuilder
         _buildingChunk = null;
         _buildingSection = null;
         _biomeBlendPrepared = false;
+        _snowyLeaves = false;
+        _frostedConifer = false;
+        _leafTintPending = false;
+        _seasonalTint = default;
+        _seasonalRecolor = false;
+        _grassTopTint = default;
+        _grassSideTint = default;
+        _grassTopRecolor = false;
+        _noPuddleGrass = false;
         Array.Clear(_halo);
         Array.Clear(_sectionHalo);
     }
@@ -429,6 +438,15 @@ internal sealed partial class ChunkMeshBuilder
                 if (_singleBlock.HasValue && _singleBlock.Value.X != _haloOriginX + x) continue;
                 BlockType block = buildingSec != null ? buildingSec.GetBlock(x, y - _haloOriginY, z) : chunk.GetBlock(x, y, z);
                 _surfaceBlock = block;
+                _snowyLeaves = false;
+                _frostedConifer = false;
+                _leafTintPending = false;
+                _seasonalTint = default;
+                _seasonalRecolor = false;
+                _grassTopTint = default;
+                _grassSideTint = default;
+                _grassTopRecolor = false;
+                _noPuddleGrass = false;
                 BlockDefinition definition = Blocks.Get(block);
                 if (Lava.IsLava(block))
                 {
@@ -458,15 +476,7 @@ internal sealed partial class ChunkMeshBuilder
 
                 long worldX = _haloOriginX + x, worldZ = _haloOriginZ + z;
                 bool isLeaf = WoodContent.IsLeaves(block);
-                _snowyLeaves = false;
-                _frostedConifer = false;
                 _leafTintPending = isLeaf;
-                _seasonalTint = default;
-                _seasonalRecolor = false;
-                _grassTopTint = default;
-                _grassSideTint = default;
-                _grassTopRecolor = false;
-                _noPuddleGrass = false;
                 if (!isLeaf)
                     EvaluateNonLeafTint(world, block, x, z, worldX, worldZ, activeProfile);
 
@@ -598,7 +608,7 @@ internal sealed partial class ChunkMeshBuilder
         // Terrain vertex colors hold lighting data. Keep the tint with the UVs
         // for the lit terrain effect, while inventory/held meshes use vertex RGB.
         Vector2 tintOffset = default;
-        if (_world != null && !_singleBlock.HasValue)
+        if (_world != null && !_singleBlock.HasValue && !Lava.IsLava(_surfaceBlock))
         {
             if (_frostedConifer)
             {

@@ -34,6 +34,9 @@ internal static class BiomeBlendChecks
     internal static void Fast()
     {
         VerifyDistinctBiomeWaterPalette();
+        VerifyNoWhiteTemperateLeavesInColdBiomes();
+        VerifyLavaNeverReceivesBiomeTint();
+        VerifyUnifiedHighDetailGrassTextures();
         VerifyMonotonicBorderGradients();
         VerifyChunkBorderContinuityAndBitExactness();
         VerifyOffModeExactMatch();
@@ -121,6 +124,202 @@ internal static class BiomeBlendChecks
         int rightGb = rightTints[15].G - rightTints[15].B;
         Require(Math.Abs(leftGb - rightGb) >= 60,
             $"Expected distinct WillowFen vs Temperate water hues across border: left={leftTints[0]} (G-B={leftGb}), right={rightTints[15]} (G-B={rightGb}).");
+    }
+
+    private static int QuadTile(ChunkMeshBuilder builder, int vertexIndex)
+    {
+        float avgU = 0f, avgV = 0f;
+        for (int k = 0; k < 6; k++)
+        {
+            var uv = builder.Vertices[vertexIndex + k].TextureCoordinate;
+            avgU += uv.X - MathF.Floor(uv.X);
+            avgV += uv.Y - MathF.Floor(uv.Y);
+        }
+        return (int)(avgV / 6f * 16f) * 16 + (int)(avgU / 6f * 16f);
+    }
+
+    private static ChunkAddress FindBiomeChunk(Climate climate, Biome target, int maxChunks = 240)
+    {
+        for (int r = 0; r <= maxChunks; r += 2)
+        for (int cz = -r; cz <= r; cz += 2)
+        for (int cx = -r; cx <= r; cx += 2)
+        {
+            if (Math.Max(Math.Abs(cx), Math.Abs(cz)) != r) continue;
+            if (climate.At(cx * 16L + 8, cz * 16L + 8) == target) return new ChunkAddress(cx, cz);
+        }
+        throw new InvalidOperationException($"Could not locate chunk for biome {target} on seed 173.");
+    }
+
+    private static void VerifyNoWhiteTemperateLeavesInColdBiomes()
+    {
+        var climate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
+        var remote = World.OpenRemote(173, render: 3, seasons: SeasonsMode.On);
+        remote.Seasons.TryOverride(Season.Summer);
+        var builder = new ChunkMeshBuilder { FoliageProfile = SeasonProfile.Summer, BiomeBlendRadius = 5 };
+
+        BlockType spruceLeaves = WoodContent.Family(WoodSpecies.Spruce).Leaves;
+        int spruceTile = WoodContent.Family(WoodSpecies.Spruce).LeavesTile;
+        BlockType[] deciduous =
+        {
+            BlockType.Leaves,
+            WoodContent.Family(WoodSpecies.Maple).Leaves,
+            WoodContent.Family(WoodSpecies.Willow).Leaves,
+        };
+        int[] deciduousTiles =
+        {
+            6,
+            WoodContent.Family(WoodSpecies.Maple).LeavesTile,
+            WoodContent.Family(WoodSpecies.Willow).LeavesTile,
+        };
+
+        foreach (Biome cold in new[] { Biome.SnowyForest, Biome.IceFlats, Biome.AlpineHighlands })
+        {
+            ChunkAddress addr = FindBiomeChunk(climate, cold);
+            var pal = new PaletteChunk();
+            for (int i = 0; i < deciduous.Length; i++)
+                pal[Coordinates.Index(4 + i * 3, 90, 8)] = BlockStates.Default(deciduous[i]);
+            pal[Coordinates.Index(12, 90, 8)] = BlockStates.Default(spruceLeaves);
+            remote.ApplyRemoteChunk(addr, pal);
+            remote.TryGetCubicSection(new SectionCoord(addr.X, 90 >> 4, addr.Z), out var sec);
+            var snap = remote.SectionMeshSnapshot(sec);
+            snap.TryGetCubicSection(new SectionCoord(0, sec.Coord.Y, 0), out var center);
+            builder.BuildSection(snap, center);
+
+            bool sawDeciduous = false, sawSpruceFrost = false;
+            for (int i = 0; i + 5 < builder.VertexCount; i += 6)
+            {
+                var v0 = builder.Vertices[i];
+                int tile = QuadTile(builder, i);
+                int rawMode = v0.TextureCoordinate.X >= 1f ? (int)MathF.Floor(v0.TextureCoordinate.Y / 32f) : 0;
+                int tintMode = rawMode & 3;
+                if (Array.IndexOf(deciduousTiles, tile) >= 0)
+                {
+                    sawDeciduous = true;
+                    Require(tintMode != 1, $"Deciduous leaf tile {tile} in {cold} used white recolor tintMode=1.");
+                    if (v0.TextureCoordinate.X >= 1f)
+                    {
+                        Color c = DecodeRgb565FromUv(v0.TextureCoordinate);
+                        Require(!(c.R > 235 && c.G > 235 && c.B > 235),
+                            $"Deciduous leaf tile {tile} in {cold} resolved to near-white tint {c}.");
+                    }
+                }
+                else if (tile == spruceTile && tintMode is 2 or 3)
+                {
+                    sawSpruceFrost = true;
+                }
+            }
+            Require(sawDeciduous && sawSpruceFrost, $"Missing expected leaf geometry in {cold}: deciduous={sawDeciduous}, spruceFrost={sawSpruceFrost}.");
+        }
+    }
+
+    private static void VerifyLavaNeverReceivesBiomeTint()
+    {
+        var climate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
+        var remote = World.OpenRemote(173, render: 3, seasons: SeasonsMode.On);
+        remote.Seasons.TryOverride(Season.Summer);
+        var builder = new ChunkMeshBuilder { FoliageProfile = SeasonProfile.Summer, BiomeBlendRadius = 5 };
+
+        foreach (Biome biome in new[] { Biome.WillowFen, Biome.AlpineHighlands, Biome.DryScrublands, Biome.Temperate })
+        {
+            ChunkAddress addr = FindBiomeChunk(climate, biome);
+            var pal = new PaletteChunk();
+            // Place biome-tinted blocks IMMEDIATELY before both stationary and flowing lava along X traversal!
+            pal[Coordinates.Index(4, 10, 6)] = BlockStates.Default(BlockType.Grass);
+            pal[Coordinates.Index(5, 10, 6)] = BlockStates.Default(BlockType.LavaSource);
+            pal[Coordinates.Index(7, 10, 6)] = BlockStates.Default(BlockType.Leaves);
+            pal[Coordinates.Index(8, 10, 6)] = BlockStates.Default(BlockType.LavaFlow1);
+            pal[Coordinates.Index(10, 10, 6)] = BlockStates.Default(BlockType.TallGrass);
+            pal[Coordinates.Index(11, 10, 6)] = BlockStates.Default(BlockType.LavaSource);
+            remote.ApplyRemoteChunk(addr, pal);
+
+            // Check Infinite cubic section meshing.
+            remote.TryGetCubicSection(new SectionCoord(addr.X, 0, addr.Z), out var sec);
+            var snap = remote.SectionMeshSnapshot(sec);
+            snap.TryGetCubicSection(new SectionCoord(0, 0, 0), out var center);
+            builder.BuildSection(snap, center);
+            int lavaQuads = 0;
+            for (int i = 0; i + 5 < builder.VertexCount; i += 6)
+            {
+                if (QuadTile(builder, i) != 50) continue;
+                lavaQuads++;
+                for (int k = 0; k < 6; k++)
+                    Require(builder.Vertices[i + k].TextureCoordinate.X < 1f,
+                        $"Lava vertex leaked biome tint UV={builder.Vertices[i + k].TextureCoordinate} in {biome} (cubic).");
+            }
+            Require(lavaQuads >= 6, $"Expected exposed lava quads in {biome}, got {lavaQuads}.");
+
+            // Check Legacy chunk meshing path too.
+            var chunk = remote.GetChunk(addr.X, addr.Z);
+            var legacySnap = remote.MeshSnapshot(chunk, false);
+            var legacyCenter = legacySnap.GetChunk(0L, 0L);
+            legacyCenter.RebuildCaches();
+            builder.Build(legacySnap, legacyCenter);
+            for (int i = 0; i + 5 < builder.VertexCount; i += 6)
+            {
+                if (QuadTile(builder, i) != 50) continue;
+                for (int k = 0; k < 6; k++)
+                    Require(builder.Vertices[i + k].TextureCoordinate.X < 1f,
+                        $"Lava vertex leaked biome tint UV={builder.Vertices[i + k].TextureCoordinate} in {biome} (chunk).");
+            }
+        }
+    }
+
+    private static void VerifyUnifiedHighDetailGrassTextures()
+    {
+        var climate = new Climate(173) { VariedGeneration = true, NoiseBiomes = true };
+        var remote = World.OpenRemote(173, render: 3, seasons: SeasonsMode.On);
+        remote.Seasons.TryOverride(Season.Summer);
+        var builder = new ChunkMeshBuilder { FoliageProfile = SeasonProfile.Summer, BiomeBlendRadius = 5 };
+
+        foreach (Biome biome in new[] { Biome.Temperate, Biome.WillowFen, Biome.AlpineHighlands, Biome.DryScrublands, Biome.WildflowerMeadows })
+        {
+            ChunkAddress addr = FindBiomeChunk(climate, biome);
+            var pal = new PaletteChunk();
+            pal[Coordinates.Index(8, 10, 8)] = BlockStates.Default(BlockType.Grass);
+            remote.ApplyRemoteChunk(addr, pal);
+            remote.TryGetCubicSection(new SectionCoord(addr.X, 0, addr.Z), out var sec);
+            var snap = remote.SectionMeshSnapshot(sec);
+            snap.TryGetCubicSection(new SectionCoord(0, 0, 0), out var center);
+            builder.BuildSection(snap, center);
+
+            bool sawTop0 = false, sawSideOverlayOrBase = false;
+            for (int i = 0; i + 5 < builder.VertexCount; i += 6)
+            {
+                int tile = QuadTile(builder, i);
+                if (tile == 0) sawTop0 = true;
+                else if (tile is 1 or Blocks.GrassSideOverlayTile) sawSideOverlayOrBase = true;
+            }
+            Require(sawTop0 && sawSideOverlayOrBase, $"Grass in {biome} did not use unified base tiles 0 & (1/212).");
+        }
+
+        // Verify terrain.png Tile 212 retains crisp pixel contrast matching Tile 1's green mask.
+        string repoRoot = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(repoRoot, "MDSM.csproj")))
+            repoRoot = Directory.GetParent(repoRoot)?.FullName ?? repoRoot;
+        string terrainPath = Path.Combine(repoRoot, "Content", "Blocks", "terrain.png");
+        Require(File.Exists(terrainPath), "Could not locate Content/Blocks/terrain.png.");
+        var (minG, maxG, match) = ReadGrassOverlayContrast(terrainPath);
+        Require(match == 256, $"Tile 212 mask mismatch vs Tile 1: {match}/256.");
+        Require(maxG / Math.Max(1.0, minG) >= 1.80, $"Tile 212 contrast is still flat: {minG}..{maxG} ({maxG / Math.Max(1.0, minG):F2}x).");
+    }
+
+    private static (int Min, int Max, int MaskMatch) ReadGrassOverlayContrast(string pngPath)
+    {
+        var atlas = ItemAtlasChecks.Read(pngPath);
+        int minG = 255, maxG = 0, match = 0;
+        for (int ly = 0; ly < 16; ly++)
+        for (int lx = 0; lx < 16; lx++)
+        {
+            int i1 = (ly * atlas.Width + (16 + lx)) * 4;
+            int i2 = ((208 + ly) * atlas.Width + (64 + lx)) * 4;
+            byte r1 = atlas.Pixels[i1], g1 = atlas.Pixels[i1 + 1], b1 = atlas.Pixels[i1 + 2];
+            byte g2 = atlas.Pixels[i2 + 1], a2 = atlas.Pixels[i2 + 3];
+            bool isG1 = g1 > r1 && g1 > b1;
+            bool isA2 = a2 > 128;
+            if (isG1 == isA2) match++;
+            if (isA2) { if (g2 < minG) minG = g2; if (g2 > maxG) maxG = g2; }
+        }
+        return (minG, maxG, match);
     }
 
     private static void VerifyMonotonicBorderGradients()
